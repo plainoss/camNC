@@ -12,6 +12,7 @@ import {
   type Mesh,
   type PathD,
 } from './geom';
+import type { SlopeSurface } from './slopeFinish';
 import { slopeTerraces, type SlopeTerrace } from './slopeTerraces';
 
 /** Height of an up-facing horizontal face group and the area it covers (top view). */
@@ -55,6 +56,8 @@ export interface PartFeatures {
    * whose floors the slopes rise from. Absent where nothing slopes.
    */
   terraces?: SlopeTerrace[];
+  /** The part's surface over its sloped faces, for a ball end to finish them after the steps. Set with `terraces`. */
+  slopeSurface?: SlopeSurface;
   /** Down-facing horizontal faces strictly inside the stock: features that must be cut from the bottom. */
   bottomFaces: { z: number; area: number }[];
   /** Up-facing area that is neither horizontal nor vertical (not 2.5D machinable with a flat end mill). */
@@ -116,6 +119,10 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
   const bottomByZ = new Map<number, number>();
   const sloped: PathsD = [];
   const slopedTriangles: ReturnType<typeof triangle>[] = [];
+  // What a bit can touch from above: every triangle that doesn't face down.
+  const upTriangles: ReturnType<typeof triangle>[] = [];
+  // Which way the slopes fall, top view: their normals' spread, weighted by area (xx, xy, yy).
+  const fall = [0, 0, 0];
   let slopedArea = 0;
   const quantize = (z: number) => +(Math.round(z / Z_TOL) * Z_TOL).toFixed(4);
 
@@ -126,6 +133,7 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
     const len = Math.hypot(...n2a);
     if (len < 1e-12) continue;
     const nz = n2a[2] / len;
+    if (nz > -1e-4) upTriangles.push(tri);
     const z = quantize((tri[0][2] + tri[1][2] + tri[2][2]) / 3);
     if (nz > HORIZONTAL) {
       const p = projectTriangle(mesh, t);
@@ -139,6 +147,10 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
       sloped.push(p);
       slopedTriangles.push(tri);
       slopedArea += len / 2;
+      // Half the cross product's length is the area; the normal's top-view part is n2a / len.
+      fall[0] += (n2a[0] * n2a[0]) / len;
+      fall[1] += (n2a[0] * n2a[1]) / len;
+      fall[2] += (n2a[1] * n2a[1]) / len;
     }
   }
 
@@ -210,7 +222,15 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
     throughHoles,
     levels,
     pockets,
-    ...(terraces.length && { terraces }),
+    ...(terraces.length && {
+      terraces,
+      slopeSurface: {
+        triangles: upTriangles,
+        region: slopedRegion,
+        // The spread's main axis: the direction most of the slopes fall in, one way or the other.
+        fall: (angle => ({ x: Math.cos(angle), y: Math.sin(angle) }))(0.5 * Math.atan2(2 * fall[1]!, fall[0]! - fall[2]!)),
+      },
+    }),
     bottomFaces: [...bottomByZ.entries()].map(([z, area]) => ({ z, area })).sort((a, b) => b.z - a.z),
     slopedArea,
   };

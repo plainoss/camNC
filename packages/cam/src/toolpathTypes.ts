@@ -193,6 +193,8 @@ export interface Operation {
   pauseBefore?: string;
   /** For people, in the words of the Model step's feature list: "9 pockets 4.2 deep + edge groove to 4.2". */
   title?: string;
+  /** A finishing pass over the part's surface (a ball end over sloped faces): after the flat bits, before the outlines. */
+  surfaceFinish?: boolean;
   /** Planning choices that required a conservative entry fallback. */
   warnings?: string[];
   /** Pause (M0) after this operation with this message, the spindle off and the bit up (e.g. "take the part out"). */
