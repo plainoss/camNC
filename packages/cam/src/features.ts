@@ -1,5 +1,6 @@
 import { areaD, type PathsD } from 'clipper2-ts';
 import {
+  bounds2,
   cleanRegion,
   difference,
   intersect,
@@ -12,7 +13,7 @@ import {
   type Mesh,
   type PathD,
 } from './geom';
-import type { SlopeSurface } from './slopeFinish';
+import { kSlopeSurfaceMargin, type SlopeSurface } from './slopeFinish';
 import { slopeTerraces, type SlopeTerrace } from './slopeTerraces';
 
 /** Height of an up-facing horizontal face group and the area it covers (top view). */
@@ -123,6 +124,7 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
   const upTriangles: ReturnType<typeof triangle>[] = [];
   // Which way the slopes fall, top view: their normals' spread, weighted by area (xx, xy, yy).
   const fall = [0, 0, 0];
+  let steepest = 0;
   let slopedArea = 0;
   const quantize = (z: number) => +(Math.round(z / Z_TOL) * Z_TOL).toFixed(4);
 
@@ -151,6 +153,7 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
       fall[0] += (n2a[0] * n2a[0]) / len;
       fall[1] += (n2a[0] * n2a[1]) / len;
       fall[2] += (n2a[1] * n2a[1]) / len;
+      steepest = Math.max(steepest, (Math.acos(nz) * 180) / Math.PI);
     }
   }
 
@@ -225,9 +228,18 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
     ...(terraces.length && {
       terraces,
       slopeSurface: {
-        triangles: upTriangles,
+        // Only the triangles a ball end over the slopes can reach.
+        triangles: (box =>
+          upTriangles.filter(
+            tri =>
+              Math.max(tri[0][0], tri[1][0], tri[2][0]) >= box.minX - kSlopeSurfaceMargin &&
+              Math.min(tri[0][0], tri[1][0], tri[2][0]) <= box.maxX + kSlopeSurfaceMargin &&
+              Math.max(tri[0][1], tri[1][1], tri[2][1]) >= box.minY - kSlopeSurfaceMargin &&
+              Math.min(tri[0][1], tri[1][1], tri[2][1]) <= box.maxY + kSlopeSurfaceMargin
+          ))(bounds2(slopedRegion)),
         region: slopedRegion,
         // The spread's main axis: the direction most of the slopes fall in, one way or the other.
+        steepest,
         fall: (angle => ({ x: Math.cos(angle), y: Math.sin(angle) }))(0.5 * Math.atan2(2 * fall[1]!, fall[0]! - fall[2]!)),
       },
     }),

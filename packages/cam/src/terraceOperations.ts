@@ -15,6 +15,7 @@ const round2 = (v: number) => +v.toFixed(2);
  * are right whether they run before the pockets or after them. A step starts at the previous step's height only when
  * that step was cut the same way with the same bit: operations are later sorted smallest bit first, so a step cut
  * with another bit, or kept inside the part, may run before the steps above it, and starts at the stock top.
+ * `keptInside` tells whether any step was kept inside the part: past its edge, the stock is then still there.
  */
 export function terraceOperations(
   features: PartFeatures,
@@ -23,10 +24,11 @@ export function terraceOperations(
   s: CamSettings,
   clashes: ((operation: Operation) => boolean) | undefined,
   warnings: string[]
-): Operation[] {
+): { ops: Operation[]; keptInside: boolean } {
   const terraces = features.terraces ?? [];
   const tolerance = offsetToleranceFor(s);
   const ops: Operation[] = [];
+  let keptInside = false;
   let from = top;
   let previous: string | undefined;
   terraces.forEach((terrace, i) => {
@@ -62,8 +64,9 @@ export function terraceOperations(
       if (clashes(op)) return warnings.push(`slope z=${terrace.z}: the path reaches a neighboring part; move the parts farther apart`);
     }
     ops.push(op);
+    if (contained) keptInside = true;
     from = terrace.z;
     previous = `${tool.diameter}${contained ? ' inside' : ''}`;
   });
-  return ops;
+  return { ops, keptInside };
 }

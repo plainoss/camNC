@@ -193,6 +193,14 @@ describe('sloped faces finished with a ball end', () => {
     for (const [x, , z] of centres) expect(toProfile(x!, z! + r), `x=${x!.toFixed(2)} z=${z!.toFixed(3)}`).toBeGreaterThan(r - 0.01);
   });
 
+  it('stays off the stock past the part ends, which the steps cleared only a bit radius and a millimetre out', () => {
+    const steps = cam.operations.filter(op => op.title?.startsWith('Sloped faces, step'));
+    const cleared = Math.min(...steps.map(op => op.tool.diameter / 2)) + 1;
+    const ys = finish.flatMap(op => op.passes.flatMap(pass => pass.pts.map(p => p[1])));
+    expect(Math.min(...ys) - r).toBeGreaterThanOrEqual(-cleared);
+    expect(Math.max(...ys) + r).toBeLessThanOrEqual(kLength + cleared);
+  });
+
   it('leaves the sloped walls smooth, not in stairs', () => {
     // The lowest the ball's surface reaches at each x on the slopes, away from their top and foot.
     for (const [from, to] of [

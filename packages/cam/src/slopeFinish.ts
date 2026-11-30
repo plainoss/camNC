@@ -14,9 +14,21 @@ export interface SlopeSurface {
   region: PathsD;
   /** The direction the slopes fall in, top view, unit length: the ball runs across it, along the slopes' contours. */
   fall: { x: number; y: number };
+  /** The steepest slope's angle from the horizontal, degrees: the lines are closer the steeper it is. */
+  steepest: number;
 }
 
-/** The scallop a ball end leaves between its lines on a flat face, mm; on a slope the lines are closer along it. */
+/** How far past the sloped faces the surface is kept, mm: a ball end of up to twice this diameter fits. */
+export const kSlopeSurfaceMargin = 12;
+/** More triangles than this near the slopes and the ball isn't used: finding its height would take too long. */
+const kMaxTriangles = 50_000;
+/** The lines are spaced for slopes up to this steep, degrees; steeper ones get a coarser scallop. */
+const kSteepestSpaced = 75;
+
+/**
+ * The scallop a ball end leaves between its lines along the steepest slope, mm: lines a step apart across are
+ * step / cos(angle) apart along a slope, so they are spaced for the steepest one.
+ */
 export const kSlopeScallop = 0.01;
 /** Spacing of the points along a line that the ball's height is found at, mm, before straight runs are merged. */
 const kSample = 0.25;
@@ -169,7 +181,7 @@ export function slopeFinishOperation(
   bit: Tool,
   settings: CamSettings,
   inset = 0
-): Operation | undefined {
+): Operation | { problem: string } | undefined {
   const s = cuttingWith(bit, settings);
   const r = bit.diameter / 2;
   const tolerance = offsetToleranceFor(s);
@@ -178,22 +190,39 @@ export function slopeFinishOperation(
   const within = inset ? offset(footprint, -inset, tolerance) : footprint;
   const region = intersect(reach, within);
   if (!region.length) return undefined;
-  const drop = new BallDrop(surface.triangles, r);
-  // On a flat face a ball r leaves a scallop h between lines w apart where w² ≈ 8 r h; a slope only makes it smaller.
-  const step = Math.min(bit.diameter / 4, Math.sqrt(8 * r * kSlopeScallop));
+  // Only what the ball can touch from there.
+  const box = bounds2(region);
+  const near = surface.triangles.filter(
+    tri =>
+      Math.max(tri[0][0], tri[1][0], tri[2][0]) >= box.minX - r &&
+      Math.min(tri[0][0], tri[1][0], tri[2][0]) <= box.maxX + r &&
+      Math.max(tri[0][1], tri[1][1], tri[2][1]) >= box.minY - r &&
+      Math.min(tri[0][1], tri[1][1], tri[2][1]) <= box.maxY + r
+  );
+  if (near.length > kMaxTriangles)
+    return {
+      problem: `slope finish: the part's surface is too detailed (${near.length} triangles) for the ball end; the slopes stay in steps`,
+    };
+  const drop = new BallDrop(near, r);
+  // A ball r leaves a scallop h between lines w apart along a face where w² ≈ 8 r h; across, that's w · cos(angle).
+  const along = Math.sqrt(8 * r * kSlopeScallop);
+  const step = Math.min(bit.diameter / 4, along * Math.cos((Math.min(surface.steepest, kSteepestSpaced) * Math.PI) / 180));
   const across = surface.fall,
-    along = { x: -across.y, y: across.x };
+    alongLines = { x: -across.y, y: across.x };
   // The region in the lines' own frame: u along the lines, v across them.
-  const corners = region.flatMap(path => path.map(p => ({ u: p.x * along.x + p.y * along.y, v: p.x * across.x + p.y * across.y })));
-  const b = bounds2([corners.map(c => ({ x: c.u, y: c.v }))]);
+  const corners = region.flatMap(path =>
+    path.map(p => ({ x: p.x * alongLines.x + p.y * alongLines.y, y: p.x * across.x + p.y * across.y }))
+  );
+  const b = bounds2([corners]);
+  if ((b.maxY - b.minY) / step > 4000)
+    return { problem: "slope finish: the slopes are too wide for the ball end's fine lines; they stay in steps" };
   const lines: PathsD = [];
   for (let v = b.minY + step / 2, k = 0; v < b.maxY; v += step, k++) {
-    const from = { x: (b.minX - 1) * along.x + v * across.x, y: (b.minX - 1) * along.y + v * across.y };
-    const to = { x: (b.maxX + 1) * along.x + v * across.x, y: (b.maxX + 1) * along.y + v * across.y };
+    const from = { x: (b.minX - 1) * alongLines.x + v * across.x, y: (b.minX - 1) * alongLines.y + v * across.y };
+    const to = { x: (b.maxX + 1) * alongLines.x + v * across.x, y: (b.maxX + 1) * alongLines.y + v * across.y };
     // Zigzag: every other line the other way.
     lines.push(k % 2 ? [to, from] : [from, to]);
   }
-  if (lines.length > 4000) return undefined;
   const feed = s.finishFeed ?? s.feed;
   const passes: Pass[] = [];
   let current: Vec3[] | undefined;
