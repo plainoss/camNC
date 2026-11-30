@@ -1,4 +1,4 @@
-import { initialView, numeric, type ConstraintTool, type NumericConstraint, type Point, type Tool, type View } from './cadEditorShared';
+import { initialView, numeric, type ConstraintTool, type NumericConstraint, type Point, type Tool } from './cadEditorShared';
 import type { SketchEditorInput } from './sketchEditorInput';
 import { sketchPointerDown } from './sketchPointerDown';
 import { cadEditorKeyDown } from './cadEditorKeyDown';
@@ -62,37 +62,20 @@ import {
   markCadSession,
   redoCadSession,
   undoCadSession,
-  type CadCommandCheckpoint,
   type CadHistoryMark,
 } from '@wbcnc/cad-editor/session';
-import {
-  idleDimensionWorkflow,
-  transitionDimensionWorkflow,
-  type DimensionWorkflow,
-  type DimensionWorkflowEvent,
-} from '@wbcnc/cad-editor/dimensionWorkflow';
-import { idleDrawingGesture, type DrawingGesture } from '@wbcnc/cad-editor/drawingGesture';
-import { type CreationValues } from './creationValues';
+import { transitionDimensionWorkflow, type DimensionWorkflowEvent } from '@wbcnc/cad-editor/dimensionWorkflow';
+import { idleDrawingGesture } from '@wbcnc/cad-editor/drawingGesture';
 import { SketchDrawing } from './SketchDrawing';
 import { SketchContextMenu } from './SketchContextMenu';
-import {
-  type SketchContext,
-  type SketchContextAction,
-  type SketchContextPress,
-  type SketchContextTarget,
-} from '@wbcnc/cad-editor/sketchContext';
-import { type CadSnapResult } from '@wbcnc/cad-editor/picking';
+import { type SketchContext, type SketchContextAction, type SketchContextTarget } from '@wbcnc/cad-editor/sketchContext';
 import { type CadDrawingInference } from '@wbcnc/cad-editor/drawingInference';
 import { addDrawingRelations } from '@wbcnc/cad-editor/drawingCommit';
-import { type InferredLineAxis } from './lineInference';
 import { cadViewState, saveCadViewState } from '@wbcnc/cad-editor/viewState';
 import { loadShownState, saveShownState } from './shownState';
-import { type CadSelectionBox } from './boxSelection';
-import { type AnnotationGesture, type BoxGesture, type ChainAnchor, type DragGesture, type HandleDrag } from './editorGestures';
+import { type DragGesture, type HandleDrag } from './editorGestures';
 import { isEmptyDesign } from '@wbcnc/cad-editor/sketchFeedback';
 import { isDemoMode } from '@/lib/demo/demo-mode';
-import { type SearchCommand } from './CommandSearch';
-import { type CutRegion } from './cutRegions';
 import { useSvgPixelScale } from './sketchAppearance';
 import { associatedEntityIds } from '@wbcnc/cad-editor/inlineConstraintLayout';
 import { type StudioCommand } from './StudioToolbar';
@@ -146,6 +129,7 @@ import { useEditorKeyboardFocus } from './useEditorKeyboardFocus';
 import { useSketchCanvasBox, useSketchWheelZoom } from './useSketchCanvasViewport';
 import { useSketchCheck } from './useSketchCheck';
 import { useSketchCommandState } from './useSketchCommandState';
+import { useSketchEditorState } from './useSketchEditorState';
 import { sketchCheckDisplay } from './sketchCheckDisplay';
 import { useEditorAcceptance } from './useEditorAcceptance';
 import { editedStep, useEditorVariableFields } from './useEditorVariableFields';
@@ -184,15 +168,55 @@ export function CadEditor({
   const [partId, setPartId] = useState(savedView.selectedPartId);
   const part = doc.parts.find(p => p.id === partId) ?? doc.parts[0];
   const sketch = part?.sketch;
-  const [tool, setTool] = useState<Tool>('select');
-  const polygonTool = tool === 'inscribedPolygon' || tool === 'circumscribedPolygon';
-  const [construction, setConstruction] = useState(false);
-  const [selected, setSelected] = useState<string[]>(savedView.selectedEntityIds);
-  const selectionHints = useRef<Record<string, Point>>({});
-  const [selectedConstraints, setSelectedConstraints] = useState<string[]>([]);
-  const [showConstraints, setShowConstraints] = useState(true);
-  const [hoveredConstraintEntities, setHoveredConstraintEntities] = useState<string[]>([]);
-  const [pending, setPending] = useState<Point[]>([]);
+  const sketchState = useSketchEditorState(faceOpening?.view ?? savedView.view, savedView.selectedEntityIds);
+  const {
+    tool,
+    polygonTool,
+    construction,
+    selected,
+    setSelected,
+    selectedConstraints,
+    setSelectedConstraints,
+    showConstraints,
+    setShowConstraints,
+    setHoveredConstraintEntities,
+    pending,
+    setPending,
+    lineContinuation,
+    constraintMode,
+    fixMode,
+    shortcutsOpen,
+    setShortcutsOpen,
+    setHoveredPoint,
+    setSnapCue,
+    setDrawingCue,
+    hoveredReferences,
+    cursor,
+    snap,
+    setSnap,
+    view,
+    setView,
+    dimension,
+    setDimensionFlow,
+    drawingGesture,
+    creationValues,
+    dimensionMode,
+    placingDimension,
+    dimensionDraft,
+    setSearchMode,
+    toggleCommandSearch,
+    searchHighlight,
+    message,
+    setMessage,
+    handleDrag,
+    setRegionField,
+    contextMenu,
+    setContextMenu,
+    contextPress,
+    drag,
+    annotationDrag,
+    boxGesture,
+  } = sketchState;
   const commandState = useSketchCommandState(lengthText, lengthUnit);
   const { filletEditing, conicEditing, setConicEditing, setRho, splitFirst, modification } = commandState;
   const polygonInput = useRef<HTMLInputElement>(null);
@@ -202,53 +226,13 @@ export function CadEditor({
       polygonInput.current?.select();
     }
   }, [polygonTool, pending.length]);
-  // A completed line leaves a continuation anchor, not an uncommitted new segment.
-  const [lineContinuation, setLineContinuation] = useState(false);
-  const [chain, setChain] = useState<ChainAnchor | null>(null);
-  const [contextualArc, setContextualArc] = useState(false);
-  const [constraintMode, setConstraintMode] = useState<ConstraintTool | null>(null);
-  /** Fix chosen with nothing selected: each click fixes or unfixes what it hits until Escape. */
-  const [fixMode, setFixMode] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [hoveredPoint, setHoveredPoint] = useState<string | null>(null);
-  const [snapCue, setSnapCue] = useState<{ point: Point; label: string } | null>(null);
-  const lastSnap = useRef<CadSnapResult | null>(null);
-  const centerArcSweep = useRef<{ last: number; sweep: number } | null>(null);
-  const pendingSnaps = useRef<(CadDrawingInference | null)[]>([]);
-  const lastDrawingHint = useRef<CadDrawingInference | null>(null);
-  const [drawingCue, setDrawingCue] = useState<CadDrawingInference | null>(null);
-  const hoveredReferences = useRef<string[]>([]);
-  const inference = useRef<'horizontal' | 'vertical' | 'tangent' | null>(null);
-  const tangentAxis = useRef<InferredLineAxis | null>(null);
-  const [cursor, setCursor] = useState<Point>({ x: 0, y: 0 });
-  const [snap, setSnap] = useState(true);
-  const [view, setView] = useState(faceOpening?.view ?? savedView.view);
-  const [dimension, setDimension] = useState<string | null>(null);
-  const [dimensionFlow, setDimensionFlow] = useState<DimensionWorkflow>(idleDimensionWorkflow);
-  const drawingGesture = useRef<DrawingGesture>(idleDrawingGesture());
-  const [creationValues, setCreationValues] = useState<CreationValues | null>(null);
-  const dimensionMode = dimensionFlow.mode;
-  const placingDimension = dimensionFlow.phase === 'placing';
-  const dimensionDraft = dimensionFlow.phase === 'placing' ? dimensionFlow.preview : null;
-  const dimensionSelection = dimensionFlow.phase === 'idle' ? selected : dimensionFlow.entityIds;
-  const [palette, setPalette] = useState(false);
-  const [searchMode, setSearchMode] = useState(true);
-  const toggleCommandSearch = () => {
-    setSearchMode(true);
-    setPalette(value => !value);
-  };
-  const [searchHighlight, setSearchHighlight] = useState<SearchCommand['id'] | null>(null);
   const [checkEpoch, setCheckEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('Choose a drawing tool or select geometry.');
   const [finishError, setFinishError] = useState<string | null>(null);
-  const handleDrag = useRef<HandleDrag | null>(null);
   const startHandleDrag = (event: { pointerId: number }, gesture: HandleDrag) => {
     handleDrag.current = gesture;
     svg.current?.setPointerCapture(event.pointerId);
   };
-  const [selectionBox, setSelectionBox] = useState<CadSelectionBox | null>(null);
-  const [regionField, setRegionField] = useState<{ entry: CutRegion; anchor: Point } | null>(null);
   const [show3D, setShow3D] = useState(startIn3D === 'part');
   // Opening a design shows every part where it sits, once there's a part to show.
   // A new design opens there too, picking the plane its first part is sketched on, as the reference starts.
@@ -348,7 +332,7 @@ export function CadEditor({
     if (busy || !showWorkspace || choosingFace || dialog) setCancelledSketch(null);
   }, [busy, showWorkspace, choosingFace, dialog]);
   // Its region belongs to one part at one revision: applying it after either changed would write a stale cut.
-  useEffect(() => setRegionField(null), [part?.id, doc.revision]);
+  useEffect(() => setRegionField(null), [part?.id, doc.revision, setRegionField]);
   // Picking a drawing tool, by button or key, means going back to the drawing.
   useEffect(() => {
     if (tool !== 'select') {
@@ -357,8 +341,6 @@ export function CadEditor({
     }
   }, [tool]);
   const partHasOutline = !!part && hasOutline(doc, part.id);
-  const [contextMenu, setContextMenu] = useState<SketchContext | null>(null);
-  const contextPress = useRef<SketchContextPress>({ phase: 'idle' });
   const [thicknessValid, setThicknessValid] = useState(true);
   const svg = useRef<SVGSVGElement>(null);
   // The drawing inside the canvas, which a turned sketch turns: points on screen map through it.
@@ -370,14 +352,6 @@ export function CadEditor({
   const dimensionInput = useRef<HTMLInputElement>(null);
   const filletInput = useRef<HTMLInputElement>(null);
   const rhoInput = useRef<HTMLInputElement>(null);
-  const creationInput = useRef<HTMLInputElement>(null);
-  const newCurveCommand = useRef<{ id: string; checkpoint: CadCommandCheckpoint } | null>(null);
-  const newDimensionCommand = useRef<{ id: string; checkpoint: CadCommandCheckpoint } | null>(null);
-  const drag = useRef<DragGesture | null>(null);
-  const annotationDrag = useRef<AnnotationGesture | null>(null);
-  const boxGesture = useRef<BoxGesture | null>(null);
-  // A right or middle drag: it pans, or over the parts behind a studio sketch, a right drag turns the view.
-  const pan = useRef<{ x: number; y: number; view: View; turn?: SketchTurn } | null>(null);
   const lastCheckedRevision = useRef('');
   const documentRef = useRef(doc);
   const { commit: variableCommit, normalized: normalizePatternVariableSource } = usePatternVariableCommit(dialog, documentRef, next =>
@@ -473,7 +447,8 @@ export function CadEditor({
       contextPress.current = { phase: 'idle' };
       release();
     };
-  }, []);
+    // The refs are useSketchEditorState's, the same on every render, so this still runs only on mount and unmount.
+  }, [drag, annotationDrag, boxGesture, drawingGesture, contextPress]);
   useEditorDocumentKeys(root);
   useSketchWheelZoom(svg, drawingGroup, setView);
   useEffect(() => {
@@ -488,13 +463,13 @@ export function CadEditor({
     if (validConstraints.length !== selectedConstraints.length) setSelectedConstraints(validConstraints);
     if (partId !== (part?.id ?? '')) setPartId(part?.id ?? '');
     saveCadViewState(doc.id, { selectedPartId: part?.id ?? '', view, selectedEntityIds: validSelected });
-  }, [doc.id, part, partId, selected, selectedConstraints, dimensionDraft, sketch, view]);
+  }, [doc.id, part, partId, selected, selectedConstraints, dimensionDraft, sketch, view, setSelected, setSelectedConstraints]);
   useEffect(() => {
     if (!sketch) return;
     setDimensionFlow(previous =>
       previous.phase === 'idle' ? previous : transitionDimensionWorkflow(sketch, previous, { type: 'refresh' }).state
     );
-  }, [sketch]);
+  }, [sketch, setDimensionFlow]);
   const publish = (next: CadDocument) => {
     setCancelledSketch(null);
     setFinishError(null);
@@ -647,6 +622,7 @@ export function CadEditor({
   // Built on each call, so the handlers below read this render's values, as they did when they were closures here.
   const sketchEditorInput = (): SketchEditorInput => ({
     ...commandState,
+    ...sketchState,
     acceptCircularPattern,
     acceptLinearPattern,
     acceptOffset,
@@ -654,37 +630,19 @@ export function CadEditor({
     acceptTransform,
     addShape,
     addSnapRelations,
-    annotationDrag,
     applyDimensionEvent,
-    boxGesture,
     busy,
     cancelDimensionEdit,
-    centerArcSweep,
-    chain,
     chamferPreview,
     chamferSelection,
     changeSketch,
     chooseTool,
     commit,
-    constraintMode,
-    construction,
-    contextPress,
     contextTarget,
-    contextualArc,
-    creationInput,
-    creationValues,
     currentDimension,
-    cursor,
-    dimension,
-    dimensionDraft,
-    dimensionFlow,
     dimensionInput,
-    dimensionMode,
-    dimensionSelection,
     doc,
     documentRef,
-    drag,
-    drawingGesture,
     drawingGroup,
     editDimension,
     editPattern,
@@ -693,34 +651,20 @@ export function CadEditor({
     filletSelection,
     fit,
     fixGeometry,
-    fixMode,
-    handleDrag,
-    hoveredReferences,
-    inference,
-    lastDrawingHint,
-    lastSnap,
     lengthText,
     lengthUnit,
-    lineContinuation,
     markerScale,
     mounted,
-    newCurveCommand,
-    newDimensionCommand,
     offsetPreview,
     openContext,
-    pan,
     parseCadValue,
     parsedCircular,
     parsedLinear,
     part,
     partEdges,
-    pending,
-    pendingSnaps,
     pickedEdges,
     placeDimension,
-    placingDimension,
     pointAt,
-    polygonTool,
     preparingDimension,
     projectPoint,
     publish,
@@ -730,57 +674,26 @@ export function CadEditor({
     restoreCanvasKeyboard,
     rhoInput,
     selectDimension,
-    selected,
-    selectedConstraints,
-    selectionHints,
     session,
     setBusy,
-    setChain,
-    setConstraintMode,
-    setConstruction,
-    setContextMenu,
-    setContextualArc,
-    setCreationValues,
-    setCursor,
-    setDimension,
-    setDimensionFlow,
     setDocument,
-    setDrawingCue,
-    setFixMode,
-    setHoveredConstraintEntities,
-    setHoveredPoint,
-    setLineContinuation,
-    setMessage,
-    setPalette,
-    setPending,
     setPickedEdges,
-    setRegionField,
-    setSelected,
-    setSelectedConstraints,
-    setSelectionBox,
     setSketchTurn,
-    setSnapCue,
-    setTool,
     setUseNotice,
     setUsingEdges,
-    setView,
     shownSketch,
     sketch,
     sketchBackdrop,
     sketchTurn,
     slotPreview,
-    snap,
     solveDrag,
     solving,
     svg,
     takeEdges,
-    tangentAxis,
-    tool,
     transformPreview,
     transformSelectionCenter,
     usingEdges,
     variableScope,
-    view,
   });
   const pointerEnd = (cancel = false, event?: PointerEvent<SVGSVGElement>) => sketchPointerEnd(sketchEditorInput(), cancel, event);
   const pendingFinishReason = sketchPendingFinishReason({
@@ -1281,33 +1194,21 @@ export function CadEditor({
             doubleClick={event => sketchDoubleClick(sketchEditorInput(), event)}>
             <SketchDrawing
               {...commandState}
+              {...sketchState}
               activeSketchStatus={activeSketchStatus}
               annotationSketch={annotationSketch}
-              centerArcSweep={centerArcSweep}
               acceptLinearPattern={acceptLinearPattern}
-              chain={chain}
               chamferPreview={chamferPreview}
-              constraintMode={constraintMode}
-              construction={construction}
               cornerPreview={cornerPreview}
-              cursor={cursor}
               curvePreview={curvePreview}
-              dimensionDraft={dimensionDraft}
-              dimensionFlow={dimensionFlow}
-              dimensionSelection={dimensionSelection}
               doc={doc}
-              drawingCue={drawingCue}
               drawingGroup={drawingGroup}
               editDimension={editDimension}
               editPattern={editPattern}
               entityStatus={entityStatus}
               extendPreview={extendPreview}
               faceSketch={faceSketch}
-              fixMode={fixMode}
               grid={grid}
-              hoveredConstraintEntities={hoveredConstraintEntities}
-              hoveredPoint={hoveredPoint}
-              inference={inference}
               lastCheckedRevision={lastCheckedRevision}
               linearPreview={linearPreview}
               markerScale={markerScale}
@@ -1321,19 +1222,8 @@ export function CadEditor({
               part={part}
               partEdges={partEdges}
               patternAnchor={patternAnchor}
-              pending={pending}
               pickedEdges={pickedEdges}
-              placingDimension={placingDimension}
               selectDimension={selectDimension}
-              selected={selected}
-              selectedConstraints={selectedConstraints}
-              selectionBox={selectionBox}
-              setDimension={setDimension}
-              setHoveredConstraintEntities={setHoveredConstraintEntities}
-              setMessage={setMessage}
-              setSelected={setSelected}
-              setSelectedConstraints={setSelectedConstraints}
-              showConstraints={showConstraints}
               shownConflicts={shownConflicts}
               shownSketch={shownSketch}
               sketch={sketch}
@@ -1343,17 +1233,13 @@ export function CadEditor({
               slotPreview={slotPreview}
               slotWidthCenter={slotWidthCenter}
               slotWidthCircle={slotWidthCircle}
-              snapCue={snapCue}
               solving={solving}
               startAnnotationDrag={startAnnotationDrag}
               startHandleDrag={startHandleDrag}
               stroke={stroke}
               svg={svg}
-              tangentAxis={tangentAxis}
-              tool={tool}
               transformPreview={transformPreview}
               turned={turned}
-              view={view}
             />
           </CadSketchCanvas>
           <CadSketchOverlays
@@ -1384,6 +1270,7 @@ export function CadEditor({
             }
             {...{
               ...commandState,
+              ...sketchState,
               acceptOffset,
               addShape,
               applyConicRho,
@@ -1394,13 +1281,8 @@ export function CadEditor({
               chooseTool,
               commit,
               constrain,
-              creationInput,
-              creationValues,
               currentDimension,
-              cursor,
-              dimensionFlow,
               dimensionInput,
-              dimensionSelection,
               doc,
               documentRef,
               drawingGroup,
@@ -1411,24 +1293,10 @@ export function CadEditor({
               markerScale,
               offsetDimension,
               offsetPreview,
-              palette,
               part,
-              pending,
               polygonInput,
-              polygonTool,
-              regionField,
               rhoInput,
               root,
-              searchMode,
-              selectionHints,
-              setCreationValues,
-              setMessage,
-              setPalette,
-              setRegionField,
-              setSearchHighlight,
-              setSelected,
-              setShortcutsOpen,
-              shortcutsOpen,
               showWorkspace,
               sketch,
               sketchBackdrop,
@@ -1438,7 +1306,6 @@ export function CadEditor({
               svg,
               toggleConstruction,
               toggleFix,
-              tool,
               variableScope,
             }}
           />
