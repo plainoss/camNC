@@ -128,6 +128,32 @@ describe('Plan settings', () => {
     expect(useToolLibrary.getState().bits[0].presetId).toBe('rough');
   });
 
+  it('says why camNC picked the bit, and keeps the bit once the user changes it', () => {
+    const tool = selectToolPreset(
+      {
+        number: 1,
+        diameter: 8,
+        name: '8 mm long',
+        guid: 'long',
+        fluteLength: 42,
+        presets: [
+          { id: 'rough', name: 'Roughing', feed: 1800, useStepdown: false, useStepover: false },
+          { id: 'finish', name: 'Finishing', feed: 1200, useStepdown: false, useStepover: false },
+        ],
+      },
+      'rough'
+    );
+    useToolLibrary.setState({ bits: [{ ...tool, id: 'stored', source: 'library' }], imports: [] });
+    const onChange = vi.fn();
+    render(<Panel initial={{ ...kDefaultPlan, bit: tool, autoBit: { depth: 40.6 } }} onChange={onChange} />);
+    expect(screen.getByRole('note', { name: 'Why this bit' }).textContent).toMatch(/40.6 mm deep cut.*42 mm/);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Cutting preset' }), { target: { value: 'finish' } });
+    const changed = onChange.mock.lastCall![0] as PlanSettingsV1;
+    expect(changed.autoBit).toBeUndefined();
+    expect(changed.bitChosen).toBe(true);
+    expect(screen.queryByRole('note', { name: 'Why this bit' })).toBeNull();
+  });
+
   it('resets a saved feed to the library value', () => {
     const bit = { ...kDefaultPlan.bit, guid: 'physical' };
     useCuttingData.setState({ saved: { [cuttingKey(bit, 'oak')]: { rampFeed: 390 } } });

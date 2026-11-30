@@ -23,6 +23,10 @@ export interface PlanSettingsV1 {
   skin?: number;
   /** Part ID -> native loop ID (or imported hole index) -> choice for its middle. */
   holes?: HoleChoices;
+  /** Set while camNC picked the main bit for the deepest cut (mm, from the stock top); gone once the user picks one. */
+  autoBit?: { depth: number };
+  /** The user picked the main bit: it stays, whatever the cut depth. */
+  bitChosen?: boolean;
 }
 
 /** The plan with this hole's choice set, for every copy of the part; no choice: its size and time decide again. */
@@ -33,8 +37,11 @@ export function withHoleChoice(p: PlanSettingsV1, partId: string, hole: string |
   return { ...p, holes: { ...p.holes, [partId]: choices } };
 }
 
-/** The built-in bit: no library values, so its cutting data shows as the defaults. */
-export const kDefaultBit: LibraryTool = { number: 1, diameter: 3.175, name: '1/8″ flat' };
+/**
+ * The built-in bit: no library values, so its cutting data shows as the defaults. Its flute length is a common 1/8″
+ * bit's (1/2″): jobs on thicker stock start on a longer bit (`autoBitPlan`).
+ */
+export const kDefaultBit: LibraryTool = { number: 1, diameter: 3.175, name: '1/8″ flat', fluteLength: 12.7 };
 
 /** The bits offered without importing anything: the default, and common flat end mills with feeds that have proven themselves. */
 /** The ball end mill rounded edges are finished with when none is imported: ⌀6, cautious cutting data for hardwood. */
