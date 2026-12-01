@@ -124,7 +124,9 @@ function bottomLayer(board: Pick<BoardSpec, 'parts' | 'h' | 'stockTop'>, setting
   const areas: Area[] = [];
   const ext = Math.max(...(settings.tools ?? DEFAULT_SETTINGS.tools).map(t => t.diameter)) / 2 + 1;
   const add = (features: PartFeatures, toBoard: (q: Vec3) => Vec3, cut: (floorZ: number) => { from: number; to: number }) => {
-    for (const pocket of features.pockets) {
+    // A slope's steps cut where its floor doesn't: past the floor's edge, as deep as each step.
+    const steps = (features.terraces ?? []).map(terrace => ({ floorZ: terrace.z, strictRegion: terrace.strictRegion }));
+    for (const pocket of [...features.pockets, ...steps]) {
       const loops = openPocketRegion(
         features.outlines,
         pocket,

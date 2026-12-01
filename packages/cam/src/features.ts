@@ -12,6 +12,7 @@ import {
   type Mesh,
   type PathD,
 } from './geom';
+import { slopeTerraces, type SlopeTerrace } from './slopeTerraces';
 
 /** Height of an up-facing horizontal face group and the area it covers (top view). */
 export interface Level {
@@ -49,6 +50,11 @@ export interface PartFeatures {
    */
   meshLevels?: Level[];
   pockets: PocketFeature[];
+  /**
+   * Steps that cut the up-facing sloped faces with a flat bit, top first (see `slopeTerraces`). Cut after the pockets,
+   * whose floors the slopes rise from. Absent where nothing slopes.
+   */
+  terraces?: SlopeTerrace[];
   /** Down-facing horizontal faces strictly inside the stock: features that must be cut from the bottom. */
   bottomFaces: { z: number; area: number }[];
   /** Up-facing area that is neither horizontal nor vertical (not 2.5D machinable with a flat end mill). */
@@ -109,6 +115,7 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
   const byZ = new Map<number, PathsD>();
   const bottomByZ = new Map<number, number>();
   const sloped: PathsD = [];
+  const slopedTriangles: ReturnType<typeof triangle>[] = [];
   let slopedArea = 0;
   const quantize = (z: number) => +(Math.round(z / Z_TOL) * Z_TOL).toFixed(4);
 
@@ -130,6 +137,7 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
     } else if (nz > 1e-4) {
       const p = projectTriangle(mesh, t);
       sloped.push(p);
+      slopedTriangles.push(tri);
       slopedArea += len / 2;
     }
   }
@@ -156,15 +164,15 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
 
   const top = levels[0]?.z ?? thickness;
   const pockets: PocketFeature[] = [];
-  for (const level of levels) {
-    if (level.z >= top - Z_TOL || level.z <= Z_TOL) continue;
+  // The material above `z`: the flat faces higher up, and `slopes`.
+  const higherThan = (z: number, slopes: PathsD) => {
     const cleanedHigher = union(
-      levels.filter(l => l.z > level.z + Z_TOL).flatMap(l => l.region),
-      slopedRegion
+      levels.filter(l => l.z > z + Z_TOL).flatMap(l => l.region),
+      slopes
     );
     // Restore complete raw components lost to cleanup without reintroducing noisy shared boundaries.
     const droppedMaterial = rawByZ
-      .filter(([z]) => z > level.z + Z_TOL)
+      .filter(([above]) => above > z + Z_TOL)
       .flatMap(([, region]) => {
         const holes = region.filter(path => areaD(path) < 0);
         return region
@@ -174,12 +182,26 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
             return polyArea(intersect(component, cleanedHigher)) < 1e-8 ? component : [];
           });
       });
-    const higher = droppedMaterial.length ? union(cleanedHigher, droppedMaterial) : cleanedHigher;
+    return droppedMaterial.length ? union(cleanedHigher, droppedMaterial) : cleanedHigher;
+  };
+  for (const level of levels) {
+    if (level.z >= top - Z_TOL || level.z <= Z_TOL) continue;
+    // A pocket's floor stops at the foot of every slope: the slopes are cut in steps afterwards.
+    const higher = higherThan(level.z, slopedRegion);
     const strictRegion = difference(cleanRegion(difference(footprint, higher), 0.01, 0.5), higher);
     if (!strictRegion.length) continue;
     const pocket = { floorZ: level.z, strictRegion, above: higher, area: polyArea(strictRegion) };
     pockets.push({ ...pocket, region: openPocketRegion(outlines, pocket, extendOpen) });
   }
+
+  const terraces = slopeTerraces(
+    slopedTriangles,
+    footprint,
+    top,
+    levels.map(level => level.z),
+    pockets.map(pocket => ({ z: pocket.floorZ, region: pocket.strictRegion })),
+    higherThan
+  );
 
   return {
     thickness,
@@ -188,6 +210,7 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
     throughHoles,
     levels,
     pockets,
+    ...(terraces.length && { terraces }),
     bottomFaces: [...bottomByZ.entries()].map(([z, area]) => ({ z, area })).sort((a, b) => b.z - a.z),
     slopedArea,
   };
