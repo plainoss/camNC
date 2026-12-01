@@ -16,7 +16,7 @@ const board = (name: string, x: number, y: number, width: number, height: number
   return { ...part, regions: sketchRegions(part.sketch, CAD_CHORD_TOLERANCE).map(region => region.id) };
 };
 
-it('switches a New extrude to Add with the part its picked region runs into or stands against, and not one above it', () => {
+it('switches a New extrude to Add with the part its picked region runs into, stands against or sits on', () => {
   const first = board('Part 1', 0, 0, 100, 40, 10);
   const design = (second: CadPart): CadDocument => ({ ...createCadDocument(), parts: [first, second] });
   const across = board('Part 2', 0, 0, 40, 80, 30);
@@ -27,8 +27,12 @@ it('switches a New extrude to Add with the part its picked region runs into or s
   // Meeting only at a corner isn't standing against it.
   const corner = board('Part 2', 100, 40, 40, 40, 10);
   expect(autoAddTarget(design(corner), corner.id)).toBeNull();
+  // Face to face on its top, as a table's leg reaches its top's underside, the reference joins it too.
   const above = { ...board('Part 2', 0, 0, 40, 40, 10), drawnOn: { on: { plane: 'top' as const }, offset: 10 } };
-  expect(autoAddTarget(design(above), above.id)).toBeNull();
+  expect(autoAddTarget(design(above), above.id)).toBe(first.id);
+  // A gap between them is no meeting.
+  const apart = { ...board('Part 2', 0, 0, 40, 40, 10), drawnOn: { on: { plane: 'top' as const }, offset: 12 } };
+  expect(autoAddTarget(design(apart), apart.id)).toBeNull();
   // A region in a board's hole isn't in its material.
   const ring = { ...first, regions: undefined };
   ring.sketch = addRectangle(ring.sketch, { x: 10, y: 10, width: 20, height: 20 });

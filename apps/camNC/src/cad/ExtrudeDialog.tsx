@@ -1,5 +1,6 @@
 import { useDesignUnits } from './designUnits';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { autoAddTarget } from './extrudeAutoAdd';
 import { addChangesNothing } from './addChangesNothing';
 import { ViewInfoBanner } from './ViewInfoBanner';
 import {
@@ -118,7 +119,29 @@ export function ExtrudeDialog({
         : lengthText(6)
   );
   const [removeError, setRemoveError] = useState<string | null>(null);
+  // Until an operation is picked here, a New extrude that comes to meet one part, as its depth is typed, goes to Add with
+  // it, and back to New when it no longer does, as the reference's dialog does. A picked operation stays as picked.
+  const operationPicked = useRef(false);
+  const autoAdded = useRef(false);
+  const withAutoAdd = (current: CadDocument): CadDocument => {
+    if (operationPicked.current) return current;
+    const now = current.parts.find(candidate => candidate.id === part.id);
+    if (!now) return current;
+    if (autoAdded.current && now.addTo !== undefined) {
+      const fresh = { ...now };
+      delete fresh.addTo;
+      const placed = { ...current, parts: current.parts.map(p => (p.id === part.id ? fresh : p)) };
+      if (autoAddTarget(placed, part.id, true) === now.addTo) return current;
+      autoAdded.current = false;
+      return placed;
+    }
+    const into = autoAddTarget(current, part.id, true);
+    if (!into) return current;
+    autoAdded.current = true;
+    return { ...current, parts: current.parts.map(p => (p.id === part.id ? { ...p, addTo: into } : p)) };
+  };
   const switchTo = (next: ExtrudeOperation) => {
+    operationPicked.current = true;
     setOperationError(null);
     if (next === operation) return;
     if (next !== 'new') {
@@ -553,10 +576,12 @@ export function ExtrudeDialog({
             allowNegative={!!part.drawnOn && !part.remove && !part.intersect && !part.symmetric && !part.thin?.midPlane}
             onCommit={(thickness, thicknessExpression) =>
               onChange(document =>
-                changePart(document, part.id, p =>
-                  thickness < 0
-                    ? withExtrudeThickness({ ...p, drawnOn: { ...p.drawnOn!, inward: true } }, -thickness, undefined)
-                    : withExtrudeThickness(p, thickness, thicknessExpression)
+                withAutoAdd(
+                  changePart(document, part.id, p =>
+                    thickness < 0
+                      ? withExtrudeThickness({ ...p, drawnOn: { ...p.drawnOn!, inward: true } }, -thickness, undefined)
+                      : withExtrudeThickness(p, thickness, thicknessExpression)
+                  )
                 )
               )
             }
