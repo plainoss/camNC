@@ -63,6 +63,7 @@ import { forgetCut } from '@/cam/machine/camMachine';
 import { Hint } from '@/cam/Hint';
 import { bitKey } from '@/cam/cuttingData';
 import { kDefaultPlan, withHoleChoice } from '@/cam/planSettings';
+import { useAutoBitPlan } from '@/cam/plan/autoBit';
 import { holeChoiceKey } from '@/cam/holeChoices';
 import { useToolLibrary } from '@/cam/toolLibrary';
 import { useJobBoards, useMachineArea } from '@/cam/useJobBoards';
@@ -97,11 +98,16 @@ function BoardsStep() {
   );
   const { board: boardParam } = useSearch({ from: '/cam/$jobId/boards' });
 
-  // Persist the derived boards once (first visit, or parts changed in the Model step).
+  // A new job, or one on camNC's earlier pick, gets a bit that reaches through its thickest board.
+  const autoPlan = useAutoBitPlan(job, boards);
+  const autoKey = autoPlan && `${bitKey(autoPlan.bit)}@${autoPlan.autoBit?.depth}`;
+  // Persist the derived boards once (first visit, or parts changed in the Model step). A new bit goes first: the boards
+  // are nested again for it, and saved after.
   useEffect(() => {
-    if (job && changed) save.mutate({ ...job, boards: boards.map(b => b.board) });
+    if (job && autoPlan) save.mutate({ ...job, plan: autoPlan });
+    else if (job && changed) save.mutate({ ...job, boards: boards.map(b => b.board) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job?.id, changed]);
+  }, [job?.id, changed, autoKey]);
 
   if (isPending) return <Shell />;
   if (!job) return <Shell message="This job doesn't exist (any more)." />;
