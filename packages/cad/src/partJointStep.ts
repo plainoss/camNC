@@ -163,6 +163,9 @@ export function applyPartJoint(context: {
     }
   }
   if (!made && !refused && step.tools.length && step.targets.length)
-    warn('The joint joins nothing: no tenon part meets a mortise part end-on.', 'joint-unresolved');
+    warn(
+      'The joint joins nothing: no tenon part’s end meets the top or underside of a mortise part, the face a mortise is cut from.',
+      'joint-unresolved'
+    );
   return { made, refused };
 }
