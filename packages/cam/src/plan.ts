@@ -615,6 +615,7 @@ function undersideOf(source: BoardPartSource, instanceId: string, board: BoardRe
         thickness: f.thickness + dz,
         levels: f.levels.map(l => ({ ...l, z: l.z + dz })),
         pockets: f.pockets.map(p => ({ ...p, floorZ: p.floorZ + dz })),
+        ...(f.terraces && { terraces: f.terraces.map(t => ({ ...t, z: t.z + dz })) }),
       }
     : f;
 }

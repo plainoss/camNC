@@ -35,6 +35,7 @@ import { pocketOperation } from './pocketOperation';
 import { ballRoundOperation, roundoverBitFor, roundoverOperation } from './roundoverOperation';
 import { loopNotches } from './outlineReach';
 import { roughAroundNotches } from './roughNotches';
+import { terraceOperations } from './terraceOperations';
 
 export { DEFAULT_SETTINGS, DEFAULT_TOOL } from './toolpathTypes';
 export type { CamSettings, HoleChoice, HoleMiddle, Operation, OutlineNotches, PartCam, Pass, Tool } from './toolpathTypes';
@@ -630,6 +631,7 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
   });
   if (needContained.size > (context.containedPockets?.size ?? 0))
     return camPart(features, settings, { ...context, containedPockets: needContained });
+  ops.push(...terraceOperations(features, top, tools, s, context.pocketClashes, warnings));
   if (s.cutThrough)
     features.throughHoles.forEach((h, i) => {
       const tool = tools.find(fits([h], true));
@@ -681,7 +683,8 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
   ops.push(...interleavedRounds(balls));
   if (features.bottomFaces.length && s.cutThrough)
     warnings.push(`bottom-side features at z=${features.bottomFaces.map(b => b.z).join(', ')}: need a second (flipped) setup`);
-  if (features.slopedArea > 1) warnings.push(`${features.slopedArea.toFixed(0)}mm² of sloped faces ignored (not 2.5D)`);
+  if (features.slopedArea > 1 && !features.terraces?.length)
+    warnings.push(`${features.slopedArea.toFixed(0)}mm² of sloped faces ignored (not 2.5D)`);
 
   warnings.push(...ops.flatMap(op => op.warnings ?? []), ...fluteWarnings(ops, top));
 

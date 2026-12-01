@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import { extractFeatures } from './features';
+import { cross, sub, type Mesh, type Vec3 } from './geom';
+import { camPart } from './toolpaths';
+
+/**
+ * A board's end profile (x across, z up) pushed out 80 mm along y, as a part lies when it is milled: 120 × 16 with
+ * two grooves in its top, each with one wall sloping down to a 10 mm deep floor and one straight wall.
+ */
+const kProfile: [number, number][] = [
+  [0, 0],
+  [120, 0],
+  [120, 16],
+  [110, 16],
+  [100, 6],
+  [70, 6],
+  [70, 16],
+  [59, 16],
+  [51, 6],
+  [21, 6],
+  [21, 16],
+  [0, 16],
+];
+const kLength = 80;
+
+/** The top of the part at `x`, where it slopes or not. */
+function surface(x: number): number {
+  const pts = kProfile.slice(2);
+  let z = -Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [[x0, z0], [x1, z1]] = [pts[i]!, pts[i + 1]!];
+    const [lo, hi] = [Math.min(x0, x1), Math.max(x0, x1)];
+    if (x < lo || x > hi) continue;
+    z = Math.max(z, x0 === x1 ? Math.max(z0, z1) : z0 + ((x - x0) / (x1 - x0)) * (z1 - z0));
+  }
+  return z;
+}
+
+/** The profile's walls as a mesh, each facing out; the end caps face along y and don't matter to the features. */
+function extruded(profile: [number, number][], length: number): Mesh {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  profile.forEach(([ax, az], i) => {
+    const [bx, bz] = profile[(i + 1) % profile.length]!;
+    const quad: Vec3[] = [
+      [ax, 0, az],
+      [bx, 0, bz],
+      [bx, length, bz],
+      [ax, length, az],
+    ];
+    // Counter-clockwise in x/z: the outside is to the right of each edge.
+    const out: Vec3 = [bz - az, 0, -(bx - ax)];
+    const n = cross(sub(quad[1]!, quad[0]!), sub(quad[2]!, quad[0]!));
+    const order = n[0] * out[0] + n[2] * out[2] > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+    const base = positions.length / 3;
+    positions.push(...quad.flat());
+    indices.push(...order.map(k => base + k));
+  });
+  return { positions: Float64Array.from(positions), indices: Uint32Array.from(indices), faceRanges: [] };
+}
+
+describe('sloped faces', () => {
+  const features = extractFeatures(extruded(kProfile, kLength), 16);
+
+  it('steps down each sloped wall from the top to its floor, half a millimetre at a time', () => {
+    expect(features.pockets.map(pocket => pocket.floorZ)).toEqual([6]);
+    const heights = (features.terraces ?? []).map(terrace => terrace.z);
+    expect(heights.length).toBeGreaterThan(15);
+    expect(heights).toEqual([...heights].sort((a, b) => b - a));
+    expect(heights[0]).toBeGreaterThan(15.4);
+    expect(heights.at(-1)).toBeLessThan(6.6);
+    for (let i = 1; i < heights.length; i++) expect(heights[i - 1]! - heights[i]!).toBeLessThanOrEqual(0.5 + 1e-6);
+  });
+
+  it('cuts the grooves along their slopes, not as pockets with straight walls', () => {
+    const cam = camPart(features, {});
+    expect(cam.warnings.filter(w => w.includes('sloped'))).toEqual([]);
+    const r = cam.operations.find(op => op.feature === 'pocket')!.tool.diameter / 2;
+    // Where the bit's flat end has been at each x across the part, sampled along every move inside the part.
+    const step = 0.1;
+    const lowest = new Map<number, number>();
+    for (const op of cam.operations.filter(o => o.feature === 'pocket'))
+      for (const pass of op.passes)
+        pass.pts.forEach((b, i) => {
+          const a = pass.pts[i - 1] ?? b;
+          const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2));
+          for (let k = 0; k <= n; k++) {
+            const [x, y, z] = [0, 1, 2].map(j => a[j]! + ((b[j]! - a[j]!) * k) / n);
+            if (y! < 1 || y! > kLength - 1) continue;
+            for (let cx = Math.ceil((x! - r) / step) * step; cx <= x! + r; cx += step) {
+              const key = Math.round(cx / step);
+              lowest.set(key, Math.min(lowest.get(key) ?? Infinity, z!));
+            }
+          }
+        });
+    let left = 0;
+    for (const [key, z] of lowest) {
+      const x = key * step;
+      if (x < 1 || x > 119) continue;
+      // Never below the part's top, and nowhere more than a step above it.
+      // At a straight wall the bit's edge just touches it: the floor's height counts there.
+      expect(z, `x=${x.toFixed(1)}`).toBeGreaterThanOrEqual(Math.min(surface(x - 0.05), surface(x + 0.05)) - 0.02);
+      left = Math.max(left, z - surface(x));
+    }
+    // Both sloped walls: the bit went down on them all the way from the top to the floor.
+    for (const x of [101, 105, 109, 52, 55, 58]) expect(lowest.get(Math.round(x / step)), `x=${x}`).toBeLessThan(surface(x) + 0.01 + 0.5);
+    expect(left).toBeLessThan(0.6);
+  });
+
+  it('starts a step cut with a smaller bit at the stock top: it runs before the bigger bit has cut the steps above it', () => {
+    // A 45° V 6 deep in a 60 × 16 profile: its bottom steps are too narrow for the 6 mm bit.
+    const v = extractFeatures(
+      extruded(
+        [
+          [0, 0],
+          [60, 0],
+          [60, 16],
+          [36, 16],
+          [30, 10],
+          [24, 16],
+          [0, 16],
+        ],
+        kLength
+      ),
+      16
+    );
+    const cam = camPart(v, {
+      tools: [
+        { number: 1, diameter: 6, name: '6 mm' },
+        { number: 2, diameter: 3.175, name: '3.175 mm' },
+      ],
+    });
+    const steps = cam.operations.filter(op => op.name.startsWith('Slope'));
+    expect(new Set(steps.map(op => op.tool.diameter))).toEqual(new Set([6, 3.175]));
+    const highest = (op: (typeof steps)[number]) => Math.max(...op.passes.flatMap(pass => pass.pts.map(p => p[2])));
+    const lowest = (op: (typeof steps)[number]) => Math.min(...op.passes.flatMap(pass => pass.pts.map(p => p[2])));
+    // The smaller bit's steps run first. Its first step goes down from the stock top in several passes, not one step
+    // below the bigger bit's last step, which hasn't been cut yet.
+    expect(steps[0]!.tool.diameter).toBe(3.175);
+    expect(highest(steps[0]!) - lowest(steps[0]!)).toBeGreaterThan(0.5 + 1e-6);
+    // Afterwards each step takes off one step under the one before it with the same bit.
+    for (const op of steps.slice(1)) expect(highest(op) - lowest(op), op.name).toBeLessThan(0.5 + 1e-6);
+    expect(cam.warnings.filter(w => w.includes('slope'))).toEqual([]);
+  });
+});
