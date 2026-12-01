@@ -13,7 +13,7 @@ import { cadLengthUnitMm } from './sketchExport';
 import { trimCadFolders } from './folderModel';
 import { copyOperationPrefix } from './copyTransforms';
 import { partCutInputErrors } from './partCutInputs';
-import { partCutLabel, partCutVariableErrors } from './partCutVariables';
+import { kJointStyleNames, partCutLabel, partCutVariableErrors } from './partCutVariables';
 import { cadVariableScope } from './variables';
 import { missingRegionMessage, missingRegionProblem } from './regionProfile';
 
@@ -269,7 +269,9 @@ function listedSteps(document: CadDocument): DesignStep[] {
         id: step.id,
         kind: 'partCut',
         label: partCutLabel(document, step),
-        detail: step.operation ?? `clearance ${typed(step.clearanceExpression, step.clearance, document.lengthUnit)}`,
+        detail: step.joint
+          ? `${kJointStyleNames[step.joint.style]}, fit ${typed(step.clearanceExpression, step.clearance, document.lengthUnit)}`
+          : (step.operation ?? `clearance ${typed(step.clearanceExpression, step.clearance, document.lengthUnit)}`),
         partId: owner?.id ?? reference,
         ...(owner && reference !== owner.id && { copyId: reference.slice(owner.id.length + 1) }),
         partCutId: step.id,

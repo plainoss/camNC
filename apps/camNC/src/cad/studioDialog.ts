@@ -30,7 +30,7 @@ export type StudioDialog =
   /** A variable being added, or the one being changed. */
   | { kind: 'variable'; id?: string }
   /** A "cut parts" or Boolean step being added, or the one being changed. */
-  | { kind: 'partCut'; id?: string; boolean?: true }
+  | { kind: 'partCut'; id?: string; boolean?: true; joint?: true }
   /** A part being split with a plane, or the Split of `partId` being changed. */
   | { kind: 'split'; partId?: string };
 
@@ -72,8 +72,9 @@ export function dialogKey(dialog: StudioDialog): string | null {
       return 'new';
     case 'plane':
     case 'variable':
-    case 'partCut':
       return dialog.id ?? 'new';
+    case 'partCut':
+      return dialog.joint ? `joint:${dialog.id ?? 'new'}` : (dialog.id ?? 'new');
     case 'split':
       return dialog.partId ?? 'new';
   }

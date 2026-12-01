@@ -512,8 +512,12 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     const preselected = planeOffsetFrom(documentRef.current, selectedPlane, selectedFace);
     openDialog({ kind: 'plane', ...(preselected && { preselected }) });
   } else if (command === 'split') openDialog({ kind: 'split' });
-  else if (command === 'cutParts' || command === 'boolean')
-    openDialog({ kind: 'partCut', ...(command === 'boolean' && { boolean: true as const }) });
+  else if (command === 'cutParts' || command === 'boolean' || command === 'joint')
+    openDialog({
+      kind: 'partCut',
+      ...(command === 'boolean' && { boolean: true as const }),
+      ...(command === 'joint' && { joint: true as const }),
+    });
   else if (command === 'extrude' && (selectedFace || part)) {
     const mark = markCadSession(session);
     const from = selectedFace ? { face: selectedFace } : { part: part! };

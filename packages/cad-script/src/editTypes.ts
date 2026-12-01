@@ -218,6 +218,28 @@ export interface DesignEdit {
       cornerRelief?: 'off' | { dogbone: Len };
     }
   ): void;
+  /**
+   * Joins each tenon part to the mortise parts its end meets, keeping every part cuttable from one face: `'tabs'` draws
+   * tabs into the tenon part's outline through slots in the other part (sheet goods), `'tenon'` one full-thickness tenon
+   * into a blind mortise, `'flush'` a tenon shouldered from the top face to half thickness, `'housed'` a tenon whose whole
+   * rail end is also let in `housing` mm. A tenon part drawn running into the mortise part is cut back to its face first.
+   * Left out: `count` 1 (2 or 3 tabs along a long edge), `width` fills the edge less `shoulder` (10) mm at each end,
+   * `depth` through for tabs and two thirds otherwise, `fit` 0.1 mm per side, and `cornerRelief` the tenon part's own.
+   */
+  joint(
+    tenons: PartEdit | readonly PartEdit[],
+    mortises: PartEdit | PartCopy | readonly (PartEdit | PartCopy)[],
+    options?: {
+      style?: 'tabs' | 'tenon' | 'flush' | 'housed';
+      count?: number;
+      width?: number;
+      depth?: number;
+      shoulder?: number;
+      housing?: number;
+      fit?: Len;
+      cornerRelief?: 'off' | { dogbone: Len };
+    }
+  ): void;
   /** An expression's value now: in mm for a length, or a plain number for a count or ratio. */
   value(expression: Len): number;
 }

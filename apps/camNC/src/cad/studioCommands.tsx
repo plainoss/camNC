@@ -5,6 +5,7 @@ export type StudioCommand =
   | 'sketch'
   | 'extrude'
   | 'cutParts'
+  | 'joint'
   | 'boolean'
   | 'linearPattern'
   | 'transform'
@@ -35,6 +36,12 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
     label: 'Cut parts',
     hint: 'Cut parts out of the parts they reach into, with a clearance',
     glyph: <path d="M3 9h18v9H3zM9 9V4h6v5M8 9v4h8V9" />,
+  },
+  {
+    id: 'joint',
+    label: 'Joint',
+    hint: 'Tabs and slots or a mortise and tenon where one part’s end meets another part’s face',
+    glyph: <path d="M3 4h7v16H3zM10 9h4v6h-4M14 4h7v16h-7z" />,
   },
   {
     id: 'transform',

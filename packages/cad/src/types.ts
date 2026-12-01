@@ -457,6 +457,26 @@ export interface CadPartCut {
    * and `intersect` keeps only what they share. Absent, it's a "cut parts" step.
    */
   operation?: CadBooleanOperation;
+  /** A Joint step: the tools are the tenon parts, shaped where they meet the targets, the mortise parts cut to fit. */
+  joint?: CadPartJoint;
+}
+/**
+ * How a Joint step shapes its parts. Each style keeps every part cuttable from one face: tabs and tenons are drawn into
+ * the tenon part's outline, and mortises and housings are cut from the face it meets.
+ */
+export type CadJointStyle = 'tabs' | 'tenon' | 'flush' | 'housed';
+export interface CadPartJoint {
+  style: CadJointStyle;
+  /** Tabs along each edge that meets; omitted: 1, or 2 or 3 for tabs and slots along a long edge. */
+  count?: number;
+  /** mm across each tab; omitted fills the edge less its shoulders, or shares it evenly between tabs and gaps. */
+  width?: number;
+  /** mm the tenon reaches into the mortise part from its face; omitted: through for tabs, two thirds of it otherwise. */
+  depth?: number;
+  /** mm of shoulder left at each end of the edge; omitted 10 mm, less on a short edge. */
+  shoulder?: number;
+  /** mm the housed tenon's whole rail section is let into the mortise part; omitted 3 mm. */
+  housing?: number;
 }
 export type CadBooleanOperation = 'union' | 'subtract' | 'intersect';
 /** A named value. Its kind follows from the expression: a length or angle unit, or a plain number. */

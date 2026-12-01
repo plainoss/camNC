@@ -45,6 +45,8 @@ export * from './placement';
 export * from './drawnOn';
 export * from './faceEdges';
 export * from './cutParts';
+export { addPartJoint } from './addPartJoint';
+export { jointTabs, jointDepths, partJointIssue, kJointShoulder, kJointHousing } from './partJoint';
 export { kNoIntersection, mergedWithAll, unionOf } from './unionParts';
 export { meetingParts, overlappedParts } from './partOverlap';
 export * from './partPatterns';

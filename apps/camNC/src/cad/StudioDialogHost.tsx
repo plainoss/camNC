@@ -9,6 +9,8 @@ import { HoleDialog } from './HoleDialog';
 import { NewHoleDialog } from './NewHoleDialog';
 import { MirrorDialog } from './MirrorDialog';
 import { PartCutDialog } from './PartCutDialog';
+import { JointDialog } from './JointDialog';
+import { withJoint } from './jointChange';
 import { PlaneDialog } from './PlaneDialog';
 import { SplitDialog } from './SplitDialog';
 import { StudioPatternDialog } from './StudioPatternDialog';
@@ -254,6 +256,25 @@ export function StudioDialogHost({
             close();
           }
         : undefined;
+      if (dialog.joint || saved?.joint)
+        return (
+          <JointDialog
+            key={dialogKey(dialog)}
+            document={document}
+            onPreview={onPreview}
+            step={saved}
+            tool={cutTool}
+            variables={variables}
+            pick={partPicks?.pick}
+            onPicked={onCutPicked}
+            onClose={close}
+            onRemove={remove}
+            onSave={made => {
+              change(current => prepareStudioPreview(withJoint(current, id, made)));
+              close();
+            }}
+          />
+        );
       if (dialog.boolean || saved?.operation)
         return (
           <BooleanDialog

@@ -159,6 +159,13 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
         partCutIds: [...(current().partCutIds ?? []), ...(ctx.get().partCuts ?? []).filter(cut => !before.has(cut.id)).map(cut => cut.id)],
       });
     },
+    joint(tenons, mortises, options) {
+      const before = new Set(ctx.get().partCuts?.map(cut => cut.id));
+      root.joint(tenons, mortises, translated(options, names) as typeof options);
+      update({
+        partCutIds: [...(current().partCutIds ?? []), ...(ctx.get().partCuts ?? []).filter(cut => !before.has(cut.id)).map(cut => cut.id)],
+      });
+    },
     value(expression) {
       return root.value(translated(expression, names) as typeof expression);
     },

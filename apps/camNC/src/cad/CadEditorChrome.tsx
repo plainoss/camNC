@@ -107,7 +107,7 @@ export function CadEditorToolbar({
     <StudioToolbar
       busy={busy}
       searchHighlight={searchHighlight}
-      active={choosingFace ? 'sketch' : dialog ? dialogCommand[dialog.kind] : null}
+      active={choosingFace ? 'sketch' : dialog ? (dialog.kind === 'partCut' && dialog.joint ? 'joint' : dialogCommand[dialog.kind]) : null}
       disabled={studioDisabled}
       canUndo={session.past.length > 0}
       canRedo={session.future.length > 0}

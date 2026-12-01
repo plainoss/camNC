@@ -9,6 +9,7 @@ import { designSteps } from './designSteps';
 import { constructionShapeIssue } from './constructionShape';
 import { migrateDesignUnitNumbers } from './lengthUnits';
 import { partCutReliefIssue } from './partCutRelief';
+import { partJointIssue } from './partJoint';
 import { copyOperationSourceIssue } from './copyOperationSource';
 import { number, reference } from './parseCadChecks';
 import { checkCadPartSetup } from './parseCadPart';
@@ -82,6 +83,9 @@ export function parseCadDocument(input: unknown): CadDocument {
         throw new Error('Invalid CAD part cut');
       const reliefIssue = partCutReliefIssue(step.cornerRelief);
       if (reliefIssue) throw new Error(reliefIssue);
+      const jointIssue = partJointIssue(step.joint);
+      if (jointIssue || (step.joint && (step.split !== undefined || step.operation !== undefined)))
+        throw new Error(jointIssue ?? 'Invalid CAD part cut');
     }
   }
   const operationIssue = copyOperationSourceIssue(d);

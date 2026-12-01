@@ -125,6 +125,15 @@ export function relieveLoopCorners(
 }
 
 /**
+ * An outline with a bone in each of its inside corners at `at`, so a part that fits against them goes all the way in.
+ * Other corners stay as they are.
+ */
+export function relieveOutlineCornersAt(points: CadPoint[], diameter: number, at: CadPoint[]) {
+  const listed = (p: CadPoint) => at.some(q => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6);
+  return relieveLoop(points, false, diameter / 2, p => !listed(p));
+}
+
+/**
  * The part with a bone in each inside corner of its outline, holes, cuts and the islands left in them, so a bit of
  * `diameter` cuts every corner fully and parts that fit into them go all the way in. Corners on the part's own edge,
  * where a cut runs off it, stay square: the bit runs out past them. `skipped`: the corners too tight for a bone.

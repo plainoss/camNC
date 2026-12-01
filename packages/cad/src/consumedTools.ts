@@ -12,6 +12,7 @@ export function consumedTools(document: CadDocument): Set<string> {
         step =>
           step.consumeTools &&
           !step.split &&
+          !step.joint &&
           !step.suppressed &&
           (step.operation === 'subtract' || !step.operation || 'part' in unionOf(document, step))
       )

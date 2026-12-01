@@ -3,6 +3,8 @@ import { relieveStepOpenings } from './stepReliefFit';
 import { effectivePartCutRelief, partCutReliefIssue } from './partCutRelief';
 import { newCadId } from './document';
 import { validPartCutSplit } from './partCutSplit';
+import { applyPartJoint } from './partJointStep';
+import { partJointIssue } from './partJoint';
 import { joinedCutReferences } from './joinedCutReferences';
 import { physicalJoinedCopies } from './physicalJoinedCopies';
 import { activeDesign } from './suppression';
@@ -408,6 +410,11 @@ export function applyPartCuts(
         made++;
       });
     };
+    if (step.joint) {
+      // A joint shapes its tenon parts too, and says itself when it joins nothing.
+      applyPartJoint({ document, step: { ...step, joint: step.joint }, sources, instances: targets, before, warn, cutBoxes });
+      continue;
+    }
     if (!validPartCutSplit(step.split)) {
       warn('Invalid split in a "cut parts" step: fingers must be an integer of at least 2.');
       continue;
@@ -668,7 +675,7 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
   const steps = (document.partCuts ?? []).filter(
     step =>
       joinedCutReferences(document, step.targets).some(({ reference }) => cadPartReferenceOwner(document, reference)?.id === part.partId) ||
-      (step.split &&
+      ((step.split || step.joint) &&
         joinedCutReferences(document, step.tools).some(({ reference }) => cadPartReferenceOwner(document, reference)?.id === part.partId))
   );
   // The parts an Add with Merge with all joins into this one are its material too.
@@ -728,7 +735,7 @@ export function addPartCut(
 /** Changes a step's parts or clearance. A clearance given without an expression drops the step's old one. */
 export function updatePartCut(document: CadDocument, id: string, change: Partial<Omit<CadPartCut, 'id'>>): CadDocument {
   if (!validPartCutSplit(change.split)) throw new Error('Invalid CAD part cut');
-  const reliefIssue = partCutReliefIssue(change.cornerRelief);
+  const reliefIssue = partCutReliefIssue(change.cornerRelief) ?? partJointIssue(change.joint);
   if (reliefIssue) throw new Error(reliefIssue);
   return {
     ...document,
