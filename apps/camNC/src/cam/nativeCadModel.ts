@@ -1,6 +1,6 @@
 import { smallestCornerRelief, solveCadDocument, type CadDocument, type EvaluatedCadPart } from '@wbcnc/cad';
 import { studioCutParts } from '@/cad/studioGeometry';
-import { profileFeatures, summarizePart, type FlatPart, type MeshRound, type PartFeatures } from '@wbcnc/cam';
+import { profileFeatures, summarizePart, withDrillTips, type DrillTip, type FlatPart, type MeshRound, type PartFeatures } from '@wbcnc/cam';
 import { ExtrudeGeometry, Path, Shape, Vector2 } from 'three';
 import type { BodyMesh, CamPartInfo, ModelImport, Outline2D } from './camTypes';
 import { cutPartMesh } from './cutPartMesh';
@@ -16,6 +16,8 @@ export interface NativeCadEntry {
   cornerRelief?: number;
   /** Edges Fillet steps round over, in the features' frame: the mesh and a STEP solid curve them over. */
   rounds?: MeshRound[];
+  /** Blind drilled holes' points, in the features' frame: the mesh and a STEP solid end each hole in its cone. */
+  tips?: DrillTip[];
 }
 
 /** Native curves are tessellated once by CAD, then go straight to CAM's polygon feature seam. */
@@ -48,6 +50,16 @@ export function nativePart(source: EvaluatedCadPart): {
       }),
     })
   );
+  // A blind drilled hole ends in the drill's point, below its floor; CAM still drills to the floor.
+  const tips = (source.cuts ?? []).flatMap((cut): DrillTip[] => {
+    if (!cut.tipAngle || cut.through) return [];
+    const points = cut.outline.map(p => ({ x: p.x - offset.x, y: p.y - offset.y }));
+    const x = points.reduce((sum, p) => sum + p.x, 0) / points.length,
+      y = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+    const r = points.reduce((sum, p) => sum + Math.hypot(p.x - x, p.y - y), 0) / points.length;
+    const down = cut.side === 'top';
+    return [{ x, y, r, z: down ? source.thickness - cut.to : cut.to, down, angle: cut.tipAngle }];
+  });
   if (source.cuts?.length || rounds.length) ({ positions, indices } = cutPartMesh(features, below ?? undefined, rounds));
   else {
     const shape = new Shape(outer.map(p => new Vector2(p.x, p.y)));
@@ -57,6 +69,7 @@ export function nativePart(source: EvaluatedCadPart): {
     indices = geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: positions.length / 3 }, (_, i) => i);
     geometry.dispose();
   }
+  if (tips.length) ({ positions, indices } = withDrillTips(positions, indices, tips));
   // CAM runs a roundover bit around each, where one of its radius is in the job. A chamfer isn't milled yet: its edge
   // is cut square.
   const rounded = rounds.filter(round => !round.chamfer);
@@ -86,7 +99,13 @@ export function nativePart(source: EvaluatedCadPart): {
   const paths = (loops: { x: number; y: number }[][]): Outline2D => loops.map(loop => loop.map(p => [p.x, p.y]));
   return {
     ...(below && { below }),
-    entry: { part, features, ...(turned && { flipped: { x: turned('x'), y: turned('y') } }), ...(rounds.length && { rounds }) },
+    entry: {
+      part,
+      features,
+      ...(turned && { flipped: { x: turned('x'), y: turned('y') } }),
+      ...(rounds.length && { rounds }),
+      ...(tips.length && { tips }),
+    },
     info: {
       id: source.partId,
       holeIds: holeSources ? holeSources.map(from => ('hole' in from ? holeLoops[from.hole]! : from.cut)) : holeLoops,

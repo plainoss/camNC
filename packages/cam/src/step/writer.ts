@@ -115,7 +115,18 @@ export function writeStep(products: readonly StepProduct[], options: StepOptions
         const oriented = loop.map(({ edge, forward }) => add(`ORIENTED_EDGE('',*,*,${edges[edge]},${forward ? '.T.' : '.F.'})`));
         return add(`FACE_BOUND('',${add(`EDGE_LOOP('',(${oriented.join(',')}))`)},.T.)`);
       });
+      // A cone's apex bounds it too, as a loop of one vertex.
+      if (face.apex !== undefined) bounds.push(add(`FACE_BOUND('',${add(`VERTEX_LOOP('',${vertices[face.apex]})`)},.T.)`));
       const { surface } = face;
+      if (surface.kind === 'cone') {
+        // Placed on the floor's circle, its axis away from the apex: the cone widens that way at the half point angle.
+        const axis = surface.down ? up : ([-up[0], -up[1], -up[2]] as Vec3);
+        const cone = add(
+          `CONICAL_SURFACE('',${placement(at([surface.x, surface.y, surface.z]), axis, across)},${real(surface.r * scale)},${real(Math.atan2(surface.r, surface.length))})`
+        );
+        // Its normal points away from the axis, into the material; the face's points into the hole.
+        return add(`ADVANCED_FACE('',(${bounds.join(',')}),${cone},.F.)`);
+      }
       if (surface.kind === 'plane') {
         const normal = turn(surface.normal);
         // Any direction in the plane will do as its reference.

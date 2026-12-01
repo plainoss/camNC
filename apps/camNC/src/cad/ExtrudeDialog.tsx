@@ -548,8 +548,17 @@ export function ExtrudeDialog({
             expression={part.thicknessExpression}
             variables={variables}
             onValidityChange={setThicknessValid}
+            // A negative depth extrudes the other way, as far: into the plane or face rather than out of it. Typing it
+            // commits each keystroke, so the sign sets the way rather than toggling it.
+            allowNegative={!!part.drawnOn && !part.remove && !part.intersect && !part.symmetric && !part.thin?.midPlane}
             onCommit={(thickness, thicknessExpression) =>
-              onChange(document => changePart(document, part.id, p => withExtrudeThickness(p, thickness, thicknessExpression)))
+              onChange(document =>
+                changePart(document, part.id, p =>
+                  thickness < 0
+                    ? withExtrudeThickness({ ...p, drawnOn: { ...p.drawnOn!, inward: true } }, -thickness, undefined)
+                    : withExtrudeThickness(p, thickness, thicknessExpression)
+                )
+              )
             }
           />
         )}

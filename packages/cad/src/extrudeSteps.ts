@@ -350,6 +350,8 @@ export function resolveExtrudeSteps(document: CadDocument): CadDocument {
         depth: slots && typeof extent.depth === 'number' && extent.depth >= support.board.thickness ? 'through' : extent.depth,
         ...typed,
         removedBy: step.id,
+        // A blind drilled hole ends in the drill's point.
+        ...(step.hole && typeof extent.depth === 'number' && { tipAngle: step.hole.tipAngle ?? 118 }),
       })
     );
     // A feature pattern of the Remove cuts it again at each of its instances.

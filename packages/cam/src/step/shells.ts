@@ -71,17 +71,19 @@ function edgePoints(edge: BrepEdge, points: readonly Vec3[]): Vec3[] {
 export function shellVolume(brep: Brep): number {
   let volume = 0;
   for (const face of brep.faces) {
-    if (face.surface.kind !== 'plane') continue;
+    if (face.surface.kind === 'cylinder') continue;
+    const apex = face.apex === undefined ? null : brep.points[face.apex]!;
     for (const loop of face.loops) {
       const ring = loop.flatMap(({ edge, forward }) => {
         const along = edgePoints(brep.edges[edge]!, brep.points);
         // Backward, the walk starts at the edge's end and takes its points in reverse.
         return forward ? along : [brep.points[brep.edges[edge]!.end]!, ...along.slice(1).reverse()];
       });
-      const o = ring[0]!;
-      for (let i = 1; i + 1 < ring.length; i++) {
+      // A cone is its fan from the apex: close enough to say which way a shell faces.
+      const o = apex ?? ring[0]!;
+      for (let i = apex ? 0 : 1; i + 1 < ring.length + (apex ? 1 : 0); i++) {
         const b = ring[i]!,
-          c = ring[i + 1]!;
+          c = ring[(i + 1) % ring.length]!;
         // z is linear over the triangle, so its mean times the area seen from above is exact.
         const area = ((b[0] - o[0]) * (c[1] - o[1]) - (c[0] - o[0]) * (b[1] - o[1])) / 2;
         volume += (area * (o[2] + b[2] + c[2])) / 3;

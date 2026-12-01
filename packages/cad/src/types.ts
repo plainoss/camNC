@@ -340,6 +340,8 @@ export interface CadCut {
   suppressed?: boolean;
   /** The Extrude → Remove step that makes this cut, or the Extrude → Add that steps its part down, kept in step with it. */
   removedBy?: string;
+  /** A blind Hole's: the drill tip's angle, in degrees, its cone below the cut's floor. */
+  tipAngle?: number;
 }
 export type CadFeature = CadFaceSketch | CadCut;
 export type CadLengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -525,6 +527,8 @@ export interface EvaluatedCadCut {
   tool?: { x0: number; y0: number; x1: number; y1: number };
   /** For a cut another part makes: the bit diameter its opening's corners are relieved for, when they are. */
   relief?: number;
+  /** A blind Hole's drill tip, in degrees: a cone below the floor, to its point. CAM drills to the floor. */
+  tipAngle?: number;
 }
 /** An edge along a face of the part, rounded over with a quarter circle: the face and the wall below it meet on the curve. */
 export interface EvaluatedCadRound {
