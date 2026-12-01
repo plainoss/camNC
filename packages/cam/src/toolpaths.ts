@@ -35,6 +35,7 @@ import { pocketOperation } from './pocketOperation';
 import { ballRoundOperation, roundoverBitFor, roundoverOperation } from './roundoverOperation';
 import { loopNotches } from './outlineReach';
 import { roughAroundNotches } from './roughNotches';
+import { slopeFinishOperation } from './slopeFinish';
 import { terraceOperations } from './terraceOperations';
 
 export { DEFAULT_SETTINGS, DEFAULT_TOOL } from './toolpathTypes';
@@ -631,7 +632,25 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
   });
   if (needContained.size > (context.containedPockets?.size ?? 0))
     return camPart(features, settings, { ...context, containedPockets: needContained });
-  ops.push(...terraceOperations(features, top, tools, s, context.pocketClashes, warnings));
+  const steps = terraceOperations(features, top, tools, s, context.pocketClashes, warnings);
+  ops.push(...steps.ops);
+  // The steps' stairs finished with the ball end, once every flat bit has cut its steps.
+  if (steps.ops.length && features.slopeSurface && s.roundBall) {
+    const ball = s.roundBall;
+    const r = ball.diameter / 2;
+    // Past the part's edge the steps cleared the stock only a bit's radius and a millimetre out, and not at all where
+    // a step was kept inside: the ball stays far enough in not to reach the stock beyond.
+    const cleared = steps.keptInside ? 0 : Math.min(...steps.ops.map(op => op.tool.diameter / 2)) + 1;
+    const finishWith = (inset: number) =>
+      slopeFinishOperation(features.slopeSurface!, features.footprint, top, ball, s, inset > 0 ? inset + 0.1 : 0);
+    let finish = finishWith(r - cleared);
+    // Past the part's edge the ball would reach a neighboring part: keep it a radius inside, as the steps are.
+    if (finish && !('problem' in finish) && context.pocketClashes?.(finish)) finish = finishWith(r);
+    if (finish && 'problem' in finish) warnings.push(finish.problem);
+    else if (finish && context.pocketClashes?.(finish))
+      warnings.push('slope finish: the ball end would reach a neighboring part, so the slopes stay in steps; move the parts farther apart');
+    else if (finish) ops.push({ ...finish, surfaceFinish: true });
+  }
   if (s.cutThrough)
     features.throughHoles.forEach((h, i) => {
       const tool = tools.find(fits([h], true));
@@ -689,9 +708,11 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
   warnings.push(...ops.flatMap(op => op.warnings ?? []), ...fluteWarnings(ops, top));
 
   // Stable sort: smallest tool first, keeps pockets -> holes -> outline within a tool. Rounded edges come first, from
-  // the face down, while the part is whole and held: their bit goes in once, before the flat bits.
+  // the face down, while the part is whole and held: their bit goes in once, before the flat bits. Sloped faces are
+  // finished after every flat bit has cut its steps, and before the outlines free the part.
   const rounding = (op: Operation) => op.tool.shape === 'roundover' || op.tool.shape === 'ball';
-  const stage = (op: Operation) => (rounding(op) ? 0 : 1);
+  const finishing = ops.some(op => op.surfaceFinish);
+  const stage = (op: Operation) => (op.surfaceFinish ? 2 : rounding(op) ? 0 : finishing && op.feature === 'outline' ? 3 : 1);
   const operations = ops
     .map((op, i) => ({ op, i }))
     .sort((a, b) => stage(a.op) - stage(b.op) || a.op.tool.diameter - b.op.tool.diameter || a.i - b.i)

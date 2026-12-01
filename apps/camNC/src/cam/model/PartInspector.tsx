@@ -39,7 +39,7 @@ export function PartInspector({
     notes.push('The curved edge has straight walls, so the normal outline cut makes it. No 3D toolpath needed.');
   if (summary.slopedArea > 1)
     notes.push(
-      `${Math.round(summary.slopedArea)} mm² of sloped or rounded faces (chamfers, fillets, edge rounds) come out in 0.5 mm steps with a flat bit.`
+      `${Math.round(summary.slopedArea)} mm² of sloped or rounded faces (chamfers, fillets, edge rounds) are cut in 0.5 mm steps with a flat bit, then smoothed with the ball end.`
     );
 
   return (
@@ -126,7 +126,7 @@ function PartName({ part, onRename }: { part: CamPartInfo; onRename: (name: stri
 
 /**
  * Whether the part is cut at all, right under its name: 3D parts are off by default with the reason, and can be
- * milled as flat anyway (sloped faces then come out in steps).
+ * milled as flat anyway (sloped faces are then cut in steps and smoothed with the ball end).
  */
 function MilledControl({
   notFlat,
@@ -147,7 +147,7 @@ function MilledControl({
         side="left"
         text={
           notFlat
-            ? 'Cuts its outline, holes and pockets from a flat board. Its sloped and curved faces come out in 0.5 mm steps.'
+            ? 'Cuts its outline, holes and pockets from a flat board. Its sloped and curved faces are cut in steps, then smoothed with the ball end.'
             : 'Unticked, the part stays out of the boards: for 3D-printed or bought parts.'
         }>
         <div className="flex items-center gap-2.5">
