@@ -107,6 +107,19 @@ describe('studio STEP export', () => {
     ]);
   });
 
+  it('writes a leg added under a table top as one solid with it', async () => {
+    const top: CadPart = { ...createCadPart('Part 1', 18), id: 'top', drawnOn: { on: { plane: 'top' }, offset: 432 } };
+    top.sketch = addRectangle(top.sketch, { x: -337.5, y: -225, width: 675, height: 450 });
+    const leg: CadPart = { ...createCadPart('Part 2', 432), id: 'leg', drawnOn: { on: { plane: 'top' }, offset: 0 }, addTo: 'top' };
+    leg.sketch = addRectangle(leg.sketch, { x: -317.5, y: -205, width: 40, height: 40 });
+    const result = studioStep({ ...createCadDocument(), parts: [top, leg] });
+    expect(result.problems).toEqual([]);
+    expect(result.text.match(/MANIFOLD_SOLID_BREP/g)).toHaveLength(1);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    expect(bodies).toHaveLength(1);
+    expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices)).toBeCloseTo(675 * 450 * 18 + 40 * 40 * 432, 0);
+  });
+
   it('writes a block with one top edge chamfered as the flat 45° face the chamfer cuts', async () => {
     const part: CadPart = { ...createCadPart('Part 1', 10), id: 'block' };
     part.sketch = addRectangle(part.sketch, { x: 0, y: 0, width: 100, height: 40 });

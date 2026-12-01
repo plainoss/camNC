@@ -1,6 +1,7 @@
 import type { Vec3 } from '../geom';
 import type { Brep } from './brep';
 import { brepShells } from './shells';
+import { fusedSolids } from './fuse';
 
 export type StepLengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 /** A named part: its solids, each with the column-major 4x4 matrix that places it (rigid, in mm). */
@@ -63,7 +64,8 @@ export function writeStep(products: readonly StepProduct[], options: StepOptions
 
   for (const product of products) {
     // One solid per piece of material: a piece in another's shell reads as a void in it.
-    const pieces = product.solids.flatMap(({ brep, matrix }) => brepShells(brep).map(shell => ({ brep: shell, matrix })));
+    // Bodies joined face to face are one piece of material, written as one solid.
+    const pieces = fusedSolids(product.solids).flatMap(({ brep, matrix }) => brepShells(brep).map(shell => ({ brep: shell, matrix })));
     const solids = pieces.map(({ brep, matrix }, index) =>
       solid(brep, matrix, pieces.length > 1 ? `${product.name} ${index + 1}` : product.name)
     );
