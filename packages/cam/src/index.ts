@@ -3,6 +3,7 @@ export type { StepBody, FlatPart, LoadStepOptions } from './import';
 export { maxOf, minOf } from './geom';
 export { extractFeatures } from './features';
 export type { PartFeatures, PartRound, PocketFeature, Level } from './features';
+export { kTerraceStep, type SlopeTerrace } from './slopeTerraces';
 export { ballRoundOperation, roundoverBitFor, roundoverOperation } from './roundoverOperation';
 export { cutsMeet, featuresFromCuts, flippedProfile, profileFeatures } from './cutFeatures';
 export { union as unionPaths, intersect as intersectPaths } from './geom';
