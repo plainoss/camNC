@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { extractFeatures } from './features';
 import { cross, sub, type Mesh, type Vec3 } from './geom';
+import { camBoard, splitByBit } from './board';
+import { toGcode } from './gcode';
 import { camPart } from './toolpaths';
+import type { Tool } from './toolpathTypes';
 
 /**
  * A board's end profile (x across, z up) pushed out 80 mm along y, as a part lies when it is milled: 120 × 16 with
@@ -141,5 +144,103 @@ describe('sloped faces', () => {
     // Afterwards each step takes off one step under the one before it with the same bit.
     for (const op of steps.slice(1)) expect(highest(op) - lowest(op), op.name).toBeLessThan(0.5 + 1e-6);
     expect(cam.warnings.filter(w => w.includes('slope'))).toEqual([]);
+  });
+});
+
+describe('sloped faces finished with a ball end', () => {
+  const features = extractFeatures(extruded(kProfile, kLength), 16);
+  const ball: Tool = { number: 21, diameter: 6, shape: 'ball', name: '6 mm ball end' };
+  const cam = camPart(features, { roundBall: ball });
+  const finish = cam.operations.filter(op => op.surfaceFinish);
+  const r = ball.diameter / 2;
+
+  /** The ball's centre at every 0.1 mm along every move, across the part (x) and up (z), away from the ends. */
+  const centres = finish.flatMap(op =>
+    op.passes.flatMap(pass =>
+      pass.pts.flatMap((b, i) => {
+        const a = pass.pts[i - 1] ?? b;
+        const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.1));
+        return Array.from({ length: n + 1 }, (_, k) => [0, 1, 2].map(j => a[j]! + ((b[j]! - a[j]!) * k) / n)).filter(
+          ([, y]) => y! > r && y! < kLength - r
+        );
+      })
+    )
+  );
+
+  /** How far a point (x, z) is from the part's profile, across and up. */
+  function toProfile(x: number, z: number): number {
+    let best = Infinity;
+    kProfile.forEach(([ax, az], i) => {
+      const [bx, bz] = kProfile[(i + 1) % kProfile.length]!;
+      const [dx, dz] = [bx - ax, bz - az];
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(ax + t * dx - x, az + t * dz - z));
+    });
+    return best;
+  }
+
+  it('runs once, after the flat bits have cut the steps and before the outline', () => {
+    expect(finish).toHaveLength(1);
+    const at = cam.operations.indexOf(finish[0]!);
+    const steps = cam.operations.filter(op => op.name.startsWith('Slope ') && !op.surfaceFinish);
+    expect(steps.length).toBeGreaterThan(15);
+    for (const op of steps) expect(cam.operations.indexOf(op)).toBeLessThan(at);
+    for (const op of cam.operations.filter(o => o.feature === 'outline')) expect(cam.operations.indexOf(op)).toBeGreaterThan(at);
+  });
+
+  it('never cuts into the part', () => {
+    expect(centres.length).toBeGreaterThan(1000);
+    for (const [x, , z] of centres) expect(toProfile(x!, z! + r), `x=${x!.toFixed(2)} z=${z!.toFixed(3)}`).toBeGreaterThan(r - 0.01);
+  });
+
+  it('stays off the stock past the part ends, which the steps cleared only a bit radius and a millimetre out', () => {
+    const steps = cam.operations.filter(op => op.title?.startsWith('Sloped faces, step'));
+    const cleared = Math.min(...steps.map(op => op.tool.diameter / 2)) + 1;
+    const ys = finish.flatMap(op => op.passes.flatMap(pass => pass.pts.map(p => p[1])));
+    expect(Math.min(...ys) - r).toBeGreaterThanOrEqual(-cleared);
+    expect(Math.max(...ys) + r).toBeLessThanOrEqual(kLength + cleared);
+  });
+
+  it('leaves the sloped walls smooth, not in stairs', () => {
+    // The lowest the ball's surface reaches at each x on the slopes, away from their top and foot.
+    for (const [from, to] of [
+      [101, 109],
+      [52, 58],
+    ] as const)
+      for (let x = from; x <= to; x += 0.1) {
+        let reached = Infinity;
+        for (const [cx, , cz] of centres)
+          if (Math.abs(cx! - x) < r) reached = Math.min(reached, cz! + r - Math.sqrt(r * r - (cx! - x) ** 2));
+        expect(reached - surface(x), `x=${x.toFixed(1)}`).toBeLessThan(0.05);
+      }
+  });
+
+  it('on a board, comes after every step and before the outlines, and makes G-code', () => {
+    const flat: Tool = { number: 1, diameter: 6, name: '6 mm' };
+    const small: Tool = { number: 2, diameter: 3.175, name: '3.175 mm' };
+    const board = camBoard(
+      {
+        id: 'b',
+        name: 'Board',
+        w: 140,
+        h: 100,
+        thickness: 16,
+        holdDown: 'fixture-tape',
+        parts: [{ id: 'p', name: 'profile', features, size: [120, kLength, 16], x: 10, y: 10, rotated: false }],
+      },
+      { tools: [flat, small], roundBall: ball }
+    );
+    const at = board.operations.findIndex(op => op.surfaceFinish);
+    expect(at).toBeGreaterThan(0);
+    expect(board.operations.slice(0, at).filter(op => op.title?.startsWith('Sloped faces, step')).length).toBeGreaterThan(15);
+    expect(board.operations.slice(at + 1).some(op => op.title?.startsWith('Sloped faces, step'))).toBe(false);
+    expect(board.operations.slice(0, at).some(op => op.feature === 'outline')).toBe(false);
+    const programs = splitByBit(board);
+    expect(programs.some(program => program.operations[0]!.tool.shape === 'ball')).toBe(true);
+    for (const program of programs) expect(() => toGcode(program)).not.toThrow();
+  });
+
+  it('is left out without a ball end', () => {
+    expect(camPart(features, {}).operations.some(op => op.surfaceFinish)).toBe(false);
   });
 });

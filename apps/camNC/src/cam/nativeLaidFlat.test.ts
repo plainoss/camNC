@@ -11,6 +11,7 @@ import {
 import { camPart } from '@wbcnc/cam';
 import { expect, it } from 'vitest';
 import { nativeCadModel } from './nativeCadModel';
+import { kDefaultPlan, toCamSettings } from './planSettings';
 
 /** A profile drawn on the Front plane, `points` in its sketch's mm, extruded 80 toward −Y. */
 function frontProfile(draw: (part: CadPart) => CadPart['sketch']): CadDocument {
@@ -77,4 +78,11 @@ it('reads the notches of such a profile as grooves milled from the top', async (
   const cam = camPart(entry.features, {});
   expect(cam.operations.filter(op => op.name.startsWith('Slope'))).toHaveLength(steps.length);
   expect(cam.warnings.filter(warning => warning.includes('sloped'))).toEqual([]);
+  // With the job's settings, the ball end then smooths the steps: one pass over the sides, before the outline.
+  const job = camPart(entry.features, toCamSettings(kDefaultPlan));
+  const finish = job.operations.filter(op => op.surfaceFinish);
+  expect(finish.map(op => op.tool.shape)).toEqual(['ball']);
+  const at = job.operations.indexOf(finish[0]!);
+  expect(job.operations.slice(0, at).filter(op => op.name.startsWith('Slope '))).toHaveLength(steps.length);
+  expect(job.operations.slice(at + 1).every(op => op.feature === 'outline')).toBe(true);
 });
