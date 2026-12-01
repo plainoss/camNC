@@ -13,6 +13,7 @@ import { Hint } from '../Hint';
 import { numberProblem, parseDecimal } from '../numberFormat';
 import { isBallBit, roundBallFor, type PlanSettingsV1 } from '../planSettings';
 import { useBits, useToolLibrary, type StoredBit } from '../toolLibrary';
+import { autoBitNote, chosenByUser } from './autoBit';
 import { ImportToolLibrary } from './ImportToolLibrary';
 
 const bitLabel = (b: LibraryTool) => `⌀ ${b.diameter} · ${b.name}`;
@@ -185,7 +186,9 @@ export function BitSettings({ value, onChange }: { value: PlanSettingsV1; onChan
   const importLibrary = useToolLibrary(s => s.importLibrary);
   const [custom, setCustom] = useState(false);
   const [howOpen, setHowOpen] = useState(false);
-  const set = (patch: Partial<PlanSettingsV1>) => onChange({ ...value, ...patch });
+  // Any main bit the user sets is theirs: camNC no longer picks it for the cut depth.
+  const set = (patch: Partial<PlanSettingsV1>) => onChange(patch.bit ? chosenByUser({ ...value, ...patch }) : { ...value, ...patch });
+  const autoNote = autoBitNote(value);
   const smaller = bits.filter(b => b.diameter < value.bit.diameter);
   return (
     <div className="flex flex-col gap-4">
@@ -204,6 +207,11 @@ export function BitSettings({ value, onChange }: { value: PlanSettingsV1; onChan
         <p className="text-xs text-muted-foreground">
           Flat end mill{bitSpecs(value.bit) && ` · ${bitSpecs(value.bit)}`} · {sourceOf(value.bit)}
         </p>
+        {autoNote && (
+          <p role="note" aria-label="Why this bit" className="text-xs text-muted-foreground">
+            {autoNote}
+          </p>
+        )}
         <CuttingPreset bit={value.bit} id="plan-bit-preset" label="Cutting preset" onChange={bit => set({ bit })} />
         <div className="flex flex-wrap items-center gap-2">
           <ImportToolLibrary onImport={importLibrary} />
@@ -330,7 +338,12 @@ export function BitChip({
       {!onOpen && <ChevronDown />}
     </Button>
   );
-  const hint = 'The bit for the whole job. It sets the margin and gap between parts on the boards, and every toolpath.';
+  const hint = [
+    'The bit for the whole job. It sets the margin and gap between parts on the boards, and every toolpath.',
+    autoBitNote(value),
+  ]
+    .filter(Boolean)
+    .join(' ');
   if (onOpen) return <Hint text={hint}>{chip}</Hint>;
   return (
     <Popover>
