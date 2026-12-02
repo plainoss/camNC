@@ -1,4 +1,12 @@
-import { cadPartReferenceName, newCadId, updatePartCut, type CadBooleanOperation, type CadDocument, type CadPartCut } from '@wbcnc/cad';
+import {
+  cadPartReferenceName,
+  designSteps,
+  newCadId,
+  updatePartCut,
+  type CadBooleanOperation,
+  type CadDocument,
+  type CadPartCut,
+} from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FeatureDialog } from './FeatureDialog';
 import { useDialogPreview } from './useDialogPreview';
@@ -79,6 +87,14 @@ export function BooleanDialog({
     return { change: { operation, targets: [first!], tools: rest, consumeTools } };
   }, [operation, tools, targets, keepTools, document.parts, step]);
   const [featureId] = useState(() => step?.id ?? newCadId());
+  // Named as its row is, Boolean 1, 2, …: a new one after the highest there is.
+  const [title] = useState(() => {
+    const labels = designSteps(document).map(listed => listed.label);
+    const own = step && designSteps(document).find(listed => listed.partCutId === step.id)?.label;
+    if (own) return own;
+    const numbers = labels.map(label => Number(/^Boolean (\d+)$/.exec(label)?.[1] ?? 0));
+    return `Boolean ${Math.max(0, ...numbers) + 1}`;
+  });
   const candidate = useMemo(() => {
     if ('error' in result) return null;
     if (step) return updatePartCut(document, step.id, { ...result.change, consumeTools: result.change.consumeTools });
@@ -128,7 +144,7 @@ export function BooleanDialog({
   );
   return (
     <FeatureDialog
-      title="Boolean"
+      title={title}
       // OK waits for the parts the operation needs, as the other steps' dialogs do.
       okDisabled={!!missing}
       okReason={missing}
@@ -152,8 +168,9 @@ export function BooleanDialog({
           </button>
         ))}
       </div>
-      {operation === 'subtract' && box('targets', 'Targets', targets, setTargets)}
       {box('tools', 'Tools', tools, setTools)}
+      {/* Subtract's Targets come after its Tools, and are picked once the Tools are. */}
+      {operation === 'subtract' && box('targets', 'Targets', targets, setTargets)}
       <label>
         <input type="checkbox" checked={keepTools} onChange={event => setKeepTools(event.target.checked)} />
         Keep tools
