@@ -68,6 +68,37 @@ export function parseCadDocument(input: unknown): CadDocument {
       number(plane.offset);
     }
   }
+  if (d.mateConnectors !== undefined) {
+    if (!Array.isArray(d.mateConnectors)) throw new Error('Invalid CAD mate connectors');
+    for (const connector of d.mateConnectors) {
+      const bad = () => new Error('Invalid CAD mate connector');
+      if (!connector || typeof connector !== 'object' || typeof connector.name !== 'string') throw bad();
+      addId(connector.id);
+      const at = connector.at;
+      if (!at || typeof at.partId !== 'string' || typeof at.edge !== 'string' || !['top', 'underside'].includes(at.side)) throw bad();
+      if (at.copyId !== undefined && typeof at.copyId !== 'string') throw bad();
+      const on = connector.realign;
+      if (
+        on !== undefined &&
+        (!on || typeof on !== 'object' || ('plane' in on ? !['top', 'front', 'right'].includes(on.plane) : typeof on.partId !== 'string'))
+      )
+        throw bad();
+      const move = connector.move;
+      if (move !== undefined) {
+        if (!move || typeof move !== 'object') throw bad();
+        if (move.by !== undefined) {
+          if (!Array.isArray(move.by) || move.by.length !== 3) throw bad();
+          move.by.forEach(number);
+        }
+        const rotate = move.rotate;
+        if (rotate !== undefined) {
+          if (!rotate || !['x', 'y', 'z'].includes(rotate.axis)) throw bad();
+          number(rotate.degrees);
+          if (rotate.degreesExpression !== undefined && typeof rotate.degreesExpression !== 'string') throw bad();
+        }
+      }
+    }
+  }
   if (d.partCuts !== undefined) {
     if (!Array.isArray(d.partCuts)) throw new Error('Invalid CAD part cuts');
     for (const step of d.partCuts) {

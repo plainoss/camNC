@@ -263,6 +263,8 @@ export interface CadPartCopy {
 /** A direction taken from a plane or a part's face, as the reference picks one: out of it, or into it with `flip`. */
 export interface CadDirection {
   along: CadDrawnOn['on'];
+  /** A mate connector's Z, which overrides `along` while the connector is there. */
+  connector?: string;
   flip?: boolean;
 }
 export interface CadPartPattern {
@@ -369,6 +371,8 @@ export interface CadDocument {
   legacyPartCutIds?: string[];
   /** Planes made to sketch on: a base plane or a part's face, moved out along its normal. */
   planes?: CadDatumPlane[];
+  /** Points with their own axes, placed on parts, that directions and planes can be taken from. */
+  mateConnectors?: CadMateConnector[];
   /** Named groups over neighbouring source steps. They never replace or regenerate their contents. */
   folders?: CadFolder[];
   /** Authored facts/assumptions, never stored geometry acceptance or strength claims. */
@@ -427,6 +431,23 @@ export interface CadDatumPlane {
   /** mm out along the normal of what it's on; negative goes the other way. */
   offset: number;
   offsetExpression?: string;
+}
+/**
+ * A point with its own X, Y and Z axes, placed at the middle of a part's straight edge: Z runs along the edge, X out of
+ * the part's side face. Its axes can be taken from a plane or a face instead (Realign), and it can be turned about one
+ * of its own axes and moved along them (Move). Extrudes can go along its Z; it follows the part it's on.
+ */
+export interface CadMateConnector {
+  id: string;
+  name: string;
+  at: { partId: string; copyId?: string; edge: string; side: 'top' | 'underside' };
+  /** Z along this plane's or face's normal, X and Y along its own. */
+  realign?: CadDrawnOn['on'];
+  move?: {
+    /** mm along its X, Y and Z, before it's turned. */
+    by?: [number, number, number];
+    rotate?: { axis: 'x' | 'y' | 'z'; degrees: number; degreesExpression?: string };
+  };
 }
 /**
  * Cuts the tool parts out of the target parts wherever they reach in, as placed, with `clearance` mm of room around

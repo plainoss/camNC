@@ -14,9 +14,10 @@ import { useStepDrop, type StepDropCheck } from './stepDrop';
 import { folderFeatureEntries, folderOfFeature, type ListedFeatureEntry } from './folderFeatureEntries';
 import './featureList.css';
 
-const kIcons: Record<DesignStep['kind'] | 'variable' | 'plane', string> = {
+const kIcons: Record<DesignStep['kind'] | 'variable' | 'plane' | 'connector', string> = {
   variable: '(x)',
   plane: '▱',
+  connector: '⊥',
   sketch: '✎',
   extrude: '▮',
   move: '⇥',
@@ -53,7 +54,11 @@ function Eye({ name, shown, onToggle }: { name: string; shown: boolean; onToggle
 }
 
 /** A row of the list: a design variable, a plane made to sketch on, or a step of how the design is built. */
-export type FeatureEntry = { kind: 'variable'; id: string } | { kind: 'plane'; id: string } | { kind: 'step'; step: DesignStep };
+export type FeatureEntry =
+  | { kind: 'variable'; id: string }
+  | { kind: 'plane'; id: string }
+  | { kind: 'connector'; id: string }
+  | { kind: 'step'; step: DesignStep };
 export type FeatureAction =
   | 'edit'
   | 'editSketch'
@@ -101,6 +106,11 @@ function menuItems(
       { action: 'suppress', label: suppressed ? 'Unsuppress' : 'Suppress' },
       unavailable('Dynamic suppression'),
       unavailable('Add comment'),
+      { action: 'delete', label: 'Delete' },
+    ];
+  if (entry.kind === 'connector')
+    return [
+      { action: 'edit', label: 'Edit…' },
       { action: 'delete', label: 'Delete' },
     ];
   if (entry.kind === 'plane')
@@ -273,6 +283,7 @@ export function FeatureList({
     if (entry.kind === 'folder') return document.folders!.find(folder => folder.id === entry.id)!.name;
     if (entry.kind === 'step') return entry.step.label;
     if (entry.kind === 'plane') return document.planes!.find(candidate => candidate.id === entry.id)!.name;
+    if (entry.kind === 'connector') return document.mateConnectors!.find(candidate => candidate.id === entry.id)!.name;
     const variable = document.variables!.find(candidate => candidate.id === entry.id)!;
     const result = scope[variable.name];
     const unit = result?.kind === 'length' ? ` ${lengthUnit}` : result?.kind === 'angle' ? ' deg' : '';
@@ -616,7 +627,7 @@ export function FeatureList({
                     setMenu({ entry, x: box.left + 24, y: box.bottom });
                   }
                 }}>
-                <span aria-hidden="true">{kIcons[step ? step.kind : (entry.kind as 'variable' | 'plane')]}</span>
+                <span aria-hidden="true">{kIcons[step ? step.kind : (entry.kind as 'variable' | 'plane' | 'connector')]}</span>
                 <span>{label(entry)}</span>
                 {step?.detail && <small>{step.detail}</small>}
                 {step?.broken && (

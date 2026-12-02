@@ -26,6 +26,7 @@ export * from './directions';
 export * from './usedEdges';
 export * from './upTo';
 export * from './datumPlanes';
+export * from './mateConnectors';
 export * from './consumedTools';
 export * from './physicalJoinedCopies';
 export * from './edgeFillets';

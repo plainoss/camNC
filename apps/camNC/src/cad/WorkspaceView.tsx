@@ -2,6 +2,7 @@ import {
   activeDesign,
   assemblyReport,
   cadPartReferenceMatches,
+  cadConnectorFrame,
   evaluateCadDocument,
   isCadBody,
   partFaceAt,
@@ -200,6 +201,15 @@ export default function WorkspaceView({
   const choosing = controlled ? choosingProp : ownChoosing;
   const setChoosing = (value: boolean) => (controlled ? onChoosingChange?.(value) : setOwnChoosing(value));
   // Feature pickers must own the first render, before an effect has closed the section's old picker state.
+  // The design's mate connectors show as their axes where they are, as they do in the reference.
+  const documentConnectors = useMemo(
+    () =>
+      (document.mateConnectors ?? []).flatMap(connector => {
+        const frame = cadConnectorFrame(document, connector);
+        return 'error' in frame ? [] : [{ point: frame.origin, normal: frame.z, x: frame.x, label: connector.name }];
+      }),
+    [document]
+  );
   const sectionEnabled = measurementEnabled && !choosing && !pickingMirrorPlane && !onPickPoint && !(onPickRegion && regions?.length);
   // A view setting, not a design change: the view draws in perspective until it's switched back.
   const [perspective, setPerspective] = useState(false);
@@ -400,10 +410,13 @@ export default function WorkspaceView({
         cameraState={cameraState}
         extrusionDepth={extrusionDepth}
         pickingConnector={!!onPickPoint}
-        connectors={Object.entries(connectors ?? {}).map(([end, pick]) => ({
-          ...pick,
-          label: end === 'from' ? 'Source mate connector' : 'Destination mate connector',
-        }))}
+        connectors={[
+          ...Object.entries(connectors ?? {}).map(([end, pick]) => ({
+            ...pick,
+            label: end === 'from' ? 'Source mate connector' : 'Destination mate connector',
+          })),
+          ...documentConnectors,
+        ]}
         meshes={model.meshes}
         sourceMeshes={assembly.meshes}
         sectionCaps={model.sectionCaps}

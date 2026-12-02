@@ -33,6 +33,14 @@ export function folderFeatureEntries(document: CadDocument): ListedFeatureEntry[
       .filter(plane => !document.folders?.some(folder => folder.planeIds?.includes(plane.id)))
       .map(plane => ({ kind: 'plane' as const, id: plane.id })),
   ];
+  // A mate connector comes after the last step of the part it sits on, where it could first be made.
+  const lastOfPart = new Map(steps.map(entry => [entry.kind === 'step' ? entry.step.partId : '', entry]));
+  const connectorsAfter = (entry: FeatureEntry) =>
+    entry.kind === 'step' && lastOfPart.get(entry.step.partId) === entry
+      ? (document.mateConnectors ?? [])
+          .filter(connector => connector.at.partId === entry.step.partId)
+          .map(connector => ({ kind: 'connector' as const, id: connector.id }))
+      : [];
   const emitted = new Set<string>();
   const emitFolder = (id: string) => {
     if (emitted.has(id)) return;
@@ -54,7 +62,12 @@ export function folderFeatureEntries(document: CadDocument): ListedFeatureEntry[
     if (entry.kind === 'step')
       for (const variable of document.variables ?? [])
         if (!variable.folderId && variable.after === entry.step.id) entries.push({ kind: 'variable', id: variable.id });
+    entries.push(...connectorsAfter(entry));
   }
   for (const folder of document.folders ?? []) emitFolder(folder.id);
+  // One whose part is gone stays listed, at the end, to be fixed or deleted.
+  const listed = new Set(entries.map(entry => (entry.kind === 'step' ? entry.step.id : entry.id)));
+  for (const connector of document.mateConnectors ?? [])
+    if (!listed.has(connector.id)) entries.push({ kind: 'connector', id: connector.id });
   return entries;
 }

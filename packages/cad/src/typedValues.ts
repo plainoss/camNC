@@ -271,6 +271,11 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
   });
   owner = {};
   const planes = document.planes && each(document.planes, plane => typed(plane, 'offset', kPlaneOffset));
+  const mateConnectors =
+    document.mateConnectors &&
+    each(document.mateConnectors, connector =>
+      within(connector, 'move', move => within(move, 'rotate', rotate => typed(rotate, 'degrees', kTurn)))
+    );
   const partCuts =
     document.partCuts &&
     each(document.partCuts, step =>
@@ -291,11 +296,19 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
   if (
     parts === document.parts &&
     planes === document.planes &&
+    mateConnectors === document.mateConnectors &&
     partCuts === document.partCuts &&
     copyTransforms === document.copyTransforms
   )
     return document;
-  return { ...document, parts, ...(planes && { planes }), ...(partCuts && { partCuts }), ...(copyTransforms && { copyTransforms }) };
+  return {
+    ...document,
+    parts,
+    ...(planes && { planes }),
+    ...(mateConnectors && { mateConnectors }),
+    ...(partCuts && { partCuts }),
+    ...(copyTransforms && { copyTransforms }),
+  };
 }
 
 /** Looks at every typed value without changing any. */

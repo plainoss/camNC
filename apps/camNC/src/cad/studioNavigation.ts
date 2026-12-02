@@ -6,6 +6,7 @@ import {
   removeCadVariable,
   setCadVariableSuppressed,
   removeDatumPlane,
+  removeMateConnector,
   removeEdgeFillet,
   removePartCut,
   setCutSuppressed,
@@ -314,6 +315,17 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
     }
     return;
   }
+  if (entry.kind === 'connector') {
+    if (action === 'edit') {
+      if (!showWorkspace) {
+        closeStudioSketch(editor, true);
+        if (sketchBefore.current) return;
+      }
+      return openDialog({ kind: 'mateConnector', id: entry.id });
+    }
+    if (action === 'delete') return commit(removeMateConnector(current, entry.id));
+    return;
+  }
   if (entry.kind === 'variable') {
     if (action === 'edit') {
       // A variable is set in the studio, as any other step: an open sketch is finished first.
@@ -511,7 +523,8 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
   } else if (command === 'plane') {
     const preselected = planeOffsetFrom(documentRef.current, selectedPlane, selectedFace);
     openDialog({ kind: 'plane', ...(preselected && { preselected }) });
-  } else if (command === 'split') openDialog({ kind: 'split' });
+  } else if (command === 'mateConnector') openDialog({ kind: 'mateConnector' });
+  else if (command === 'split') openDialog({ kind: 'split' });
   else if (command === 'cutParts' || command === 'boolean' || command === 'joint')
     openDialog({
       kind: 'partCut',

@@ -15,6 +15,7 @@ export type StudioCommand =
   | 'fillet'
   | 'chamfer'
   | 'plane'
+  | 'mateConnector'
   | 'variable'
   | 'split';
 
@@ -84,6 +85,12 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
     label: 'Plane',
     hint: 'A plane to sketch on, offset from a plane or a part’s face',
     glyph: <path d="M3 17l5-6h13l-5 6zM3 11l5-6h13l-5 6" />,
+  },
+  {
+    id: 'mateConnector',
+    label: 'Mate connector',
+    hint: 'A point with its own axes on a part’s edge, to extrude along or sketch on',
+    glyph: <path d="M12 12V3M12 12l8 5M12 12l-8 5M12 3l-2 3M12 3l2 3" />,
   },
   {
     id: 'variable',

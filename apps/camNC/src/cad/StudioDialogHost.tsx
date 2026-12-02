@@ -11,6 +11,7 @@ import { MirrorDialog } from './MirrorDialog';
 import { PartCutDialog } from './PartCutDialog';
 import { JointDialog } from './JointDialog';
 import { withJoint } from './jointChange';
+import { MateConnectorDialog } from './MateConnectorDialog';
 import { PlaneDialog } from './PlaneDialog';
 import { SplitDialog } from './SplitDialog';
 import { StudioPatternDialog } from './StudioPatternDialog';
@@ -214,6 +215,20 @@ export function StudioDialogHost({
           planeId={dialog.id}
           preselected={dialog.preselected}
           variables={variables}
+          pickPlane={setDirectionPicker}
+          onPreview={onPreview}
+          onSave={save}
+          onCancel={close}
+        />
+      );
+    case 'mateConnector':
+      return (
+        <MateConnectorDialog
+          key={dialogKey(dialog)}
+          document={document}
+          connectorId={dialog.id}
+          variables={variables}
+          pickPoint={pickPoint}
           pickPlane={setDirectionPicker}
           onPreview={onPreview}
           onSave={save}
