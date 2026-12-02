@@ -16,7 +16,8 @@
 .cad-studio-measure-full[open] {
   display: flex;
   flex-direction: column;
-  max-height: calc(100% - 48px);
+  /* Stays below the view cube and its menu button in the top right corner. */
+  max-height: calc(100% - 200px);
 }
 .cad-studio-measure-head {
   display: flex;

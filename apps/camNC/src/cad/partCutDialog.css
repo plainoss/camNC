@@ -46,6 +46,6 @@
 .cad-editor .cad-part-cut-box li button {
   min-height: 0;
   padding: 0 4px;
-  color: #62758f;
+  color: var(--cad-muted);
   text-decoration: none;
 }

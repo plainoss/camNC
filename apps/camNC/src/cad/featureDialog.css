@@ -73,8 +73,12 @@
   stroke: #fff;
 }
 .cad-editor .cad-feature-ok:disabled {
-  background: #a9cfb4;
+  background: #e2e8f0;
+  border-color: var(--cad-control-border);
   cursor: default;
+}
+.cad-editor .cad-feature-ok:disabled svg {
+  stroke: var(--cad-muted);
 }
 .cad-editor .cad-feature-cancel {
   background: transparent;
@@ -95,19 +99,25 @@
   margin: 0;
 }
 .cad-feature-dialog-body .cad-feature-hint {
-  color: #62758f;
+  color: var(--cad-muted);
 }
 /** What a step works on, as the reference shows a picked selection: a tinted box naming it. */
-.cad-feature-selection {
+/* Above the studio's generic button reset, so a box built as a button keeps its box and left alignment. */
+.cad-editor .cad-feature-selection {
   display: grid;
   gap: 2px;
+  width: 100%;
+  min-height: 0;
   padding: 5px 7px;
-  border: 1px solid #9cc0e8;
+  border: 1px solid #6a8fbd;
   border-radius: 3px;
   background: #eef5fd;
+  color: inherit;
+  text-align: left;
 }
 .cad-feature-selection small {
-  color: #50739b;
+  color: var(--cad-caption);
+  font-size: 11px;
 }
 /** Faces picked apart, one entry a line. */
 .cad-feature-selection-entries > span {
@@ -165,27 +175,19 @@
   font-weight: 600;
 }
 /** A selection box waiting to be filled, as the reference marks the one the next click goes to. */
-.cad-feature-selection[data-active] {
+.cad-editor .cad-feature-selection[data-active] {
   border-color: #2f80ed;
   box-shadow: 0 0 0 1px #2f80ed;
 }
 .cad-feature-selection[data-active] span {
-  color: #50739b;
+  color: var(--cad-caption);
   font-style: italic;
 }
 /** A checkbox in a step's dialog sits on the line before its label, as anywhere else. */
-.cad-feature-dialog-body > label:has(> input[type='checkbox']) {
+.cad-feature-dialog label:has(> input[type='checkbox']) {
   display: flex;
   gap: 7px;
   align-items: center;
-}
-.cad-editor .cad-feature-dialog-body > label > input[type='checkbox'] {
-  flex: none;
-  width: 14px;
-  min-height: 14px;
-  margin: 0;
-  padding: 0;
-  accent-color: #2762a8;
 }
 /** A step that fails or still needs a pick: its name red, as its row is; the reason shows on hovering it. */
 .cad-feature-dialog-head h3.cad-feature-dialog-failing {
@@ -205,14 +207,14 @@
   border: 0;
   padding: 0 3px;
   background: none;
-  color: #6a7a90;
+  color: var(--cad-muted);
   line-height: 1;
 }
 /** An empty box's own pick: its caption grey, as a placeholder. */
 .cad-feature-selection select.cad-feature-selection-pick {
   border: 0;
   background: transparent;
-  color: #8592a5;
+  color: var(--cad-muted);
 }
 /** Tabs shown but not switched, such as Exclude / Include: drawn as the feature dialogs' tabs. */
 .cad-static-tabs span {
@@ -228,10 +230,10 @@
   font-weight: 600;
 }
 .cad-static-tabs span[aria-disabled] {
-  color: #9aa6b6;
+  color: var(--cad-disabled);
 }
 /** A box that must be filled before the step can be made: red until it is, as the reference marks it. */
-.cad-feature-selection[data-missing]:not([data-active]) {
+.cad-editor .cad-feature-selection[data-missing]:not([data-active]) {
   border-color: #d64545;
   background: #fff1f1;
 }
@@ -244,4 +246,21 @@
   background: #e5effb;
   color: #1d4f8c;
   font-size: 12px;
+}
+/* Make transparent: its sections as plain groups inside the dialog. */
+.cad-make-transparent fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cad-make-transparent legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.cad-make-transparent label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }

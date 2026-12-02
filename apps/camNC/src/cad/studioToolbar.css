@@ -40,7 +40,7 @@
   color: #174f8f;
 }
 .cad-studio-more-menu [role='menuitem'][aria-disabled='true'] {
-  color: #9aa7b6;
+  color: var(--cad-disabled);
   cursor: default;
 }
 .cad-studio-more-menu [role='menuitem'][data-active] svg,

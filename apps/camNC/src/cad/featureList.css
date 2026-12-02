@@ -52,7 +52,7 @@
   }
 }
 .cad-studio-features button > span:first-child {
-  color: #6b7c91;
+  color: var(--cad-muted);
   font-size: 10.5px;
   text-align: center;
 }
@@ -63,7 +63,7 @@
 }
 .cad-studio-features small {
   grid-column: 2;
-  color: #6b7c91;
+  color: var(--cad-muted);
   font-size: 10.5px;
 }
 .cad-feature-rename {
@@ -79,14 +79,19 @@
   z-index: 30;
   display: flex;
   flex-direction: column;
+  width: max-content;
   min-width: 150px;
   padding: 4px 0;
-  border: 1px solid #c3cedb;
+  border: 1px solid var(--cad-control-border);
   border-radius: 4px;
   background: #fff;
   box-shadow: 0 6px 20px #24324733;
 }
+.cad-editor .cad-studio-features .cad-feature-menu button,
 .cad-editor .cad-feature-menu button {
+  display: block;
+  width: 100%;
+  white-space: nowrap;
   min-height: 0;
   padding: 4px 14px;
   border: 0;
@@ -102,7 +107,7 @@
   outline: none;
 }
 .cad-editor .cad-feature-menu button[aria-disabled='true'] {
-  color: #a0abb8;
+  color: var(--cad-disabled);
   cursor: default;
 }
 .cad-editor .cad-feature-menu button[aria-disabled='true']:hover {
@@ -110,8 +115,11 @@
 }
 /** Features after the one being edited, which the view doesn't show. */
 .cad-feature-rolled-back button {
-  color: #9aa7b6;
+  color: var(--cad-muted);
   font-style: italic;
+}
+.cad-feature-rolled-back button > span:first-child {
+  color: var(--cad-disabled);
 }
 .cad-rollback-bar {
   height: 4px;
@@ -131,13 +139,17 @@
 /** A suppressed step is struck through, as the reference shows it, and kept in the list to switch back on. */
 .cad-feature-suppressed button > span:nth-child(2) {
   text-decoration: line-through;
-  color: #8796a8;
+  color: var(--cad-muted);
 }
 /** Movable, the bar is a thick handle, as the reference's: dragged, or stepped with the arrow keys once focused. */
 .cad-rollback-bar[draggable='true'] {
-  height: 6px;
-  background: #5f7186;
+  height: 4px;
+  background: var(--cad-control-border);
   cursor: grab;
+}
+.cad-rollback-bar[draggable='true']:hover,
+.cad-rollback-bar[draggable='true']:focus-visible {
+  background: var(--cad-accent);
 }
 .cad-rollback-bar[draggable='true']:focus-visible {
   outline: 2px solid #2f80ed;
@@ -171,12 +183,12 @@
   height: 20px;
   min-height: 0;
   padding: 0;
-  color: #6b7c91;
+  color: var(--cad-muted);
   opacity: 0;
 }
-.cad-studio-features li:hover > .cad-feature-eye,
-.cad-feature-eye:focus-visible,
-.cad-feature-hidden > .cad-feature-eye {
+.cad-editor .cad-studio-features li:hover > .cad-feature-eye,
+.cad-editor .cad-studio-features .cad-feature-eye:focus-visible,
+.cad-editor .cad-studio-features .cad-feature-hidden > .cad-feature-eye {
   opacity: 1;
 }
 .cad-feature-eye svg {
@@ -190,7 +202,7 @@
 /** A hidden feature's row is greyed, as the reference shows it. */
 .cad-feature-hidden > button > span,
 .cad-feature-hidden > .cad-default-origin > span {
-  color: #a3afbd;
+  color: var(--cad-muted);
 }
 .cad-default-origin {
   display: grid;
@@ -226,8 +238,12 @@
 .cad-studio-features .cad-folder-child {
   padding-inline-start: 18px;
 }
-.cad-editor .cad-studio-features .cad-folder-disclosure {
+/* Above the row rules, so the disclosure stays a small square in front of the folder's name. */
+.cad-editor .cad-studio-features li > button.cad-folder-disclosure {
   flex: 0 0 24px;
+  grid-template-columns: none;
+  color: var(--cad-muted);
+  font-size: 12px;
   inline-size: 24px;
   min-block-size: 24px;
   display: grid;
@@ -310,7 +326,7 @@
 .cad-feature-filter input {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid #cfd8e3;
+  border: 1px solid var(--cad-control-border);
   border-radius: 4px;
   padding: 3px 7px;
   font-size: 12px;
@@ -344,12 +360,12 @@
 }
 .cad-feature-filter-help dd {
   margin: 0;
-  color: #66768c;
+  color: var(--cad-muted);
 }
 /* Rows the filter drops, as one mark. */
 .cad-feature-elided {
   padding: 1px 8px;
-  color: #8592a5;
+  color: var(--cad-muted);
   list-style: none;
 }
 /* What a feature builds on, the feature, and what builds on it. */
@@ -384,7 +400,7 @@
 }
 .cad-feature-dependencies-arrow {
   margin: 0;
-  color: #8592a5;
+  color: var(--cad-disabled);
   text-align: center;
 }
 .cad-feature-dependencies-self {
@@ -394,5 +410,5 @@
   background: #e3eefb;
 }
 .cad-feature-dependencies-none {
-  color: #8592a5;
+  color: var(--cad-disabled);
 }

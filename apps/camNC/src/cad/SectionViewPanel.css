@@ -16,7 +16,7 @@
   gap: 6px;
 }
 .cad-section-view-dialog .cad-section-plane > label {
-  color: #50739b;
+  color: var(--cad-caption);
   font-size: 11px;
 }
 .cad-section-view-dialog .cad-section-plane > select {
@@ -57,7 +57,7 @@
 .cad-section-view-dialog .cad-section-value > span {
   position: absolute;
   right: 6px;
-  color: #62758f;
+  color: var(--cad-muted);
   pointer-events: none;
 }
 .cad-editor .cad-section-view-dialog .cad-section-value input[aria-invalid='true'] {
@@ -86,7 +86,7 @@
   color: #174f8f;
 }
 .cad-editor .cad-section-view-dialog .cad-section-actions button:disabled {
-  color: #8290a1;
+  color: var(--cad-disabled);
   cursor: default;
 }
 .cad-section-view-dialog :is(button, input, select):focus-visible {
