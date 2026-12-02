@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../geom';
 import { brepProblems } from '../step/brep';
 import { meshBrep } from '../step/meshBrep';
-import { convexSolid, loadSolidKernel, slantedExtrude, solidVolume, subtractedSolid, trimmedSolid } from './kernel';
+import { convexSolid, loadSolidKernel, revolvedSolid, slantedExtrude, solidVolume, subtractedSolid, trimmedSolid } from './kernel';
 
 beforeAll(async () => {
   await loadSolidKernel();
@@ -66,5 +66,72 @@ describe('a convex solid and its STEP faces', () => {
     const brep = meshBrep(holed);
     expect(brepProblems(brep)).toEqual([]);
     expect(brep.faces.filter(face => face.loops.length === 2)).toHaveLength(2);
+  });
+});
+
+describe('a revolved profile', () => {
+  // A 20 × 60 rectangle, 20 to 40 from the y axis: a tube when turned all the way round.
+  const ring = [
+    [
+      { x: 20, y: 10 },
+      { x: 40, y: 10 },
+      { x: 40, y: 70 },
+      { x: 20, y: 70 },
+    ],
+  ];
+  const yAxis = { origin: { x: 0, y: 0 }, direction: { x: 0, y: 1 } };
+  const tube = Math.PI * (40 ** 2 - 20 ** 2) * 60;
+  const zs = (mesh: { positions: Float64Array }) => Array.from({ length: mesh.positions.length / 3 }, (_, i) => mesh.positions[i * 3 + 2]!);
+
+  it('makes a tube about a line in its plane, the axis kept where it was drawn', () => {
+    const solid = revolvedSolid(ring, yAxis, 360, { segments: 256 });
+    expect(solidVolume(solid) / tube).toBeCloseTo(1, 3);
+    const ys = Array.from({ length: solid.positions.length / 3 }, (_, i) => solid.positions[i * 3 + 1]!);
+    expect(Math.min(...ys)).toBeCloseTo(10, 9);
+    expect(Math.max(...ys)).toBeCloseTo(70, 9);
+    expect(brepProblems(meshBrep(solid))).toEqual([]);
+  });
+
+  it('turns part way towards +z, or -z with opposite, or both ways when symmetric', () => {
+    const quarter = revolvedSolid(ring, yAxis, 90, { segments: 256 });
+    expect(solidVolume(quarter) / (tube / 4)).toBeCloseTo(1, 3);
+    expect(Math.min(...zs(quarter))).toBeGreaterThan(-1e-9);
+    expect(Math.max(...zs(quarter))).toBeCloseTo(40, 6);
+    const back = revolvedSolid(ring, yAxis, 90, { segments: 256, opposite: true });
+    expect(solidVolume(back)).toBeGreaterThan(0);
+    expect(Math.max(...zs(back))).toBeLessThan(1e-9);
+    const symmetric = revolvedSolid(ring, yAxis, 90, { segments: 256, startDegrees: -45 });
+    expect(Math.max(...zs(symmetric))).toBeCloseTo(-Math.min(...zs(symmetric)), 6);
+  });
+
+  it('revolves a profile on the other side of the axis, and about a slanted axis', () => {
+    const mirrored = [ring[0]!.map(p => ({ x: -p.x, y: p.y })).reverse()];
+    expect(solidVolume(revolvedSolid(mirrored, yAxis, 360, { segments: 256 })) / tube).toBeCloseTo(1, 3);
+    const turned = (p: { x: number; y: number }) => ({ x: (p.x - p.y) / Math.SQRT2, y: (p.x + p.y) / Math.SQRT2 });
+    const slanted = revolvedSolid([ring[0]!.map(turned)], { origin: { x: 0, y: 0 }, direction: turned({ x: 0, y: 1 }) }, 360, {
+      segments: 256,
+    });
+    expect(solidVolume(slanted) / tube).toBeCloseTo(1, 3);
+  });
+
+  it('makes a solid cylinder from a profile with an edge on the axis', () => {
+    const disc = [
+      [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 40, y: 60 },
+        { x: 0, y: 60 },
+      ],
+    ];
+    const cylinder = revolvedSolid(disc, yAxis, 360, { segments: 256 });
+    expect(solidVolume(cylinder) / (Math.PI * 40 ** 2 * 60)).toBeCloseTo(1, 3);
+    expect(brepProblems(meshBrep(cylinder))).toEqual([]);
+  });
+
+  it('refuses a profile across the axis, and an angle of 0 or over 360', () => {
+    const across = [ring[0]!.map(p => ({ x: p.x - 30, y: p.y }))];
+    expect(() => revolvedSolid(across, yAxis, 360)).toThrow('The profile crosses the revolve axis.');
+    expect(() => revolvedSolid(ring, yAxis, 0)).toThrow();
+    expect(() => revolvedSolid(ring, yAxis, 400)).toThrow();
   });
 });

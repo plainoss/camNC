@@ -121,3 +121,72 @@ export function solidVolume(mesh: SolidMesh): number {
   }
   return sum / 6;
 }
+
+/** A line in a profile's plane to revolve about: a point on it and its direction. */
+export interface RevolveAxis {
+  origin: { x: number; y: number };
+  direction: { x: number; y: number };
+}
+
+/**
+ * `loops` (outlines counterclockwise, holes clockwise, in the profile's plane) revolved about `axis`, a line in that
+ * plane, by `degrees` (360 for a full revolve). The sweep starts in the profile's plane at `startDegrees` (negative half
+ * the angle for a symmetric revolve) and turns towards +z of the profile's frame, or towards -z with `opposite`.
+ * The mesh is in the profile's frame. A profile with area on both sides of the axis can't be revolved: that throws.
+ */
+export function revolvedSolid(
+  loops: readonly { x: number; y: number }[][],
+  axis: RevolveAxis,
+  degrees: number,
+  options: { startDegrees?: number; opposite?: boolean; segments?: number } = {}
+): SolidMesh {
+  const k = required();
+  if (!(degrees > 0 && degrees <= 360)) throw new Error('A revolve turns by more than 0° and at most 360°.');
+  const length = Math.hypot(axis.direction.x, axis.direction.y);
+  if (!(length > 0)) throw new Error('A revolve axis needs a direction.');
+  const dir = { x: axis.direction.x / length, y: axis.direction.y / length };
+  // Across the axis, to the right of its direction; the profile's own normal is +z.
+  const across = { x: dir.y, y: -dir.x };
+  const local = loops.map(loop =>
+    loop.map(p => {
+      const dx = p.x - axis.origin.x,
+        dy = p.y - axis.origin.y;
+      return { r: dx * across.x + dy * across.y, a: dx * dir.x + dy * dir.y };
+    })
+  );
+  const tolerance = 1e-9 * Math.max(1, ...local.flat().map(p => Math.abs(p.r) + Math.abs(p.a)));
+  const left = local.flat().some(p => p.r < -tolerance),
+    right = local.flat().some(p => p.r > tolerance);
+  if (left && right) throw new Error('The profile crosses the revolve axis.');
+  // Manifold revolves what lies on +x; a profile on the other side is mirrored onto it, which reverses its loops.
+  const side = left ? -1 : 1;
+  const polygons = local.map(loop => {
+    const points = loop.map(p => [side * p.r, p.a] as [number, number]);
+    return side < 0 ? points.reverse() : points;
+  });
+  const turn = options.opposite ? -1 : 1;
+  return using(keep => {
+    const section = keep(k.CrossSection.ofPolygons(polygons, 'NonZero'));
+    let solid = keep(k.Manifold.revolve(section, options.segments ?? 0, degrees));
+    if (options.startDegrees) solid = keep(solid.rotate([0, 0, options.startDegrees]));
+    const mesh = toMesh(solid);
+    // Manifold's frame: x the distance from the axis at angle 0, y at 90°, z along the axis.
+    const p = mesh.positions;
+    for (let v = 0; v < p.length; v += 3) {
+      const r = side * p[v]!,
+        out = side * turn * p[v + 1]!,
+        a = p[v + 2]!;
+      p[v] = axis.origin.x + r * across.x + a * dir.x;
+      p[v + 1] = axis.origin.y + r * across.y + a * dir.y;
+      p[v + 2] = out;
+    }
+    // A change of frame that mirrors turns the mesh inside out: wind its triangles back the other way.
+    if (solidVolume(mesh) < 0)
+      for (let t = 0; t < mesh.indices.length; t += 3) {
+        const b = mesh.indices[t + 1]!;
+        mesh.indices[t + 1] = mesh.indices[t + 2]!;
+        mesh.indices[t + 2] = b;
+      }
+    return mesh;
+  });
+}
