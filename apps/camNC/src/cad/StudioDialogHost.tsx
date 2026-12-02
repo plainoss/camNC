@@ -2,7 +2,7 @@ import { addPartCut, removePartCut, updatePartCut, type CadDocument, type CadDra
 import { BooleanDialog, type BooleanChange } from './BooleanDialog';
 import { LinearPatternDialog } from './LinearPatternDialog';
 import { useRef, type ComponentProps } from 'react';
-import { ExtrudeDialog, type CadConnectorPick } from './PartFeatureDialogs';
+import { ExtrudeDialog } from './PartFeatureDialogs';
 import { FilletDialog } from './FilletDialog';
 import { ChamferDialog } from './ChamferDialog';
 import { HoleDialog } from './HoleDialog';
