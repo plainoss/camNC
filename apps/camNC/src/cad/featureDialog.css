@@ -264,3 +264,12 @@
   align-items: center;
   gap: 7px;
 }
+/* Opens in the view's lower left corner, clear of a step dialog that may be open at the top. */
+.cad-feature-dialog.cad-make-transparent {
+  top: auto;
+  bottom: 44px;
+}
+.cad-editor .cad-feature-selection button:disabled {
+  color: var(--cad-disabled);
+  text-decoration: none;
+}

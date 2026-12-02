@@ -636,6 +636,7 @@
   border-top: 1px solid #ccd6e2;
   background: #f3f6fa;
   font-size: 12px;
+  line-height: 16px;
   min-height: 31px;
 }
 .cad-status > span:first-child {
@@ -1120,6 +1121,9 @@
   background: #fff;
   color: #34445d;
   font-size: 11px;
+}
+.cad-editor .cad-view-switch button:disabled {
+  color: var(--cad-disabled);
 }
 .cad-editor .cad-view-switch button + button {
   border-left: 1px solid #c3cedb;

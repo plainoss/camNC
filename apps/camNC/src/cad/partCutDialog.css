@@ -24,12 +24,13 @@
   gap: 0.5rem;
 }
 
-.cad-part-cut-box {
+/* Above the shared selection box, so a box not taking clicks stays neutral. */
+.cad-editor .cad-part-cut-box {
   cursor: pointer;
   border-color: #c8d3e1;
   background: #f7f9fb;
 }
-.cad-part-cut-box[data-active] {
+.cad-editor .cad-part-cut-box[data-active] {
   border-color: #9cc0e8;
   background: #eef5fd;
 }
