@@ -169,6 +169,90 @@
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
+/* Shown only in the one-line readout of a narrow view. */
+.cad-editor .cad-studio-measure .cad-studio-measure-more-compact {
+  display: none;
+}
+/*
+ * A narrow view, such as a phone: selecting anything shows only a one-line readout in the corner, the first value with
+ * a count of the rest, so the model stays visible. Measure itself opens as a sheet over the lower part of the view.
+ */
+@container cad-editor (max-width: 760px) {
+  .cad-studio-measure-quick {
+    display: flex;
+    align-items: center;
+    width: auto;
+    max-width: calc(100% - 16px);
+    inset: auto 8px 8px auto;
+    box-shadow: 0 2px 8px #24324720;
+  }
+  .cad-studio-measure-quick .cad-studio-measure-head {
+    order: 3;
+    min-height: 0;
+    padding: 0 2px;
+    border: 0;
+    border-left: 1px solid #e3e8ef;
+  }
+  .cad-editor .cad-studio-measure-quick .cad-studio-measure-head > button:first-child {
+    flex: none;
+    font-weight: 500;
+  }
+  .cad-studio-measure-quick .cad-studio-measure-head kbd {
+    display: none;
+  }
+  /* With a count, the count opens Measure, so the line leaves room for the value. */
+  .cad-studio-measure-quick:has(.cad-studio-measure-more-compact) .cad-studio-measure-head > button:first-child {
+    display: none;
+  }
+  .cad-studio-measure-quick .cad-studio-measure-results,
+  .cad-studio-measure-quick > p {
+    order: 1;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    padding: 2px 4px 2px 8px;
+  }
+  .cad-studio-measure-quick .cad-studio-measure-results > div {
+    justify-content: flex-start;
+  }
+  .cad-studio-measure-quick .cad-studio-measure-results > div:nth-child(n + 2),
+  .cad-studio-measure-quick .cad-studio-measure-more {
+    display: none;
+  }
+  .cad-studio-measure-quick .cad-studio-measure-results dt {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* The readout takes the corner the view's hint uses; the hint comes back once the selection is cleared. */
+  .cad-part-view:has(> .cad-studio-measure-quick) > p {
+    display: none;
+  }
+  .cad-editor .cad-studio-measure-quick .cad-studio-measure-more-compact {
+    order: 2;
+    display: inline-block;
+    color: #52647d;
+    font-weight: 600;
+  }
+  /* Copy feedback floats above the line instead of making it taller. */
+  .cad-studio-measure-quick .cad-studio-measure-copy-status {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 4px);
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: #fff;
+    white-space: nowrap;
+  }
+  .cad-studio-measure-quick .cad-studio-measure-copy-status:empty {
+    display: none;
+  }
+  .cad-studio-measure-full[open] {
+    inset: auto 0 0 0;
+    width: 100%;
+    max-height: 45%;
+    border-radius: 6px 6px 0 0;
+  }
+}
 @media (hover: hover) {
   .cad-editor .cad-studio-measure button:hover {
     background: #e8eef6;
