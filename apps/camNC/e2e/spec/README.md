@@ -259,6 +259,15 @@ checks the Parts list the same way, each a name or `{ "name", "hidden" }`. Both 
 also check the count. `dialog` is the open dialog's title, or null for none. Together with `extrudeRegions` and
 `dialogSelections` they describe a workflow's end state next to its geometry.
 
+`dialogFields` checks the open dialog's fields by label, only those named: a text field as `{ "text", "value" }`, its
+text as typed (a variable or unit kept, as `#w * 2` or `10 in`) and what it comes to in mm, degrees or a plain number
+(within 0.001; left out when the app can't work it out); a checkbox as `true` or `false`; a select as the option shown.
+`null` means no dialog is open. `activeSelection` is the name of the open dialog's selection box that takes the next
+pick (as `Origin entity` or `Tools`), or null. `rollback` is the Feature list row the rollback bar sits below, the last
+row when it's at the end. `selection` checks what's selected, only the lists named: `features` and `parts` (row names
+shown selected, in order) and `view` (the plane or face picked in the 3D view, as its status line names it, such as
+`the top plane`, or null). Hidden parts are read by `parts` rows, `{ "name", "hidden" }`.
+
 `camera` checks the 3D view's camera: `view` is the named view it matches within 1° (`front`, `back`, `left`, `right`,
 `top`, `bottom`, `iso`, or null), and `direction` a direction it looks along, within `degrees` (1 by default).
 

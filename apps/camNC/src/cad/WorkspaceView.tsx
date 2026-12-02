@@ -325,6 +325,8 @@ export default function WorkspaceView({
     <div
       ref={frame}
       className="cad-part-view cad-assembly-view"
+      // The plane or face picked in the view for the next sketch, for checks that read the selection.
+      data-picked={picked ?? undefined}
       data-testid="workspace-3d"
       tabIndex={-1}
       onKeyDown={event => {
