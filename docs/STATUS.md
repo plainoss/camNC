@@ -31,7 +31,7 @@ Counted from the scenario files, without running them. PASS counts every scenari
 | Domain | Scenarios | PASS | XFAIL | FLAKY | Floor |
 | ------ | --------: | ---: | ----: | ----: | ----: |
 | sketch |       157 |  157 |     0 |     0 |   157 |
-| studio |        39 |   39 |     0 |     0 |    39 |
+| studio |        40 |   40 |     0 |     0 |    40 |
 
 | Group                            | Scenarios | PASS | XFAIL | FLAKY |
 | -------------------------------- | --------: | ---: | ----: | ----: |
@@ -68,6 +68,7 @@ Counted from the scenario files, without running them. PASS counts every scenari
 | `studio/material`                |         1 |    1 |     0 |     0 |
 | `studio/measure`                 |         2 |    2 |     0 |     0 |
 | `studio/pattern`                 |         2 |    2 |     0 |     0 |
+| `studio/revolve`                 |         1 |    1 |     0 |     0 |
 | `studio/section`                 |         2 |    2 |     0 |     0 |
 | `studio/section-and-perspective` |         1 |    1 |     0 |     0 |
 | `studio/sketch`                  |         4 |    4 |     0 |     0 |
