@@ -54,7 +54,7 @@ export type StudioNavigationInput = {
   closeDialog: () => void;
   commit: (next: CadDocument) => void;
   cutSelection: ReturnType<typeof usePartCutSelection>;
-  directionPicker: ((on: CadDrawnOn['on'], datum?: string) => void) | null;
+  directionPicker: ((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null;
   documentRef: RefObject<CadDocument>;
   faceEditor: ReturnType<typeof faceSketchHost>;
   feature: StudioFeatureDialog | null;
@@ -70,7 +70,7 @@ export type StudioNavigationInput = {
   session: CadSession;
   setCancelledSketch: Dispatch<SetStateAction<{ document: CadDocument; partId: string; before: CadHistoryMark } | null>>;
   setChoosingFace: Dispatch<SetStateAction<boolean>>;
-  setDirectionPicker: Dispatch<SetStateAction<((on: CadDrawnOn['on'], datum?: string) => void) | null>>;
+  setDirectionPicker: Dispatch<SetStateAction<((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null>>;
   setMessage: Dispatch<SetStateAction<string>>;
   setPartId: Dispatch<SetStateAction<string>>;
   setRolledTo: Dispatch<SetStateAction<string | null>>;
@@ -446,6 +446,13 @@ export function newStudioSketchOn(editor: StudioNavigationInput, plane: string) 
 
 export function pickStudioPlane(editor: StudioNavigationInput, plane: string) {
   const { choosingFace, directionPicker, documentRef, setChoosingFace, setDirectionPicker, setSelectedFace, setSelectedPlane } = editor;
+  const connector = documentRef.current.mateConnectors?.find(candidate => candidate.id === plane);
+  if (connector) {
+    // A connector's row gives its Z to a field waiting for a direction; otherwise it's only selected.
+    if (!directionPicker) return;
+    directionPicker(connector.realign ?? { partId: connector.at.partId, face: { edge: connector.at.edge } }, undefined, connector.id);
+    return setDirectionPicker(null);
+  }
   const picked = pickedPlane(documentRef.current, plane);
   if (!picked) return;
   if (directionPicker) {

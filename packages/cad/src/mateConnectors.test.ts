@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cadDirectionVector } from './directions';
 import { createPlateDocument, parseCadDocument } from './document';
 import { resolveDrawnPlacements } from './drawnOn';
+import { evaluateCadPart } from './geometry';
 import { solveCadDocument } from './solver';
 import { cadConnectorFrame, cadEdgeAt, nextMateConnectorName, removeMateConnector, setMateConnector } from './mateConnectors';
 import type { CadDocument, CadMateConnector, CadPoint } from './types';
@@ -23,7 +24,8 @@ const connector = (partId: string, edge: string, more: Partial<CadMateConnector>
   ...more,
 });
 
-const close = (actual: number[], expected: number[]) => actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 9));
+const close = (actual: number[], expected: number[], digits = 9) =>
+  actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, digits));
 
 describe('mate connectors', () => {
   it('sit at the middle of an edge, Z along it and X out of the side', () => {
@@ -97,5 +99,46 @@ describe('an edge picked in the view', () => {
     expect(cadEdgeAt(document, partId, [0, 0, 22], [0, 300, 22])).toEqual({ edge, side: 'top' });
     expect(cadEdgeAt(document, partId, [0, 300, 0], [0, 0, 0])).toEqual({ edge, side: 'underside' });
     expect(cadEdgeAt(document, partId, [0, 0, 0], [0, 0, 22])).toBeNull();
+  });
+});
+
+describe('an extrude along a mate connector', () => {
+  const withLeg = (rotate: number, realign = true) => {
+    const { document, partId, edge } = seat();
+    const leg = {
+      ...document.parts[0]!,
+      id: 'leg',
+      name: 'Leg',
+      thickness: 488,
+      direction: { along: { plane: 'top' as const }, connector: 'mc1' },
+    };
+    return setMateConnector(
+      { ...document, parts: [...document.parts, leg] },
+      connector(partId, edge, { ...(realign && { realign: { plane: 'top' } }), move: { rotate: { axis: 'y', degrees: rotate } } })
+    );
+  };
+
+  it('slants the part along the connector’s Z, as long as its thickness, and it follows the connector', () => {
+    const { document, diagnostics } = resolveDrawnPlacements(withLeg(-9));
+    expect(diagnostics).toEqual([]);
+    const leg = document.parts.find(part => part.id === 'leg')!;
+    const s = Math.sin((9 * Math.PI) / 180),
+      c = Math.cos((9 * Math.PI) / 180);
+    close(leg.slant!, [-488 * s, 0, 488 * c], 6);
+    const evaluated = evaluateCadPart(leg).part!;
+    expect(evaluated.slant).toEqual(leg.slant);
+    expect(evaluated.thickness).toBeCloseTo(488 * c, 6);
+    close(
+      resolveDrawnPlacements(withLeg(-15)).document.parts[1]!.slant!,
+      [-488 * Math.sin(Math.PI / 12), 0, 488 * Math.cos(Math.PI / 12)],
+      6
+    );
+  });
+
+  it('fails along a connector whose Z lies in the sketch’s plane, as one left along its edge does', () => {
+    const { document, diagnostics } = resolveDrawnPlacements(withLeg(0, false));
+    expect(document.parts[1]!.slant).toBeUndefined();
+    expect(diagnostics).toEqual([expect.objectContaining({ code: 'extrude-direction', partId: 'leg' })]);
+    expect(diagnostics[0]!.message).toMatch(/parallel to the profile/);
   });
 });

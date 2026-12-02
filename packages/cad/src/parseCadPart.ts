@@ -34,6 +34,9 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
     if (p.pattern?.circular !== undefined && !validCircularPartPattern(p.pattern.circular))
       throw new Error('Invalid CAD circular part pattern');
     if (p.pattern?.direction !== undefined) checkDirection(p.pattern.direction);
+    if (p.direction !== undefined) checkDirection(p.direction);
+    if (p.slant !== undefined && !(Array.isArray(p.slant) && p.slant.length === 3 && p.slant.every(Number.isFinite)))
+      throw new Error('Invalid CAD extrude slant');
     const vector = p.pattern?.vector;
     if (
       vector !== undefined &&

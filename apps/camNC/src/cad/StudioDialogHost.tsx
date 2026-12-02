@@ -74,7 +74,7 @@ export function StudioDialogHost({
   onCancel: () => void;
   onPreview: (document: CadDocument | null) => void;
   /** Hands the view's next plane or face pick to a dialog, or stops it with null. */
-  setDirectionPicker: (picker: ((on: CadDrawnOn['on'], datum?: string) => void) | null) => void;
+  setDirectionPicker: (picker: ((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null) => void;
   pickPoint: (picked: ((pick: CadConnectorPick) => void) | null) => void;
   onConnectorsChange?: ComponentProps<typeof TransformDialog>['onConnectorsChange'];
   /** Parts clicked while a dialog is open, for the part field of a new step. */

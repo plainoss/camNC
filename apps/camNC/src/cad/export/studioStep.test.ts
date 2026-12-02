@@ -1,6 +1,7 @@
 import {
   addCircle,
   addRectangle,
+  cadEdgeAt,
   createCadDocument,
   createCadPart,
   evaluateCadDocument,
@@ -9,7 +10,8 @@ import {
   type CadDocument,
   type CadPart,
 } from '@wbcnc/cad';
-import { loadStep } from '@wbcnc/cam';
+import { loadSolidKernel, loadStep } from '@wbcnc/cam';
+import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import { describe, expect, it } from 'vitest';
 import { assemblyModel, instanceKey } from '../assemblyModel';
@@ -118,6 +120,47 @@ describe('studio STEP export', () => {
     const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
     expect(bodies).toHaveLength(1);
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices)).toBeCloseTo(675 * 450 * 18 + 40 * 40 * 432, 0);
+  });
+
+  it('writes a leg extruded along a tilted mate connector as the slanted solid the 3D view shows', async () => {
+    await loadSolidKernel(manifoldWasm);
+    const seat: CadPart = { ...createCadPart('Part 1', 22), id: 'seat', drawnOn: { on: { plane: 'top' }, offset: 0 } };
+    seat.sketch = addRectangle(seat.sketch, { x: -211, y: -200, width: 422, height: 400 });
+    const leg: CadPart = {
+      ...createCadPart('Part 2', 488),
+      id: 'leg',
+      drawnOn: { on: { plane: 'top' }, offset: 0 },
+      direction: { along: { plane: 'top' }, connector: 'mc' },
+    };
+    leg.sketch = addRectangle(leg.sketch, { x: -200, y: -22, width: 44, height: 44 });
+    const plain = { ...createCadDocument(), parts: [seat, leg] };
+    const at = cadEdgeAt(plain, 'seat', [-211, -200, 22], [-211, 200, 22])!;
+    const document: CadDocument = {
+      ...plain,
+      mateConnectors: [
+        {
+          id: 'mc',
+          name: 'Mate connector 1',
+          at: { partId: 'seat', ...at },
+          realign: { plane: 'top' },
+          move: { rotate: { axis: 'y', degrees: -9 } },
+        },
+      ],
+    };
+    const model = assemblyModel(document);
+    const legMesh = model.meshes.find(mesh => mesh.partId === 'leg')!;
+    const height = 488 * Math.cos((9 * Math.PI) / 180);
+    expect(volume(legMesh.positions, legMesh.indices) / (44 * 44 * height)).toBeCloseTo(1, 4);
+    const result = studioStep(document, { only: { partId: 'leg' } });
+    expect(result.problems).toEqual([]);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    expect(bodies).toHaveLength(1);
+    const { positions, indices } = bodies[0]!.mesh;
+    expect(volume(positions, indices) / (44 * 44 * height)).toBeCloseTo(1, 4);
+    // Its top is 76 mm further out to the left than its foot: tilted 9° away from the seat.
+    const xs = Array.from(positions).filter((_, i) => i % 3 === 0);
+    expect(Math.min(...xs)).toBeCloseTo(-200 - 488 * Math.sin((9 * Math.PI) / 180), 2);
+    expect(Math.max(...xs)).toBeCloseTo(-156, 2);
   });
 
   it('writes a block with one top edge chamfered as the flat 45° face the chamfer cuts', async () => {

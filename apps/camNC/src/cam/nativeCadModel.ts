@@ -1,6 +1,15 @@
 import { smallestCornerRelief, solveCadDocument, type CadDocument, type EvaluatedCadPart } from '@wbcnc/cad';
 import { studioCutParts } from '@/cad/studioGeometry';
-import { profileFeatures, summarizePart, withDrillTips, type DrillTip, type FlatPart, type MeshRound, type PartFeatures } from '@wbcnc/cam';
+import {
+  profileFeatures,
+  slantedExtrude,
+  summarizePart,
+  withDrillTips,
+  type DrillTip,
+  type FlatPart,
+  type MeshRound,
+  type PartFeatures,
+} from '@wbcnc/cam';
 import { ExtrudeGeometry, Path, Shape, Vector2 } from 'three';
 import type { BodyMesh, CamPartInfo, ModelImport, Outline2D } from './camTypes';
 import { cutPartMesh } from './cutPartMesh';
@@ -18,6 +27,8 @@ export interface NativeCadEntry {
   rounds?: MeshRound[];
   /** Blind drilled holes' points, in the features' frame: the mesh and a STEP solid end each hole in its cone. */
   tips?: DrillTip[];
+  /** Extruded at a slant: where its top lands, as `EvaluatedCadPart.slant`. A STEP solid is sheared to it. */
+  slant?: [number, number, number];
 }
 
 /** Native curves are tessellated once by CAD, then go straight to CAM's polygon feature seam. */
@@ -60,7 +71,8 @@ export function nativePart(source: EvaluatedCadPart): {
     const down = cut.side === 'top';
     return [{ x, y, r, z: down ? source.thickness - cut.to : cut.to, down, angle: cut.tipAngle }];
   });
-  if (source.cuts?.length || rounds.length) ({ positions, indices } = cutPartMesh(features, below ?? undefined, rounds));
+  if (source.slant) ({ positions, indices } = slantedMesh(source, offset));
+  else if (source.cuts?.length || rounds.length) ({ positions, indices } = cutPartMesh(features, below ?? undefined, rounds));
   else {
     const shape = new Shape(outer.map(p => new Vector2(p.x, p.y)));
     shape.holes.push(...features.throughHoles.map(h => new Path(h.map(p => new Vector2(p.x, p.y)))));
@@ -76,7 +88,7 @@ export function nativePart(source: EvaluatedCadPart): {
   if (rounded.length) features.rounds = rounded.map(({ points, ...round }) => ({ loop: points, ...round }));
   // A profile extruded further than it is high (an end profile drawn on a side plane and pushed out to the board's
   // width) is milled lying on its widest faces, from the top, with the profile's height as the stock's thickness.
-  const lying = !rounds.length && !below ? laidFlat(source.name, positions, indices, source.thickness) : null;
+  const lying = !rounds.length && !below && !source.slant ? laidFlat(source.name, positions, indices, source.thickness) : null;
   if (lying) return laidFlatPart(source, lying, positions, indices, offset);
   const part: FlatPart = {
     name: source.name,
@@ -105,6 +117,7 @@ export function nativePart(source: EvaluatedCadPart): {
       ...(turned && { flipped: { x: turned('x'), y: turned('y') } }),
       ...(rounds.length && { rounds }),
       ...(tips.length && { tips }),
+      ...(source.slant && { slant: source.slant }),
     },
     info: {
       id: source.partId,
@@ -130,6 +143,22 @@ export function nativePart(source: EvaluatedCadPart): {
       flat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     },
   };
+}
+
+/** The signed area of a loop: positive when it runs counterclockwise. */
+const signedArea = (loop: readonly { x: number; y: number }[]) =>
+  loop.reduce((sum, p, i) => {
+    const q = loop[(i + 1) % loop.length]!;
+    return sum + p.x * q.y - q.x * p.y;
+  }, 0) / 2;
+
+/** A part extruded at a slant, as the solid kernel sweeps its profile, in the features' frame. */
+function slantedMesh(source: EvaluatedCadPart, offset: { x: number; y: number }) {
+  const shifted = (loop: readonly { x: number; y: number }[], outward: boolean) => {
+    const points = loop.map(p => ({ x: p.x - offset.x, y: p.y - offset.y }));
+    return signedArea(points) > 0 === outward ? points : points.reverse();
+  };
+  return slantedExtrude([shifted(source.outline, true), ...source.holes.map(hole => shifted(hole, false))], source.slant!);
 }
 
 /** A native part as `laidFlat` lays it: features read from its solid, as a STEP body's are. */

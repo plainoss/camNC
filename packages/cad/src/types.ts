@@ -38,6 +38,16 @@ export interface CadPart {
   upTo?: CadDrawnOn['on'];
   /** A plane made to sketch on that the extrude goes up to, offset from `upTo`; it follows that plane. */
   upToDatum?: string;
+  /**
+   * Extruded along a picked direction, such as a mate connector's Z, rather than square to its sketch: its thickness is
+   * the distance along it, and its ends stay in the sketch's plane and one parallel to it.
+   */
+  direction?: CadDirection;
+  /**
+   * Where `direction` takes the far end, in the part's own frame: worked out as the design is laid out, so the part
+   * follows the plane, face or connector it goes along. Its z is how high the part rises off its sketch.
+   */
+  slant?: [number, number, number];
   /** Extruded half to each side of the sketch's plane. */
   symmetric?: true;
   /** Its extrude switched off in the feature list: its sketch stays, as a sketch not yet extruded does. */
@@ -547,6 +557,11 @@ export interface EvaluatedCadPart {
   rounds?: EvaluatedCadRound[];
   /** Complete cut sets for copies that differ, in the original's sketch frame before mirroring. Missing copies use `cuts`. */
   copyCuts?: Record<string, EvaluatedCadCut[]>;
+  /**
+   * Extruded at a slant: the far end is the profile moved by this, in the part's frame, rather than straight up by
+   * `thickness`, which is then this one's z. It's a solid the kernel builds.
+   */
+  slant?: [number, number, number];
   /** A copy can fill a profile hole with No cut, or turn it into a pocket. Evaluated material only, never saved source. */
   copyProfiles?: Record<string, Pick<EvaluatedCadPart, 'outline' | 'holes' | 'loops'>>;
 }

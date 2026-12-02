@@ -442,6 +442,12 @@ export function cadThinLine(part: CadPart): { a: CadPoint; b: CadPoint; id: stri
 }
 
 export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagnostics: CadDiagnostic[] } {
+  // Extruded at a slant: the profile as it is, swept along the slant to its height.
+  if (part.slant) {
+    const { slant, direction: _direction, ...square } = part;
+    const made = evaluateCadPart(square);
+    return made.part ? { ...made, part: { ...made.part, slant, thickness: slant[2] } } : made;
+  }
   // Mirror › Add steps come after everything else on the part: what's made, rounded, is joined with its mirror image.
   if (part.mirrorJoins?.length) {
     const { mirrorJoins: _joins, ...plain } = part;

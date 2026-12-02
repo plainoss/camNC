@@ -85,7 +85,7 @@ export function ExtrudeDialog({
   profilePicking?: boolean;
   onPickProfile?: () => void;
   /** Starts picking a plane or a face, for Up to face; the pick comes back once. Null stops a pick under way. */
-  pickFace?: (picked: ((on: CadDrawnOn['on'], datum?: string) => void) | null) => void;
+  pickFace?: (picked: ((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null) => void;
 }) {
   const { parseCadValue, lengthText, formatLength, lengthUnit } = useDesignUnits();
   const [pickingFace, setPickingFace] = useState(false);
@@ -106,6 +106,27 @@ export function ExtrudeDialog({
       setUpTo(on, datum);
     });
   };
+  // Along a picked direction, as a mate connector's Z, rather than square to the sketch.
+  const [pickingDirection, setPickingDirection] = useState(false);
+  const setDirection = (direction: CadPart['direction'] | null) =>
+    onChange(document =>
+      changePart(document, part.id, p => {
+        const { direction: _direction, slant: _slant, ...square } = p;
+        return direction ? { ...square, direction } : square;
+      })
+    );
+  const startPickingDirection = () => {
+    if (!pickFace) return;
+    stopPickingFace();
+    setPickingDirection(true);
+    pickFace((on, _datum, connector) => {
+      setPickingDirection(false);
+      setDirection({ along: on, ...(connector && { connector }) });
+    });
+  };
+  const directionName = (direction: NonNullable<CadPart['direction']>) =>
+    (direction.connector && document.mateConnectors?.find(connector => connector.id === direction.connector)?.name) ||
+    drawnOnName(document, direction.along);
   const operation: ExtrudeOperation = extrudeOperation(part);
   const owner = document.parts.find(candidate => candidate.id === sketchOwnerId(part)) ?? part;
   const candidates = extrudeMergeCandidates(document, part);
@@ -532,6 +553,34 @@ export function ExtrudeDialog({
             />
             Symmetric
           </label>
+        )}
+        {solidControls && !part.thin && !part.remove && !part.upTo && !pickingFace && !part.symmetric && part.drawnOn && (
+          <label>
+            <input
+              type="checkbox"
+              checked={!!part.direction || pickingDirection}
+              onChange={event => {
+                if (event.target.checked) return startPickingDirection();
+                if (pickingDirection) {
+                  setPickingDirection(false);
+                  pickFace?.(null);
+                }
+                setDirection(null);
+              }}
+            />
+            Direction
+          </label>
+        )}
+        {(part.direction || pickingDirection) && (
+          <button
+            type="button"
+            className="cad-feature-selection"
+            aria-label="Direction"
+            data-active={pickingDirection ? '' : undefined}
+            onClick={startPickingDirection}>
+            <small>Direction</small>
+            <span>{part.direction ? directionName(part.direction) : 'Pick a mate connector, a plane or a face'}</span>
+          </button>
         )}
         {solidControls && !part.thin && part.drawnOn && (
           <>

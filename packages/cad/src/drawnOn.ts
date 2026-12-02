@@ -1,5 +1,6 @@
 import { resolvePartPatterns, cadCopyName } from './partPatterns';
 import { faceSupportPart, faceSupportShape } from './faceSupport';
+import { resolveExtrudeSlants } from './extrudeDirections';
 import { cadThinLine, evaluateCadPart, pointInPolygon } from './geometry';
 import { CAD_IDENTITY_PLACEMENT, placePoint, rotateVector, turnAbout, type Vec3 } from './placement';
 import type { CadDiagnostic, CadDocument, CadDrawnOn, CadPart, CadPlacement, CadPoint, EvaluatedCadPart } from './types';
@@ -138,6 +139,16 @@ export function effectivePlacement(part: CadPart, supports: ReadonlySet<string>)
 export function resolveDrawnPlacements(
   document: CadDocument,
   evaluated: readonly EvaluatedCadPart[] = []
+): { document: CadDocument; diagnostics: CadDiagnostic[] } {
+  const placed = placeDrawnParts(document, evaluated);
+  // A part extruded along a direction goes along it as it is now, from where the part is now.
+  const slanted = resolveExtrudeSlants(placed.document);
+  return { document: slanted.document, diagnostics: [...placed.diagnostics, ...slanted.diagnostics] };
+}
+
+function placeDrawnParts(
+  document: CadDocument,
+  evaluated: readonly EvaluatedCadPart[]
 ): { document: CadDocument; diagnostics: CadDiagnostic[] } {
   if (!document.parts.some(part => part.drawnOn)) return { document, diagnostics: [] };
   const diagnostics: CadDiagnostic[] = [];

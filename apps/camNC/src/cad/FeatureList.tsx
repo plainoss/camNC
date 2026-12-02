@@ -593,7 +593,8 @@ export function FeatureList({
                 aria-description={step?.broken && brokenMessage(step)}
                 onClick={() => {
                   // A plane is picked to sketch on, as a base plane is.
-                  if (entry.kind === 'plane') onPickPlane?.(entry.id);
+                  // A mate connector is picked too, by a field waiting for a direction.
+                  if (entry.kind === 'plane' || entry.kind === 'connector') onPickPlane?.(entry.id);
                   select(entry);
                 }}
                 onDoubleClick={() => onAction(entry, 'edit')}

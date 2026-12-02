@@ -1,5 +1,5 @@
 import { isJoinedBody, type CadDocument, type CadLengthUnit } from '@wbcnc/cad';
-import { brepProblems, partBrep, writeStep, type StepProduct } from '@wbcnc/cam';
+import { brepProblems, partBrep, slantedBrep, writeStep, type StepProduct } from '@wbcnc/cam';
 import { Matrix4 } from 'three';
 import { assemblyModel, instanceKey, type AssemblyInstance } from '../assemblyModel';
 import { isBlankDesign } from '../studioParts';
@@ -50,7 +50,9 @@ export function studioStep(
       key = instanceKey(belongs);
     if (options.only && key !== instanceKey(options.only)) return;
     const { entry, below, flat } = model.solids[i]!;
-    const brep = partBrep(entry.features, below, entry.rounds, entry.tips);
+    const straight = partBrep(entry.features, below, entry.rounds, entry.tips);
+    const brep = entry.slant ? slantedBrep(straight, entry.slant, entry.part.thickness) : straight;
+    if (!brep) return void problems.push({ name: instance.name, message: 'A slanted part with curves can’t be written exactly yet.' });
     const open = brepProblems(brep);
     if (open.length)
       return void problems.push({ name: instance.name, message: 'Its solid doesn’t close, so it can’t be written exactly.' });
