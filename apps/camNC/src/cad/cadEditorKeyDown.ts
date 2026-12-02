@@ -235,6 +235,20 @@ export function cadEditorKeyDown(editor: CadEditorKeyDownInput, event: KeyboardE
     if (!event.repeat && !busy && part && (partHasOutline || part.extrude === false)) studioCommand('extrude');
     return;
   }
+  // Shift+W revolves the selected sketch, as in the reference.
+  if (
+    studioSession &&
+    showWorkspace &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === 'w'
+  ) {
+    event.preventDefault();
+    if (!event.repeat && !busy && part && (partHasOutline || part.extrude === false)) studioCommand('revolve');
+    return;
+  }
   // Shift+F rounds edges with Fillet, as in the reference.
   if (
     studioSession &&

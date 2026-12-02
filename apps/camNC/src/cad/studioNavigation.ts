@@ -542,7 +542,20 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
       ...(command === 'boolean' && { boolean: true as const }),
       ...(command === 'joint' && { joint: true as const }),
     });
-  else if (command === 'extrude' && (selectedFace || part)) {
+  else if (command === 'revolve' && part) {
+    // A Revolve starts as an Extrude of the sketch does, with nothing picked, turning all the way round about an axis
+    // still to be picked.
+    const mark = markCadSession(session);
+    const started = startExtrude(mark.document, { part }, false, profiles.pickedProfile);
+    if ('refusal' in started) return setStudioRefusal(started.refusal.replace('extrude', 'revolve'));
+    commit(
+      replacePart(started.document, started.partId, p => {
+        const { thin: _thin, ...solid } = p;
+        return { ...solid, regions: p.regions ?? [], revolve: { type: 'full', degrees: 360 } };
+      })
+    );
+    openFeature('extrude', started.partId, mark);
+  } else if (command === 'extrude' && (selectedFace || part)) {
     const mark = markCadSession(session);
     const from = selectedFace ? { face: selectedFace } : { part: part! };
     // From its row, a sketch starts with all of it; otherwise with nothing picked.
@@ -550,6 +563,6 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     if ('refusal' in started) return setStudioRefusal(started.refusal);
     commit(started.document);
     openFeature('extrude', started.partId, mark);
-  } else if (part)
+  } else if (part && command !== 'revolve')
     cutSelection.featurePart(command, (kind, partId) => openFeature(kind, partId, undefined, initialPatternKind), setStudioRefusal);
 }

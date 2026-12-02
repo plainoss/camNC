@@ -13,6 +13,8 @@ import { JointDialog } from './JointDialog';
 import { withJoint } from './jointChange';
 import { DraftDialog } from './DraftDialog';
 import { MateConnectorDialog } from './MateConnectorDialog';
+import { RevolveDialog } from './RevolveDialog';
+import type { usePointPicker } from './pointPicker';
 import { PlaneDialog } from './PlaneDialog';
 import { SplitDialog } from './SplitDialog';
 import { StudioPatternDialog } from './StudioPatternDialog';
@@ -53,7 +55,7 @@ export function StudioDialogHost({
   onCancel,
   onPreview,
   setDirectionPicker,
-  pickPoint,
+  pointPicker,
   onConnectorsChange,
   partPicks,
   depthDragging,
@@ -76,7 +78,8 @@ export function StudioDialogHost({
   onPreview: (document: CadDocument | null) => void;
   /** Hands the view's next plane or face pick to a dialog, or stops it with null. */
   setDirectionPicker: (picker: ((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null) => void;
-  pickPoint: (picked: ((pick: CadConnectorPick) => void) | null) => void;
+  /** Hands the view's next click on a part, or on one of a part's sketch lines, to a dialog, or stops it with null. */
+  pointPicker: Pick<ReturnType<typeof usePointPicker>, 'start' | 'startLine'>;
   onConnectorsChange?: ComponentProps<typeof TransformDialog>['onConnectorsChange'];
   /** Parts clicked while a dialog is open, for the part field of a new step. */
   partPicks?: DialogPartPicks;
@@ -88,6 +91,7 @@ export function StudioDialogHost({
   cutTool?: string;
   onCutPicked?: ComponentProps<typeof PartCutDialog>['onPicked'];
 }) {
+  const { start: pickPoint, startLine: pickLine } = pointPicker;
   const opening = useRef({ dialog, generation: 0 });
   // Starting the same feature again still owns a fresh candidate, even if its source document has not changed.
   if (opening.current.dialog !== dialog) opening.current = { dialog, generation: opening.current.generation + 1 };
@@ -104,6 +108,16 @@ export function StudioDialogHost({
       if (!target) return null;
       const props = { document, part: target, variables, onChange: change, onOk, onCancel };
       if (dialog.kind === 'hole') return <HoleDialog key={dialogKey(dialog)} {...props} />;
+      if (dialog.kind === 'extrude' && target.revolve)
+        return (
+          <RevolveDialog
+            key={dialogKey(dialog)}
+            {...props}
+            profilePicking={!!profilePicking}
+            onPickProfile={() => onPickProfile?.()}
+            pickLine={pickLine}
+          />
+        );
       if (dialog.kind === 'extrude')
         return (
           <ExtrudeDialog

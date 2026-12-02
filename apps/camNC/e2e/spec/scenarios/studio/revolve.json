@@ -1,0 +1,92 @@
+[
+  {
+    "id": "studio/revolve/tube-about-a-sketch-line",
+    "title": "A rectangle beside a line on the Front plane, revolved all the way round about the line into a tube, then by 90\u00b0",
+    "evidence": "Revolve of a sketch region about a sketch line: full by default, one direction by an angle",
+    "steps": [
+      "dialogcancel",
+      "selectfeature Front",
+      "key Shift+s",
+      "key Shift+1",
+      "key g",
+      "rect 20,10 40,70",
+      "line 0,0 0,50",
+      "closesketch",
+      "view iso",
+      "selectfeature Sketch 1",
+      "key Shift+w",
+      {
+        "expect": {
+          "studio": {
+            "dialog": "Revolve 1",
+            "activeSelection": "Faces and sketch regions to revolve",
+            "dialogFields": {
+              "Revolve type": "Full"
+            }
+          }
+        }
+      },
+      "viewpick 30,0,40",
+      {
+        "expect": {
+          "studio": {
+            "activeSelection": "Revolve axis"
+          }
+        }
+      },
+      "viewpick 0,0,30",
+      "dialogconfirm",
+      {
+        "expect": {
+          "studio": {
+            "dialog": null,
+            "features": ["Sketch 1", "Revolve 1"],
+            "parts": ["Part 1"]
+          }
+        }
+      },
+      "feature Revolve 1",
+      {
+        "expect": {
+          "studio": {
+            "dialog": "Revolve 1",
+            "dialogFields": {
+              "Revolve type": "Full"
+            }
+          }
+        }
+      },
+      "dialogselect Revolve type = One direction",
+      "dialogfill Revolve angle = 90",
+      {
+        "expect": {
+          "studio": {
+            "dialogFields": {
+              "Revolve angle": {
+                "text": "90",
+                "value": 90
+              },
+              "Opposite direction": false
+            }
+          }
+        }
+      },
+      "dialogconfirm",
+      {
+        "expect": {
+          "studio": {
+            "dialog": null,
+            "features": [
+              "Sketch 1",
+              {
+                "name": "Revolve 1",
+                "state": []
+              }
+            ],
+            "parts": ["Part 1"]
+          }
+        }
+      }
+    ]
+  }
+]

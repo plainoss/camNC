@@ -139,6 +139,8 @@ export { roundMover, roundOver, roundSlices, type MeshRound } from './roundOver'
 export { withDrillTips, tipLength, type DrillTip } from './drillTips';
 export {
   convexSolid,
+  revolvedSolid,
+  type RevolveAxis,
   loadSolidKernel,
   solidKernel,
   slantedExtrude,

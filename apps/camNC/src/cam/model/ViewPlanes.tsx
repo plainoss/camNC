@@ -137,3 +137,50 @@ export function Plane({ plane, size, model, onPick }: { plane: ViewPlane; size: 
     </mesh>
   );
 }
+
+/** A sketch line offered to pick, as a Revolve's axis: a thin rod along it that lights up under the pointer. */
+export interface ViewLine {
+  id: string;
+  a: [number, number, number];
+  b: [number, number, number];
+  picked?: boolean;
+}
+
+export function PickLine({ line, model, onPick }: { line: ViewLine; model: THREE.Matrix4; onPick: () => void }) {
+  const [hovered, setHovered] = useState(false);
+  const { matrix, length } = useMemo(() => {
+    const a = new THREE.Vector3(...line.a),
+      b = new THREE.Vector3(...line.b);
+    const along = b.clone().sub(a);
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize());
+    const placed = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), turn, new THREE.Vector3(1, 1, 1));
+    return { matrix: model.clone().multiply(placed), length: along.length() };
+  }, [line, model]);
+  // Thick enough to hit, as a line is clicked near, not exactly on.
+  const radius = Math.max(1, length * 0.025);
+  return (
+    <mesh
+      name={`Sketch line ${line.id}`}
+      userData={kOrbitSurface}
+      matrixAutoUpdate={false}
+      matrix={matrix}
+      renderOrder={3}
+      onPointerOver={event => {
+        event.stopPropagation();
+        setHovered(true);
+      }}
+      onPointerOut={() => setHovered(false)}
+      onClick={event => {
+        event.stopPropagation();
+        if (event.delta <= 4) onPick();
+      }}>
+      <cylinderGeometry args={[radius, radius, length, 8]} />
+      <meshBasicMaterial
+        color={line.picked ? '#e8862a' : '#2f80ed'}
+        transparent
+        opacity={hovered || line.picked ? 0.6 : 0.2}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}

@@ -20,7 +20,7 @@ function host(document: CadDocument, dialog: Props['dialog'], props: Partial<Pro
       onCancel={() => {}}
       onPreview={() => {}}
       setDirectionPicker={() => {}}
-      pickPoint={() => {}}
+      pointPicker={{ start: () => {}, startLine: () => {} }}
       {...props}
     />
   );

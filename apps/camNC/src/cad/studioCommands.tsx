@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 export type StudioCommand =
   | 'sketch'
   | 'extrude'
+  | 'revolve'
   | 'cutParts'
   | 'joint'
   | 'boolean'
@@ -80,6 +81,12 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
     label: 'Chamfer',
     hint: 'Cut a part’s edges off flat at 45°: click them in the view, or a face for all of its edges',
     glyph: <path d="M5 19V10l5-5h9M5 19h14" />,
+  },
+  {
+    id: 'revolve',
+    label: 'Revolve',
+    hint: 'Turn a sketch’s regions about one of its lines into a part (Shift W), all the way round or by an angle',
+    glyph: <path d="M12 3v18M8 6a6 3 0 1 0 8 0M8 18a6 3 0 0 0 8 0" />,
   },
   {
     id: 'draft',

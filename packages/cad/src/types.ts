@@ -102,6 +102,11 @@ export interface CadPart {
    * itself keeps its sharp corners; the part is rounded where it's made.
    */
   fillets?: CadEdgeFillet[];
+  /**
+   * Made by a Revolve rather than an Extrude: its sketch's regions turned about one of its sketch's lines, all the way
+   * round or by an angle, one way, the other (`opposite`) or half each way (`symmetric`). Its thickness isn't used.
+   */
+  revolve?: CadRevolve;
   /** Draft steps: side faces tilted off their pull direction about where they cross a neutral plane, in order. */
   drafts?: CadDraft[];
   /** Mirror › Add steps, after its fillets: the part joined with its own mirror image across a plane or a face. */
@@ -576,6 +581,13 @@ export interface EvaluatedCadPart {
    * are: each tool as evaluated, and where its frame sits in this part's.
    */
   solidCuts?: { id: string; tool: EvaluatedCadPart; placement: CadPlacement }[];
+  /** Made by a Revolve: its profile turned about this line of its sketch, as `revolvedSolid` takes it. */
+  revolve?: {
+    axis: { origin: { x: number; y: number }; direction: { x: number; y: number } };
+    degrees: number;
+    startDegrees: number;
+    opposite: boolean;
+  };
   /** A copy can fill a profile hole with No cut, or turn it into a pocket. Evaluated material only, never saved source. */
   copyProfiles?: Record<string, Pick<EvaluatedCadPart, 'outline' | 'holes' | 'loops'>>;
 }
@@ -676,6 +688,14 @@ export interface CadDraft {
    * it and its unit normal, the pull direction.
    */
   plane?: { origin: [number, number, number]; normal: [number, number, number] };
+}
+export interface CadRevolve {
+  /** The sketch line it turns about. */
+  axis?: string;
+  type: 'full' | 'one' | 'symmetric';
+  degrees: number;
+  degreesExpression?: string;
+  opposite?: true;
 }
 export interface CadEdgeFillet {
   id: string;

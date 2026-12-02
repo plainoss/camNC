@@ -102,6 +102,19 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
       number(moved.distance);
     }
   }
+  if (p.revolve !== undefined) {
+    const revolve = p.revolve;
+    if (
+      !revolve ||
+      typeof revolve !== 'object' ||
+      !['full', 'one', 'symmetric'].includes(revolve.type) ||
+      (revolve.axis !== undefined && typeof revolve.axis !== 'string') ||
+      (revolve.degreesExpression !== undefined && typeof revolve.degreesExpression !== 'string') ||
+      (revolve.opposite !== undefined && revolve.opposite !== true)
+    )
+      throw new Error('Invalid CAD revolve');
+    number(revolve.degrees);
+  }
   if (p.drafts !== undefined) {
     const bad = () => new Error('Invalid CAD draft');
     if (!Array.isArray(p.drafts)) throw bad();

@@ -443,6 +443,44 @@ export function cadThinLine(part: CadPart): { a: CadPoint; b: CadPoint; id: stri
 }
 
 export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagnostics: CadDiagnostic[] } {
+  // A Revolve: the profile as it is, turned about its axis line.
+  if (part.revolve) {
+    const { revolve, ...plain } = part;
+    const made = evaluateCadPart(plain);
+    if (!made.part) return made;
+    const fail = (message: string) => ({
+      ...made,
+      diagnostics: [
+        ...made.diagnostics,
+        { code: 'revolve', severity: 'error' as const, partId: part.id, message: `${part.name}: ${message}` },
+      ],
+    });
+    const line = part.sketch.entities.find(entity => entity.id === revolve.axis);
+    const at = (id: string) => part.sketch.entities.find(entity => entity.id === id) as CadPoint | undefined;
+    const a = line?.type === 'line' ? at(line.startId) : undefined,
+      b = line?.type === 'line' ? at(line.endId) : undefined;
+    if (!a || !b) return fail(revolve.axis ? 'Its revolve axis is gone.' : 'Select a revolve axis.');
+    const degrees = revolve.type === 'full' ? 360 : revolve.degrees;
+    if (!(degrees > 0 && degrees <= 360)) return fail('Revolve angle must be more than 0° and at most 360°.');
+    const axis = { origin: { x: a.x, y: a.y }, direction: { x: b.x - a.x, y: b.y - a.y } };
+    // A profile reaching across the axis would turn through itself.
+    const length = Math.hypot(axis.direction.x, axis.direction.y);
+    const side = (p: CadPoint) => ((p.x - a.x) * axis.direction.y - (p.y - a.y) * axis.direction.x) / length;
+    const sides = [made.part.outline, ...made.part.holes].flat().map(side);
+    if (sides.some(value => value > 1e-6) && sides.some(value => value < -1e-6)) return fail('The profile crosses the revolve axis.');
+    return {
+      ...made,
+      part: {
+        ...made.part,
+        revolve: {
+          axis,
+          degrees,
+          startDegrees: revolve.type === 'symmetric' ? -degrees / 2 : 0,
+          opposite: !!revolve.opposite,
+        },
+      },
+    };
+  }
   // Extruded at a slant, or drafted: the profile as it is, swept along the slant to its height, then drafted.
   const drafted = part.drafts?.some(draft => !draft.suppressed);
   if (part.slant || drafted) {

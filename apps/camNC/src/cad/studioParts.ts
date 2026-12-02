@@ -41,7 +41,12 @@ export function disabledStudioCommands(part: CadPart | undefined, partHasOutline
       ? { pattern: 'Extrude the sketch first', transform: 'Extrude the sketch first' }
       : part && !isCadPart(part)
         ? { pattern: 'Select a part first', transform: 'Select a part first' }
-        : !partHasOutline && { extrude: 'Select a part first', pattern: 'Select a part first', transform: 'Select a part first' }),
+        : !partHasOutline && {
+            extrude: 'Select a part first',
+            revolve: 'Select a sketch first',
+            pattern: 'Select a part first',
+            transform: 'Select a part first',
+          }),
     ...(partCount < 2 && { cutParts: 'Cutting parts needs two parts' }),
     ...(partCount < 2 && { boolean: 'A Boolean needs two parts' }),
     ...(partCount < 1 && { linearPattern: 'A pattern needs a part' }),

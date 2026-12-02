@@ -24,6 +24,7 @@ import { assemblyModel, instanceKey } from './assemblyModel';
 import { studioGeometry } from './studioGeometry';
 import { physicalFaceFrame as cadFaceFrame } from './studioGeometryReaders';
 import { basePlaneViews, pickedPlane } from './basePlanes';
+import type { ViewLine } from '@/cam/model/ViewPlanes';
 import { sketchLinesInModel } from './sketchLines';
 import { featureShownByDefault } from './sketchShown';
 import { sketchSelectionRegions } from './profileSelection';
@@ -82,6 +83,8 @@ export default function WorkspaceView({
   hoverIds,
   regions,
   onPickRegion,
+  axisLines,
+  onPickLine,
   onPickSketch,
   viewRequest,
   onViewRequest,
@@ -146,6 +149,9 @@ export default function WorkspaceView({
   /** A sketch's regions to pick for its extrude, while its Extrude dialog is open. */
   regions?: ViewRegion[];
   onPickRegion?: (id: string) => void;
+  /** A sketch's lines to pick one of, as a Revolve's axis, and picking it. */
+  axisLines?: ViewLine[];
+  onPickLine?: (id: string) => void;
   onPickSketch?: (id: string, region?: string) => void;
   viewRequest?: ViewRequest;
   onViewRequest?: (request: Omit<ViewRequest, 'seq'>) => void;
@@ -479,6 +485,8 @@ export default function WorkspaceView({
         display={controlled ? display : 'shaded'}
         showOrigin={!!onNewPart && showPlanes && (featureShown?.('origin') ?? true)}
         regions={[...(regions ?? []), ...(measure.expanded || sectionEditing ? [] : sketchRegions)]}
+        lines={axisLines}
+        onPickLine={onPickLine}
         onPickRegion={id => {
           if (sketchRegions.some(region => region.id === id)) {
             measure.clear();

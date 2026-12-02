@@ -252,6 +252,7 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
     });
     next = within(next, 'drawnOn', drawnOn => typed(drawnOn, 'offset', kDrawnOnOffset));
     next = within(next, 'drafts', drafts => each(drafts, draft => typed(draft, 'degrees', kTurn)));
+    next = within(next, 'revolve', revolve => typed(revolve, 'degrees', kTurn));
     next = within(next, 'placement', placed);
     next = within(next, 'moved', move => ('by' in move ? moved(move, kMoveBy, kTurn) : move));
     next = within(next, 'copies', copies =>

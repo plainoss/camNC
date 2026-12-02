@@ -59,6 +59,7 @@ const names = (document: CadDocument, ids: string[]) => ids.map(id => cadPartRef
 
 /** What an extrude does: the thickness of a new part, the part it adds to, or how deep it removes. */
 function extrudeDetail(document: CadDocument, part: CadPart) {
+  if (part.revolve) return part.revolve.type === 'full' ? 'full' : `${+part.revolve.degrees.toFixed(3)} deg`;
   if (part.addTo === '') return 'choose merge scope';
   if (part.addTo) return `add to ${names(document, [part.addTo])}`;
   if (part.remove)
@@ -115,7 +116,9 @@ function numberedSteps(document: CadDocument, steps: DesignStep[]): DesignStep[]
                 ? 'Mirror'
                 : part?.hole
                   ? 'Hole'
-                  : 'Extrude';
+                  : part?.revolve
+                    ? 'Revolve'
+                    : 'Extrude';
     const own = step.kind === 'sketch' ? part?.sketchName : step.kind === 'extrude' ? part?.extrudeName : undefined;
     let n = (counts.get(noun) ?? 0) + 1;
     if (!own) while (taken.has(`${noun} ${n}`)) n++;
@@ -212,6 +215,10 @@ export function designSteps(document: CadDocument): DesignStep[] {
         : undefined;
     if (unmirrored) return { ...step, broken: unmirrored };
     // An extrude along a direction it can't go along, or a Draft that can't be made, says why on its row.
+    if (part && !step.suppressed && step.kind === 'extrude' && part.revolve) {
+      const problem = evaluateCadPart(part).diagnostics.find(d => d.code === 'revolve');
+      if (problem) return { ...step, broken: problem.message.replace(`${part.name}: `, '') };
+    }
     if (part && !step.suppressed && ((step.kind === 'extrude' && part.direction) || step.kind === 'draft')) {
       const resolved = (slants ??= resolveExtrudeSlants(document));
       const problem =
@@ -325,7 +332,7 @@ function listedSteps(document: CadDocument): DesignStep[] {
                 {
                   id: `${part.id}:extrude`,
                   kind: 'extrude' as const,
-                  label: part.extrudeName ?? (part.hole ? cadHoleName(part) : `Extrude · ${part.name}`),
+                  label: part.extrudeName ?? (part.hole ? cadHoleName(part) : `${part.revolve ? 'Revolve' : 'Extrude'} · ${part.name}`),
                   detail: withPartCount(
                     extrudeDetail(document, part),
                     1 + (part.extrudedWith ? 0 : document.parts.filter(other => other.extrudedWith === part.id).length)

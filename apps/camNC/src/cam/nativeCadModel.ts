@@ -3,6 +3,7 @@ import { studioCutParts } from '@/cad/studioGeometry';
 import {
   convexSolid,
   profileFeatures,
+  revolvedSolid,
   subtractedSolid,
   slantedExtrude,
   summarizePart,
@@ -76,7 +77,8 @@ export function nativePart(source: EvaluatedCadPart): {
     const down = cut.side === 'top';
     return [{ x, y, r, z: down ? source.thickness - cut.to : cut.to, down, angle: cut.tipAngle }];
   });
-  if (source.convex) ({ positions, indices } = convexMesh(source, offset));
+  if (source.revolve) ({ positions, indices } = revolvedMesh(source, offset));
+  else if (source.convex) ({ positions, indices } = convexMesh(source, offset));
   else if (source.slant) ({ positions, indices } = slantedMesh(source, offset));
   // A part a slanted or drafted tool cuts is made by the solid kernel from the start, so the tool can be taken out of it.
   else if (source.solidCuts?.length && !source.cuts?.length && !rounds.length)
@@ -92,7 +94,7 @@ export function nativePart(source: EvaluatedCadPart): {
   }
   if (tips.length) ({ positions, indices } = withDrillTips(positions, indices, tips));
   for (const cut of source.solidCuts ?? []) ({ positions, indices } = subtractedSolid({ positions, indices }, toolMesh(cut, offset)));
-  const kernelMade = !!(source.convex || source.solidCuts?.length);
+  const kernelMade = !!(source.revolve || source.convex || source.solidCuts?.length);
   // CAM runs a roundover bit around each, where one of its radius is in the job. A chamfer isn't milled yet: its edge
   // is cut square.
   const rounded = rounds.filter(round => !round.chamfer);
@@ -172,6 +174,21 @@ function slantedMesh(source: EvaluatedCadPart, offset: { x: number; y: number })
     return signedArea(points) > 0 === outward ? points : points.reverse();
   };
   return slantedExtrude([shifted(source.outline, true), ...source.holes.map(hole => shifted(hole, false))], source.slant!);
+}
+
+/** A revolved part, as the solid kernel turns its profile about its axis, in the features' frame. */
+function revolvedMesh(source: EvaluatedCadPart, offset: { x: number; y: number }) {
+  const { axis, degrees, startDegrees, opposite } = source.revolve!;
+  const shifted = (loop: readonly { x: number; y: number }[], outward: boolean) => {
+    const points = loop.map(p => ({ x: p.x - offset.x, y: p.y - offset.y }));
+    return signedArea(points) > 0 === outward ? points : points.reverse();
+  };
+  return revolvedSolid(
+    [shifted(source.outline, true), ...source.holes.map(hole => shifted(hole, false))],
+    { origin: { x: axis.origin.x - offset.x, y: axis.origin.y - offset.y }, direction: axis.direction },
+    degrees,
+    { startDegrees, opposite }
+  );
 }
 
 /** A slanted or drafted tool where it cuts a part, in that part's features' frame. */

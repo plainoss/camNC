@@ -7,6 +7,7 @@ import type { StudioDialog } from './studioDialog';
 import type { CadConnectorPick } from './PartFeatureDialogs';
 import type { PartEdge } from './partEdges';
 import type { usePointPicker } from './pointPicker';
+import { sketchAxisLines } from './sketchLines';
 import type { useExtrudeDepth } from './useExtrudeDepth';
 import type { useEditorCameras } from './studioCamera';
 import { drawnOnName, nextSketchLabel } from './drawnOnName';
@@ -291,6 +292,8 @@ export function CadWorkspacePane({
             : undefined
         }
         onPickPoint={pointPicker.onPick}
+        axisLines={pointPicker.linePartId ? sketchAxisLines(doc, pointPicker.linePartId) : undefined}
+        onPickLine={pointPicker.onPickLine}
         connectors={dialog?.kind === 'transform' ? mateConnectors : undefined}
         onSelectFace={on => {
           if (directionPicker && on) {

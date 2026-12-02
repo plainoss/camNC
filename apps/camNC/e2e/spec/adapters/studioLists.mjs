@@ -9,19 +9,24 @@ export async function readFeatures(page) {
   const list = page.getByRole('region', { name: 'Features', exact: true }).locator('ol').first();
   if (!(await list.count())) return null;
   return list.evaluate(element =>
-    [...element.children].filter(item => item.tagName === 'LI').map(item => {
-      const button = item.querySelector(':scope > button');
-      const name = [...(button?.querySelectorAll(':scope > span:not([aria-hidden])') ?? [])].find(span => !span.getAttribute('role'))?.textContent?.trim() ?? null;
-      // The row's state shows as its styling, its eye and its warning; these are the classes that draw it.
-      const state = [];
-      if (item.classList.contains('cad-feature-suppressed')) state.push('suppressed');
-      if (item.classList.contains('cad-feature-hidden') || item.querySelector(':scope > button[aria-label="Show"]')) state.push('hidden');
-      if (item.classList.contains('cad-feature-rolled-back')) state.push('rolled back');
-      if (item.classList.contains('cad-feature-broken') || button?.querySelector('[role=img][aria-label="Error"]')) state.push('error');
-      // What hovering a broken row says, as its warning's tooltip.
-      const message = button?.querySelector('[role=img][aria-label="Error"]')?.getAttribute('title') ?? null;
-      return { name, ...(item.classList.contains('cad-folder-row') && { folder: true }), state, ...(message && { message }) };
-    })
+    [...element.children]
+      .filter(item => item.tagName === 'LI')
+      .map(item => {
+        const button = item.querySelector(':scope > button');
+        const name =
+          [...(button?.querySelectorAll(':scope > span:not([aria-hidden])') ?? [])]
+            .find(span => !span.getAttribute('role'))
+            ?.textContent?.trim() ?? null;
+        // The row's state shows as its styling, its eye and its warning; these are the classes that draw it.
+        const state = [];
+        if (item.classList.contains('cad-feature-suppressed')) state.push('suppressed');
+        if (item.classList.contains('cad-feature-hidden') || item.querySelector(':scope > button[aria-label="Show"]')) state.push('hidden');
+        if (item.classList.contains('cad-feature-rolled-back')) state.push('rolled back');
+        if (item.classList.contains('cad-feature-broken') || button?.querySelector('[role=img][aria-label="Error"]')) state.push('error');
+        // What hovering a broken row says, as its warning's tooltip.
+        const message = button?.querySelector('[role=img][aria-label="Error"]')?.getAttribute('title') ?? null;
+        return { name, ...(item.classList.contains('cad-folder-row') && { folder: true }), state, ...(message && { message }) };
+      })
   );
 }
 
@@ -35,7 +40,9 @@ export async function readParts(page) {
       const name = button?.querySelector('span:not([aria-hidden]):not([role])')?.textContent?.trim();
       if (!name) return [];
       // The eye is named for what it does: "Show <name>" on a hidden row.
-      const eye = [...item.querySelectorAll(':scope > button')].find(candidate => /^(Show|Hide) /.test(candidate.getAttribute('aria-label') ?? ''));
+      const eye = [...item.querySelectorAll(':scope > button')].find(candidate =>
+        /^(Show|Hide) /.test(candidate.getAttribute('aria-label') ?? '')
+      );
       return [{ name, hidden: eye?.getAttribute('aria-label') === `Show ${name}` }];
     })
   );
@@ -58,10 +65,13 @@ export function checkRows(label, wanted, actual) {
       const got = actual[index];
       if (row.state && JSON.stringify([...row.state].sort()) !== JSON.stringify([...got.state].sort()))
         failures.push(`studio/${label}/${row.name}/state: wanted ${JSON.stringify(row.state)}, got ${JSON.stringify(got.state)}`);
-      if ('hidden' in row && row.hidden !== got.hidden) failures.push(`studio/${label}/${row.name}/hidden: wanted ${row.hidden}, got ${got.hidden}`);
+      if ('hidden' in row && row.hidden !== got.hidden)
+        failures.push(`studio/${label}/${row.name}/hidden: wanted ${row.hidden}, got ${got.hidden}`);
       // A broken row's hover text, exactly; `null` wants none.
       if ('message' in row && (row.message ?? null) !== (got.message ?? null))
-        failures.push(`studio/${label}/${row.name}/message: wanted ${JSON.stringify(row.message)}, got ${JSON.stringify(got.message ?? null)}`);
+        failures.push(
+          `studio/${label}/${row.name}/message: wanted ${JSON.stringify(row.message)}, got ${JSON.stringify(got.message ?? null)}`
+        );
     }
   return failures;
 }
@@ -81,7 +91,15 @@ export async function readDialogFields(page) {
     const fields = {};
     const labelOf = control =>
       control.getAttribute('aria-label') ??
-      [...(control.labels ?? [])].map(label => [...label.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim()).find(Boolean) ??
+      [...(control.labels ?? [])]
+        .map(label =>
+          [...label.childNodes]
+            .filter(node => node.nodeType === Node.TEXT_NODE)
+            .map(node => node.textContent)
+            .join('')
+            .trim()
+        )
+        .find(Boolean) ??
       null;
     for (const control of element.querySelectorAll('input, select, textarea')) {
       if (control.type === 'hidden' || control.closest('[hidden]')) continue;
@@ -104,8 +122,10 @@ export async function readActiveSelection(page) {
   if (!(await dialog.count())) return null;
   return dialog.evaluate(element => {
     const boxes = [...element.querySelectorAll('.cad-feature-selection')];
-    const active = boxes.find(box => box.querySelector('button[aria-pressed="true"]')) ??
-      boxes.find(box => box.hasAttribute('data-active') && box.getAttribute('data-active') !== 'false');
+    // A box marked active first; one with its own pick button pressed, as Extrude's Select profile, otherwise.
+    const active =
+      boxes.find(box => box.hasAttribute('data-active') && box.getAttribute('data-active') !== 'false') ??
+      boxes.find(box => box.querySelector('button[aria-pressed="true"]'));
     if (!active) return null;
     return active.getAttribute('aria-label') ?? active.querySelector('small')?.textContent?.trim() ?? null;
   });
@@ -121,7 +141,11 @@ export async function readRollback(page) {
   return list.evaluate(region => {
     const nameOf = item => {
       const button = item?.querySelector(':scope > button');
-      return [...(button?.querySelectorAll(':scope > span:not([aria-hidden])') ?? [])].find(span => !span.getAttribute('role'))?.textContent?.trim() ?? null;
+      return (
+        [...(button?.querySelectorAll(':scope > span:not([aria-hidden])') ?? [])]
+          .find(span => !span.getAttribute('role'))
+          ?.textContent?.trim() ?? null
+      );
     };
     const bar = region.querySelector('.cad-rollback-bar');
     const rows = [...(region.querySelector('ol')?.children ?? [])].filter(item => item.tagName === 'LI');
@@ -137,7 +161,8 @@ export async function readRollback(page) {
 export async function readSelection(page) {
   return page.evaluate(() => {
     const nameOf = button =>
-      [...button.querySelectorAll(':scope > span:not([aria-hidden])')].find(span => !span.getAttribute('role'))?.textContent?.trim() ?? null;
+      [...button.querySelectorAll(':scope > span:not([aria-hidden])')].find(span => !span.getAttribute('role'))?.textContent?.trim() ??
+      null;
     const region = document.querySelector('section[aria-label="Features"], [role=region][aria-label="Features"]');
     const features = region
       ? [...region.querySelectorAll('li > button[aria-current="true"], li > button[aria-pressed="true"]')].map(nameOf).filter(Boolean)
