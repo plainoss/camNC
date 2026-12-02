@@ -133,7 +133,7 @@
       "rect 0,0 60,40",
       "closesketch",
       "key Shift+e",
-      "viewpick 30,20,0",
+      "viewpick 55,35,0",
       "dialogconfirm",
       {
         "spec": "1 command"

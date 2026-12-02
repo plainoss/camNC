@@ -17,7 +17,8 @@ export const socketPath = (checkout = root) =>
   path.join(tmpdir(), `camnc-spec-${createHash('sha256').update(checkout).digest('hex').slice(0, 10)}.sock`);
 
 export function assertLocalUrl(url) {
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error(`A session only drives a local dev server, not ${url}`);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname))
+    throw new Error(`A session only drives a local dev server, not ${url}`);
 }
 
 /**
@@ -40,8 +41,13 @@ export function createSession({ open, outDir }) {
     return file;
   };
   const commands = {
-    state: async ({ adapter }) => ({ state: await adapter.state() }),
+    // Read once the app has settled, as a scenario's checks are.
+    state: async ({ adapter }) => {
+      await adapter.settle();
+      return { state: await adapter.state() };
+    },
     expect: async ({ adapter }, rest) => {
+      await adapter.settle();
       const failures = await adapter.check(JSON.parse(rest));
       return { ok: !failures.length, failures };
     },
@@ -229,7 +235,8 @@ async function send(lines) {
       const candidate = connect(file);
       candidate.once('connect', () => resolve(candidate));
       candidate.once('error', error => {
-        if (Date.now() - started > 5000) reject(new Error(`No session is running for this checkout (${error.code}). Start one with --listen.`));
+        if (Date.now() - started > 5000)
+          reject(new Error(`No session is running for this checkout (${error.code}). Start one with --listen.`));
         else setTimeout(attempt, 200);
       });
     };
