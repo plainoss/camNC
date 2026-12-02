@@ -68,9 +68,12 @@ export function Region({ region, model, onPick }: { region: ViewRegion; model: T
   );
 }
 
-// Planes are a pale blue, and turn orange when hovered or picked.
-export const kPlane = '#7aa6d8';
-const kPlaneHighlight = '#f0a020';
+// Planes are blue, and turn orange when hovered or picked. Outlines are ≥3:1 and names ≥4.5:1 on the light view.
+export const kPlane = '#5b8cc4';
+const kPlaneHighlight = '#c97800';
+const kPlaneLabel = { plain: '#3d6fa8', highlighted: '#a85600' };
+// A white halo keeps the name readable where it crosses a part or another plane's outline.
+const kLabelHalo = '0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff';
 
 export function Plane({ plane, size, model, onPick }: { plane: ViewPlane; size: number; model: THREE.Matrix4; onPick?: () => void }) {
   const [hovered, setHovered] = useState(false);
@@ -121,7 +124,14 @@ export function Plane({ plane, size, model, onPick }: { plane: ViewPlane; size: 
         // Under the dialogs and panels over the view, not on top of everything.
         zIndexRange={[5, 0]}
         position={[-size / 2, size / 2, 0]}
-        style={{ pointerEvents: 'none', color, font: '11px system-ui, sans-serif', whiteSpace: 'nowrap', userSelect: 'none' }}>
+        style={{
+          pointerEvents: 'none',
+          color: plane.highlighted ? kPlaneLabel.highlighted : kPlaneLabel.plain,
+          textShadow: kLabelHalo,
+          font: '11px system-ui, sans-serif',
+          whiteSpace: 'nowrap',
+          userSelect: 'none',
+        }}>
         {plane.label}
       </Html>
     </mesh>

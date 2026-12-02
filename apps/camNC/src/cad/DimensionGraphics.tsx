@@ -3,6 +3,7 @@ import { type CadDimension, type CadPoint, type CadSketch } from '@wbcnc/cad';
 import type { PointerEvent, ReactNode } from 'react';
 import { angleDimensionGeometry, dimensionAnchor, dimensionPoints, linearDimensionGeometry } from '@wbcnc/cad-editor/dimensionGeometry';
 import { SKETCH_APPEARANCE } from './sketchAppearance';
+import { isFormulaExpression } from './dimensionFormula';
 import { formatCadValue } from './valueExpressions';
 
 function Decorations({
@@ -163,7 +164,7 @@ export function DimensionGraphics({
   if (!at) return null;
   const formatted = constraint.type === 'angle' ? formatCadValue(constraint.value) : formatLength(constraint.value),
     expression = constraint.expression?.trim();
-  const text = `${expression ? 'ƒ ' : ''}${constraint.type === 'diameter' ? '⌀' : constraint.type === 'radius' ? 'R' : ''}${formatted}${constraint.type === 'angle' ? '°' : ''}`;
+  const text = `${expression && isFormulaExpression(expression) ? 'ƒ ' : ''}${constraint.type === 'diameter' ? '⌀' : constraint.type === 'radius' ? 'R' : ''}${formatted}${constraint.type === 'angle' ? '°' : ''}`;
   const color = selected
     ? SKETCH_APPEARANCE.selectedColor
     : conflicted
@@ -171,6 +172,7 @@ export function DimensionGraphics({
       : constraint.driven
         ? '#718096'
         : SKETCH_APPEARANCE.constrainedColor;
+  const textColor = selected ? SKETCH_APPEARANCE.selectedTextColor : color;
   const width = Math.max(32, text.length * 8 + 14) / scale;
   return (
     <>
@@ -225,7 +227,7 @@ export function DimensionGraphics({
             strokeWidth={0.75}
             vectorEffect="non-scaling-stroke"
           />
-          <text x={at.x} y={-at.y + 5 / scale} textAnchor="middle" fill={color} fontSize={14 / scale} pointerEvents="none">
+          <text x={at.x} y={-at.y + 5 / scale} textAnchor="middle" fill={textColor} fontSize={14 / scale} pointerEvents="none">
             {text}
           </text>
         </g>

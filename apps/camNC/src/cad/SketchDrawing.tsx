@@ -25,6 +25,7 @@ import {
 } from './SketchCanvasMarks';
 import { SketchCircularPatternManipulator } from './SketchCircularPatternControls';
 import { SketchGeometry } from './SketchGeometry';
+import { SKETCH_APPEARANCE } from './sketchAppearance';
 import { SketchLinearPatternGuides, SketchLinearPatternManipulator } from './SketchLinearPatternControls';
 import { SketchRegion } from './SketchRegion';
 import { SketchSlotWidthHandle } from './SketchSlotControls';
@@ -248,7 +249,7 @@ export function SketchDrawing({
       style={turned ? ({ '--unturn': unturn } as CSSProperties) : undefined}>
       <defs>
         <pattern id={`cad-grid-${doc.id}`} width={grid} height={grid} patternUnits="userSpaceOnUse">
-          <circle cx="0" cy="0" r={grid * 0.025} fill="#ccd5df" />
+          <circle cx="0" cy="0" r={grid * 0.025} fill={SKETCH_APPEARANCE.gridDotColor} />
         </pattern>
       </defs>
       <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill={`url(#cad-grid-${doc.id})`} />
@@ -321,7 +322,9 @@ export function SketchDrawing({
             ...hoveredConstraintEntities,
             ...selectedConstraints.flatMap(id => associatedEntityIds(sketch, id)),
           ]}
-          stroke={cornerPreview?.ok || transformPreview?.ok || linearPreview?.ok || slotPreview?.ok ? '#858d96' : stroke}
+          stroke={
+            cornerPreview?.ok || transformPreview?.ok || linearPreview?.ok || slotPreview?.ok ? SKETCH_APPEARANCE.dimmedColor : stroke
+          }
           entityStatus={entityStatus}
           pixelScale={markerScale}
           hoveredPointId={hoveredPoint}

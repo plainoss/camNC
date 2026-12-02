@@ -225,7 +225,7 @@ describe('dimension placement follows geometry independently of stored annotatio
     await editor.click({ x: 90, y: 40 });
     await editor.click({ x: 70, y: 70 }, true);
     for (const line of [base!, ray!])
-      expect(editor.canvas.querySelector(`[data-entity-id="${line.id}"] [data-visible-curve]`)!.getAttribute('stroke')).toBe('#ff9b23');
+      expect(editor.canvas.querySelector(`[data-entity-id="${line.id}"] [data-visible-curve]`)!.getAttribute('stroke')).toBe('#d27000');
     const from = { x: 90, y: 40 },
       to = shifted(from, delta);
     await editor.press(from);
