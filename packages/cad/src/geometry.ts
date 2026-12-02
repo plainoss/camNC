@@ -1,4 +1,5 @@
 import { thinWallShape } from './thinWall';
+import { draftedSolid } from './drafts';
 import { withMirrorJoins } from './mirrorJoins';
 import { slotIssue } from './slot';
 import { linearPatternIssue } from './pattern';
@@ -442,11 +443,17 @@ export function cadThinLine(part: CadPart): { a: CadPoint; b: CadPoint; id: stri
 }
 
 export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagnostics: CadDiagnostic[] } {
-  // Extruded at a slant: the profile as it is, swept along the slant to its height.
-  if (part.slant) {
-    const { slant, direction: _direction, ...square } = part;
+  // Extruded at a slant, or drafted: the profile as it is, swept along the slant to its height, then drafted.
+  const drafted = part.drafts?.some(draft => !draft.suppressed);
+  if (part.slant || drafted) {
+    const { slant, direction: _direction, drafts: _drafts, ...square } = part;
     const made = evaluateCadPart(square);
-    return made.part ? { ...made, part: { ...made.part, slant, thickness: slant[2] } } : made;
+    if (!made.part) return made;
+    const shape = slant ? { ...made.part, slant, thickness: slant[2] } : made.part;
+    if (!drafted) return { ...made, part: shape };
+    const solid = draftedSolid(part, shape);
+    if ('problem' in solid) return { ...made, part: shape, diagnostics: [...made.diagnostics, solid.problem] };
+    return { ...made, part: { ...shape, convex: solid.planes } };
   }
   // Mirror › Add steps come after everything else on the part: what's made, rounded, is joined with its mirror image.
   if (part.mirrorJoins?.length) {

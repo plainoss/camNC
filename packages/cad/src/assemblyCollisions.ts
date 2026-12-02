@@ -174,6 +174,9 @@ export function assemblyReport(given: CadDocument, parts: readonly EvaluatedCadP
   const collisions: CadAssemblyReport['collisions'] = [];
   placed.forEach((a, i) =>
     placed.slice(i + 1).forEach(b => {
+      // A slanted or drafted tool taken out of a part by the solid kernel no longer shares its space.
+      const solidCut = (into: Placed, tool: Placed) => !!into.part.solidCuts?.some(cut => cut.id.endsWith(`:${tool.id}`));
+      if (solidCut(a, b) || solidCut(b, a)) return;
       const found = collide(a, b);
       if (found) collisions.push(found);
     })

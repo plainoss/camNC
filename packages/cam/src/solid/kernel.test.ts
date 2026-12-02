@@ -1,5 +1,8 @@
-import { beforeAll, expect, it } from 'vitest';
-import { loadSolidKernel, slantedExtrude, solidVolume, subtractedSolid, trimmedSolid } from './kernel';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Vec3 } from '../geom';
+import { brepProblems } from '../step/brep';
+import { meshBrep } from '../step/meshBrep';
+import { convexSolid, loadSolidKernel, slantedExtrude, solidVolume, subtractedSolid, trimmedSolid } from './kernel';
 
 beforeAll(async () => {
   await loadSolidKernel();
@@ -29,4 +32,39 @@ it('trims a solid by planes and subtracts one solid from another', () => {
   expect(solidVolume(trimmedSolid(block, [{ normal: [1, 0, 0], offset: 4 }]))).toBeCloseTo(400, 6);
   const hole = slantedExtrude(square(2, 4, 4), [0, 0, 20]);
   expect(solidVolume(subtractedSolid(block, hole))).toBeCloseTo(1000 - 40, 6);
+});
+
+describe('a convex solid and its STEP faces', () => {
+  const box = { lo: [-100, -100, -100] as Vec3, hi: [100, 100, 100] as Vec3 };
+  const slab = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => [
+    { normal: [-1, 0, 0] as Vec3, offset: -x0 },
+    { normal: [1, 0, 0] as Vec3, offset: x1 },
+    { normal: [0, -1, 0] as Vec3, offset: -y0 },
+    { normal: [0, 1, 0] as Vec3, offset: y1 },
+    { normal: [0, 0, -1] as Vec3, offset: -z0 },
+    { normal: [0, 0, 1] as Vec3, offset: z1 },
+  ];
+
+  it('is what lies inside every plane, and writes as one face per plane', () => {
+    const solid = convexSolid(slab(0, 10, 0, 20, 0, 30), box);
+    expect(solidVolume(solid)).toBeCloseTo(6000, 1);
+    const brep = meshBrep(solid);
+    expect(brep.faces).toHaveLength(6);
+    expect(brepProblems(brep)).toEqual([]);
+  });
+
+  it('tapers where a plane leans in, and a hole through it is a face with a hole', () => {
+    const tilt = (5 * Math.PI) / 180;
+    const planes = slab(0, 10, 0, 10, 0, 50);
+    // The +x face leans in by 5° as it rises, about its foot.
+    planes[1] = { normal: [Math.cos(tilt), 0, Math.sin(tilt)], offset: 10 * Math.cos(tilt) };
+    const tapered = convexSolid(planes, box);
+    const shrink = 50 * Math.tan(tilt);
+    expect(solidVolume(tapered)).toBeCloseTo(10 * 50 * (10 - shrink / 2), 0);
+    const plate = convexSolid(slab(-20, 30, -20, 30, 0, 5), box);
+    const holed = subtractedSolid(plate, convexSolid(slab(2, 8, 2, 8, -10, 60), box));
+    const brep = meshBrep(holed);
+    expect(brepProblems(brep)).toEqual([]);
+    expect(brep.faces.filter(face => face.loops.length === 2)).toHaveLength(2);
+  });
 });

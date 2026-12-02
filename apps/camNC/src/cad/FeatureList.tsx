@@ -24,6 +24,7 @@ const kIcons: Record<DesignStep['kind'] | 'variable' | 'plane' | 'connector', st
   faceSketch: '✎',
   cut: '⌴',
   fillet: '◜',
+  draft: '⏢',
   mirror: '⧎',
   copy: '⧉',
   pattern: '⋯',

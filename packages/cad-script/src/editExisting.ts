@@ -145,6 +145,7 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
       partCut: ['tools', 'targets', 'clearance', 'suppressed'],
       mirror: ['suppressed'],
       fillet: ['radius', 'suppressed'],
+      draft: ['suppressed'],
       split: ['suppressed'],
     };
     const circularPattern = step.kind === 'pattern' && !!getPart(step.partId).pattern?.circular;

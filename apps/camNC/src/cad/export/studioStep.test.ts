@@ -2,7 +2,9 @@ import {
   addCircle,
   addRectangle,
   cadEdgeAt,
+  cadSideFaces,
   createCadDocument,
+  evaluateCadPart,
   createCadPart,
   evaluateCadDocument,
   parseCadDocument,
@@ -161,6 +163,52 @@ describe('studio STEP export', () => {
     const xs = Array.from(positions).filter((_, i) => i % 3 === 0);
     expect(Math.min(...xs)).toBeCloseTo(-200 - 488 * Math.sin((9 * Math.PI) / 180), 2);
     expect(Math.max(...xs)).toBeCloseTo(-156, 2);
+  });
+
+  it('writes a drafted leg, and a seat it was subtracted from with Keep tools, as the solids the 3D view shows', async () => {
+    await loadSolidKernel(manifoldWasm);
+    const seat: CadPart = { ...createCadPart('Part 1', 22), id: 'seat', drawnOn: { on: { plane: 'top' }, offset: 0 } };
+    seat.sketch = addRectangle(seat.sketch, { x: -211, y: -200, width: 422, height: 400 });
+    const leg: CadPart = { ...createCadPart('Part 2', 488), id: 'leg', drawnOn: { on: { plane: 'top' }, offset: 0 } };
+    leg.sketch = addRectangle(leg.sketch, { x: -200, y: -22, width: 44, height: 44 });
+    const plain = { ...createCadDocument(), parts: [seat, leg] };
+    const at = cadEdgeAt(plain, 'seat', [-211, -200, 22], [-211, 200, 22])!;
+    const sides = cadSideFaces(leg, evaluateCadPart(leg).part!).filter(face => face.normal[0] > 0.9 || face.normal[1] < -0.9);
+    const drafted: CadPart = {
+      ...leg,
+      direction: { along: { plane: 'top' }, connector: 'mc' },
+      drafts: [{ id: 'd1', neutral: { connector: 'mc' }, faces: sides.map(face => face.edge!), degrees: 3 }],
+    };
+    const document: CadDocument = {
+      ...plain,
+      parts: [seat, drafted],
+      mateConnectors: [
+        {
+          id: 'mc',
+          name: 'Mate connector 1',
+          at: { partId: 'seat', ...at },
+          realign: { plane: 'top' },
+          move: { rotate: { axis: 'y', degrees: -9 } },
+        },
+      ],
+      partCuts: [{ id: 'b1', tools: ['leg'], targets: ['seat'], clearance: 0, operation: 'subtract' }],
+    };
+    const model = assemblyModel(document);
+    expect(model.problems).toEqual([]);
+    const meshVolume = (id: string) => {
+      const mesh = model.meshes.find(candidate => candidate.partId === id)!;
+      return volume(mesh.positions, mesh.indices);
+    };
+    const height = 488 * Math.cos((9 * Math.PI) / 180);
+    // Two faces lean in by 3°, so it's well under the straight leg, and the seat loses where the leg passes through it.
+    expect(meshVolume('leg') / (44 * 44 * height)).toBeLessThan(0.62);
+    expect(422 * 400 * 22 - meshVolume('seat')).toBeGreaterThan(44 * 44 * 22 * 0.95);
+    const result = studioStep(document);
+    expect(result.problems).toEqual([]);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const read = bodies.map(body => volume(body.mesh.positions, body.mesh.indices)).sort((a, b) => a - b);
+    expect(read[0]! / meshVolume('leg')).toBeCloseTo(1, 4);
+    expect(read[1]! / meshVolume('seat')).toBeCloseTo(1, 4);
   });
 
   it('writes a block with one top edge chamfered as the flat 45° face the chamfer cuts', async () => {

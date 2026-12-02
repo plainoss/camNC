@@ -3,6 +3,7 @@ import {
   cadConnectorFrame,
   cadEdgeAt,
   designStepLabel,
+  designSteps,
   newCadId,
   nextMateConnectorName,
   setMateConnector,
@@ -70,6 +71,8 @@ export function MateConnectorDialog({
   const [error, setError] = useState<string | null>(null);
   const [featureId] = useState(() => connector?.id ?? newCadId());
   const [name] = useState(() => connector?.name ?? nextMateConnectorName(document));
+  // Listed after the step that's last as it's made, as the reference lists features in the order they're made.
+  const [after] = useState(() => connector?.after ?? designSteps(document).at(-1)?.id);
 
   const pickOrigin = () => {
     if (!pickPoint) return;
@@ -115,6 +118,7 @@ export function MateConnectorDialog({
       id: featureId,
       name,
       at,
+      ...(after && { after }),
       ...(realign && primary && { realign: primary }),
       ...(move && {
         move: {
@@ -129,7 +133,7 @@ export function MateConnectorDialog({
         },
       }),
     };
-  }, [at, parsed, move, realign, primary, rotation, featureId, name]);
+  }, [at, after, parsed, move, realign, primary, rotation, featureId, name]);
   const candidate = useMemo(() => (next ? setMateConnector(document, next) : null), [document, next]);
   const failing = useMemo(() => {
     if (!next || !candidate) return null;

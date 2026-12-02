@@ -14,6 +14,7 @@ export type StudioCommand =
   | 'hole'
   | 'fillet'
   | 'chamfer'
+  | 'draft'
   | 'plane'
   | 'mateConnector'
   | 'variable'
@@ -79,6 +80,12 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
     label: 'Chamfer',
     hint: 'Cut a part’s edges off flat at 45°: click them in the view, or a face for all of its edges',
     glyph: <path d="M5 19V10l5-5h9M5 19h14" />,
+  },
+  {
+    id: 'draft',
+    label: 'Draft',
+    hint: 'Tilt a part’s side faces about a neutral plane, so it tapers',
+    glyph: <path d="M7 20L9 4h6l2 16zM4 12h16" />,
   },
   {
     id: 'plane',

@@ -94,6 +94,7 @@ export interface CadFullFeature {
     | 'faceSketch'
     | 'cut'
     | 'fillet'
+    | 'draft'
     | 'mirror'
     | 'copy'
     | 'pattern'

@@ -6,6 +6,7 @@ import {
   removeCadVariable,
   setCadVariableSuppressed,
   removeDatumPlane,
+  removeDraft,
   removeMateConnector,
   removeEdgeFillet,
   removePartCut,
@@ -256,6 +257,7 @@ function openDesignStep(editor: StudioNavigationInput, step: DesignStep) {
     return openDialog({ kind: chamfer ? 'chamfer' : 'fillet', partId: step.partId, filletId: step.id });
   }
   if (step.kind === 'mirror') return openDialog({ kind: 'mirror', partId: step.partId, joinId: step.id });
+  if (step.kind === 'draft') return openDialog({ kind: 'draft', partId: step.partId, draftId: step.id });
   if (step.kind === 'copy') {
     const copy = documentRef.current.parts.find(candidate => candidate.id === step.partId)?.copies?.find(c => c.id === step.copyId);
     if (copy?.offset) return openStudioTransform(editor, step.partId, copy.id);
@@ -360,6 +362,7 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
   if (feature) closeDialog();
   const commitKept = (next: CadDocument) => commit(keepStepNames(current, next));
   if (step.kind === 'fillet') return commitKept(removeEdgeFillet(current, step.partId, step.id));
+  if (step.kind === 'draft') return commitKept(removeDraft(current, step.partId, step.id));
   if (step.kind === 'mirror')
     return commitKept(
       replacePart(current, step.partId, part => {
@@ -531,6 +534,7 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     const preselected = planeOffsetFrom(documentRef.current, selectedPlane, selectedFace);
     openDialog({ kind: 'plane', ...(preselected && { preselected }) });
   } else if (command === 'mateConnector') openDialog({ kind: 'mateConnector' });
+  else if (command === 'draft') openDialog({ kind: 'draft' });
   else if (command === 'split') openDialog({ kind: 'split' });
   else if (command === 'cutParts' || command === 'boolean' || command === 'joint')
     openDialog({

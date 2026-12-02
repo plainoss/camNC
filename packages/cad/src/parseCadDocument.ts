@@ -77,6 +77,7 @@ export function parseCadDocument(input: unknown): CadDocument {
       const at = connector.at;
       if (!at || typeof at.partId !== 'string' || typeof at.edge !== 'string' || !['top', 'underside'].includes(at.side)) throw bad();
       if (at.copyId !== undefined && typeof at.copyId !== 'string') throw bad();
+      if (connector.after !== undefined && typeof connector.after !== 'string') throw bad();
       const on = connector.realign;
       if (
         on !== undefined &&

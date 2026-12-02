@@ -27,6 +27,8 @@ export type StudioDialog =
   /** A Chamfer step being added, or the one being changed: a fillet step that cuts its edges off flat. */
   | { kind: 'chamfer'; partId?: string; filletId?: string }
   | { kind: 'plane'; id?: string; preselected?: CadDrawnOn['on'] }
+  /** A Draft step being added, or the one being changed. */
+  | { kind: 'draft'; partId?: string; draftId?: string }
   /** A mate connector being added, or the one being changed. */
   | { kind: 'mateConnector'; id?: string }
   /** A variable being added, or the one being changed. */
@@ -45,6 +47,7 @@ export const dialogCommand: Record<StudioDialog['kind'], StudioCommand> = {
   mirror: 'mirror',
   fillet: 'fillet',
   chamfer: 'chamfer',
+  draft: 'draft',
   newHole: 'hole',
   plane: 'plane',
   mateConnector: 'mateConnector',
@@ -71,6 +74,8 @@ export function dialogKey(dialog: StudioDialog): string | null {
     case 'fillet':
     case 'chamfer':
       return dialog.filletId ?? 'new';
+    case 'draft':
+      return dialog.draftId ?? 'new';
     case 'newHole':
       return 'new';
     case 'plane':

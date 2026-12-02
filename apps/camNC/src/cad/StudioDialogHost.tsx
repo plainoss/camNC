@@ -11,6 +11,7 @@ import { MirrorDialog } from './MirrorDialog';
 import { PartCutDialog } from './PartCutDialog';
 import { JointDialog } from './JointDialog';
 import { withJoint } from './jointChange';
+import { DraftDialog } from './DraftDialog';
 import { MateConnectorDialog } from './MateConnectorDialog';
 import { PlaneDialog } from './PlaneDialog';
 import { SplitDialog } from './SplitDialog';
@@ -215,6 +216,21 @@ export function StudioDialogHost({
           planeId={dialog.id}
           preselected={dialog.preselected}
           variables={variables}
+          pickPlane={setDirectionPicker}
+          onPreview={onPreview}
+          onSave={save}
+          onCancel={close}
+        />
+      );
+    case 'draft':
+      return (
+        <DraftDialog
+          key={dialogKey(dialog)}
+          document={document}
+          partId={dialog.partId}
+          draftId={dialog.draftId}
+          variables={variables}
+          pickPoint={pickPoint}
           pickPlane={setDirectionPicker}
           onPreview={onPreview}
           onSave={save}

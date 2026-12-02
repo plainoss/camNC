@@ -1,3 +1,4 @@
+import { resolveExtrudeSlants } from './extrudeDirections';
 import { cadPartsMissingVariables, kVariableMissing } from './variables';
 import { cadHoleName } from './holeName';
 import { cadCuts } from './featureModel';
@@ -20,7 +21,7 @@ import { missingRegionMessage, missingRegionProblem } from './regionProfile';
 /** One step of how the design is built, in the order it applies. */
 export interface DesignStep {
   id: string;
-  kind: 'sketch' | 'extrude' | 'move' | 'faceSketch' | 'cut' | 'fillet' | 'mirror' | 'copy' | 'pattern' | 'partCut' | 'split';
+  kind: 'sketch' | 'extrude' | 'move' | 'faceSketch' | 'cut' | 'fillet' | 'draft' | 'mirror' | 'copy' | 'pattern' | 'partCut' | 'split';
   label: string;
   /** A short reading of the step's main value, such as a thickness or depth. */
   detail?: string;
@@ -87,7 +88,15 @@ function numberedSteps(document: CadDocument, steps: DesignStep[]): DesignStep[]
   return steps.map(step => {
     // A transform of a part, or a copy of it moved, is numbered as Transform N.
     const transform = (step.kind === 'copy' || step.kind === 'move') && step.label.startsWith('Transform · ');
-    if (step.kind !== 'sketch' && step.kind !== 'extrude' && step.kind !== 'fillet' && step.kind !== 'mirror' && !transform) return step;
+    if (
+      step.kind !== 'sketch' &&
+      step.kind !== 'extrude' &&
+      step.kind !== 'fillet' &&
+      step.kind !== 'draft' &&
+      step.kind !== 'mirror' &&
+      !transform
+    )
+      return step;
     const part = byId.get(step.partId);
     // A hole is named for what it drills, as ⌀ 6 mm THRU, not numbered.
     if (step.kind === 'extrude' && part?.hole && !part.extrudeName) return step;
@@ -98,19 +107,23 @@ function numberedSteps(document: CadDocument, steps: DesignStep[]): DesignStep[]
           ? step.label.startsWith('Chamfer · ')
             ? 'Chamfer'
             : 'Fillet'
-          : transform
-            ? 'Transform'
-            : step.kind === 'mirror'
-              ? 'Mirror'
-              : part?.hole
-                ? 'Hole'
-                : 'Extrude';
+          : step.kind === 'draft'
+            ? 'Draft'
+            : transform
+              ? 'Transform'
+              : step.kind === 'mirror'
+                ? 'Mirror'
+                : part?.hole
+                  ? 'Hole'
+                  : 'Extrude';
     const own = step.kind === 'sketch' ? part?.sketchName : step.kind === 'extrude' ? part?.extrudeName : undefined;
     let n = (counts.get(noun) ?? 0) + 1;
     if (!own) while (taken.has(`${noun} ${n}`)) n++;
     counts.set(noun, n);
     // A fillet has no name of its own, so it's always numbered.
-    return part && !own && (step.kind === 'fillet' || step.kind === 'mirror' || transform || kDefaultPartName.test(part.name))
+    return part &&
+      !own &&
+      (step.kind === 'fillet' || step.kind === 'draft' || step.kind === 'mirror' || transform || kDefaultPartName.test(part.name))
       ? { ...step, label: `${noun} ${n}` }
       : step;
   });
@@ -134,6 +147,7 @@ export function designSteps(document: CadDocument): DesignStep[] {
   if (document.partCuts?.length)
     for (const { stepId, message } of [...partCutInputErrors(document), ...partCutVariableErrors(document, cadVariableScope(document))])
       if (!partCutProblems.has(stepId)) partCutProblems.set(stepId, message);
+  let slants: ReturnType<typeof resolveExtrudeSlants> | undefined;
   return listedSteps(document).map(step => {
     const own = broken.get(step.partId);
     const part = byId.get(step.partId);
@@ -197,6 +211,17 @@ export function designSteps(document: CadDocument): DesignStep[] {
         ? evaluateCadPart(part).diagnostics.find(d => d.code === 'mirror-unresolved' && d.entityIds?.includes(step.id))?.message
         : undefined;
     if (unmirrored) return { ...step, broken: unmirrored };
+    // An extrude along a direction it can't go along, or a Draft that can't be made, says why on its row.
+    if (part && !step.suppressed && ((step.kind === 'extrude' && part.direction) || step.kind === 'draft')) {
+      const resolved = (slants ??= resolveExtrudeSlants(document));
+      const problem =
+        step.kind === 'extrude'
+          ? resolved.diagnostics.find(d => d.partId === part.id)
+          : evaluateCadPart(resolved.document.parts.find(candidate => candidate.id === part.id) ?? part).diagnostics.find(
+              d => d.code === 'draft'
+            );
+      if (problem) return { ...step, broken: problem.message.replace(`${part.name}: `, '') };
+    }
     return reason || values || sharp ? { ...step, broken: reason || values || sharp } : step;
   });
 }
@@ -378,6 +403,15 @@ function listedSteps(document: CadDocument): DesignStep[] {
               : `${fillet.chamfer ? 'd' : 'r'} ${typed(fillet.radiusExpression, fillet.radius, document.lengthUnit)}`,
             partId: part.id,
             suppressed: !!fillet.suppressed,
+          });
+        for (const draft of part.drafts ?? [])
+          steps.push({
+            id: draft.id,
+            kind: 'draft',
+            label: `Draft · ${part.name}`,
+            detail: draft.suppressed ? 'off' : `${+draft.degrees.toFixed(3)} deg`,
+            partId: part.id,
+            suppressed: !!draft.suppressed,
           });
         for (const join of part.mirrorJoins ?? [])
           steps.push({ id: join.id, kind: 'mirror', label: `Mirror · ${part.name}`, partId: part.id, suppressed: !!join.suppressed });

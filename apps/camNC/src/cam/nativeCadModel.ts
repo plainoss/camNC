@@ -1,7 +1,9 @@
-import { smallestCornerRelief, solveCadDocument, type CadDocument, type EvaluatedCadPart } from '@wbcnc/cad';
+import { rotateVector, smallestCornerRelief, solveCadDocument, type CadDocument, type EvaluatedCadPart } from '@wbcnc/cad';
 import { studioCutParts } from '@/cad/studioGeometry';
 import {
+  convexSolid,
   profileFeatures,
+  subtractedSolid,
   slantedExtrude,
   summarizePart,
   withDrillTips,
@@ -9,6 +11,7 @@ import {
   type FlatPart,
   type MeshRound,
   type PartFeatures,
+  type SolidMesh,
 } from '@wbcnc/cam';
 import { ExtrudeGeometry, Path, Shape, Vector2 } from 'three';
 import type { BodyMesh, CamPartInfo, ModelImport, Outline2D } from './camTypes';
@@ -29,6 +32,8 @@ export interface NativeCadEntry {
   tips?: DrillTip[];
   /** Extruded at a slant: where its top lands, as `EvaluatedCadPart.slant`. A STEP solid is sheared to it. */
   slant?: [number, number, number];
+  /** Made by the solid kernel, as a drafted part is: its mesh, in the features' frame, is what a STEP solid is written from. */
+  solid?: SolidMesh;
 }
 
 /** Native curves are tessellated once by CAD, then go straight to CAM's polygon feature seam. */
@@ -71,7 +76,11 @@ export function nativePart(source: EvaluatedCadPart): {
     const down = cut.side === 'top';
     return [{ x, y, r, z: down ? source.thickness - cut.to : cut.to, down, angle: cut.tipAngle }];
   });
-  if (source.slant) ({ positions, indices } = slantedMesh(source, offset));
+  if (source.convex) ({ positions, indices } = convexMesh(source, offset));
+  else if (source.slant) ({ positions, indices } = slantedMesh(source, offset));
+  // A part a slanted or drafted tool cuts is made by the solid kernel from the start, so the tool can be taken out of it.
+  else if (source.solidCuts?.length && !source.cuts?.length && !rounds.length)
+    ({ positions, indices } = slantedMesh({ ...source, slant: [0, 0, source.thickness] }, offset));
   else if (source.cuts?.length || rounds.length) ({ positions, indices } = cutPartMesh(features, below ?? undefined, rounds));
   else {
     const shape = new Shape(outer.map(p => new Vector2(p.x, p.y)));
@@ -82,13 +91,16 @@ export function nativePart(source: EvaluatedCadPart): {
     geometry.dispose();
   }
   if (tips.length) ({ positions, indices } = withDrillTips(positions, indices, tips));
+  for (const cut of source.solidCuts ?? []) ({ positions, indices } = subtractedSolid({ positions, indices }, toolMesh(cut, offset)));
+  const kernelMade = !!(source.convex || source.solidCuts?.length);
   // CAM runs a roundover bit around each, where one of its radius is in the job. A chamfer isn't milled yet: its edge
   // is cut square.
   const rounded = rounds.filter(round => !round.chamfer);
   if (rounded.length) features.rounds = rounded.map(({ points, ...round }) => ({ loop: points, ...round }));
   // A profile extruded further than it is high (an end profile drawn on a side plane and pushed out to the board's
   // width) is milled lying on its widest faces, from the top, with the profile's height as the stock's thickness.
-  const lying = !rounds.length && !below && !source.slant ? laidFlat(source.name, positions, indices, source.thickness) : null;
+  const lying =
+    !rounds.length && !below && !source.slant && !kernelMade ? laidFlat(source.name, positions, indices, source.thickness) : null;
   if (lying) return laidFlatPart(source, lying, positions, indices, offset);
   const part: FlatPart = {
     name: source.name,
@@ -118,6 +130,7 @@ export function nativePart(source: EvaluatedCadPart): {
       ...(rounds.length && { rounds }),
       ...(tips.length && { tips }),
       ...(source.slant && { slant: source.slant }),
+      ...(kernelMade && { solid: { positions, indices } }),
     },
     info: {
       id: source.partId,
@@ -159,6 +172,39 @@ function slantedMesh(source: EvaluatedCadPart, offset: { x: number; y: number })
     return signedArea(points) > 0 === outward ? points : points.reverse();
   };
   return slantedExtrude([shifted(source.outline, true), ...source.holes.map(hole => shifted(hole, false))], source.slant!);
+}
+
+/** A slanted or drafted tool where it cuts a part, in that part's features' frame. */
+function toolMesh(cut: NonNullable<EvaluatedCadPart['solidCuts']>[number], offset: { x: number; y: number }) {
+  const own = { x: 0, y: 0 };
+  const mesh = cut.tool.convex ? convexMesh(cut.tool, own) : slantedMesh(cut.tool, own);
+  const { position, rotation } = cut.placement;
+  const positions = new Float64Array(mesh.positions.length);
+  for (let v = 0; v < positions.length; v += 3) {
+    const p = rotateVector(rotation, [mesh.positions[v]!, mesh.positions[v + 1]!, mesh.positions[v + 2]!]);
+    positions[v] = p[0] + position[0] - offset.x;
+    positions[v + 1] = p[1] + position[1] - offset.y;
+    positions[v + 2] = p[2] + position[2];
+  }
+  return { positions, indices: mesh.indices };
+}
+
+/** A drafted part, as the solid kernel makes it from its planes, in the features' frame. */
+function convexMesh(source: EvaluatedCadPart, offset: { x: number; y: number }) {
+  const planes = source.convex!.map(({ normal, offset: at }) => ({
+    normal,
+    // Moved with the features' frame, which starts at the outline's corner.
+    offset: at - normal[0] * offset.x - normal[1] * offset.y,
+  }));
+  const slant = source.slant ?? [0, 0, source.thickness];
+  const xs = source.outline.flatMap(p => [p.x - offset.x, p.x - offset.x + slant[0]]),
+    ys = source.outline.flatMap(p => [p.y - offset.y, p.y - offset.y + slant[1]]);
+  // Room enough for any face a draft leans out.
+  const room = slant[2] + Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys);
+  return convexSolid(planes, {
+    lo: [Math.min(...xs) - room, Math.min(...ys) - room, -1],
+    hi: [Math.max(...xs) + room, Math.max(...ys) + room, slant[2] + 1],
+  });
 }
 
 /** A native part as `laidFlat` lays it: features read from its solid, as a STEP body's are. */

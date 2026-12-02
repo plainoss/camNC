@@ -15,7 +15,7 @@ import { cadDrawnOnSupports, effectivePlacement } from './drawnOn';
 import { cadCopyName } from './partPatterns';
 import { evaluateCadPartFamily } from './features';
 import { evaluateCadPart, polygonArea } from './geometry';
-import { rotateVector, type Vec3 } from './placement';
+import { multiplyQuat, rotateVector, type Vec3 } from './placement';
 import { occupiedToolBoxes } from './occupiedToolBoxes';
 import { certifiedToolProfile } from './certifiedToolProfile';
 import { mergedWithAll, unionOf } from './unionParts';
@@ -493,6 +493,24 @@ export function applyPartCuts(
             ),
           ];
           for (const { key, at, shape, name } of instances) {
+            // A slanted or drafted tool is taken out as the solid it is, by the solid kernel.
+            if (shape.slant || shape.convex) {
+              if (target.mirrored) {
+                refused = true;
+                warn(`${name} can’t be cut from a mirrored copy of ${intoSource.name} yet.`);
+                continue;
+              }
+              const back = conjugate(intoAt.rotation);
+              const placement = {
+                position: rotateVector(back, [0, 1, 2].map(a => at.position[a]! - intoAt.position[a]!) as Vec3),
+                rotation: multiplyQuat(back as [number, number, number, number], at.rotation),
+              };
+              const { solidCuts: _cuts, ...tool } = shape;
+              const solidCut = { id: `cut-parts:${step.id}:${partId}${key}`, tool, placement };
+              target.shape = { ...target.shape, solidCuts: [...(target.shape.solidCuts ?? []), solidCut] };
+              made++;
+              continue;
+            }
             if (!square(intoAt, at)) {
               refused = true;
               warn(`${name} isn't square to ${intoSource.name}, so it can't be cut from it yet.`);

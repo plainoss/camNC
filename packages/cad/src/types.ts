@@ -102,6 +102,8 @@ export interface CadPart {
    * itself keeps its sharp corners; the part is rounded where it's made.
    */
   fillets?: CadEdgeFillet[];
+  /** Draft steps: side faces tilted off their pull direction about where they cross a neutral plane, in order. */
+  drafts?: CadDraft[];
   /** Mirror › Add steps, after its fillets: the part joined with its own mirror image across a plane or a face. */
   mirrorJoins?: CadMirrorJoin[];
   /**
@@ -451,6 +453,8 @@ export interface CadMateConnector {
   id: string;
   name: string;
   at: { partId: string; copyId?: string; edge: string; side: 'top' | 'underside' };
+  /** The step that was last when it was made: it's listed after it. */
+  after?: string;
   /** Z along this plane's or face's normal, X and Y along its own. */
   realign?: CadDrawnOn['on'];
   move?: {
@@ -562,6 +566,16 @@ export interface EvaluatedCadPart {
    * `thickness`, which is then this one's z. It's a solid the kernel builds.
    */
   slant?: [number, number, number];
+  /**
+   * A drafted part, made by the solid kernel as what lies inside every one of these planes, in the part's frame: points
+   * p with normal·p ≤ offset.
+   */
+  convex?: { normal: [number, number, number]; offset: number }[];
+  /**
+   * Tools made by the solid kernel, slanted or drafted, that a Cut parts or Boolean step takes out of this part as they
+   * are: each tool as evaluated, and where its frame sits in this part's.
+   */
+  solidCuts?: { id: string; tool: EvaluatedCadPart; placement: CadPlacement }[];
   /** A copy can fill a profile hole with No cut, or turn it into a pocket. Evaluated material only, never saved source. */
   copyProfiles?: Record<string, Pick<EvaluatedCadPart, 'outline' | 'holes' | 'loops'>>;
 }
@@ -643,6 +657,26 @@ export interface CadFilletRim {
  * One Fillet step: corners of a part's sketch, rounded to a radius, as the edges through the part there, and edges along
  * its faces, rounded over.
  */
+/**
+ * A Draft step: the part's side faces along these sketch lines, turned about the line where each crosses the neutral
+ * plane, by `degrees`, so the part narrows the way the plane's normal points (its pull direction), or widens with `flip`.
+ */
+export interface CadDraft {
+  id: string;
+  suppressed?: true;
+  /** A mate connector's XY plane, or a plane or part's face. */
+  neutral: { connector: string } | { on: CadDrawnOn['on'] };
+  /** The side faces drafted, by the sketch line each runs along. */
+  faces: string[];
+  degrees: number;
+  degreesExpression?: string;
+  flip?: true;
+  /**
+   * The neutral plane in the part's own frame, worked out as the design is laid out so the draft follows it: a point on
+   * it and its unit normal, the pull direction.
+   */
+  plane?: { origin: [number, number, number]; normal: [number, number, number] };
+}
 export interface CadEdgeFillet {
   id: string;
   /** Corner points of the part's sketch, each where two straight sides meet. */

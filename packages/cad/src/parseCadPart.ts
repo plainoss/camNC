@@ -102,6 +102,24 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
       number(moved.distance);
     }
   }
+  if (p.drafts !== undefined) {
+    const bad = () => new Error('Invalid CAD draft');
+    if (!Array.isArray(p.drafts)) throw bad();
+    for (const draft of p.drafts) {
+      if (!draft || typeof draft !== 'object' || !Array.isArray(draft.faces)) throw bad();
+      addId(draft.id);
+      if (draft.faces.some((face: unknown) => typeof face !== 'string')) throw bad();
+      const neutral = draft.neutral;
+      if (!neutral || typeof neutral !== 'object') throw bad();
+      if ('connector' in neutral) {
+        if (typeof neutral.connector !== 'string') throw bad();
+      } else checkDirection({ along: neutral.on });
+      number(draft.degrees);
+      if (draft.degreesExpression !== undefined && typeof draft.degreesExpression !== 'string') throw bad();
+      if (draft.suppressed !== undefined && draft.suppressed !== true) throw bad();
+      if (draft.flip !== undefined && draft.flip !== true) throw bad();
+    }
+  }
   if (p.fillets !== undefined) {
     if (!Array.isArray(p.fillets)) throw new Error('Invalid CAD fillets');
     for (const fillet of p.fillets) {

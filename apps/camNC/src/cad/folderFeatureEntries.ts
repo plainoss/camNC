@@ -35,10 +35,16 @@ export function folderFeatureEntries(document: CadDocument): ListedFeatureEntry[
   ];
   // A mate connector comes after the last step of the part it sits on, where it could first be made.
   const lastOfPart = new Map(steps.map(entry => [entry.kind === 'step' ? entry.step.partId : '', entry]));
+  const stepIds = new Set(steps.map(entry => (entry.kind === 'step' ? entry.step.id : '')));
+  // One made after a step comes after it; one saved without, or whose step is gone, after its part's last step.
   const connectorsAfter = (entry: FeatureEntry) =>
-    entry.kind === 'step' && lastOfPart.get(entry.step.partId) === entry
+    entry.kind === 'step'
       ? (document.mateConnectors ?? [])
-          .filter(connector => connector.at.partId === entry.step.partId)
+          .filter(connector =>
+            connector.after && stepIds.has(connector.after)
+              ? connector.after === entry.step.id
+              : connector.at.partId === entry.step.partId && lastOfPart.get(entry.step.partId) === entry
+          )
           .map(connector => ({ kind: 'connector' as const, id: connector.id }))
       : [];
   const emitted = new Set<string>();

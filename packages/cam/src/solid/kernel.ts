@@ -89,6 +89,20 @@ export function trimmedSolid(mesh: SolidMesh, planes: readonly { normal: Vec3; o
   });
 }
 
+/**
+ * What lies inside every one of `planes` (normal·p ≤ offset), within `box`: a convex solid, such as a drafted part.
+ * `box` only needs to hold it.
+ */
+export function convexSolid(planes: readonly { normal: Vec3; offset: number }[], box: { lo: Vec3; hi: Vec3 }): SolidMesh {
+  const k = required();
+  return using(keep => {
+    const size: Vec3 = [box.hi[0] - box.lo[0], box.hi[1] - box.lo[1], box.hi[2] - box.lo[2]];
+    let solid = keep(keep(k.Manifold.cube(size)).translate(box.lo));
+    for (const { normal, offset } of planes) solid = keep(solid.trimByPlane([-normal[0], -normal[1], -normal[2]], -offset));
+    return toMesh(solid);
+  });
+}
+
 /** `a` with `b` taken out of it. */
 export function subtractedSolid(a: SolidMesh, b: SolidMesh): SolidMesh {
   return using(keep => toMesh(keep(keep(fromMesh(a)).subtract(keep(fromMesh(b))))));

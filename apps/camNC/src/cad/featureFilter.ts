@@ -45,6 +45,7 @@ const kStepTypes: Record<DesignStep['kind'], string> = {
   faceSketch: 'Sketch',
   cut: 'Extrude',
   fillet: 'Fillet',
+  draft: 'Draft',
   mirror: 'Mirror',
   copy: 'Transform',
   pattern: 'Linear pattern',
