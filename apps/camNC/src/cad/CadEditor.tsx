@@ -54,7 +54,7 @@ import {
   drawnOnOutline,
   resolveExtrudeSteps,
 } from '@wbcnc/cad';
-import { useEffect, useLayoutEffect, useMemo, useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { acquireCadKeyboard } from '@wbcnc/cad-editor/keyboardOwnership';
 import {
   cadSession,
@@ -72,7 +72,6 @@ import { type SketchContext, type SketchContextAction, type SketchContextTarget 
 import { type CadDrawingInference } from '@wbcnc/cad-editor/drawingInference';
 import { addDrawingRelations } from '@wbcnc/cad-editor/drawingCommit';
 import { cadViewState, saveCadViewState } from '@wbcnc/cad-editor/viewState';
-import { loadShownState, saveShownState } from './shownState';
 import { type DragGesture, type HandleDrag } from './editorGestures';
 import { isEmptyDesign } from '@wbcnc/cad-editor/sketchFeedback';
 import { isDemoMode } from '@/lib/demo/demo-mode';
@@ -108,7 +107,6 @@ import { useProfileSelection } from './useProfileSelection';
 import { studioKeyActions } from './studioKeyActions';
 import type { ViewRequest } from '@/cam/model/ModelViewport';
 import { trimCadFolders } from '@wbcnc/cad';
-import type { PartEdge } from './partEdges';
 import { straightOn, type SketchTurn } from './sketchOrbit';
 import { useEditorCameras } from './studioCamera';
 import { sketchBackdropView } from './sketchBackdropView';
@@ -121,7 +119,8 @@ import { useExtrudeDepth } from './useExtrudeDepth';
 import { bindPartCorners } from './partCornerInference';
 import type { CadConnectorPick } from './PartFeatureDialogs';
 import { StudioDialogHost } from './StudioDialogHost';
-import { featureDialog, picksParts, previewOwner, sameDialogShown, type StudioDialog } from './studioDialog';
+import { featureDialog, picksParts, previewOwner } from './studioDialog';
+import { useStudioViewState } from './useStudioViewState';
 import { usePatternVariableCommit } from './studioPatternVariableSource';
 import { useStudioPreview } from './useStudioPreview';
 import { useEditorDocumentKeys } from './useEditorDocumentKeys';
@@ -245,76 +244,51 @@ export function CadEditor({
   // in dialogs over the view.
   const studioSession = startIn3D !== undefined && !faceSketch;
   const [viewRequest, setViewRequest] = useState<ViewRequest>();
-  // The one step dialog open over the view.
-  const [dialog, setDialog] = useState<StudioDialog | null>(null);
+  const {
+    dialog,
+    openDialog,
+    closeDialog,
+    choosingFace,
+    setChoosingFace,
+    selectedPlane,
+    setSelectedPlane,
+    directionPicker,
+    setDirectionPicker,
+    rolledTo,
+    setRolledTo,
+    hoveredStepParts,
+    setHoveredStepParts,
+    selectedFace,
+    setSelectedFace,
+    partEdges,
+    setPartEdges,
+    pickedEdges,
+    setPickedEdges,
+    useNotice,
+    setUseNotice,
+    usingEdges,
+    setUsingEdges,
+    transparentParts,
+    setTransparentParts,
+    hiddenParts,
+    setHiddenParts,
+    sketchRowPicked,
+    setSketchRowPicked,
+    featureVisibility,
+    setFeatureVisibility,
+    hoveredPart,
+    onHoverPart,
+    studioRefusal,
+    setStudioRefusal,
+  } = useStudioViewState({ doc, partId: part?.id, showWorkspace, tool, savedDocumentId: session.document.id });
   // A part's step open in its dialog, with the design as it was when it opened, to go back to on cancel.
   const feature = featureDialog(dialog);
   const cutSelection = usePartCutSelection(doc, part, setPartId);
-  // Picking the plane or face a new part is sketched on.
-  // A new design opens with nothing picked or asked for: the first sketch starts from the toolbar, as in the reference.
-  const [choosingFace, setChoosingFace] = useState(false);
-  // A base plane picked in the studio, in its view or feature list, for the next sketch to be drawn on.
-  // A base plane, or one of the design's planes, by its id.
-  const [selectedPlane, setSelectedPlane] = useState<string | null>(null);
-  // A dialog waiting for a plane or face to be picked for a direction, as the Transform dialog's Direction box.
-  const [directionPicker, setDirectionPicker] = useState<((on: CadDrawnOn['on'], datum?: string) => void) | null>(null);
-  /**
-   * Opens a step's dialog in place of any other. The one it replaces is dropped, not cancelled: what an Extrude or Hole
-   * dialog committed stays, as the step opened next may be made from it. The same one opened again keeps its pick.
-   */
-  const openDialog = (next: StudioDialog) => {
-    if (!sameDialogShown(dialog, next)) setDirectionPicker(null);
-    setChoosingFace(false);
-    setDialog(next);
-  };
-  const closeDialog = () => {
-    setDirectionPicker(null);
-    setDialog(null);
-  };
   const pointPicker = usePointPicker();
-  // Where the rollback bar was moved to in the feature list: the step it sits after. Null is the end.
-  const [rolledTo, setRolledTo] = useState<string | null>(null);
-  // The part whose row is hovered in the feature list, highlighted in the view as the reference does.
-  const [hoveredStepParts, setHoveredStepParts] = useState<string[] | null>(null);
-  // The face of the part last clicked in the studio, which the next sketch is drawn on, as with a picked plane.
-  const [selectedFace, setSelectedFace] = useState<Extract<CadDrawnOn['on'], { partId: string }> | null>(null);
-  // A picked face goes with its part.
-  useEffect(() => {
-    if (selectedFace && !doc.parts.some(candidate => candidate.id === selectedFace.partId)) setSelectedFace(null);
-  }, [doc.parts, selectedFace]);
   // How far the open sketch's view is turned off straight at its plane, by right-dragging; `n` turns it back.
   const [sketchTurn, setSketchTurn] = useState<SketchTurn>(faceOpening?.turn ?? straightOn);
   const { studioCamera, partCameraState } = useEditorCameras(suppliedStudioCamera, suppliedPartCamera);
   const [sketchCameraShift, setSketchCameraShift] = useState<[number, number]>(faceOpening?.shift ?? [0, 0]);
-  // The edges of the parts behind a studio sketch, laid on its plane, and those picked to use in it with `u`.
-  const [partEdges, setPartEdges] = useState<PartEdge[]>([]);
-  const [pickedEdges, setPickedEdges] = useState<string[]>([]);
-  const [useNotice, setUseNotice] = useState<string | null>(null);
-  // Use, started with `u` and nothing picked: each part edge clicked goes into the sketch, until Escape or another tool.
-  const [usingEdges, setUsingEdges] = useState(false);
-  useEffect(() => setUsingEdges(false), [part?.id, showWorkspace]);
-  // A Use refusal belongs only to the current sketch and command.
-  useEffect(() => setUseNotice(null), [part?.id, showWorkspace, tool, usingEdges]);
-  const [transparentParts, setTransparentParts] = useState<ReadonlySet<string>>(() => new Set());
-  // Parts hidden from the studio's view by their eye in the parts list.
-  // Both are kept for the design in this browser, so a reload shows it as it was left.
-  const [savedShown] = useState(() => loadShownState(session.document.id));
-  const [hiddenParts, setHiddenParts] = useState<ReadonlySet<string>>(() => new Set(savedShown.hiddenParts));
-  // Sketches, planes and the origin shown or hidden with their eyes in the feature list, where that differs from how
-  // they start: a sketch shows until Extrude makes a part of it, and the rest show.
-  // The sketch whose row in the feature list was clicked last, while nothing else has been picked since.
-  const [sketchRowPicked, setSketchRowPicked] = useState<string | null>(null);
-  const [featureVisibility, setFeatureVisibility] = useState<Readonly<Record<string, boolean>>>(savedShown.featureVisibility);
-  useEffect(() => saveShownState(doc.id, { hiddenParts: [...hiddenParts], featureVisibility }), [doc.id, hiddenParts, featureVisibility]);
-  const hoveredPart = useRef<string | null>(null);
-  const onHoverPart = useCallback((id: string | null) => {
-    hoveredPart.current = id;
-  }, []);
-  useEffect(() => {
-    hoveredPart.current = null;
-  }, [hiddenParts, showWorkspace]);
-  // Why something asked for in the studio wasn't done, such as deleting a variable that's in use.
-  const [studioRefusal, setStudioRefusal] = useState<string | null>(null);
   const stepDialogOpen = !!dialog;
   const partPicking = picksParts(dialog);
   // The design as it was when the open sketch was opened from the studio, to go back to if it's cancelled.
@@ -852,10 +826,6 @@ export function CadEditor({
     return sketchBackdropView(doc, part, view, sketchTurn, canvasBox, sketchCameraShift);
   }, [studioSession, showWorkspace, show3D, part, canvasBox, doc, view, sketchTurn, sketchCameraShift]);
   const sketchBackdrop = faceBackdrop ?? studioBackdrop;
-  // Picking context is local to a sketch; opening it leaves the camera where the studio was looking.
-  useEffect(() => {
-    setPickedEdges([]);
-  }, [part?.id, showWorkspace]);
   /** `u`: the picked edges become the sketch's own, fixed where they are, to draw and constrain against. */
   const takeEdges = (keys = pickedEdges) => takeSketchEdges(sketchEditorInput(), keys);
   // One line drawn on a plane or face is a board drawn edge-on, as the reference's thin extrude: its sketch can close.
