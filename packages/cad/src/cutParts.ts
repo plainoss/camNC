@@ -493,8 +493,9 @@ export function applyPartCuts(
             ),
           ];
           for (const { key, at, shape, name } of instances) {
-            // A slanted or drafted tool is taken out as the solid it is, by the solid kernel.
-            if (shape.slant || shape.convex) {
+            // A slanted or drafted tool is taken out as the solid it is, by the solid kernel; so is one a Boolean
+            // subtracts turned out of square with the target. Cut parts, made to be machined, still refuses that.
+            if (shape.slant || shape.convex || (!square(intoAt, at) && step.operation === 'subtract' && !step.clearance)) {
               if (target.mirrored) {
                 refused = true;
                 warn(`${name} can’t be cut from a mirrored copy of ${intoSource.name} yet.`);

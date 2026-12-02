@@ -402,6 +402,8 @@ export function TransformDialog({
             const kind = event.target.value as TransformKind;
             setKind(kind);
             if (kind === 'mate') pickMate('from');
+            // Rotate's Axis box takes the next click, as the reference's does.
+            else if (kind === 'rotate' && !axisPick) pickMate('axis');
             else {
               setPickingMate(null);
               pickPoint?.(null);

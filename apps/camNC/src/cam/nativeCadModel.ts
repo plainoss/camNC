@@ -177,7 +177,9 @@ function slantedMesh(source: EvaluatedCadPart, offset: { x: number; y: number })
 /** A slanted or drafted tool where it cuts a part, in that part's features' frame. */
 function toolMesh(cut: NonNullable<EvaluatedCadPart['solidCuts']>[number], offset: { x: number; y: number }) {
   const own = { x: 0, y: 0 };
-  const mesh = cut.tool.convex ? convexMesh(cut.tool, own) : slantedMesh(cut.tool, own);
+  const mesh = cut.tool.convex
+    ? convexMesh(cut.tool, own)
+    : slantedMesh({ ...cut.tool, slant: cut.tool.slant ?? [0, 0, cut.tool.thickness] }, own);
   const { position, rotation } = cut.placement;
   const positions = new Float64Array(mesh.positions.length);
   for (let v = 0; v < positions.length; v += 3) {
