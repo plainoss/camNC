@@ -27,6 +27,14 @@ describe('parseCadDocument refuses what it used to crash on', () => {
     expect(refusal(copied).message).toBe('Invalid CAD direction');
   });
 
+  // parseFuzz seed 19 (300-seed run): a truncated face-extrusion-bracket loaded with `upTo: { partId }` and no face,
+  // and the solver read `face.edge` of undefined.
+  it.each([{ partId: 'p' }, { partId: 'p', face: 3 }, { plane: 'back' }, 0.5])('an extrude up to %j', upTo => {
+    const document = createPlateDocument();
+    document.parts[0]!.upTo = upTo as never;
+    expect(refusal(document).message).toBe('Invalid CAD extrude up to');
+  });
+
   // parseFuzz seeds 13, 107, 114 and 178: `'value' in -1e308` while migrating a removed face sketch nobody checked.
   it.each([-1e308, 0.5, null, 'x'])('a constraint of %s in the sketch a Remove step owns', value => {
     const document = studioSteps();

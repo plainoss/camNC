@@ -1,0 +1,53 @@
+name: Nightly fuzz
+
+# The seeded fuzz tests run a few seeds in every suite. Each night they run many more, deeper, against main. A failure
+# prints the seed and the steps, and `FUZZ_SEED=<n>` replays it; file it with the seed as a regression test (AGENTS.md).
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds per fuzz test (1..n)
+        type: string
+        default: '300'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: document parsing
+            run: pnpm --filter @wbcnc/cad exec vitest run parseFuzz
+            steps: '20'
+          - name: sketch editor commands
+            run: pnpm --filter @wbcnc/cad-editor exec vitest run commandFuzz
+            steps: '40'
+          - name: Part Studio feature list
+            run: pnpm --filter @wbcnc/camNC exec vitest run --config vitest.node.config.ts studioInvariantFuzz
+            steps: '10'
+    name: fuzz (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fuzz
+        run: ${{ matrix.run }}
+        env:
+          FUZZ_SEEDS: ${{ inputs.seeds || '300' }}
+          FUZZ_STEPS: ${{ matrix.steps }}
+          FUZZ_DEEP: '1'

@@ -211,15 +211,8 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
   }
   if (p.drawnOn !== undefined) {
     const { on, offset, offsetExpression, inward } = p.drawnOn ?? ({} as NonNullable<CadPart['drawnOn']>);
-    const face = on && typeof on === 'object' && 'face' in on ? on.face : undefined;
     if (
-      !on ||
-      typeof on !== 'object' ||
-      ('plane' in on
-        ? !['top', 'front', 'right'].includes(on.plane)
-        : typeof on.partId !== 'string' ||
-          (on.copyId !== undefined && typeof on.copyId !== 'string') ||
-          !(face === 'top' || face === 'underside' || (typeof face === 'object' && face && typeof face.edge === 'string'))) ||
+      !validSupport(on) ||
       (offsetExpression !== undefined && typeof offsetExpression !== 'string') ||
       (inward !== undefined && typeof inward !== 'boolean') ||
       (p.drawnOn.datum !== undefined && !d.planes?.some(plane => plane.id === p.drawnOn!.datum))
@@ -227,4 +220,20 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
       throw new Error('Invalid CAD part support');
     number(offset);
   }
+  // What an extrude goes up to is a plane or a face, as what a part is drawn on.
+  if (p.upTo !== undefined && !validSupport(p.upTo)) throw new Error('Invalid CAD extrude up to');
+  if (p.upToDatum !== undefined && typeof p.upToDatum !== 'string') throw new Error('Invalid CAD extrude up to');
+}
+
+/** A base plane, or a part's (or one of its copies') top, underside or side face along an outline edge. */
+function validSupport(on: unknown): boolean {
+  if (!on || typeof on !== 'object') return false;
+  if ('plane' in on) return ['top', 'front', 'right'].includes(on.plane as string);
+  const face = 'face' in on ? on.face : undefined;
+  return (
+    'partId' in on &&
+    typeof on.partId === 'string' &&
+    (!('copyId' in on) || on.copyId === undefined || typeof on.copyId === 'string') &&
+    (face === 'top' || face === 'underside' || (typeof face === 'object' && !!face && 'edge' in face && typeof face.edge === 'string'))
+  );
 }
