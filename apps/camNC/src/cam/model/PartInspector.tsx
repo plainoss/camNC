@@ -39,7 +39,7 @@ export function PartInspector({
     notes.push('The curved edge has straight walls, so the normal outline cut makes it. No 3D toolpath needed.');
   if (summary.slopedArea > 1)
     notes.push(
-      `${Math.round(summary.slopedArea)} mm² of sloped or rounded faces (chamfers, fillets, edge rounds) come out square with a flat bit.`
+      `${Math.round(summary.slopedArea)} mm² of sloped or rounded faces (chamfers, fillets, edge rounds) are cut in 0.5 mm steps with a flat bit, then smoothed with the ball end.`
     );
 
   return (
@@ -126,7 +126,7 @@ function PartName({ part, onRename }: { part: CamPartInfo; onRename: (name: stri
 
 /**
  * Whether the part is cut at all, right under its name: 3D parts are off by default with the reason, and can be
- * milled as flat anyway (sloped faces then come out square).
+ * milled as flat anyway (sloped faces are then cut in steps and smoothed with the ball end).
  */
 function MilledControl({
   notFlat,
@@ -147,7 +147,7 @@ function MilledControl({
         side="left"
         text={
           notFlat
-            ? 'Cuts its outline, holes and pockets from a flat board. Its sloped and curved faces come out square.'
+            ? 'Cuts its outline, holes and pockets from a flat board. Its sloped and curved faces are cut in steps, then smoothed with the ball end.'
             : 'Unticked, the part stays out of the boards: for 3D-printed or bought parts.'
         }>
         <div className="flex items-center gap-2.5">
@@ -168,8 +168,8 @@ function MilledControl({
       </Hint>
       {notFlat && (
         <p className="text-[13px] leading-relaxed text-amber-700 dark:text-amber-400">
-          3D part: {Math.round(slopedShare * 100)}% of its top is sloped or curved, which a flat bit can’t make. Left out of the boards
-          unless you mill it anyway.
+          3D part: {Math.round(slopedShare * 100)}% of its top is sloped or curved, which a flat bit only cuts in steps. Left out of the
+          boards unless you mill it anyway.
         </p>
       )}
     </div>

@@ -176,6 +176,11 @@ export function validateFeatures(features: PartFeatures): void {
     validatePaths(pocket.strictRegion, `pockets[${i}].strictRegion`);
     validatePaths(pocket.above, `pockets[${i}].above`);
   });
+  features.terraces?.forEach((terrace, i) => {
+    finiteValue(`terraces[${i}].z`, terrace.z);
+    if (terrace.z > features.thickness) fail(`terraces[${i}].z`, 'must not be above the part top');
+    validatePaths(terrace.strictRegion, `terraces[${i}].strictRegion`);
+  });
 }
 
 /** A bounded pass count also rejects underflowing increments that cannot make numerical progress. */

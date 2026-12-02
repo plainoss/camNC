@@ -8,8 +8,10 @@ import {
   type CadDocument,
   type CadPart,
 } from '@wbcnc/cad';
+import { camPart } from '@wbcnc/cam';
 import { expect, it } from 'vitest';
 import { nativeCadModel } from './nativeCadModel';
+import { kDefaultPlan, toCamSettings } from './planSettings';
 
 /** A profile drawn on the Front plane, `points` in its sketch's mm, extruded 80 toward −Y. */
 function frontProfile(draw: (part: CadPart) => CadPart['sketch']): CadDocument {
@@ -68,4 +70,19 @@ it('reads the notches of such a profile as grooves milled from the top', async (
   expect(info!.summary.chips.map(chip => chip.label)).toContain('2 edge grooves 10 deep');
   // Their 45° sides aren't a flat bit's: the part is offered as a 3D part, to mill as a flat board only if chosen.
   expect(info!.summary.notFlat).toBe(true);
+  // Milled anyway, the sides are cut in steps from the top down to the floors, not left standing beside them.
+  const steps = (entry.features.terraces ?? []).map(terrace => +(info!.thickness - terrace.z).toFixed(3));
+  expect(steps[0]).toBeLessThanOrEqual(0.5);
+  expect(steps.at(-1)).toBeGreaterThanOrEqual(9.5);
+  expect(steps.at(-1)).toBeLessThan(10);
+  const cam = camPart(entry.features, {});
+  expect(cam.operations.filter(op => op.name.startsWith('Slope'))).toHaveLength(steps.length);
+  expect(cam.warnings.filter(warning => warning.includes('sloped'))).toEqual([]);
+  // With the job's settings, the ball end then smooths the steps: one pass over the sides, before the outline.
+  const job = camPart(entry.features, toCamSettings(kDefaultPlan));
+  const finish = job.operations.filter(op => op.surfaceFinish);
+  expect(finish.map(op => op.tool.shape)).toEqual(['ball']);
+  const at = job.operations.indexOf(finish[0]!);
+  expect(job.operations.slice(0, at).filter(op => op.name.startsWith('Slope '))).toHaveLength(steps.length);
+  expect(job.operations.slice(at + 1).every(op => op.feature === 'outline')).toBe(true);
 });

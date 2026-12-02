@@ -58,6 +58,9 @@ jobs:
         run: node scripts/node-test-junit.mjs test-results/junit/node-test.xml
       - name: Upload CI configuration test results to Mergify
         if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('test-results/junit/node-test.xml') != ''
+        # Reporting only: the test step's own outcome already fails the job. Installing the uploader downloads
+        # mergify-cli from GitHub releases, which sometimes errors (HTTP 618) and ejected whole batches.
+        continue-on-error: true
         uses: mergifyio/gha-mergify-ci@9a7adba0627bb4ff8f170b0e9854171b5b3e6235 # v29
         with:
           token: ${{ secrets.MERGIFY_TOKEN }}
@@ -228,6 +231,8 @@ jobs:
           pnpm vitest run --passWithNoTests "${files[@]}"
       - name: Upload Cloudflare Workers test results to Mergify
         if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/*/test-results/junit/worker.xml') != ''
+        # Reporting only, like the upload above.
+        continue-on-error: true
         uses: mergifyio/gha-mergify-ci@9a7adba0627bb4ff8f170b0e9854171b5b3e6235 # v29
         with:
           token: ${{ secrets.MERGIFY_TOKEN }}
@@ -240,6 +245,8 @@ jobs:
         run: node scripts/node-test-junit.mjs apps/camNC/test-results/junit/node-test.xml
       - name: Upload node --test results to Mergify
         if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
+        # Reporting only, like the upload above.
+        continue-on-error: true
         uses: mergifyio/gha-mergify-ci@9a7adba0627bb4ff8f170b0e9854171b5b3e6235 # v29
         with:
           token: ${{ secrets.MERGIFY_TOKEN }}
@@ -346,6 +353,8 @@ jobs:
         run: node scripts/turbo-shared-cache.mjs run spec:cad --filter=@wbcnc/camNC --log-order=stream -- --shard=${{ matrix.shard }}
       - name: Upload behaviour spec results to Mergify
         if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/spec-*.xml') != ''
+        # Reporting only, like the upload above.
+        continue-on-error: true
         uses: mergifyio/gha-mergify-ci@9a7adba0627bb4ff8f170b0e9854171b5b3e6235 # v29
         with:
           token: ${{ secrets.MERGIFY_TOKEN }}
@@ -375,6 +384,8 @@ jobs:
         run: node scripts/node-test-junit.mjs apps/camNC/test-results/junit/node-test.xml
       - name: Upload rendering test results to Mergify
         if: (success() || failure()) && matrix.shard == '1/4' && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
+        # Reporting only, like the upload above.
+        continue-on-error: true
         uses: mergifyio/gha-mergify-ci@9a7adba0627bb4ff8f170b0e9854171b5b3e6235 # v29
         with:
           token: ${{ secrets.MERGIFY_TOKEN }}

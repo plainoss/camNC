@@ -124,7 +124,9 @@ function bottomLayer(board: Pick<BoardSpec, 'parts' | 'h' | 'stockTop'>, setting
   const areas: Area[] = [];
   const ext = Math.max(...(settings.tools ?? DEFAULT_SETTINGS.tools).map(t => t.diameter)) / 2 + 1;
   const add = (features: PartFeatures, toBoard: (q: Vec3) => Vec3, cut: (floorZ: number) => { from: number; to: number }) => {
-    for (const pocket of features.pockets) {
+    // A slope's steps cut where its floor doesn't: past the floor's edge, as deep as each step.
+    const steps = (features.terraces ?? []).map(terrace => ({ floorZ: terrace.z, strictRegion: terrace.strictRegion }));
+    for (const pocket of [...features.pockets, ...steps]) {
       const loops = openPocketRegion(
         features.outlines,
         pocket,
@@ -500,10 +502,23 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
   // program per rounding bit.
   const lastInner = stages.map(s => s.stage).lastIndexOf('inner');
   const firstRelease = stages.findIndex((s, i) => i > lastInner && s.stage === 'outline');
-  const roundsAt = lastInner >= 0 && firstRelease > lastInner && stages[lastInner]!.d !== stages[firstRelease]!.d ? firstRelease : 0;
+  // Sloped faces are finished with the ball once every flat bit has cut its steps, before any outline frees a part:
+  // the rounds go with them then, the ball is in anyway.
+  const afterInner = lastInner + 1;
+  const roundsAt = finishing.some(o => o.op.surfaceFinish)
+    ? afterInner
+    : lastInner >= 0 && firstRelease > lastInner && stages[lastInner]!.d !== stages[firstRelease]!.d
+      ? firstRelease
+      : 0;
   const pushRounds = () => {
+    // Per bit, the rounds before the slopes: they go down from the face, the slopes are finished last.
     for (const key of [...new Set(finishing.map(o => toolProgramKey(o.op.tool)))])
-      operations.push(...finishing.filter(o => toolProgramKey(o.op.tool) === key).map(o => o.op));
+      operations.push(
+        ...finishing
+          .filter(o => toolProgramKey(o.op.tool) === key)
+          .sort((a, b) => Number(!!a.op.surfaceFinish) - Number(!!b.op.surfaceFinish))
+          .map(o => o.op)
+      );
   };
   for (const [at, { d, stage }] of stages.entries()) {
     if (at === roundsAt) pushRounds();

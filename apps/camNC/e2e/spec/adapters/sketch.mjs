@@ -129,6 +129,25 @@ function readFrame() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.round(box.width)} ${Math.round(box.height)}">\n${lines.join('\n')}\n</svg>\n`;
 }
 
+/**
+ * The first page a fresh dev server serves compiles the whole module graph, and Vite can reload the page midway when
+ * it finds new dependencies to pre-bundle. On a busy CI runner that sometimes outlasts the navigation timeout (#1091),
+ * so the first load gets a longer timeout and one more try; the second load is served from Vite's warm cache.
+ */
+async function openDemo(page, url) {
+  const demo = new URL('/demo?camera=off', url).href;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto(demo, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await page.getByRole('region', { name: 'Demo mode', exact: true }).waitFor({ timeout: 90000 });
+      return;
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      console.error(`Opening the demo page failed, trying once more: ${error.message.split('\n')[0]}`);
+    }
+  }
+}
+
 export async function createAdapter(page, url) {
   // The dev server's type-check overlay would swallow every click; type errors have their own check.
   await page.addInitScript(() => {
@@ -139,8 +158,7 @@ export async function createAdapter(page, url) {
     });
   });
   page.setDefaultNavigationTimeout(45000);
-  await page.goto(new URL('/demo?camera=off', url).href, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('region', { name: 'Demo mode', exact: true }).waitFor();
+  await openDemo(page, url);
   await page.goto(new URL('/cam', url).href, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /^New design/ }).click();
   await page.getByTestId('model-origin').waitFor();
