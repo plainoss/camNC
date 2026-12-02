@@ -136,7 +136,10 @@ function removedSketch(part: CadPart, face: 'top' | 'underside'): CadFaceSketch 
  * ones it cuts when none are picked: every closed region but what's left of the face. Of the regions bounded partly by
  * the board's outline, the largest is the board, not a notch.
  */
-export function removalRegions(document: CadDocument, part: CadPart): { regions: CadSketchRegion[]; cut: string[] } | { error: string } {
+export function removalRegions(
+  document: CadDocument,
+  part: CadPart
+): { regions: (CadSketchRegion & { boardId?: string })[]; cut: string[] } | { error: string } {
   if (part.drawnOn && ('plane' in part.drawnOn.on || typeof part.drawnOn.on.face === 'object')) {
     const regions = sketchRegions(part.sketch, CAD_CHORD_TOLERANCE);
     return { regions, cut: regions.map(region => region.id) };
@@ -147,7 +150,28 @@ export function removalRegions(document: CadDocument, part: CadPart): { regions:
     ...support.board,
     features: [...(support.board.features ?? []).filter(feature => feature.removedBy !== part.id), removedSketch(part, support.face)],
   };
-  const regions = cadSketchRegions(board, part.sketch.id);
+  // A region of the sketch lying where the face has it too keeps the sketch's own ID, so a region picked in the sketch
+  // is found here, whichever of two lines on top of each other (a sketch line on the face's edge) bounds it here.
+  const own = part.thin || part.thinWall ? [] : sketchRegions(part.sketch, CAD_CHORD_TOLERANCE);
+  const onBoard = cadSketchRegions(board, part.sketch.id);
+  const taken = new Set(onBoard.map(region => region.id));
+  const regions = onBoard.map(region => {
+    if (own.some(candidate => candidate.id === region.id)) return region;
+    const area = Math.abs(polygonArea(region.points));
+    const inside = regionInteriorPoint(region.points);
+    const same =
+      inside &&
+      own.find(
+        candidate =>
+          Math.abs(Math.abs(polygonArea(candidate.points)) - area) <= 1e-6 * Math.max(1, area) &&
+          !taken.has(candidate.id) &&
+          pointInPolygon(inside, candidate.points)
+      );
+    if (!same) return region;
+    taken.add(same.id);
+    // The cut itself names the region as the face has it.
+    return { ...region, id: same.id, boardId: region.id };
+  });
   const outlineId = `${board.id}:outline`;
   const rest = regions
     .filter(region => region.curveIds.includes(outlineId))
@@ -168,7 +192,8 @@ export function removalRegions(document: CadDocument, part: CadPart): { regions:
 function removedRegionIds(document: CadDocument, part: CadPart): string[] {
   const found = removalRegions(document, part);
   if ('error' in found) return [];
-  return part.regions ? part.regions.filter(id => found.regions.some(region => region.id === id)) : found.cut;
+  const picked = part.regions ? part.regions.filter(id => found.regions.some(region => region.id === id)) : found.cut;
+  return picked.map(id => found.regions.find(region => region.id === id)?.boardId ?? id);
 }
 
 /**

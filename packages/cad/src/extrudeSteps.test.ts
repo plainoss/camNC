@@ -188,6 +188,25 @@ describe('Extrude → Remove', () => {
     return { board, pocket };
   }
 
+  it('finds a region picked in the sketch among the face’s, when its edges lie on the board’s edges', () => {
+    // Which of two lines on top of each other bounds a region depends on their IDs, so try several fresh sketches.
+    for (let run = 0; run < 12; run++) {
+      const dado = onBoard(sketch => addRectangle(sketch, { x: 0, y: 40, width: 200, height: 20 }));
+      const strip = sketchRegions(dado.pocket.sketch, CAD_CHORD_TOLERANCE)[0]!;
+      const remove = { ...dado.pocket, regions: [strip.id], remove: { depth: 5 } };
+      const found = removalRegions(design(dado.board, remove), remove);
+      if ('error' in found) throw new Error(found.error);
+      expect(found.regions.map(region => region.id)).toContain(strip.id);
+      const document = resolveExtrudeSteps(design(dado.board, remove));
+      const evaluated = evaluateCadDocument(document);
+      expect(evaluated.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+      const [board] = cadPartsToCut(document, evaluated.parts);
+      const cut = board!.part.cuts!;
+      expect(cut).toHaveLength(1);
+      expect(Math.abs(polygonArea(cut[0]!.outline))).toBeCloseTo(200 * 20, 6);
+    }
+  });
+
   it('cuts again at each instance of its linear feature pattern, along the board, and not when suppressed', () => {
     const { board, pocket } = onBoard(sketch => addCircle(sketch, { x: 20, y: 20, radius: 5 }));
     const pattern = { id: 'p1', axis: 'x' as const, vector: [1, 0, 0] as [number, number, number], count: 3, spacing: 30 };
