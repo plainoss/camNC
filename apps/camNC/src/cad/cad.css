@@ -65,6 +65,7 @@
 }
 .cad-editor button:focus-visible,
 .cad-editor input:focus-visible,
+.cad-editor select:focus-visible,
 .cad-canvas:focus-visible,
 .cad-canvas-dimension:focus-visible {
   outline: 2px solid #2563eb;
