@@ -404,6 +404,7 @@ export default function WorkspaceView({
           perspective={perspective}
           onPerspective={setPerspective}
           section={{ active: section.active, enabled: sectionEnabled, start: section.start, edit: section.edit, turnOff: section.turnOff }}
+          display={{ value: display, options: kDisplays, choose: setDisplay }}
         />
       )}
       <ModelViewport

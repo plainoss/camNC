@@ -113,9 +113,9 @@ describe('studio toolbar overflow', () => {
     const glyphColor = (name: string) => getComputedStyle(item(name).querySelector('svg')!).color;
     // The item keeps aria-disabled rather than a disabled menu item, so hovering it still shows the reason.
     expect(item('Mirror')).toHaveAttribute('aria-disabled', 'true');
-    expect(style('Mirror').color).toBe('rgb(154, 167, 182)');
-    expect(glyphColor('Mirror')).toBe('rgb(154, 167, 182)');
-    expect(style('Plane').color).not.toBe('rgb(154, 167, 182)');
+    expect(style('Mirror').color).toBe('rgb(119, 133, 154)');
+    expect(glyphColor('Mirror')).toBe('rgb(119, 133, 154)');
+    expect(style('Plane').color).not.toBe('rgb(119, 133, 154)');
     expect(style('Variable').backgroundColor).toBe('rgb(223, 234, 248)');
     expect(style('Variable').color).toBe('rgb(23, 79, 143)');
     expect(glyphColor('Variable')).toBe('rgb(23, 79, 143)');
@@ -251,5 +251,71 @@ describe('studio toolbar search highlight', () => {
     view.rerender(toolbar({ searchHighlight: null }));
     expect(screen.getByRole('menu')).toBeVisible();
     expect(within(menu).getByRole('menuitem', { name: 'Variable' })).not.toHaveAttribute('data-command-highlight');
+  });
+});
+
+describe('studio toolbar open command and closing the design', () => {
+  function toolbar(props: {
+    active?: StudioCommand | null;
+    disabled?: Partial<Record<StudioCommand, string>>;
+    dialogOpen?: boolean;
+    hasChanges?: () => boolean;
+    onCancel?: () => void;
+  }) {
+    return (
+      <div className="cad-editor" style={{ width: 1800 }}>
+        <StudioToolbar
+          busy={false}
+          disabled={props.disabled ?? {}}
+          active={props.active ?? null}
+          canUndo={false}
+          canRedo={false}
+          canFinish={true}
+          dialogOpen={props.dialogOpen}
+          hasChanges={props.hasChanges}
+          onCommand={() => {}}
+          onUndo={() => {}}
+          onRedo={() => {}}
+          onCancel={props.onCancel ?? (() => {})}
+          onFinish={() => {}}
+        />
+      </div>
+    );
+  }
+
+  it('shows the command whose dialog is open pressed, not greyed, even when starting it again needs something first', () => {
+    render(toolbar({ active: 'extrude', disabled: { extrude: 'Select a part first', transform: 'Select a part first' } }));
+    const extrude = within(features()).getByRole('button', { name: 'Extrude' });
+    expect(extrude).toHaveAttribute('aria-pressed', 'true');
+    expect(extrude).not.toHaveAttribute('aria-disabled');
+    // Another command that needs something first is still greyed.
+    expect(within(features()).getByRole('button', { name: 'Transform' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('waits for an open dialog before closing the design', () => {
+    render(toolbar({ dialogOpen: true }));
+    expect(screen.getByRole('button', { name: 'Close design' })).toBeDisabled();
+  });
+
+  it('closes a design without changes straight away', async () => {
+    const onCancel = vi.fn();
+    render(toolbar({ hasChanges: () => false, onCancel }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close design' }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('asks before discarding changes, and keeps editing when told to', async () => {
+    const onCancel = vi.fn();
+    render(toolbar({ hasChanges: () => true, onCancel }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close design' }));
+    let ask = await screen.findByRole('alertdialog', { name: 'Close this design?' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onCancel).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Close design' }));
+    ask = await screen.findByRole('alertdialog', { name: 'Close this design?' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Discard changes' }));
+    expect(onCancel).toHaveBeenCalledOnce();
   });
 });

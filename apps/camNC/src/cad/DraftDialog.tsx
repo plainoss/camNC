@@ -126,15 +126,20 @@ export function DraftDialog({
     'connector' in picked
       ? (document.mateConnectors?.find(connector => connector.id === picked.connector)?.name ?? 'A deleted mate connector')
       : drawnOnName(document, picked.on);
+  // OK waits for what a Draft needs picked, as the other steps' dialogs do; what's typed is checked on saving.
+  const missing = !neutral
+    ? 'Pick the neutral plane: a mate connector, a plane or a face.'
+    : !faces.length
+      ? 'Click the faces to draft in the view.'
+      : null;
   const save = () => {
-    if (!neutral) return setError('Pick the neutral plane: a mate connector, a plane or a face.');
-    if (!faces.length) return setError('Click the faces to draft in the view.');
+    if (missing) return setError(missing);
     if ('error' in angle) return setError(angle.error);
     if (candidate) onSave(candidate);
   };
 
   return (
-    <FeatureDialog title={title} onOk={save} onCancel={onCancel}>
+    <FeatureDialog title={title} okDisabled={!!missing} okReason={missing} onOk={save} onCancel={onCancel}>
       <div className="cad-feature-tabs" role="tablist" aria-label="Draft type">
         <button type="button" role="tab" aria-selected>
           Neutral plane

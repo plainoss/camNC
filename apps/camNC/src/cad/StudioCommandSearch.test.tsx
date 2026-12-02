@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { StudioCommandSearch } from './StudioCommandSearch';
@@ -7,7 +7,7 @@ import './cad.css';
 
 afterEach(cleanup);
 
-it('keeps both pattern kinds unavailable when the existing command requires a selected part', async () => {
+it('lists both pattern kinds as unavailable, and keeps Enter and clicks from choosing them, when the existing command requires a selected part', async () => {
   const onCommand = vi.fn(),
     onClose = vi.fn();
   render(
@@ -19,11 +19,18 @@ it('keeps both pattern kinds unavailable when the existing command requires a se
     />
   );
   const input = screen.getByRole('combobox', { name: 'Search tools' });
-  for (const query of ['linear pattern', 'circular pattern']) {
+  for (const [query, label] of [
+    ['linear pattern', 'Linear pattern'],
+    ['circular pattern', 'Circular pattern'],
+  ]) {
     await userEvent.fill(input, query);
-    expect(screen.getByText('No tools found')).toBeVisible();
-    expect(screen.queryByRole('option')).toBeNull();
+    // Listed, greyed, with why it can't be chosen yet.
+    const option = screen.getByRole('option', { name: label });
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+    expect(option).toHaveAttribute('title', 'Select a part first');
+    expect(screen.getByText('Select a part first', { selector: '.cad-command-description p' })).toBeVisible();
     await userEvent.keyboard('{Enter}');
+    fireEvent.click(option);
   }
   expect(onCommand).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();

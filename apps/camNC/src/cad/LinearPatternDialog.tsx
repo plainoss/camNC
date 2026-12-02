@@ -225,16 +225,16 @@ export function LinearPatternDialog({
     [document, target, vector, settings, suppressed]
   );
   useDialogPreview(draft, onPreview);
+  // OK waits for what the pattern needs picked, as the other steps' dialogs do; what's typed is checked on accepting.
+  const missing = !target
+    ? type === 'feature'
+      ? 'Pick the feature to pattern in the feature list.'
+      : 'Pick the part to pattern.'
+    : !vector
+      ? 'Pick an edge for the direction.'
+      : null;
   const accept = () => {
-    const problem = !target
-      ? type === 'feature'
-        ? 'Pick the feature to pattern in the feature list.'
-        : 'Pick the part to pattern.'
-      : !vector
-        ? 'Pick an edge for the direction.'
-        : 'error' in settings
-          ? settings.error
-          : null;
+    const problem = missing ?? ('error' in settings ? settings.error : null);
     if (problem || !draft) return setError(problem ?? null);
     // Each instance of a feature pattern cuts the board as the feature does; one off the board, or out of its face, doesn't.
     if (type === 'feature' && 'pattern' in settings && !suppressed) {
@@ -252,7 +252,14 @@ export function LinearPatternDialog({
   const label = type === 'feature' ? 'Features to pattern' : 'Entities to pattern';
   const unsupported = 'Not available yet';
   return (
-    <FeatureDialog title="Linear pattern" onOk={accept} onCancel={onCancel} acceptFromPartsList className="cad-part-cut-dialog">
+    <FeatureDialog
+      title="Linear pattern"
+      okDisabled={!!missing}
+      okReason={missing}
+      onOk={accept}
+      onCancel={onCancel}
+      acceptFromPartsList
+      className="cad-part-cut-dialog">
       <label className="cad-number-field">
         Pattern type
         <select

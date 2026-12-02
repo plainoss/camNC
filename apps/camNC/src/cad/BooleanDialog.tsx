@@ -93,6 +93,9 @@ export function BooleanDialog({
   }, [document, result, step, featureId]);
   useDialogPreview(candidate, onPreview);
   const name = (id: string) => cadPartReferenceName(document, id) ?? 'a removed part';
+  const missing = 'error' in result ? result.error : null;
+  // Parts picked into both boxes are a mistake to say out loud, not only on the disabled OK.
+  const shown = error ?? (operation === 'subtract' && tools.some(id => targets.includes(id)) ? missing : null);
   const box = (which: Box, label: string, chosen: string[], choose: (ids: string[]) => void) => (
     <div
       className="cad-feature-selection cad-part-cut-box"
@@ -126,6 +129,9 @@ export function BooleanDialog({
   return (
     <FeatureDialog
       title="Boolean"
+      // OK waits for the parts the operation needs, as the other steps' dialogs do.
+      okDisabled={!!missing}
+      okReason={missing}
       onOk={() => ('error' in result ? setError(result.error) : onSave(result.change))}
       onCancel={onClose}
       acceptFromPartsList
@@ -152,9 +158,9 @@ export function BooleanDialog({
         <input type="checkbox" checked={keepTools} onChange={event => setKeepTools(event.target.checked)} />
         Keep tools
       </label>
-      {error && (
+      {shown && (
         <p role="alert" className="cad-thickness-error">
-          {error}
+          {shown}
         </p>
       )}
       {onRemove && (

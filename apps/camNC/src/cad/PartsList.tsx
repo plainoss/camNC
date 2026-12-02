@@ -56,7 +56,8 @@ export function PartsList({
   onToggleHidden: (key: string) => void;
   /** What's wrong with a part, shown as a warning on its row. */
   trouble: (partId: string) => string | null | undefined;
-  onPick: (partId: string, copyId?: string) => void;
+  /** A row clicked, or right-clicked for its menu (`fromMenu`), which selects it without picking it into a dialog. */
+  onPick: (partId: string, copyId?: string, options?: { fromMenu: true }) => void;
   /** A part, or one of its copies, named anew. */
   onRename: (partId: string, copyId: string | null, name: string) => void;
   /** Changes the design as it now is, as assigning a material does. */
@@ -103,6 +104,8 @@ export function PartsList({
           onContextMenu={event => {
             if (!studio) return;
             event.preventDefault();
+            // The row right-clicked is selected, as a Feature list row is, so its menu acts on what's shown selected.
+            if (key !== selectedKey) onPick(p.id, key === p.id ? undefined : key.slice(p.id.length + 1), { fromMenu: true });
             setMenu({ key, name, x: event.clientX, y: event.clientY });
           }}
           onClick={() => onPick(p.id, key === p.id ? undefined : key.slice(p.id.length + 1))}>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
+import type { ModelDisplay, ViewRequest } from '@/cam/model/ModelViewport';
 import type { StudioCameraRef, StudioCameraState } from './studioCamera';
 import './studioViewMenu.css';
 
@@ -31,6 +31,7 @@ export function StudioViewMenu({
   perspective,
   onPerspective,
   section,
+  display,
 }: {
   designId: string;
   camera?: StudioCameraRef;
@@ -40,6 +41,8 @@ export function StudioViewMenu({
   onPerspective?: (on: boolean) => void;
   /** The section view: started, edited or turned off from here too, as it is from its own buttons. */
   section?: { active: boolean; enabled: boolean; start: () => void; edit: () => void; turnOff: () => void };
+  /** How parts are drawn, as the view's Display select sets it: the one in use is ticked, and choosing one switches. */
+  display?: { value: ModelDisplay; options: readonly { display: ModelDisplay; label: string }[]; choose: (display: ModelDisplay) => void };
 }) {
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState(false);
@@ -71,11 +74,16 @@ export function StudioViewMenu({
     setViews(next);
     setName('');
   };
-  const item = (label: string, onSelect?: () => void, checked?: boolean) => (
+  const item = (
+    label: string,
+    onSelect?: () => void,
+    checked?: boolean,
+    role: 'menuitemcheckbox' | 'menuitemradio' = 'menuitemcheckbox'
+  ) => (
     <button
       key={label}
       type="button"
-      role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      role={checked === undefined ? 'menuitem' : role}
       aria-checked={checked}
       disabled={!onSelect}
       title={onSelect ? undefined : kUnsupported}
@@ -113,9 +121,20 @@ export function StudioViewMenu({
               !!perspective
             )}
             {item('Orient normal to…')}
-            {item('Shaded with edges', undefined, true)}
-            {item('Hidden edges removed', undefined, true)}
-            {item('Tangent edges visible', undefined, true)}
+            {/* Ticked as the view is drawn: the display in use, not a fixed mark. */}
+            {display?.options.map(option =>
+              item(
+                option.label,
+                () => {
+                  display.choose(option.display);
+                  setOpen(false);
+                },
+                display.value === option.display,
+                'menuitemradio'
+              )
+            )}
+            {item('Hidden edges removed')}
+            {item('Tangent edges visible')}
             {item('View in high quality')}
             {item('Highlight boundary edges')}
             {section?.active ? (

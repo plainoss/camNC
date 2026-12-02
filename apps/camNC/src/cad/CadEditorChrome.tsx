@@ -1,6 +1,6 @@
 import type { Dispatch, MouseEvent, PointerEvent, ReactNode, SetStateAction } from 'react';
 import { designStepLabel } from '@wbcnc/cad';
-import { markCadSession, type CadHistoryMark } from '@wbcnc/cad-editor/session';
+import { markCadSession, sameContent, type CadHistoryMark } from '@wbcnc/cad-editor/session';
 import type { ViewRequest } from '@/cam/model/ModelViewport';
 import type { ConstraintTool } from './cadEditorShared';
 import type { SketchEditorInput } from './sketchEditorInput';
@@ -112,6 +112,9 @@ export function CadEditorToolbar({
       canUndo={session.past.length > 0}
       canRedo={session.future.length > 0}
       canFinish={thicknessValid && !solving && !problems.length && !dialog}
+      dialogOpen={!!dialog || !!choosingFace}
+      // Closing goes back to the design as it was opened, so it asks first when that loses anything.
+      hasChanges={() => !sameContent(session.document, session.entry)}
       onCommand={studioCommand}
       onSearch={toggleCommandSearch}
       onUndo={() => navigateHistory()}

@@ -161,6 +161,7 @@ export function ChamferDialog({
       onCancel={onCancel}>
       <div className="cad-feature-selection" data-active="">
         <small>Entities to chamfer</small>
+        {!picked.length && <span className="cad-feature-hint">Click edges or faces in the view</span>}
         {!!picked.length && (
           <ul aria-label="Selected edges" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {picked.map((pick, index) => {

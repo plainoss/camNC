@@ -142,16 +142,21 @@ export function MateConnectorDialog({
   }, [candidate, next]);
   useDialogPreview(failing ? null : candidate, onPreview);
 
+  // OK waits for what the connector needs picked, as the other steps' dialogs do; what's typed is checked on saving.
+  const missing = !at
+    ? 'Click a straight edge of a part for the connector to sit on.'
+    : realign && !primary
+      ? 'Pick a plane or a face for its Z axis to follow.'
+      : null;
   const save = () => {
-    if (!at) return setError('Click a straight edge of a part for the connector to sit on.');
-    if (realign && !primary) return setError('Pick a plane or a face for its Z axis to follow.');
+    if (missing) return setError(missing);
     const bad = move && [...parsed.by, parsed.angle].find(value => 'error' in value);
     if (bad && 'error' in bad) return setError(bad.error);
     if (candidate && !failing) onSave(candidate);
   };
 
   return (
-    <FeatureDialog title={name} onOk={save} onCancel={onCancel} failing={failing}>
+    <FeatureDialog title={name} okDisabled={!!missing} okReason={missing} onOk={save} onCancel={onCancel} failing={failing}>
       <label className="cad-number-field">
         Origin type
         <select value="entity" disabled title="Not available yet">

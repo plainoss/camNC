@@ -173,7 +173,7 @@ export function MirrorDialog({
         data-active={(picking || !across) && !partPick.active ? '' : undefined}
         onClick={pick}>
         <small>Mirror plane</small>
-        <span>{name ?? ''}</span>
+        {name ? <span>{name}</span> : <span className="cad-feature-hint">Click a plane or face</span>}
       </button>
       {chosen === 'Add' && (
         <>

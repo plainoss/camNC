@@ -95,7 +95,11 @@ export function SplitDialog({
         data-active={active === 'parts' ? '' : undefined}
         onClick={() => !existing && setActive('parts')}>
         <small>Parts, surfaces, or curves to split</small>
-        {targetName && <span className="cad-feature-chip">{targetName}</span>}
+        {targetName ? (
+          <span className="cad-feature-chip">{targetName}</span>
+        ) : (
+          <span className="cad-feature-hint">Click a part in the view or the parts list</span>
+        )}
       </div>
       <div
         className="cad-feature-selection"
@@ -105,7 +109,11 @@ export function SplitDialog({
         data-missing={target && !plane ? '' : undefined}
         onClick={startPlane}>
         <small>Entity to split with</small>
-        {planeName && <span className="cad-feature-chip">{planeName}</span>}
+        {planeName ? (
+          <span className="cad-feature-chip">{planeName}</span>
+        ) : (
+          <span className="cad-feature-hint">Click a plane or face</span>
+        )}
       </div>
       <label title="Not available yet">
         <input type="checkbox" disabled />

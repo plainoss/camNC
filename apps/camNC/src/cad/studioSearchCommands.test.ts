@@ -12,3 +12,13 @@ it('lists the other plane commands under Plane, greyed until they’re available
     ['Surface Tangent Plane', 'Not available yet'],
   ]);
 });
+
+it('lists a command that needs something first as unavailable, with why', () => {
+  const commands = studioSearchCommands({ extrude: 'Select a part first', pattern: 'Select a part first' });
+  expect(commands.find(command => command.id === 'extrude')?.unavailable).toBe('Select a part first');
+  expect(commands.filter(command => /pattern/i.test(command.label)).map(command => [command.label, command.unavailable])).toEqual([
+    ['Linear pattern', 'Select a part first'],
+    ['Circular pattern', 'Select a part first'],
+  ]);
+  expect(commands.find(command => command.id === 'sketch')?.unavailable).toBeUndefined();
+});

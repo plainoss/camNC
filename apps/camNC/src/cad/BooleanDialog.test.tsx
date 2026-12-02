@@ -45,8 +45,9 @@ it('subtracts tools from targets, and intersects at least two parts', async () =
   );
   const { rerender } = render(view(null));
   fireEvent.click(screen.getByRole('tab', { name: 'Intersect' }));
-  fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/at least two parts/));
+  // OK waits for the parts, and says what it waits for.
+  expect(screen.getByRole('button', { name: 'OK' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'OK' })).toHaveAttribute('aria-description', 'Pick at least two parts.');
   fireEvent.click(screen.getByRole('tab', { name: 'Subtract' }));
   fireEvent.click(screen.getByRole('group', { name: 'Targets' }));
   rerender(view({ partId: 'one', seq: 1 }));

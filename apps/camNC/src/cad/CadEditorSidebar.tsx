@@ -122,7 +122,9 @@ export function CadPartsPanel({
         transparent={studioSession ? [transparentParts, setTransparentParts] : undefined}
         onToggleHidden={key => setHiddenParts(previous => toggledKey(previous, key))}
         trouble={id => partTrouble(doc, variableProblems, sketchStatuses, id)}
-        onPick={(partId, copyId) => {
+        onPick={(partId, copyId, options) => {
+          // Right-clicking a row for its menu must not add the part to, or take it out of, an open dialog's selection.
+          if (options?.fromMenu && partPicking && showWorkspace) return;
           setSelectedFace(null);
           if (partPicking && showWorkspace) return cutSelection.pickForCut(partId, copyId);
           cutSelection.selectPart(partId, copyId);

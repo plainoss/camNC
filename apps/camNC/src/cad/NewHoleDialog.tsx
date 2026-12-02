@@ -116,6 +116,7 @@ export function NewHoleDialog({
           <>
             <div className="cad-feature-selection" data-active="">
               <small>Sketch points to place holes</small>
+              {!points.length && <span className="cad-feature-hint">Click sketch points in the view</span>}
               {points.map(point => (
                 <span key={point.pointId}>{holePointName(document, point.sketchId)}</span>
               ))}

@@ -133,7 +133,8 @@ export function CommandSearch({
           </div>
           <div className="cad-command-description">
             <strong>{active?.label}</strong>
-            <p>{active?.description ?? `Activate ${active?.label.toLowerCase()}.`}</p>
+            {/* A greyed command says why it can't be chosen, rather than what it would do. */}
+            <p>{active?.unavailable ?? active?.description ?? `Activate ${active?.label.toLowerCase()}.`}</p>
           </div>
         </>
       )}

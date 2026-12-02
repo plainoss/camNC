@@ -6,6 +6,8 @@ import { sketchPlaneName } from './drawnOnName';
 import { FeatureDialog } from './FeatureDialog';
 import { useDialogPreview } from './useDialogPreview';
 
+const kPickPlane = 'Pick a plane or a face to offset from.';
+
 /**
  * A plane to sketch on, as a step of its own: a base plane or a part's face, moved out along its normal by an offset.
  * Parts drawn on it follow it when it changes.
@@ -79,13 +81,13 @@ export function PlaneDialog({
   }, [document, plane, featureId, on, offsetText, flipped, name, variables, parseCadValue]);
   useDialogPreview(candidate, onPreview);
   const save = () => {
-    if (!on) return setError('Pick a plane or a face to offset from.');
+    if (!on) return setError(kPickPlane);
     const offset = parseCadValue(offsetText, { unit: 'mm', variables });
     if ('error' in offset) return setError(offset.error);
     if (candidate) onSave(candidate);
   };
   return (
-    <FeatureDialog title={name} onOk={save} onCancel={onCancel}>
+    <FeatureDialog title={name} okDisabled={!on} okReason={on ? null : kPickPlane} onOk={save} onCancel={onCancel}>
       <label className="cad-number-field">
         Plane type
         <select value="offset" disabled title="Not available yet">
@@ -103,7 +105,7 @@ export function PlaneDialog({
         data-active={picking || !on ? '' : undefined}
         onClick={pick}>
         <small>Entities</small>
-        <span>{on ? sketchPlaneName(document, { on, offset: 0 }) : ''}</span>
+        {on ? <span>{sketchPlaneName(document, { on, offset: 0 })}</span> : <span className="cad-feature-hint">Click a plane or face</span>}
       </button>
       {/* The distance asks for something to measure it from first. */}
       {on && (
