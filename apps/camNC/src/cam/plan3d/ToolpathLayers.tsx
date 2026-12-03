@@ -1,29 +1,14 @@
 import { Line } from '@react-three/drei';
 import { useMemo } from 'react';
-import { isRapidSegment } from '@/visualize/depthInspection';
-import type { ParsedToolpath } from '@/visualize/gcodeParsing';
-import type { PlanModel, PlanOp } from './planModel';
-
-type V3 = [number, number, number];
+import type { PlanModel } from './planModel';
+import { entriesApart, opSegments } from './toolpathSegments';
 
 const kRapidColor = '#a1a1aa';
 
-/** An op's moves as segment point pairs: cutting moves and rapids. */
-function opSegments(toolpath: ParsedToolpath, op: PlanOp) {
-  const points = toolpath.pathPoints;
-  const cuts: V3[] = [];
-  const rapids: V3[] = [];
-  for (let i = op.from; i <= op.to; i++) {
-    const [a, b] = [points[i - 1], points[i]];
-    if (a.equals(b)) continue;
-    (isRapidSegment(toolpath, i) ? rapids : cuts).push([a.x, a.y, a.z], [b.x, b.y, b.z]);
-  }
-  return { cuts, rapids };
-}
-
 /**
  * Every op's toolpath at its real depth, in its group's color. Hidden groups are left out; with one group isolated
- * the others fade to a trace. Rapids dashed, optional. `onTop` draws everything through the stock and part.
+ * the others fade to a trace. The way in (ramps, plunges) finely dashed in the op's color, rapids dashed grey and
+ * optional. `onTop` draws everything through the stock and part.
  */
 export function ToolpathLayers({
   model,
@@ -38,13 +23,13 @@ export function ToolpathLayers({
   showRapids: boolean;
   onTop: boolean;
 }) {
-  const segments = useMemo(() => model.ops.map(op => opSegments(model.toolpath, op)), [model]);
+  const segments = useMemo(() => model.ops.map(op => opSegments(model.toolpath, op, entriesApart(model.summaries[op.index]))), [model]);
   return (
     <group>
       {model.ops.map((op, i) => {
         if (hidden.has(op.group)) return null;
         const dim = isolated !== null && isolated !== op.group;
-        const { cuts, rapids } = segments[i];
+        const { cuts, entries, rapids } = segments[i];
         const color = model.groups[op.group].color;
         return (
           <group key={op.index}>
@@ -56,6 +41,22 @@ export function ToolpathLayers({
                 lineWidth={dim ? 1 : 2}
                 transparent
                 opacity={dim ? 0.12 : 1}
+                depthTest={!onTop}
+                depthWrite={false}
+                renderOrder={dim ? 2 : 3}
+              />
+            )}
+            {entries.length > 1 && (
+              <Line
+                segments
+                points={entries}
+                color={color}
+                lineWidth={dim ? 1 : 1.5}
+                dashed
+                dashSize={0.8}
+                gapSize={0.8}
+                transparent
+                opacity={dim ? 0.12 : 0.85}
                 depthTest={!onTop}
                 depthWrite={false}
                 renderOrder={dim ? 2 : 3}
