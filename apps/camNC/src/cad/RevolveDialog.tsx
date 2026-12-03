@@ -3,6 +3,7 @@ import {
   cadEdgeAt,
   designStepLabel,
   evaluateCadPart,
+  isCadBody,
   resolveDrawnPlacements,
   sketchOwnerId,
   sketchStepLabel,
@@ -63,6 +64,8 @@ export function RevolveDialog({
         if (!next.opposite) delete next.opposite;
         if (!next.degreesExpression) delete next.degreesExpression;
         if (!next.operation) delete next.operation;
+        // Without an operation there's nothing to merge with; without a scope it merges with all.
+        if (!next.operation || !next.scope) delete next.scope;
         return { ...p, revolve: next };
       })
     );
@@ -120,6 +123,10 @@ export function RevolveDialog({
       .diagnostics.find(d => d.code === 'revolve')
       ?.message.replace(`${part.name}: `, '') ?? null;
   const full = revolve.type === 'full';
+  // The parts made before it that it can add to, cut or intersect; with only one, the scope starts as that part.
+  const candidates = document.parts.slice(0, Math.max(0, document.parts.indexOf(part))).filter(candidate => isCadBody(document, candidate));
+  const startScope = () => (candidates.length === 1 ? [candidates[0]!.id] : []);
+  const scoped = (revolve.scope ?? []).flatMap(id => document.parts.filter(candidate => candidate.id === id));
   return (
     <FeatureDialog
       title={designStepLabel(document, `${part.id}:extrude`) ?? `Revolve · ${part.name}`}
@@ -145,7 +152,12 @@ export function RevolveDialog({
             type="button"
             role="tab"
             aria-selected={(revolve.operation ?? 'new') === id}
-            onClick={() => setRevolve({ operation: id === 'new' ? undefined : id })}>
+            onClick={() =>
+              setRevolve({
+                operation: id === 'new' ? undefined : id,
+                ...(id !== 'new' && !revolve.operation && { scope: startScope() }),
+              })
+            }>
             {label}
           </button>
         ))}
@@ -174,10 +186,50 @@ export function RevolveDialog({
         <span>{axisLine ? axisName : ''}</span>
       </button>
       {revolve.operation && (
-        <label title="Every part the revolve meets; picking some of them comes later">
-          <input type="checkbox" checked disabled />
-          Merge with all
-        </label>
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={!revolve.scope}
+              onChange={event => setRevolve({ scope: event.target.checked ? undefined : startScope() })}
+            />
+            Merge with all
+          </label>
+          {revolve.scope && (
+            <div className="cad-feature-selection" role="group" aria-label="Merge scope" data-required={scoped.length ? undefined : ''}>
+              <small>Merge scope</small>
+              <span className="cad-feature-selection-entries">
+                {scoped.map(candidate => (
+                  <span key={candidate.id} className="cad-feature-chip">
+                    {candidate.name}
+                    <button
+                      type="button"
+                      aria-label={`Take ${candidate.name} out of merge scope`}
+                      onClick={() => setRevolve({ scope: revolve.scope!.filter(id => id !== candidate.id) })}>
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </span>
+              {candidates.some(candidate => !revolve.scope!.includes(candidate.id)) && (
+                <select
+                  aria-label="Add to merge scope"
+                  className="cad-feature-selection-pick"
+                  value=""
+                  onChange={event => event.target.value && setRevolve({ scope: [...revolve.scope!, event.target.value] })}>
+                  <option value="">Select a part</option>
+                  {candidates
+                    .filter(candidate => !revolve.scope!.includes(candidate.id))
+                    .map(candidate => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </option>
+                    ))}
+                </select>
+              )}
+            </div>
+          )}
+        </>
       )}
       <label>
         <input type="checkbox" checked={full} onChange={event => setRevolve({ type: event.target.checked ? 'full' : 'one' })} />

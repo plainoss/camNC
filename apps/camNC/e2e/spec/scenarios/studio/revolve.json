@@ -195,5 +195,95 @@
    },
    "dialogconfirm"
   ]
+ },
+ {
+  "id": "studio/revolve/c6-remove-merge-scope",
+  "title": "Revolve › Remove fills the merge scope with the only part and cuts it",
+  "evidence": "specs/edge-cases/revolve-basics",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 50,50",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 25,25,0",
+   "dialogfill Thickness = 80",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,10 40,70",
+   "line 0,0 0,50",
+   "closesketch",
+   "view iso",
+   {
+    "spec": "C6 1 command"
+   },
+   "selectfeature Sketch 2",
+   "key Shift+w",
+   "viewpick 30,0,40",
+   {
+    "spec": "C6 2 field"
+   },
+   "dialogtab Remove",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Merge with all": false
+      }
+     },
+     "pageText": "Merge scope"
+    }
+   },
+   {
+    "spec": "C6 3 pick"
+   },
+   "dialogfocus Revolve axis",
+   "viewpick 0,0,30",
+   {
+    "expect": {
+     "pageText": "Part 1×"
+    }
+   },
+   {
+    "spec": "C6 4 confirm"
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Revolve 1",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   }
+  ]
  }
 ]
