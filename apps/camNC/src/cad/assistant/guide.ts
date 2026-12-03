@@ -21,7 +21,7 @@ export const assistantGuide = `CAD script quick reference (plain JavaScript; len
 Use d => { ... } or import { design, cupboard, panelChair, frameStool } from '@wbcnc/cad-script'; export default design(d => { ... });
 Each check starts from the original open design, not the previous checked candidate. Report handles apply only to that revision.
 Edit existing identities: d.part(nameOrHandle), d.existingCopy(nameOrHandle), d.step(handleOrExactLabel).set(settings).
-d.part never creates. d.newPart(name, { thickness: 18 }) explicitly creates; duplicate names fail.
+d.part never creates. d.newPart(name, { thickness: 'board' }) creates; duplicate names fail.
 d.variable('board', '18mm') adds/updates a variable. Expressions such as 'width - 2*board' stay editable; d.value(expression) evaluates one now.
 Create a whole piece in d.folder('Stool', scoped => { ... }); edit with d.existingFolder(nameOrHandle, scoped => { ... }). Scoped names/expressions refer to that folder; folders cannot nest.
 Geometry: const p = d.newPart('Plate', { thickness: 'board' }); p.profile.rect({ at: [0, 0], w: 400, h: 300 });
@@ -33,10 +33,10 @@ depth: 'through' makes a hole; through cuts cannot reach the part edge. Change t
 const s = d.existingCopy('Shelf 2'); const face = s.sketchOn('top'); face.circle({ at: [100, 80], d: 60 }); s.cut(face.regionAt(100, 80), { depth: 'through' }); changes only that physical copy.
 p.thickness(24); p.existingCut(handle).depth(6); p.profile.fillet([p.profile.find(cornerHandle)], 12) edit existing geometry.
 d.step(handle).set accepts thickness on extrudes; depth on cuts; tools/targets/clearance on cut-parts; count/spacing/axis on linear part patterns; radius on fillets; suppression where supported.
-Studio axes: X left/right, Y front/back, Z up. Draw a part's profile BEFORE calling drawOn. p.drawOn('front', { offset: 0 }) places that profile on a plane ('top', 'front' or 'right'); p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face.
+Studio axes: X left/right, Y front/back, Z up. Draw a part's profile BEFORE calling drawOn. p.drawOn('front', { offset: 'board' }) places that profile on a plane ('top', 'front' or 'right'); p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face.
 p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a placed copy.
-d.cutParts(target, { with: [tools], clearance: 0.2 }) makes housings following intersecting rectangular tool material. A source tool includes its copies; a returned copy cuts alone.
-d.cutParts(target, { with: tenon, clearance: '0.2mm', cornerRelief: { dogbone: 6 } }) puts bones for that cutter in only this step's openings; 'off' keeps them square.
+d.cutParts(target, { with: [tools], clearance: 'fit' }) makes housings following intersecting rectangular tool material. A source tool includes its copies; a returned copy cuts alone.
+d.cutParts(target, { with: tenon, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) puts bones for that cutter in only this step's openings; 'off' keeps them square.
 d.cutParts(a, { with: b, split: 'half' }) makes a half lap; split: { fingers: 5 } makes fingers. Start with plain boards; retrieve assembly help for limits.
 sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats holes/curves; cutting the seed region cuts the pattern. Counts/steps can be expressions.
 d.detachCopy('Shelf 2', 'Cable shelf') makes a separately editable part. Retrieve editing help before detaching mirrored/referenced copies or deleting entities.
