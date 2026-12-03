@@ -442,7 +442,7 @@
   {
    "id": "27b43ee9-8fe6-4ffa-855f-1b022f98b9f7",
    "kind": "pattern",
-   "label": "Pattern · Divider × 4 along x",
+   "label": "Linear pattern 1",
    "part": "Divider",
    "settings": {
     "axis": "x",

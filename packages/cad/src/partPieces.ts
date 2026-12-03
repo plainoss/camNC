@@ -111,6 +111,7 @@ function pieceOfPart(part: CadPart, id: string, name: string, points: { x: numbe
     ...(earlier?.fillets?.length && { fillets: earlier.fillets }),
     // What was made on it after it was split off stays with it: its copies and Transforms, and its own Splits.
     ...(earlier?.copies?.length && { copies: earlier.copies }),
+    ...(earlier?.pattern && { pattern: earlier.pattern }),
     ...(earlier?.moved && { moved: earlier.moved }),
     ...(earlier?.split && { split: earlier.split }),
     ...(earlier?.moreSplits && { moreSplits: earlier.moreSplits }),

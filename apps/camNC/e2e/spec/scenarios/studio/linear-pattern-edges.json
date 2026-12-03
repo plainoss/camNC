@@ -1,0 +1,291 @@
+[
+ {
+  "id": "studio/linear-pattern-edges/c1-c2-defaults-overlap",
+  "title": "Linear pattern defaults; an overlapping New instance is taken",
+  "evidence": "specs/edge-cases/linear-pattern-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   "dialogconfirm",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 1 command"
+   },
+   "studiotool Linear pattern",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Linear pattern 1",
+      "dialogFields": {
+       "Distance": {
+        "text": "25"
+       },
+       "Instance count": {
+        "text": "2"
+       },
+       "Centered": false
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 2 pick"
+   },
+   "viewpick 70,30,30",
+   {
+    "spec": "C1 3 pick"
+   },
+   "dialogfocus Direction",
+   "selectfeature Front",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       {
+        "name": "Linear pattern 1",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/linear-pattern-edges/c3-count-one",
+  "title": "Instance count 1 adds nothing",
+  "evidence": "specs/edge-cases/linear-pattern-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   "dialogconfirm",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 1 command"
+   },
+   "studiotool Linear pattern",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Linear pattern 1",
+      "dialogFields": {
+       "Distance": {
+        "text": "25"
+       },
+       "Instance count": {
+        "text": "2"
+       },
+       "Centered": false
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 2 pick"
+   },
+   "viewpick 70,30,30",
+   {
+    "spec": "C1 3 pick"
+   },
+   "dialogfocus Direction",
+   "selectfeature Front",
+   {
+    "spec": "C3 1 field"
+   },
+   "dialogfill Instance count = 1",
+   "key Tab",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/linear-pattern-edges/c4-count-three-centered",
+  "title": "Count 3 centered spreads four new parts both ways",
+  "evidence": "specs/edge-cases/linear-pattern-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   "dialogconfirm",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 1 command"
+   },
+   "studiotool Linear pattern",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Linear pattern 1",
+      "dialogFields": {
+       "Distance": {
+        "text": "25"
+       },
+       "Instance count": {
+        "text": "2"
+       },
+       "Centered": false
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 2 pick"
+   },
+   "viewpick 70,30,30",
+   {
+    "spec": "C1 3 pick"
+   },
+   "dialogfocus Direction",
+   "selectfeature Front",
+   {
+    "spec": "C4 1 field"
+   },
+   "dialogfill Instance count = 3",
+   "key Tab",
+   {
+    "spec": "C4 2 field"
+   },
+   "dialogcheck Centered = true",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3",
+       "Part 4",
+       "Part 5",
+       "Part 6"
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

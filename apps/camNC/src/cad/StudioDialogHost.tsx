@@ -133,7 +133,16 @@ export function StudioDialogHost({
         );
       // The Linear pattern command, and a pattern of a Remove's cuts, use the Linear pattern dialog.
       if (dialog.initialPatternKind === 'linearPattern' || target.remove)
-        return <LinearPatternDialog key={dialogKey(dialog)} {...props} onPreview={onPreview} pickPoint={pickPoint} partPicks={partPicks} />;
+        return (
+          <LinearPatternDialog
+            key={dialogKey(dialog)}
+            {...props}
+            onPreview={onPreview}
+            pickPoint={pickPoint}
+            pickPlane={setDirectionPicker}
+            partPicks={partPicks}
+          />
+        );
       return (
         <StudioPatternDialog
           key={`${target.id}:${opening.current.generation}`}
