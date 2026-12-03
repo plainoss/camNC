@@ -1,8 +1,8 @@
 import { designSteps, type CadDocument } from '@wbcnc/cad';
 import { useState, type ComponentProps, type RefObject } from 'react';
 import { FeatureList } from './FeatureList';
-import { reorderDrop, reorderedSteps } from './reorderSteps';
-import { kListEnd } from './stepDrop';
+import { reorderDrop, reorderedBeforePlane, reorderedSteps, withPlanesKept } from './reorderSteps';
+import { kListEnd, kPlaneDrop } from './stepDrop';
 import { ExportDialog, type ExportTarget } from './export/ExportDialog';
 import { sketchExportTarget } from './export/sketchExportTarget';
 
@@ -36,12 +36,14 @@ export function StudioFeatureList({
                 const document = currentDocument.current;
                 const steps = designSteps(document);
                 const dragged = steps.find(step => step.id === stepId),
-                  target = beforeId === kListEnd ? null : steps.find(step => step.id === beforeId);
+                  target = beforeId === kListEnd || beforeId.startsWith(kPlaneDrop) ? null : steps.find(step => step.id === beforeId);
                 if (!dragged || target === undefined) return;
-                const result = reorderedSteps(document, dragged, target);
+                const result = beforeId.startsWith(kPlaneDrop)
+                  ? reorderedBeforePlane(document, dragged, beforeId.slice(kPlaneDrop.length))
+                  : reorderedSteps(document, dragged, target);
                 if ('error' in result) return onRefusal(result.error);
                 onRefusal(null);
-                commit(result.document);
+                commit(beforeId.startsWith(kPlaneDrop) ? result.document : withPlanesKept(document, result.document, stepId));
               }
             : undefined
         }

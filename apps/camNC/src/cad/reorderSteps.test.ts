@@ -67,7 +67,8 @@ describe('where a dragged step would land', () => {
     const document: CadDocument = { ...createCadDocument(), parts: [a, b, c] };
     expect(reorderDrop(document, `${c.id}:sketch`, `${b.id}:extrude`)).toEqual({ before: `${b.id}:sketch` });
     expect(reorderDrop(document, `${a.id}:extrude`, `${c.id}:sketch`)).toEqual({ before: `${c.id}:sketch` });
-    expect(reorderDrop(document, `${b.id}:extrude`, `${b.id}:sketch`)).toBeNull();
+    // Above its own sketch an Extrude is taken, missing its selection.
+    expect(reorderDrop(document, `${b.id}:extrude`, `${b.id}:sketch`)).toEqual({ before: `${b.id}:sketch` });
     expect(reorderDrop(document, `${b.id}:extrude`, `${b.id}:extrude`)).toBeNull();
     // Dropped on the part right after it, a part stays where it is.
     expect(reorderDrop(document, `${a.id}:extrude`, `${b.id}:sketch`)).toBeNull();

@@ -94,7 +94,7 @@ export function SplitDialog({
       title={title}
       okDisabled={!!missing || !!problem}
       okReason={missing ?? problem}
-      failing={problem ?? (target && !plane ? 'Select an entity to split with.' : null)}
+      failing={problem ?? (!target ? 'Select parts to split.' : !plane ? 'Select an entity to split with.' : null)}
       onOk={() => made && 'document' in made && onSave(made.document)}
       onCancel={onCancel}
       acceptFromPartsList>

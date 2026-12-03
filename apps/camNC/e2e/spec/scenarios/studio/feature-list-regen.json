@@ -1,0 +1,568 @@
+[
+ {
+  "id": "studio/feature-list-regen/c2-child-above-parent",
+  "title": "An Extrude dragged above its sketch is taken and marked missing its selection; undo puts it back",
+  "evidence": "specs/edge-cases/feature-list-regen",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick -25,30,0",
+   "dialogtab Add",
+   "dialogfill Thickness = 10",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C2 1 select"
+   },
+   "dragfeature Extrude 2 > Sketch 2",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Extrude 2",
+        "state": [
+         "error"
+        ],
+        "message": "Extrude 2 did not regenerate properly: Select face or sketch region to extrude. 1 missing selection"
+       },
+       "Sketch 2"
+      ]
+     }
+    }
+   },
+   "key Control+z",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/feature-list-regen/c4-edit-while-rolled-back",
+  "title": "Edit a step while rolled back, then roll to the end",
+  "evidence": "specs/edge-cases/feature-list-regen",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick -25,30,0",
+   "dialogtab Add",
+   "dialogfill Thickness = 10",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C4 1 select"
+   },
+   "featuremenu Extrude 1",
+   "menuitem Roll to here",
+   {
+    "expect": {
+     "studio": {
+      "rollback": "Extrude 1"
+     }
+    }
+   },
+   {
+    "spec": "C4 2 command"
+   },
+   "feature Extrude 1",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Thickness": {
+        "text": "20"
+       }
+      }
+     }
+    }
+   },
+   {
+    "spec": "C4 3 field"
+   },
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "spec": "C4 4 command"
+   },
+   "featuremenu Extrude 2",
+   "menuitem Roll to end",
+   {
+    "expect": {
+     "studio": {
+      "rollback": "Extrude 2",
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/feature-list-regen/c5-reopen-and-cancel",
+  "title": "A cancelled edit keeps the step's values",
+  "evidence": "specs/edge-cases/feature-list-regen",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick -25,30,0",
+   "dialogtab Add",
+   "dialogfill Thickness = 10",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C5 1 command"
+   },
+   "feature Extrude 2",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Thickness": {
+        "text": "10"
+       }
+      }
+     }
+    }
+   },
+   {
+    "spec": "C5 2 field"
+   },
+   "dialogfill Thickness = 15",
+   "key Tab",
+   {
+    "spec": "C5 3 cancel"
+   },
+   "key Escape",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null
+     }
+    }
+   },
+   "feature Extrude 2",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Thickness": {
+        "text": "10"
+       }
+      }
+     }
+    }
+   },
+   "dialogcancel"
+  ]
+ },
+ {
+  "id": "studio/feature-list-regen/c6-undo-redo",
+  "title": "One undo takes a whole Extrude back, redo brings it again",
+  "evidence": "specs/edge-cases/feature-list-regen",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick -25,30,0",
+   "dialogtab Add",
+   "dialogfill Thickness = 10",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C6 1 command"
+   },
+   "key Control+z",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Sketch 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C6 2 command"
+   },
+   "key Control+Shift+z",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/feature-list-regen/c7-delete-sketch-with-dependent",
+  "title": "Deleting a sketch marks its Extrude missing its selection; undo restores both",
+  "evidence": "specs/edge-cases/feature-list-regen",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick -25,30,0",
+   "dialogtab Add",
+   "dialogfill Thickness = 10",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C7 1 command"
+   },
+   "featuremenu Sketch 2",
+   "menuitem Delete",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Extrude 2",
+        "state": [
+         "error"
+        ],
+        "message": "Extrude 2 did not regenerate properly: Select face or sketch region to extrude. 1 missing selection"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C7 2 command"
+   },
+   "key Control+z",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

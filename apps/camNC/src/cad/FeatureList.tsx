@@ -10,7 +10,7 @@ import { PartRowMenu } from './PartRowMenu';
 import { formatCadValue } from './valueExpressions';
 import { useFolderControls } from './FolderControls';
 import { RollbackBar } from './RollbackBar';
-import { kListEnd, useStepDrop, type StepDropCheck } from './stepDrop';
+import { kListEnd, kPlaneDrop, useStepDrop, type StepDropCheck } from './stepDrop';
 import { folderFeatureEntries, folderOfFeature, type ListedFeatureEntry } from './folderFeatureEntries';
 import './featureList.css';
 
@@ -198,7 +198,7 @@ export function FeatureList({
   onNewSketch,
   onChange,
   preview,
-  pending,
+  pending: pendingGiven,
 }: {
   document: CadDocument;
   selectedPartId: string | null;
@@ -246,6 +246,14 @@ export function FeatureList({
   const pendingProblem = useSyncExternalStore(subscribePendingProblem, pendingProblemNow);
   const previewed = useMemo(() => (preview && preview !== document ? designSteps(preview) : null), [preview, document]);
   const dialogFailing = useSyncExternalStore(subscribeDialogFailing, dialogFailingNow);
+  const pendingListed = (label: string) =>
+    folderFeatureEntries(document).some(entry => entry.kind === 'step' && entry.step.label === label);
+  // A new step whose dialog can't make it yet, as a Split with nothing picked, is listed by its dialog's title, marked.
+  const pending =
+    pendingGiven ??
+    (dialogFailing && dialogFailing.title.startsWith('Split ') && !pendingListed(dialogFailing.title)
+      ? { kind: 'split' as const, label: dialogFailing.title }
+      : undefined);
   const pendingShown = pendingProblem ?? (pending && dialogFailing?.title === pending.label ? dialogFailing.message : null);
   const entries = folderFeatureEntries(document).map(entry => {
     if (entry.kind !== 'step' || entry.step.broken || entry.step.suppressed) return entry;
@@ -552,12 +560,22 @@ export function FeatureList({
               key={key(entry)}
               hidden={!!folder?.collapsed}
               onDragOver={event => {
+                // A step dropped on a plane's row goes just before that plane.
+                if (entry.kind === 'plane' && onReorder && event.dataTransfer.types.includes('text/x-cad-step'))
+                  return stepDrop.over(event, `${kPlaneDrop}${entry.id}`);
                 if (entry.kind !== 'step') return stepDrop.leave();
                 if (onRollTo && event.dataTransfer.types.includes('text/x-cad-rollback')) event.preventDefault();
                 if (onReorder && event.dataTransfer.types.includes('text/x-cad-step')) stepDrop.over(event, entry.step.id);
                 if (onChange && event.dataTransfer.types.includes('text/x-cad-folder')) event.preventDefault();
               }}
               onDrop={event => {
+                if (entry.kind === 'plane' && event.dataTransfer.types.includes('text/x-cad-step')) {
+                  event.preventDefault();
+                  stepDrop.end();
+                  const dragged = event.dataTransfer.getData('text/x-cad-step');
+                  if (dragged) onReorder?.(dragged, `${kPlaneDrop}${entry.id}`);
+                  return;
+                }
                 if (entry.kind !== 'step') return;
                 const folderId = event.dataTransfer.getData('text/x-cad-folder');
                 if (folderId && onChange) {

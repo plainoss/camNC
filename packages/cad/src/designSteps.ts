@@ -368,11 +368,14 @@ function listedSteps(document: CadDocument): DesignStep[] {
               partId: part.id,
               suppressed: !!split.suppressed,
             }));
+          const sketchRow: DesignStep[] =
+            part.sketchOf || part.faceProfile || part.split?.fromCopy || part.sketchPlace === 'deleted'
+              ? []
+              : [{ id: `${part.id}:sketch`, kind: 'sketch' as const, label: sketchStepLabel(part), partId: part.id }];
           const steps: DesignStep[] = [
             // A part extruding another's sketch has none of its own, nor has a copy taken out of its pattern to be split.
-            ...(part.sketchOf || part.faceProfile || part.split?.fromCopy
-              ? []
-              : [{ id: `${part.id}:sketch`, kind: 'sketch' as const, label: sketchStepLabel(part), partId: part.id }]),
+            // One dragged below its Extrude is listed there, and a deleted one not at all.
+            ...(part.sketchPlace ? [] : sketchRow),
             // A sketch not yet extruded is only its sketch, and a part made by another's extrude is listed in that one.
             ...(part.extrude === false || madeWith(part) || part.split?.fromCopy
               ? []
@@ -389,6 +392,7 @@ function listedSteps(document: CadDocument): DesignStep[] {
                     suppressed: !!part.suppressed,
                   },
                 ]),
+            ...(part.sketchPlace === 'after' ? sketchRow : []),
             // Moved without copying, by a Transform of its own.
             ...(part.moved
               ? [

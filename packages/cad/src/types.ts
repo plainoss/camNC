@@ -122,6 +122,11 @@ export interface CadPart {
    * own too. A plane that misses the part leaves it as it is.
    */
   moreSplits?: CadPartSplit[];
+  /**
+   * Its Extrude without its sketch before it, as the reference keeps it: `after`, dragged above the sketch, which is
+   * listed below it; `deleted`, the sketch deleted. Either way it has nothing to extrude until regions are picked.
+   */
+  sketchPlace?: 'after' | 'deleted';
   /** What it's made of, from the material library: its weight follows from its density. Not a step of the design. */
   material?: CadPartMaterial;
   /** Regions Extrude → Add steps join to this part. The design writes it from those steps; it's never edited. */

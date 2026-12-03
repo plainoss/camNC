@@ -200,6 +200,7 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
     if (!material || typeof material.name !== 'string' || !material.name) throw new Error('Invalid CAD material');
     number(material.density);
   }
+  if (p.sketchPlace !== undefined && p.sketchPlace !== 'after' && p.sketchPlace !== 'deleted') throw new Error('Invalid CAD part');
   if (p.moreSplits !== undefined && (!Array.isArray(p.moreSplits) || !p.split)) throw new Error('Invalid CAD split');
   for (const split of [p.split, ...(p.moreSplits ?? [])].filter(each => each !== undefined)) checkSplit(split, addId);
   if (p.mirrorJoins !== undefined) {

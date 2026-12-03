@@ -133,9 +133,8 @@ export function closeStudioFeature(editor: StudioNavigationInput, keep: boolean)
     const split = handOverEmptyExtrude(splitApartRegions(documentRef.current, feature.partId, apartIds), feature.partId);
     if (split !== documentRef.current) commit(split);
   }
-  // A Revolve kept is one step for Undo, as the reference takes it back whole.
-  if (keep && feature?.kind === 'extrude' && documentRef.current.parts.find(p => p.id === feature.partId)?.revolve)
-    squashCadSession(session, feature.before);
+  // An Extrude or Revolve kept is one step for Undo, as the reference takes it back whole.
+  if (keep && feature?.kind === 'extrude') squashCadSession(session, feature.before);
   // A Remove is a cut in the board its sketch is drawn on, so that board is the one selected.
   const step = keep && feature && documentRef.current.parts.find(p => p.id === feature.partId);
   const on = step && step.remove && step.drawnOn?.on;
@@ -380,6 +379,20 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
   // In the studio a sketch stands on its own, as in the reference: deleting its Extrude leaves the sketch.
   if (step.kind === 'extrude' && studioSession && ownsItsSketch(current, step.partId))
     commitKept(replacePart(withoutPartsMadeWith(current, step.partId), step.partId, withoutExtrude));
+  // A sketch an Extrude uses goes on its own, as in the reference: the Extrude stays, missing its selection.
+  else if (step.kind === 'sketch' && studioSession && keepsExtrudeWithoutSketch(current, step.partId))
+    commitKept(
+      replacePart(current, step.partId, part => ({
+        ...part,
+        sketch: {
+          ...part.sketch,
+          entities: part.sketch.entities.filter(entity => entity.type === 'point' && entity.fixed),
+          constraints: [],
+        },
+        regions: [],
+        sketchPlace: 'deleted',
+      }))
+    );
   else if (step.kind === 'sketch' || step.kind === 'extrude') {
     // A part is its sketch pushed out, so deleting either deletes the part, and the parts its extrude made with it.
     const parts = withoutPartsMadeWith(current, step.partId).parts.filter(candidate => candidate.id !== step.partId);
@@ -596,4 +609,18 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     openFeature('extrude', started.partId, mark);
   } else if (part && command !== 'revolve')
     cutSelection.featurePart(command, (kind, partId) => openFeature(kind, partId, undefined, initialPatternKind), setStudioRefusal);
+}
+
+/** Whether a sketch can go while its part's Extrude stays: the part extrudes it, and no other part uses it. */
+function keepsExtrudeWithoutSketch(document: CadDocument, partId: string): boolean {
+  const part = document.parts.find(candidate => candidate.id === partId);
+  return (
+    !!part &&
+    part.extrude !== false &&
+    !part.sketchOf &&
+    !part.faceProfile &&
+    !part.hole &&
+    !part.revolve &&
+    !document.parts.some(other => other.sketchOf === partId || other.extrudedWith === partId)
+  );
 }

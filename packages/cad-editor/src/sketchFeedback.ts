@@ -80,7 +80,9 @@ function brokenFeatures(result: CadSolveResult, issues: CadSolveResult['diagnost
   // A part unbuilt only for want of regions to extrude, as when its sketch was emptied, isn't its sketch's fault.
   // Nor is one whose own step can't be made from it, as a Revolve across its axis.
   const unpicked = new Set(
-    issues.flatMap(d => (d.partId && (d.code === 'region-missing' || FEATURE_ROW_CODES.has(d.code)) ? [d.partId] : []))
+    issues.flatMap(d =>
+      d.partId && (d.code === 'region-missing' || d.code === 'region-count' || FEATURE_ROW_CODES.has(d.code)) ? [d.partId] : []
+    )
   );
   for (const sketch of profiles)
     if (unbuilt.has(sketch.partId) && !unpicked.has(sketch.partId) && sketch.dof > 0)

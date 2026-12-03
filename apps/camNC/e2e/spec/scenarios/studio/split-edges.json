@@ -26,6 +26,29 @@
     "spec": "C1 1 command"
    },
    "searchtool Split",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Split 1",
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       {
+        "name": "Split 1",
+        "state": [
+         "error"
+        ]
+       }
+      ]
+     }
+    }
+   },
    "selectpart Part 1",
    "dialogfocus Entity to split with",
    "selectfeature Plane 1",

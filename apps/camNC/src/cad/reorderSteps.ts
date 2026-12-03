@@ -1,6 +1,6 @@
 import { cadFolderForPart, cadFolderIssue, designSteps, isCadBody, isSpatialRemoval, type CadDocument, type CadPart } from '@wbcnc/cad';
 import type { DesignStep } from '@wbcnc/cad';
-import { kListEnd } from './stepDrop';
+import { kListEnd, kPlaneDrop } from './stepDrop';
 
 /** The parts a part is built on: drawn on, sketched from, added to or cut into. They come before it. */
 function builtOn(part: CadPart): string[] {
@@ -53,7 +53,12 @@ export function reorderedSteps(
   target: DesignStep | null
 ): { document: CadDocument } | { error: string } {
   // Among its own part's steps a fillet keeps the part-by-part rules below: it reorders among the part's fillets.
-  if (dragged.kind === 'fillet' && (!target || target.partId !== dragged.partId)) {
+  if (
+    dragged.kind === 'fillet' &&
+    (!target ||
+      target.partId !== dragged.partId ||
+      !['fillet', 'copy', 'pattern', 'sketch', 'extrude', 'faceSketch', 'cut'].includes(target.kind))
+  ) {
     const later = filletMovedDown(document, dragged, target);
     if (later) return later;
   }
@@ -61,6 +66,17 @@ export function reorderedSteps(
   const name = (id: string) => document.parts.find(part => part.id === id)?.name ?? 'a part';
   // A Cut parts step's row follows the last of the parts it uses, so it's no part's place to drop on.
   if (target.kind === 'partCut') return { error: 'A Cut parts step comes after the parts it uses, so steps can’t be dropped on it.' };
+  // An Extrude dragged above its own sketch is taken, as the reference takes it: it then has no sketch before it to
+  // extrude, so it's left missing its selection. Its sketch dragged back above it lists it first again.
+  const sketched = document.parts.find(candidate => candidate.id === dragged.partId);
+  if (sketched && dragged.partId === target.partId && !sketched.sketchOf && !sketched.faceProfile) {
+    if (dragged.kind === 'extrude' && target.kind === 'sketch' && !sketched.sketchPlace)
+      return { document: withPart(document, { ...sketched, regions: [], sketchPlace: 'after' }) };
+    if (dragged.kind === 'sketch' && target.kind === 'extrude' && sketched.sketchPlace === 'after') {
+      const { sketchPlace: _place, ...listed } = sketched;
+      return { document: withPart(document, listed) };
+    }
+  }
   // A part's sketch, extrude, transform and copies keep their places among its own steps.
   if (partLevel(dragged) && dragged.partId === target.partId) return { document };
   if (movesPart(dragged) && dragged.partId !== target.partId) {
@@ -201,6 +217,48 @@ function movedFillet(document: CadDocument, part: CadPart, id: string, beforeId:
 }
 
 /**
+ * The planes listed after a step that moves stay where they were in the list: they're listed after the step that was
+ * just above the moved one instead, or first.
+ */
+export function withPlanesKept(before: CadDocument, after: CadDocument, movedId: string, except?: string): CadDocument {
+  if (!after.planes?.some(plane => plane.after === movedId && plane.id !== except)) return after;
+  const steps = designSteps(before);
+  const above = steps[steps.findIndex(step => step.id === movedId) - 1]?.id;
+  return {
+    ...after,
+    planes: after.planes.map(plane => {
+      if (plane.after !== movedId || plane.id === except) return plane;
+      const { after: _after, ...first } = plane;
+      return above ? { ...plane, after: above } : first;
+    }),
+  };
+}
+
+/**
+ * A step dropped just before a plane's row: it goes before the step that follows the plane in the list, or to the end,
+ * and the plane is then listed after it, so it stays just below where the step landed.
+ */
+export function reorderedBeforePlane(
+  document: CadDocument,
+  dragged: DesignStep,
+  planeId: string
+): { document: CadDocument } | { error: string } {
+  const plane = document.planes?.find(candidate => candidate.id === planeId);
+  if (!plane) return { document };
+  const steps = designSteps(document).filter(step => step.id !== dragged.id);
+  const at = plane.after ? steps.findIndex(step => step.id === plane.after) + 1 : 0;
+  const result = reorderedSteps(document, dragged, steps[at] ?? null);
+  if ('error' in result) return result;
+  const kept = withPlanesKept(document, result.document, dragged.id, planeId);
+  return {
+    document: {
+      ...kept,
+      planes: kept.planes?.map(candidate => (candidate.id === planeId ? { ...candidate, after: dragged.id } : candidate)),
+    },
+  };
+}
+
+/**
  * What dropping one step on another would do, shown while it's dragged: the row of the list as it stands that the step
  * would then sit just before, why it can't go there, or null when it would stay where it is.
  */
@@ -211,6 +269,13 @@ export function reorderDrop(
 ): { before: string | null } | { error: string } | null {
   const steps = designSteps(document);
   const dragged = steps.find(step => step.id === draggedId);
+  if (dragged && targetId.startsWith(kPlaneDrop)) {
+    const planeId = targetId.slice(kPlaneDrop.length);
+    const moved = reorderedBeforePlane(document, dragged, planeId);
+    if ('error' in moved) return moved;
+    const order = designSteps(moved.document).map(step => step.id);
+    return order.every((id, i) => id === steps[i]?.id) ? null : { before: planeId };
+  }
   const target = targetId === kListEnd ? null : steps.find(step => step.id === targetId);
   if (!dragged || target === undefined || dragged.id === target?.id) return null;
   const result = reorderedSteps(document, dragged, target);
@@ -220,7 +285,11 @@ export function reorderDrop(
   if (order.every((id, i) => id === steps[i]?.id)) return null;
   // A Fillet moved down the list lands just ahead of the step it's dropped on, or at the end.
   if (!target) return { before: null };
-  if (dragged.kind === 'fillet' && dragged.partId !== target.partId && order.indexOf(dragged.id) > steps.indexOf(dragged))
+  if (
+    dragged.kind === 'fillet' &&
+    (dragged.partId !== target.partId || target.kind === 'split') &&
+    order.indexOf(dragged.id) > steps.indexOf(dragged)
+  )
     return { before: target.id };
   // Within its part the step lands just ahead of the step that follows it once moved: the one it's dropped on, or, when
   // it goes last of its sketches and cuts or its fillets, the step after those. On another part, the part's steps land
