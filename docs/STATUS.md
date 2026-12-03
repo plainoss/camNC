@@ -31,7 +31,7 @@ Counted from the scenario files, without running them. PASS counts every scenari
 | Domain | Scenarios | PASS | XFAIL | FLAKY | Floor |
 | ------ | --------: | ---: | ----: | ----: | ----: |
 | sketch |       157 |  157 |     0 |     0 |   157 |
-| studio |        59 |   59 |     0 |     0 |    59 |
+| studio |        60 |   60 |     0 |     0 |    60 |
 
 | Group                            | Scenarios | PASS | XFAIL | FLAKY |
 | -------------------------------- | --------: | ---: | ----: | ----: |
@@ -62,7 +62,7 @@ Counted from the scenario files, without running them. PASS counts every scenari
 | `studio/dependencies-and-filter` |         1 |    1 |     0 |     0 |
 | `studio/dialog-error-styling`    |         1 |    1 |     0 |     0 |
 | `studio/extrude`                 |         4 |    4 |     0 |     0 |
-| `studio/extrude-edges`           |         5 |    5 |     0 |     0 |
+| `studio/extrude-edges`           |         6 |    6 |     0 |     0 |
 | `studio/fillet`                  |         1 |    1 |     0 |     0 |
 | `studio/fillet-chamfer-edges`    |         2 |    2 |     0 |     0 |
 | `studio/fillet-two-parts`        |         3 |    3 |     0 |     0 |

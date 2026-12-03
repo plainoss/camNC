@@ -383,5 +383,38 @@
    },
    "dialogcancel"
   ]
+ },
+ {
+  "id": "studio/extrude-edges/c9-sketch-picked-in-open-extrude",
+  "title": "An open Extrude taking another sketch from the list leaves its own sketch named as it was",
+  "evidence": "specs/edge-cases/extrude-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 -10,60",
+   "closesketch",
+   "key Shift+e",
+   "selectfeature Sketch 1",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       "Sketch 1",
+       "Sketch 2",
+       "Extrude 1"
+      ]
+     }
+    }
+   },
+   "dialogcancel"
+  ]
  }
 ]
