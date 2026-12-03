@@ -141,7 +141,9 @@ export function resolvePartPatterns(document: CadDocument): CadDocument {
     if (split) {
       const { line: _line, ...plain } = split;
       const line = mirrorJoinLine(placed, at, { id: plain.id, across: plain.across, ...(plain.datum && { datum: plain.datum }) });
-      split = line ? { ...plain, line } : plain;
+      // The part keeps the side behind the plane, against its normal, and the side in front is the new part: split by
+      // the Right plane, the part keeps the side toward the Origin.
+      split = line ? { ...plain, line: { ...line, nx: -line.nx || 0, ny: -line.ny || 0 } } : plain;
     }
     if (JSON.stringify(mirrorJoins) === JSON.stringify(part.mirrorJoins) && JSON.stringify(split) === JSON.stringify(part.split))
       return part;

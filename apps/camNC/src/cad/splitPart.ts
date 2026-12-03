@@ -1,12 +1,4 @@
-import {
-  CAD_CHORD_TOLERANCE,
-  cadPartReferenceOwner,
-  evaluateCadPart,
-  sketchRegions,
-  splitHalves,
-  type CadDocument,
-  type CadDrawnOn,
-} from '@wbcnc/cad';
+import { CAD_CHORD_TOLERANCE, cadPartReferenceOwner, evaluateCadPart, sketchRegions, type CadDocument, type CadDrawnOn } from '@wbcnc/cad';
 import { detachStudioCopy } from './detachStudioCopy';
 import { prepareStudioPreview } from './useStudioPreview';
 
@@ -63,6 +55,6 @@ export function splitPartWith(
   const split = next.parts.find(part => part.id === partId);
   if (!split?.split?.line)
     return { error: 'Pick a plane that stands across the part, as the Front or Right plane does across a board on Top.' };
-  if (!splitHalves(split)) return { error: 'The plane doesn’t cut through the part.' };
+  // A plane that misses the part is taken all the same, and changes nothing.
   return { document: next, partId };
 }

@@ -144,7 +144,9 @@ export function FilletDialog({
   // edges apart. A cut's opening was made by the step that cut it.
   const madeBy = (partId: string, loopId?: string) => {
     const cutBy = loopId?.includes(':cut:') ? loopId.slice(0, loopId.indexOf(':cut:')) : undefined;
-    const made = document.parts.find(part => part.id === partId)?.extrudedWith;
+    // A piece a Split made has its edges from the extrude of the part it was split off.
+    const holder = document.parts.find(part => part.id === partId);
+    const made = holder?.extrudedWith ?? holder?.pieceOf?.partId;
     return (
       (cutBy && designStepLabel(document, `${cutBy}:extrude`)) ||
       designStepLabel(document, `${partId}:extrude`) ||
