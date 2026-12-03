@@ -514,6 +514,14 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     return on && openFeature('pattern', on.id, undefined, 'linearPattern');
   }
   setStudioRefusal(null);
+  // An Extrude or Revolve started while one's dialog is open accepts that one when it can be made, as its OK would, and
+  // starts empty, whatever was picked into the open one.
+  let fromRow = sketchRowPicked === part?.id;
+  if ((command === 'extrude' || command === 'revolve') && feature?.kind === 'extrude') {
+    const open = documentRef.current.parts.find(candidate => candidate.id === feature.partId);
+    closeStudioFeature(editor, !!open && (!!open.regions?.length || !!open.thin || !!open.faceProfile || !open.regions));
+    fromRow = false;
+  }
   if (command === 'sketch') {
     closeDialog();
     // A plane or face picked first is drawn on straight away, as the reference sketches on what's selected.
@@ -574,7 +582,7 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     const mark = markCadSession(session);
     const from = selectedFace ? { face: selectedFace } : { part: part! };
     // From its row, a sketch starts with all of it; otherwise with nothing picked.
-    const started = startExtrude(mark.document, from, sketchRowPicked === part?.id, profiles.pickedProfile);
+    const started = startExtrude(mark.document, from, fromRow, profiles.pickedProfile);
     if ('refusal' in started) return setStudioRefusal(started.refusal);
     commit(started.document);
     openFeature('extrude', started.partId, mark);

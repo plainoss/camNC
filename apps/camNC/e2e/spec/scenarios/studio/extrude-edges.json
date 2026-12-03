@@ -416,5 +416,85 @@
    },
    "dialogcancel"
   ]
+ },
+ {
+  "id": "studio/extrude-edges/c9-shift-e-accepts-open-extrude",
+  "title": "Shift+E with an Extrude open accepts it and starts a new empty one",
+  "evidence": "specs/edge-cases/extrude-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 -10,60",
+   "closesketch",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       "Sketch 1",
+       "Sketch 2"
+      ]
+     }
+    }
+   },
+   "selectfeature Sketch 1",
+   "key Shift+e",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Extrude 1"
+     }
+    }
+   },
+   "key Shift+e",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Extrude 2",
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Sketch 2",
+       {
+        "name": "Extrude 2",
+        "state": [
+         "error"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "dialogcancel",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Sketch 2"
+      ]
+     }
+    }
+   }
+  ]
  }
 ]

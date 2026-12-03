@@ -264,6 +264,8 @@ export function ExtrudeDialog({
   };
   return (
     <FeatureDialog
+      // The keyboard stays with the view, so a shortcut such as Shift+E goes on to the next feature.
+      autoFocus={false}
       title={designStepLabel(document, `${part.id}:extrude`) ?? part.extrudeName ?? `Extrude · ${part.name}`}
       okDisabled={!thicknessValid || !!depthError || !!profileError || !!stepProblem || !!removeError}
       // An end face it can't reach is kept, and the step fails as it's previewed.
