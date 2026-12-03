@@ -276,7 +276,7 @@ export function CadEditorSidebar({
           rollback={rollbackStep}
           onRollTo={showWorkspace ? setRolledTo : undefined}
           onHover={entry => setHoveredStepParts(entry?.kind === 'step' ? featureRowParts(doc, entry.step) : null)}
-          {...(showWorkspace && { selectedPlane, onPickPlane: pickPlane, onNewSketch: newSketchOn })}
+          {...(showWorkspace ? { selectedPlane, onPickPlane: pickPlane, onNewSketch: newSketchOn } : { onPickPlane: pickPlane })}
           {...{ shown: featureShown, featureProblems, pending: pendingRow(doc, dialog, choosingFace, userRollback) }}
           preview={dialog?.kind === 'fillet' || dialog?.kind === 'chamfer' ? studioPreview.document : undefined}
           onToggleShown={id => setFeatureVisibility(previous => ({ ...previous, [id]: !featureShown(id) }))}

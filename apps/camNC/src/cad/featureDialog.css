@@ -273,3 +273,29 @@
   color: var(--cad-disabled);
   text-decoration: none;
 }
+
+/* The x that clears a selection box, as an open sketch's plane: at its top right. */
+.cad-editor .cad-feature-selection:has(> .cad-feature-selection-clear) {
+  position: relative;
+  padding-right: 24px;
+}
+.cad-editor .cad-feature-selection-clear {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #174f8f;
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.cad-editor .cad-feature-selection-clear:hover {
+  color: #b42318;
+}
+/* A required box still empty, as a Revolve's axis once its regions are picked. */
+.cad-editor .cad-feature-selection[data-required] {
+  border-color: #c0392b;
+  background: #fdeeee;
+}

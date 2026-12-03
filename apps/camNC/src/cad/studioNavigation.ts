@@ -1,3 +1,4 @@
+import { takeSketchPlanePick } from './sketchPlanePick';
 import {
   cadFaceFrame,
   designSteps,
@@ -449,6 +450,13 @@ export function newStudioSketchOn(editor: StudioNavigationInput, plane: string) 
 
 export function pickStudioPlane(editor: StudioNavigationInput, plane: string) {
   const { choosingFace, directionPicker, documentRef, setChoosingFace, setDirectionPicker, setSelectedFace, setSelectedPlane } = editor;
+  // In an open sketch, a plane picked goes to the sketch waiting for one, and is otherwise only listed.
+  if (!editor.showWorkspace) {
+    const placed = pickedPlane(documentRef.current, plane);
+    const sketchPick = placed && takeSketchPlanePick();
+    if (placed && sketchPick) sketchPick(placed.on, placed.datum);
+    return;
+  }
   const connector = documentRef.current.mateConnectors?.find(candidate => candidate.id === plane);
   if (connector) {
     // A connector's row gives its Z to a field waiting for a direction; otherwise it's only selected.

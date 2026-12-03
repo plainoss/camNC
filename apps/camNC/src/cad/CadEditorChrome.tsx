@@ -1,4 +1,4 @@
-import type { Dispatch, MouseEvent, PointerEvent, ReactNode, SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
 import { designStepLabel } from '@wbcnc/cad';
 import { markCadSession, sameContent, type CadHistoryMark } from '@wbcnc/cad-editor/session';
 import type { ViewRequest } from '@/cam/model/ModelViewport';
@@ -16,6 +16,7 @@ import { StudioToolbar, type StudioCommand } from './StudioToolbar';
 import { SketchToolbar } from './SketchToolbar';
 import { StudioProposals } from './StudioProposals';
 import { StudioSketchDialog } from './StudioSketchDialog';
+import { movedSketch, setSketchPlanePick } from './sketchPlanePick';
 import { sketchTools as tools } from './sketchTools';
 import { sketchPlaneName } from './drawnOnName';
 import { startExtrude } from './studioExtrude';
@@ -193,6 +194,17 @@ export function CadOpenSketchDialog({
   setShowConstraints,
   setHoveredConstraintEntities,
 }: OpenSketchDialogProps & { part: NonNullable<OpenSketchDialogProps['part']> }) {
+  // Its plane cleared, the sketch waits for another to be picked in the Feature list, as the reference's does. The
+  // move goes in the sketch's history, so Cancel puts it back where it was.
+  const [planeCleared, setPlaneCleared] = useState(false);
+  useEffect(() => () => setSketchPlanePick(null), []);
+  const clearPlane = () => {
+    setPlaneCleared(true);
+    setSketchPlanePick((on, datum) => {
+      setPlaneCleared(false);
+      commit(movedSketch(doc, part.id, on, datum));
+    });
+  };
   return (
     // The open sketch, closed from here as the reference's sketch dialog is: away from the studio's Done.
     <StudioSketchDialog
@@ -200,9 +212,10 @@ export function CadOpenSketchDialog({
       editor={root}
       title={designStepLabel(doc, `${part.id}:sketch`) ?? `Sketch · ${part.name}`}
       plane={sketchPlaneName(doc, part.drawnOn)}
-      disabled={!sketchCanFinish}
+      disabled={!sketchCanFinish || planeCleared}
       checking={busy || solving}
-      reason={sketchFinishReason}
+      reason={planeCleared ? 'Select a sketch plane' : sketchFinishReason}
+      onClearPlane={planeCleared ? null : clearPlane}
       canConfirm={() => {
         // A held pointer still owns its gesture; closing here could publish its solve into the next view.
         return !drag.current && !annotationDrag.current && !boxGesture.current && drawingGesture.current.phase !== 'pressed';
