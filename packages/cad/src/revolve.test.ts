@@ -41,6 +41,7 @@ describe('a Revolve', () => {
   it('fails with no axis or a profile across its axis, and says so on its row', () => {
     const fails = (part: CadPart) => evaluateCadPart(part).diagnostics.find(d => d.code === 'revolve')?.message;
     expect(fails(revolved({ axis: undefined }))).toMatch(/Select a revolve axis/);
+    expect(fails({ ...revolved({}), regions: [] })).toMatch(/Select faces or sketch regions to revolve/);
     // Angles go round modulo a full turn, none being all the way round, and aren't refused.
     expect(evaluateCadPart(revolved({ type: 'one', degrees: 0 })).part!.revolve!.degrees).toBe(360);
     expect(evaluateCadPart(revolved({ type: 'symmetric', degrees: 400 })).part!.revolve).toMatchObject({ degrees: 40, startDegrees: -20 });

@@ -122,21 +122,9 @@ export function StudioSketchDialog({
           Select a sketch plane
         </p>
       )}
-      <label title="Not available yet">
-        <input type="checkbox" disabled />
-        Disable imprinting
-      </label>
       <label>
         <input type="checkbox" checked={showConstraints} onChange={event => onShowConstraints(event.target.checked)} />
         Show constraints
-      </label>
-      <label title="Not available yet">
-        <input type="checkbox" disabled />
-        Show expressions
-      </label>
-      <label title="Problems in the sketch always show">
-        <input type="checkbox" checked disabled />
-        Show errors
       </label>
     </FeatureDialog>
   );

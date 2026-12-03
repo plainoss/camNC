@@ -446,10 +446,17 @@ export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagn
   // A Revolve: the profile as it is, turned about its axis line.
   if (part.revolve) {
     const { revolve, ...plain } = part;
+    // Nothing picked yet, it says what it needs on its row.
+    if (part.regions && !part.regions.length)
+      return {
+        diagnostics: [
+          { code: 'revolve', severity: 'error', partId: part.id, message: `${part.name}: Select faces or sketch regions to revolve.` },
+        ],
+      };
     const made = evaluateCadPart(plain);
     if (!made.part) return made;
+    // A Revolve that can't be made makes nothing, rather than its profile extruded.
     const fail = (message: string) => ({
-      ...made,
       diagnostics: [
         ...made.diagnostics,
         { code: 'revolve', severity: 'error' as const, partId: part.id, message: `${part.name}: ${message}` },

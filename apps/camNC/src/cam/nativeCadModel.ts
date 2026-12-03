@@ -176,6 +176,20 @@ function slantedMesh(source: EvaluatedCadPart, offset: { x: number; y: number })
   return slantedExtrude([shifted(source.outline, true), ...source.holes.map(hole => shifted(hole, false))], source.slant!);
 }
 
+/**
+ * Facets round a full turn fine enough that the widest circle strays at most 0.005 mm from the true one: the solid's
+ * volume, and a STEP written from it, then come within a few hundredths of a percent.
+ */
+function revolveSegments(outline: readonly { x: number; y: number }[], axis: NonNullable<EvaluatedCadPart['revolve']>['axis']) {
+  const length = Math.hypot(axis.direction.x, axis.direction.y);
+  const radius = Math.max(
+    ...outline.map(p => Math.abs((p.x - axis.origin.x) * axis.direction.y - (p.y - axis.origin.y) * axis.direction.x) / length)
+  );
+  if (!(radius > 0)) return 24;
+  const step = 2 * Math.acos(Math.max(-1, 1 - 0.005 / radius));
+  return Math.min(1024, Math.max(24, Math.ceil((2 * Math.PI) / step)));
+}
+
 /** A revolved part, as the solid kernel turns its profile about its axis, in the features' frame. */
 function revolvedMesh(source: EvaluatedCadPart, offset: { x: number; y: number }) {
   const { axis, degrees, startDegrees, opposite } = source.revolve!;
@@ -187,7 +201,7 @@ function revolvedMesh(source: EvaluatedCadPart, offset: { x: number; y: number }
     [shifted(source.outline, true), ...source.holes.map(hole => shifted(hole, false))],
     { origin: { x: axis.origin.x - offset.x, y: axis.origin.y - offset.y }, direction: axis.direction },
     degrees,
-    { startDegrees, opposite }
+    { startDegrees, opposite, segments: revolveSegments(source.outline, axis) }
   );
 }
 

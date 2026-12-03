@@ -29,6 +29,9 @@ const PROFILE_CODES = new Set([
   'nested-island',
 ]);
 
+/** Steps that fail say so on their own Feature list row, so they don't hold up finishing anything. */
+const FEATURE_ROW_CODES = new Set(['revolve', 'draft', 'extrude-direction']);
+
 /** An open wire is normal while sketching; conflicting constraints and bad geometry are errors. */
 export function sketchFeedback(result: CadSolveResult) {
   const issues = result.diagnostics.filter(d => d.severity === 'error');
@@ -48,7 +51,7 @@ export function sketchFeedback(result: CadSolveResult) {
   return {
     status,
     inProgress,
-    problems: [...new Set(issues.map(d => d.message))],
+    problems: [...new Set(issues.filter(d => !FEATURE_ROW_CODES.has(d.code)).map(d => d.message))],
     /** What only the sketches got wrong: a feature built from them, broken by an edit, doesn't stop one closing. */
     sketchProblems: [...new Set(issues.filter(d => !result.featuresEvaluated || PROFILE_CODES.has(d.code)).map(d => d.message))],
     conflictedConstraintIds: [...new Set(issues.flatMap(d => d.constraintIds ?? []))],
@@ -75,7 +78,10 @@ function brokenFeatures(result: CadSolveResult, issues: CadSolveResult['diagnost
   const profiles = result.sketches.filter((s, i, all) => all.findIndex(other => other.partId === s.partId) === i);
   const unbuilt = new Set(unbuiltParts(result, issues));
   // A part unbuilt only for want of regions to extrude, as when its sketch was emptied, isn't its sketch's fault.
-  const unpicked = new Set(issues.flatMap(d => (d.partId && d.code === 'region-missing' ? [d.partId] : [])));
+  // Nor is one whose own step can't be made from it, as a Revolve across its axis.
+  const unpicked = new Set(
+    issues.flatMap(d => (d.partId && (d.code === 'region-missing' || FEATURE_ROW_CODES.has(d.code)) ? [d.partId] : []))
+  );
   for (const sketch of profiles)
     if (unbuilt.has(sketch.partId) && !unpicked.has(sketch.partId) && sketch.dof > 0)
       broken[`${sketch.partId}:sketch`] = 'is not fully defined';
