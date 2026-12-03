@@ -230,6 +230,8 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
       !validSupport(on) ||
       (offsetExpression !== undefined && typeof offsetExpression !== 'string') ||
       (inward !== undefined && typeof inward !== 'boolean') ||
+      (p.drawnOn.start !== undefined && !Number.isFinite(p.drawnOn.start)) ||
+      (p.drawnOn.startExpression !== undefined && typeof p.drawnOn.startExpression !== 'string') ||
       (p.drawnOn.datum !== undefined && !d.planes?.some(plane => plane.id === p.drawnOn!.datum))
     )
       throw new Error('Invalid CAD part support');

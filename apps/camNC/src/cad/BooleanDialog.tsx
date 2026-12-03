@@ -10,6 +10,8 @@ import {
 } from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FeatureDialog } from './FeatureDialog';
+import { nextBooleanLabel } from './drawnOnName';
+import { setPendingProblem } from './pendingProblem';
 import { useDialogPreview } from './useDialogPreview';
 import './partCutDialog.css';
 
@@ -136,12 +138,22 @@ export function BooleanDialog({
   const [featureId] = useState(() => step?.id ?? newCadId());
   // Named as its row is, Boolean 1, 2, …: a new one after the highest there is.
   const [title] = useState(() => {
-    const labels = designSteps(document).map(listed => listed.label);
     const own = step && designSteps(document).find(listed => listed.partCutId === step.id)?.label;
-    if (own) return own;
-    const numbers = labels.map(label => Number(/^Boolean (\d+)$/.exec(label)?.[1] ?? 0));
-    return `Boolean ${Math.max(0, ...numbers) + 1}`;
+    return own ?? nextBooleanLabel(document);
   });
+  // Its row says why it can't be made yet: what's still to pick, or a part subtracted from itself.
+  const selfSubtract = operation === 'subtract' && tools.some(id => targets.includes(id));
+  const rowProblem = selfSubtract
+    ? 'Boolean operation failed to return a valid part.'
+    : 'error' in result
+      ? result.error === kNoChange
+        ? null
+        : result.error
+      : null;
+  useEffect(() => {
+    setPendingProblem(rowProblem);
+    return () => setPendingProblem(null);
+  }, [rowProblem]);
   const candidate = useMemo(() => {
     if ('error' in result) return null;
     if (step) return updatePartCut(document, step.id, { ...result.change, consumeTools: result.change.consumeTools });

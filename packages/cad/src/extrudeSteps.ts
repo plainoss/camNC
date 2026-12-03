@@ -241,7 +241,9 @@ export function resolveExtrudeSteps(document: CadDocument): CadDocument {
     const next: CadPart = { ...part, sketchOf: ownerId, sketch: owner.sketch };
     // Extrudes of a shared sketch start on its plane, wherever that is.
     if (owner.drawnOn) {
-      next.drawnOn = { ...(part.drawnOn ?? {}), on: owner.drawnOn.on, offset: owner.drawnOn.offset };
+      // From the sketch's plane by its own Starting offset.
+      next.drawnOn = { ...(part.drawnOn ?? {}), on: owner.drawnOn.on, offset: owner.drawnOn.offset + (part.drawnOn?.start ?? 0) };
+      delete next.drawnOn.offsetExpression;
       if (owner.drawnOn.datum) next.drawnOn.datum = owner.drawnOn.datum;
       else delete next.drawnOn.datum;
     } else {

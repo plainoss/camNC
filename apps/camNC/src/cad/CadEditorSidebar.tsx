@@ -80,6 +80,16 @@ export function CadPartsPanel({
   partPicking,
   showWorkspace,
 }: PartsPanelProps) {
+  // Parts keeping their default names are numbered as listed, so they close up when one is used up, as the reference
+  // numbers them.
+  const listedNames = new Map<string, string>();
+  for (const listed of builtParts) if (/^Part \d+$/.test(listed.name)) listedNames.set(listed.id, `Part ${listedNames.size + 1}`);
+  // Copies and split pieces keep their own names; numbering that would give two rows one name is left alone.
+  const otherNames = builtParts.flatMap(listed => [
+    ...(listedNames.has(listed.id) ? [] : [listed.name]),
+    ...(listed.copies ?? []).map((_, index) => cadCopyName(listed, index)),
+  ]);
+  if ([...listedNames.values()].some(name => otherNames.includes(name))) listedNames.clear();
   return (
     <>
       <div className="cad-panel-heading" hidden={!!faceSketch}>
@@ -112,7 +122,7 @@ export function CadPartsPanel({
         hidden={!!faceSketch}
         studio={studioSession}
         rows={(studioSession ? builtParts : doc.parts).flatMap(p => [
-          { key: p.id, part: p, name: p.name },
+          { key: p.id, part: p, name: studioSession ? (listedNames.get(p.id) ?? p.name) : p.name },
           // In the studio every copy is a part of its own in the list, as the reference lists them, with its own eye.
           ...(studioSession
             ? (p.copies ?? []).map((copy, index) => ({ key: `${p.id}/${copy.id}`, part: p, name: cadCopyName(p, index) }))

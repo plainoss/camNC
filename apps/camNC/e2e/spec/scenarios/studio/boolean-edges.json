@@ -62,6 +62,26 @@
      }
     }
    },
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       "Sketch 2",
+       "Extrude 2",
+       "Sketch 3",
+       "Extrude 3",
+       {
+        "name": "Boolean 1",
+        "state": [
+         "error"
+        ]
+       }
+      ]
+     }
+    }
+   },
    "selectpart Part 1",
    "selectpart Part 3",
    {
@@ -90,7 +110,7 @@
       "dialog": null,
       "parts": [
        "Part 1",
-       "Part 3"
+       "Part 2"
       ]
      }
     }
@@ -170,8 +190,8 @@
      "studio": {
       "dialog": null,
       "parts": [
-       "Part 2",
-       "Part 3"
+       "Part 1",
+       "Part 2"
       ],
       "features": [
        "Sketch 1",
@@ -245,6 +265,27 @@
    "dialogtab Subtract",
    "selectpart Part 1",
    "selectpart Part 1",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       "Sketch 2",
+       "Extrude 2",
+       "Sketch 3",
+       "Extrude 3",
+       {
+        "name": "Boolean 1",
+        "state": [
+         "error"
+        ],
+        "message": "Boolean 1 did not regenerate properly: Boolean operation failed to return a valid part."
+       }
+      ]
+     }
+    }
+   },
    "dialogconfirm",
    {
     "expect": {

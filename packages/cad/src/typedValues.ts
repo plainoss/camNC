@@ -250,7 +250,12 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
         ? within(counted, 'circular', circular => typed(circular, 'angle', kPartPatternAngle))
         : typed(counted, 'spacing', kPartPatternSpacing);
     });
-    next = within(next, 'drawnOn', drawnOn => typed(drawnOn, 'offset', kDrawnOnOffset));
+    next = within(next, 'drawnOn', drawnOn =>
+      drawnOn.start === undefined
+        ? typed(drawnOn, 'offset', kDrawnOnOffset)
+        : // An extrude of another's sketch types its own Starting offset; its offset follows from it.
+          (typed(drawnOn as typeof drawnOn & { start: number }, 'start', kDrawnOnOffset) as typeof drawnOn)
+    );
     next = within(next, 'drafts', drafts => each(drafts, draft => typed(draft, 'degrees', kTurn)));
     next = within(next, 'revolve', revolve => typed(revolve, 'degrees', kTurn));
     next = within(next, 'placement', placed);

@@ -49,10 +49,18 @@ export function nextChamferLabel(document: CadDocument): string {
 }
 
 /** The row of a feature whose dialog is open before it's made: a sketch waiting for its plane, or a new Fillet. */
+/** A new Boolean's name: Boolean 1, 2, … after the highest there is. */
+export function nextBooleanLabel(document: CadDocument) {
+  const numbers = designSteps(document).map(step => Number(/^Boolean (\d+)$/.exec(step.label)?.[1] ?? 0));
+  return `Boolean ${Math.max(0, ...numbers) + 1}`;
+}
+
 export function pendingRow(document: CadDocument, dialog: StudioDialog | null, choosingPlane: boolean, rolledTo: string | null) {
   if (choosingPlane) return { kind: 'sketch' as const, label: nextSketchLabel(document, rolledTo) };
   if (dialog?.kind === 'fillet' && !dialog.filletId) return { kind: 'fillet' as const, label: nextFilletLabel(document) };
   if (dialog?.kind === 'chamfer' && !dialog.filletId) return { kind: 'fillet' as const, label: nextChamferLabel(document) };
+  // A new Boolean is listed as it's set, as the reference lists it, marked while it can't be made yet.
+  if (dialog?.kind === 'partCut' && dialog.boolean && !dialog.id) return { kind: 'partCut' as const, label: nextBooleanLabel(document) };
   if (dialog?.kind === 'transform' && !dialog.copyId && !dialog.move) {
     const made = designSteps(document).filter(step => step.label.startsWith('Transform')).length;
     return { kind: 'copy' as const, label: `Transform ${made + 1}` };

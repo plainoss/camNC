@@ -194,6 +194,12 @@ export interface CadDrawnOn {
   offsetExpression?: string;
   /** Grows into the face rather than out from it. */
   inward?: boolean;
+  /**
+   * For an extrude of another part's sketch (`sketchOf`): mm it starts from that sketch's plane, its Starting offset.
+   * `offset` is the sketch's own plus this, kept in step as the sketch moves.
+   */
+  start?: number;
+  startExpression?: string;
 }
 /** A turn about a line: through `about`, along `axis`, by `degrees` counterclockwise looking against the axis. */
 export interface CadTurn {

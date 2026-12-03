@@ -471,3 +471,16 @@ describe('Extrude → Add of another sketch', () => {
     expect(made.map(entry => [entry.part.name, entry.part.thickness])).toEqual([['Block', 28]]);
   });
 });
+
+describe('another extrude of a sketch', () => {
+  it('keeps its own Starting offset from the sketch’s plane, and follows the plane when it moves', () => {
+    const plate = createPlateDocument({ width: 60, height: 40, thickness: 20 });
+    const owner = { ...plate.parts[0]!, id: 'owner', drawnOn: { on: { plane: 'top' as const }, offset: 0 } };
+    const second = { ...newExtrudeOf({ ...plate, parts: [owner] }, owner, 'Part 2'), id: 'second' };
+    const raised = { ...second, drawnOn: { ...second.drawnOn!, offset: 100, start: 100 } };
+    const kept = resolveExtrudeSteps({ ...plate, parts: [owner, raised] });
+    expect(kept.parts[1]!.drawnOn).toMatchObject({ offset: 100, start: 100 });
+    const moved = resolveExtrudeSteps({ ...plate, parts: [{ ...owner, drawnOn: { ...owner.drawnOn, offset: 30 } }, raised] });
+    expect(moved.parts[1]!.drawnOn).toMatchObject({ offset: 130, start: 100 });
+  });
+});
