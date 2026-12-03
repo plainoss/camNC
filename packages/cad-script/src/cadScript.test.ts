@@ -261,14 +261,14 @@ describe('corner relief', () => {
   it('a sharp V beside such bones is still a cut left unmachined', async () => {
     const { report } = await editCad(null, d => {
       const seat = d.newPart('Seat', { thickness: 18, relief: 2.5 });
-      // A 45° V into the top edge, 3.7 mm deep: too small for a bone, so it stays sharp.
+      // A 45° V into the top edge, 1.85 mm deep: its sides are shorter than a bone needs, so it stays sharp.
       seat.profile
         .path([0, 0])
         .lineTo([200, 0])
         .lineTo([200, 200])
-        .lineTo([101.53, 200])
-        .lineTo([100, 196.3])
-        .lineTo([98.47, 200])
+        .lineTo([100.765, 200])
+        .lineTo([100, 198.15])
+        .lineTo([99.235, 200])
         .lineTo([0, 200])
         .close();
       seat.profile.rect({ at: [80, 91], w: 40, h: 18 });

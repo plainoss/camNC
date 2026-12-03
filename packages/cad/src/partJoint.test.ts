@@ -80,6 +80,18 @@ describe('Joint step', () => {
     expect(pointInPolygon({ x: 305, y: 189.5 }, tenon.outline)).toBe(true);
   });
 
+  it('keeps the bones at the tab roots when short tabs leave less room than two bones would take', async () => {
+    const { document, shelf, side } = shelfAndSide();
+    const joint = { style: 'tabs', count: 1, depth: 3 } as const;
+    const joined = addPartJoint(document, [shelf.id], [side.id], joint, { value: 0.1 }, { diameter: 3.175 }).document;
+    const { solved, shelf: tenon } = await solve(joined);
+    expect(solved.diagnostics.filter(d => d.code === 'corner-relief-skipped')).toEqual([]);
+    expect(Math.max(...xs(tenon))).toBeCloseTo(303);
+    // Each root's bone reaches past the corner into the shoulder.
+    expect(Math.min(...tenon.outline.filter(p => p.x < 300 && p.x > 297).map(p => p.x))).toBeLessThan(299.6);
+    expect(pointInPolygon({ x: 301.5, y: 100 }, tenon.outline)).toBe(true);
+  });
+
   it('cuts a shelf drawn running into the side back to its face before adding the tabs', async () => {
     const { document, shelf, side } = shelfAndSide(309);
     const joined = addPartJoint(document, [shelf.id], [side.id], { style: 'tabs', count: 1 }, { value: 0 }).document;

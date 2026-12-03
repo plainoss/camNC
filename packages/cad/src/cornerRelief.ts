@@ -62,24 +62,31 @@ function relieveLoop(
     facets = facetTurns(loop);
   const out: CadPoint[] = [];
   const skipped: CadPoint[] = [];
-  loop.forEach((p, i) => {
+  // Whether each corner wants a bone: on a counterclockwise loop, a left turn is a corner of what's inside it.
+  const wanted = loop.map((p, i) => {
     const a = loop[(i + loop.length - 1) % loop.length]!,
       b = loop[(i + 1) % loop.length]!;
+    // A chord differs from the arc's endpoint tangent by half its turning angle.
+    const turn = turnAngle(unit(sub(p, a)), unit(sub(b, p))) - (facets[(i + loop.length - 1) % loop.length]! + facets[i]!) / 2;
+    return (cutInside ? turn > kMinTurn : turn < -kMinTurn) && !keep(p);
+  });
+  loop.forEach((p, i) => {
+    const before = (i + loop.length - 1) % loop.length,
+      after = (i + 1) % loop.length;
+    const a = loop[before]!,
+      b = loop[after]!;
     const inward = sub(p, a),
       outward = sub(b, p),
       d1 = unit(inward),
-      d2 = unit(outward),
-      // A chord differs from the arc's endpoint tangent by half its turning angle.
-      turn = turnAngle(d1, d2) - (facets[(i + loop.length - 1) % loop.length]! + facets[i]!) / 2;
-    // On a counterclockwise loop, a left turn is a corner of what's inside it.
-    const cutCorner = cutInside ? turn > kMinTurn : turn < -kMinTurn;
-    if (!cutCorner || keep(p)) return out.push(p);
+      d2 = unit(outward);
+    if (!wanted[i]) return out.push(p);
     const bisector = unit({ x: d2.x - d1.x, y: d2.y - d1.y }),
       centre = { x: p.x + radius * bisector.x, y: p.y + radius * bisector.y };
     const back = 2 * radius * dot(bisector, { x: -d1.x, y: -d1.y }),
       ahead = 2 * radius * dot(bisector, d2);
-    // Each edge is shared with the next corner, which may want a bone too.
-    if (back > length(inward) / 2 || ahead > length(outward) / 2) {
+    // An edge is shared with the corner at its other end: half of it each when that corner wants a bone too.
+    const room = (edge: CadPoint, other: number) => length(edge) / (wanted[other] ? 2 : 1);
+    if (back > room(inward, before) || ahead > room(outward, after)) {
       skipped.push(p);
       return out.push(p);
     }
