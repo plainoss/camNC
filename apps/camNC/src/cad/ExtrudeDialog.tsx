@@ -23,6 +23,7 @@ import {
   type CadDocument,
   type CadPart,
   type CadValueScope,
+  upToProblem,
 } from '@wbcnc/cad';
 import { CadDrawnOnField } from './CadDrawnOnField';
 import { CadReliefField } from './CadReliefField';
@@ -265,7 +266,8 @@ export function ExtrudeDialog({
     <FeatureDialog
       title={designStepLabel(document, `${part.id}:extrude`) ?? part.extrudeName ?? `Extrude · ${part.name}`}
       okDisabled={!thicknessValid || !!depthError || !!profileError || !!stepProblem || !!removeError}
-      failing={operation === 'add' ? stepProblem : null}
+      // An end face it can't reach is kept, and the step fails as it's previewed.
+      failing={(operation === 'add' ? stepProblem : null) ?? upToProblem(document, part.id)}
       onOk={onOk}
       onCancel={onCancel}>
       {/* New makes the sketch a part of its own; Add joins it to one; Remove cuts it out of the board it's drawn on. */}
@@ -406,8 +408,17 @@ export function ExtrudeDialog({
                 remove(event.target.value === 'through');
               }}>
               <option value="blind">Blind</option>
-              <option value="through">Through all</option>
+              <option value="next" disabled>
+                Up to next
+              </option>
               <option value="upTo">Up to face</option>
+              <option value="part" disabled>
+                Up to part
+              </option>
+              <option value="vertex" disabled>
+                Up to vertex
+              </option>
+              <option value="through">Through all</option>
             </select>
           </label>
           {!part.upTo && !pickingFace && part.remove!.depth !== 'through' && (
@@ -553,7 +564,8 @@ export function ExtrudeDialog({
             </span>
           </button>
         )}
-        {!part.upTo && !pickingFace && !part.thin && part.drawnOn && part.remove?.depth !== 'through' && (
+        {/* Through all cuts both ways from the sketch with Symmetric. */}
+        {!part.upTo && !pickingFace && !part.thin && part.drawnOn && (
           <label>
             <input
               type="checkbox"

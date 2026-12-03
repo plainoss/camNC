@@ -1,4 +1,5 @@
 import { resolveExtrudeSlants } from './extrudeDirections';
+import { upToProblem } from './upTo';
 import { cadPartsMissingVariables, kVariableMissing } from './variables';
 import { cadHoleName } from './holeName';
 import { cadCuts } from './featureModel';
@@ -192,7 +193,9 @@ export function designSteps(document: CadDocument): DesignStep[] {
     const nothing =
       step.kind === 'extrude' && !step.suppressed && (part?.remove ? part.remove.depth === 0 : part?.thickness === 0 && !part.revolve)
         ? 'Failed to extrude selections, check input.'
-        : null;
+        : step.kind === 'extrude' && !step.suppressed && part?.upTo
+          ? upToProblem(document, part.id)
+          : null;
     const reason = lost ?? regions ?? nothing ?? onFace;
     // A Cut parts step whose typed values can't be followed keeps its last good ones, and says why on its row.
     const values = step.kind === 'partCut' ? partCutProblems.get(step.id) : undefined;

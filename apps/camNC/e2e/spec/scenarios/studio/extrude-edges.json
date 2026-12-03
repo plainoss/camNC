@@ -219,5 +219,169 @@
     }
    }
   ]
+ },
+ {
+  "id": "studio/extrude-edges/c6-through-all-symmetric",
+  "title": "Remove: the full end type list; Through all keeps Symmetric",
+  "evidence": "specs/edge-cases/extrude-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 50,50",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 25,25,0",
+   "dialogfill Thickness = 80",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,10 40,70",
+   "closesketch",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C6 1 command"
+   },
+   "selectfeature Sketch 2",
+   "key Shift+e",
+   {
+    "spec": "C6 2 field"
+   },
+   "dialogtab Remove",
+   {
+    "expect": {
+     "pageText": "Up to next"
+    }
+   },
+   {
+    "expect": {
+     "pageText": "Up to vertex"
+    }
+   },
+   {
+    "spec": "C6 3 field"
+   },
+   "dialogselect End type = Through all",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Symmetric": false
+      }
+     }
+    }
+   },
+   {
+    "spec": "C6 4 field"
+   },
+   "dialogcheck Symmetric = true",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Symmetric": true
+      }
+     }
+    }
+   },
+   "dialogcancel"
+  ]
+ },
+ {
+  "id": "studio/extrude-edges/c8-up-to-parallel-face",
+  "title": "Remove up to a face along the extrusion keeps the pick and fails",
+  "evidence": "specs/edge-cases/extrude-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 50,50",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 25,25,0",
+   "dialogfill Thickness = 80",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,10 40,70",
+   "closesketch",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C6 1 command"
+   },
+   "selectfeature Sketch 2",
+   "key Shift+e",
+   {
+    "spec": "C6 2 field"
+   },
+   "dialogtab Remove",
+   {
+    "spec": "C8 1 field"
+   },
+   "dialogselect End type = Up to face",
+   {
+    "spec": "C8 2 pick"
+   },
+   "viewpick 25,25,80",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       {
+        "name": "Extrude 2",
+        "state": [
+         "error"
+        ],
+        "message": "Extrude 2 did not regenerate properly: Failed to extrude selections, check input."
+       }
+      ]
+     }
+    }
+   },
+   "dialogcancel"
+  ]
  }
 ]
