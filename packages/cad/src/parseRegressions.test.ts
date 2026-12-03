@@ -27,6 +27,22 @@ describe('parseCadDocument refuses what it used to crash on', () => {
     expect(refusal(copied).message).toBe('Invalid CAD direction');
   });
 
+  // parseFuzz seed 66: an arc of radius 1e308 in fillet-picked-regions hung the load. Its points overflowed the
+  // region finder's node grid into one cell, and 65 536 segments made finding nodes quadratic.
+  it('an arc so large its points overflow loads in bounded time', () => {
+    const document = JSON.parse(fuzzFixtureDocuments().find(fixture => fixture.name === 'fillet-picked-regions')!.text);
+    const arc = document.parts[0].sketch.entities.find((entity: { type: string }) => entity.type === 'arc');
+    expect(arc).toBeDefined();
+    arc.radius = 1e308;
+    const started = performance.now();
+    try {
+      parseCadDocument(document);
+    } catch (error) {
+      expect((error as Error).constructor).toBe(Error);
+    }
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   // parseFuzz seed 19 (300-seed run): a truncated face-extrusion-bracket loaded with `upTo: { partId }` and no face,
   // and the solver read `face.edge` of undefined.
   it.each([{ partId: 'p' }, { partId: 'p', face: 3 }, { plane: 'back' }, 0.5])('an extrude up to %j', upTo => {
