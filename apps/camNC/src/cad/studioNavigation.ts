@@ -403,7 +403,6 @@ export function newStudioPartOn(editor: StudioNavigationInput, on: CadDrawnOn['o
   const {
     commit,
     documentRef,
-    part,
     rolledTo,
     session,
     setMessage,
@@ -420,7 +419,7 @@ export function newStudioPartOn(editor: StudioNavigationInput, on: CadDrawnOn['o
   const made = newSketchPart(before.document, on, {
     variables: variableScope,
     studio: studioSession,
-    thickness: part?.thickness,
+    // A new sketch's extrude starts at the default thickness: the last one used isn't carried over.
     datum,
     rolledTo,
   });

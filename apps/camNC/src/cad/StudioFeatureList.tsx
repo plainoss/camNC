@@ -2,6 +2,7 @@ import { designSteps, type CadDocument } from '@wbcnc/cad';
 import { useState, type ComponentProps, type RefObject } from 'react';
 import { FeatureList } from './FeatureList';
 import { reorderDrop, reorderedSteps } from './reorderSteps';
+import { kListEnd } from './stepDrop';
 import { ExportDialog, type ExportTarget } from './export/ExportDialog';
 import { sketchExportTarget } from './export/sketchExportTarget';
 
@@ -35,8 +36,8 @@ export function StudioFeatureList({
                 const document = currentDocument.current;
                 const steps = designSteps(document);
                 const dragged = steps.find(step => step.id === stepId),
-                  target = steps.find(step => step.id === beforeId);
-                if (!dragged || !target) return;
+                  target = beforeId === kListEnd ? null : steps.find(step => step.id === beforeId);
+                if (!dragged || target === undefined) return;
                 const result = reorderedSteps(document, dragged, target);
                 if ('error' in result) return onRefusal(result.error);
                 onRefusal(null);

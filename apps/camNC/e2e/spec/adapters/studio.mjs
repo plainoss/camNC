@@ -61,7 +61,7 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
   };
   const step = async text => {
     const [verb] = text.split(' '), rest = text.slice(verb.length).trim();
-    if (!['feature', 'dialogfill', 'dialogconfirm', 'dialogcancel', 'checkpoint', 'studiotool', 'selectpart', 'dialogselect', 'dialogcheck', 'featureaction', 'dialogfocus', 'dialogremove', 'pickviewcenter', 'viewpick', 'selectfeature', 'featureeye', 'dialogtab', 'featuremenu', 'partmenu', 'menuitem', 'exportstep', 'savedesign', 'featurefilter', 'panelclose', 'viewmenu', 'searchtool', 'dialogoption'].includes(verb)) return base.step(text);
+    if (!['feature', 'dialogfill', 'dialogconfirm', 'dialogcancel', 'checkpoint', 'studiotool', 'selectpart', 'dialogselect', 'dialogcheck', 'featureaction', 'dialogfocus', 'dialogremove', 'pickviewcenter', 'viewpick', 'selectfeature', 'featureeye', 'dialogtab', 'featuremenu', 'partmenu', 'menuitem', 'exportstep', 'savedesign', 'featurefilter', 'panelclose', 'viewmenu', 'searchtool', 'dialogoption', 'dragfeature'].includes(verb)) return base.step(text);
     if (!(await base.inDemo())) throw new Error('Studio workflow input requires demo mode');
     const since = await settledSnapshot(page);
     if (verb === 'viewpick') {
@@ -184,6 +184,16 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
         if (pressed === null) await field.setChecked(value === 'true');
         else if ((pressed === 'true') !== (value === 'true')) await field.click();
       }
+    } else if (verb === 'dragfeature') {
+      // A row dragged onto another, landing just before it, or onto the free space under the last row with "end".
+      const at = rest.indexOf(' > ');
+      if (at < 0) throw new Error('dragfeature takes Feature name > Feature name or end');
+      const features = page.getByRole('region', { name: 'Features', exact: true });
+      const rowOf = name => features.getByRole('button', { name: new RegExp(`^${escapePattern(name)}(?:\\s|$)`) });
+      const from = rowOf(rest.slice(0, at)), ontoName = rest.slice(at + 3);
+      const onto = ontoName === 'end' ? features.getByRole('listitem', { name: 'End of feature list', exact: true }) : rowOf(ontoName);
+      if (await from.count() !== 1 || await onto.count() !== 1) throw new Error(`dragfeature rows must each identify one row: ${rest}`);
+      await from.dragTo(onto);
     } else if (verb === 'featureaction') {
       const at = rest.indexOf(' = ');
       if (at < 0) throw new Error('featureaction takes Feature name = Action');

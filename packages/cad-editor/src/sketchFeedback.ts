@@ -30,7 +30,7 @@ const PROFILE_CODES = new Set([
 ]);
 
 /** Steps that fail say so on their own Feature list row, so they don't hold up finishing anything. */
-const FEATURE_ROW_CODES = new Set(['revolve', 'draft', 'extrude-direction']);
+const FEATURE_ROW_CODES = new Set(['revolve', 'draft', 'extrude-direction', 'invalid-thickness']);
 
 /** An open wire is normal while sketching; conflicting constraints and bad geometry are errors. */
 export function sketchFeedback(result: CadSolveResult) {

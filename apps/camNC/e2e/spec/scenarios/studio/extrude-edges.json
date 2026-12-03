@@ -1,0 +1,223 @@
+[
+ {
+  "id": "studio/extrude-edges/c1-c2",
+  "title": "Extrude: marked with nothing picked, a side-touching region goes to Add, depth 0 fails on the row, a negative depth goes back to New",
+  "evidence": "extrude edge cases observed in the reference",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   "key Shift+e",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Extrude 2",
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       "Sketch 2",
+       {
+        "name": "Extrude 2",
+        "state": [
+         "error"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "viewpick -25,30,0",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Merge with all": false
+      }
+     }
+    }
+   },
+   "dialogfill Thickness = 0",
+   "key Tab",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       "Sketch 2",
+       {
+        "name": "Extrude 2",
+        "state": [
+         "error"
+        ],
+        "message": "Extrude 2 did not regenerate properly: Failed to extrude selections, check input."
+       }
+      ]
+     }
+    }
+   },
+   "dialogfill Thickness = -10",
+   "key Tab",
+   {
+    "expect": {
+     "studio": {
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/extrude-edges/c4-c7",
+  "title": "Extrude: a side-touching Add makes one part; the next Extrude starts at the default thickness",
+  "evidence": "extrude edge cases observed in the reference",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   "key Shift+e",
+   "viewpick -25,30,0",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   "key Shift+e",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Thickness": {
+        "value": 18
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/extrude-edges/c5",
+  "title": "Extrude › Remove that reaches no part: a banner, accepted, cutting nothing",
+  "evidence": "extrude edge cases observed in the reference",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -50,0 0,60",
+   "closesketch",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   "key Shift+e",
+   "viewpick -25,30,0",
+   "dialogtab Remove",
+   {
+    "expect": {
+     "pageText": "Selected tools and targets do not intersect"
+    }
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ],
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       "Sketch 2",
+       {
+        "name": "Extrude 2",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

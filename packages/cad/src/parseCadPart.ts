@@ -2,6 +2,9 @@ import { validCircularPartPattern } from './circularPartPattern';
 import { checkDirection, checkPlacement, checkVector, number, reference } from './parseCadChecks';
 import type { CadDocument, CadPart } from './types';
 
+/** Fillet ids met so far in each design read: a Fillet over edges of several parts is held by each with one id. */
+const filletIds = new WeakMap<object, Set<string>>();
+
 /** Check how a part is set up in a loaded document: its copies, pattern, placement, move, fillets, thin wall, piece,
  * material, split, mirrors and support. Its sketches are checked by checkCadSketch. */
 export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknown) => void): void {
@@ -139,12 +142,16 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
     if (!Array.isArray(p.fillets)) throw new Error('Invalid CAD fillets');
     for (const fillet of p.fillets) {
       if (!fillet || typeof fillet !== 'object' || !Array.isArray(fillet.corners)) throw new Error('Invalid CAD fillet');
-      addId(fillet.id);
+      const seen = filletIds.get(d) ?? new Set<string>();
+      filletIds.set(d, seen);
+      if (!seen.has(fillet.id) || p.fillets.filter((other: { id?: unknown }) => other?.id === fillet.id).length > 1) addId(fillet.id);
+      seen.add(fillet.id);
       for (const corner of fillet.corners) reference(corner);
       number(fillet.radius);
       if (fillet.radiusExpression !== undefined && typeof fillet.radiusExpression !== 'string') throw new Error('Invalid CAD fillet');
       if (fillet.suppressed !== undefined && typeof fillet.suppressed !== 'boolean') throw new Error('Invalid CAD fillet');
       if (fillet.chamfer !== undefined && fillet.chamfer !== true) throw new Error('Invalid CAD fillet');
+      if (fillet.after !== undefined && typeof fillet.after !== 'string') throw new Error('Invalid CAD fillet');
       if (fillet.rims !== undefined) {
         if (!Array.isArray(fillet.rims)) throw new Error('Invalid CAD fillet');
         for (const rim of fillet.rims)

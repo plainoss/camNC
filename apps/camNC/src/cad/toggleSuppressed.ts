@@ -29,6 +29,9 @@ export function toggleSuppressed(document: CadDocument, step: DesignStep): CadDo
   return {
     ...document,
     revision: document.revision + 1,
-    parts: document.parts.map(part => (part.id === step.partId ? change(part) : part)),
+    // A Fillet over edges of several parts is held by each of them.
+    parts: document.parts.map(part =>
+      part.id === step.partId || (step.kind === 'fillet' && part.fillets?.some(fillet => fillet.id === step.id)) ? change(part) : part
+    ),
   };
 }

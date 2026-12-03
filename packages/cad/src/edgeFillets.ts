@@ -109,15 +109,15 @@ export function withEdgeFillets(part: CadPart): EdgeFilletsMade {
   return result;
 }
 
-/** A part without one of its Fillet steps. */
-export function removeEdgeFillet(document: CadDocument, partId: string, filletId: string): CadDocument {
+/** The design without one of its Fillet steps: a Fillet rounding edges of several parts leaves each of them. */
+export function removeEdgeFillet(document: CadDocument, _partId: string, filletId: string): CadDocument {
   return {
     ...document,
     revision: document.revision + 1,
     parts: document.parts.map(part => {
-      if (part.id !== partId) return part;
+      if (!part.fillets?.some(fillet => fillet.id === filletId)) return part;
       const fillets = part.fillets?.filter(fillet => fillet.id !== filletId);
-      const next = { ...part, fillets };
+      const next: CadPart = { ...part, fillets };
       if (!fillets?.length) delete next.fillets;
       return next;
     }),

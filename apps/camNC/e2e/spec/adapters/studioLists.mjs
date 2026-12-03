@@ -10,7 +10,7 @@ export async function readFeatures(page) {
   if (!(await list.count())) return null;
   return list.evaluate(element =>
     [...element.children]
-      .filter(item => item.tagName === 'LI')
+      .filter(item => item.tagName === 'LI' && !item.classList.contains('cad-feature-end-drop'))
       .map(item => {
         const button = item.querySelector(':scope > button');
         const name =
@@ -148,7 +148,7 @@ export async function readRollback(page) {
       );
     };
     const bar = region.querySelector('.cad-rollback-bar');
-    const rows = [...(region.querySelector('ol')?.children ?? [])].filter(item => item.tagName === 'LI');
+    const rows = [...(region.querySelector('ol')?.children ?? [])].filter(item => item.tagName === 'LI' && !item.classList.contains('cad-feature-end-drop'));
     const row = bar?.closest('li') ?? rows.at(-1);
     return row ? nameOf(row) : null;
   });

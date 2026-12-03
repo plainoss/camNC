@@ -218,25 +218,26 @@ The comparison reports themselves are kept outside this repository.
 
 Part Studio scenarios also use these steps, all through visible controls:
 
-| Step                                                                                                      | Meaning                                                                                              |
-| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `studiotool <name>` / `selectpart <name>`                                                                 | Click a Part Studio toolbar command or one uniquely named rendered part.                             |
-| `feature <name>`                                                                                          | Double-click one named feature to open its dialog.                                                   |
-| `featureaction <name> = <action>`                                                                         | Open the feature's context menu and choose its named action.                                         |
-| `dialogfill <label> = <value>` / `dialogselect <label> = <value>` / `dialogcheck <label> = <true\|false>` | Edit a dialog textbox, select or checkbox. Textbox names may include a unit suffix.                  |
-| `dialogfocus <box>` / `dialogremove <box> = <part name>`                                                  | Activate a selection box or remove its named selection through the visible control.                  |
-| `dialogconfirm` / `dialogcancel`                                                                          | Confirm with OK or Save, or cancel the dialog.                                                       |
-| `checkpoint <name>`                                                                                       | Remember the settled saved source and visible parts for later checks.                                |
-| `pickviewcenter`                                                                                          | Click the center of the model canvas after a named view; intended for a single centered stock board. |
-| `viewpick x,y,z`                                                                                          | Click where a model point (mm, Top plane = XY, Z up) is drawn in the 3D view, through its camera.    |
-| `featuremenu <name>` / `menuitem <name>`                                                                  | Right-click a Feature list row to open its menu only; click a named item of the open menu.           |
-| `searchtool <name>`                                                                                       | Open Search tools (Alt+C), type a command's name and take the first result with Enter.               |
-| `viewmenu [item]`                                                                                         | Open the menu under the view cube, and pick a named item from it if one is given.                    |
-| `featurefilter <text>`                                                                                    | Type into the Feature list filter, replacing what is there; no text clears it.                       |
-| `panelclose <name>`                                                                                       | Click the close cross of a named panel, such as Dependencies of Extrude 1.                           |
-| `featureeye <name>` / `dialogtab <name>`                                                                  | Hover a Feature list row and click its Show/Hide eye; click a dialog tab such as Extrude's Add.      |
-| `selectfeature <name>`                                                                                    | Click one named Feature list row once, a default plane included.                                     |
-| `exportstep <file>` / `savedesign <file>`                                                                 | Download the shown parts as STEP (mm) through Export…, or the design through Save to file.           |
+| Step                                                                                                      | Meaning                                                                                                          |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `studiotool <name>` / `selectpart <name>`                                                                 | Click a Part Studio toolbar command or one uniquely named rendered part.                                         |
+| `feature <name>`                                                                                          | Double-click one named feature to open its dialog.                                                               |
+| `featureaction <name> = <action>`                                                                         | Open the feature's context menu and choose its named action.                                                     |
+| `dragfeature <name> > <name or end>`                                                                      | Drag a feature row onto another (it lands just before it), or onto the free space under the last row with `end`. |
+| `dialogfill <label> = <value>` / `dialogselect <label> = <value>` / `dialogcheck <label> = <true\|false>` | Edit a dialog textbox, select or checkbox. Textbox names may include a unit suffix.                              |
+| `dialogfocus <box>` / `dialogremove <box> = <part name>`                                                  | Activate a selection box or remove its named selection through the visible control.                              |
+| `dialogconfirm` / `dialogcancel`                                                                          | Confirm with OK or Save, or cancel the dialog.                                                                   |
+| `checkpoint <name>`                                                                                       | Remember the settled saved source and visible parts for later checks.                                            |
+| `pickviewcenter`                                                                                          | Click the center of the model canvas after a named view; intended for a single centered stock board.             |
+| `viewpick x,y,z`                                                                                          | Click where a model point (mm, Top plane = XY, Z up) is drawn in the 3D view, through its camera.                |
+| `featuremenu <name>` / `menuitem <name>`                                                                  | Right-click a Feature list row to open its menu only; click a named item of the open menu.                       |
+| `searchtool <name>`                                                                                       | Open Search tools (Alt+C), type a command's name and take the first result with Enter.                           |
+| `viewmenu [item]`                                                                                         | Open the menu under the view cube, and pick a named item from it if one is given.                                |
+| `featurefilter <text>`                                                                                    | Type into the Feature list filter, replacing what is there; no text clears it.                                   |
+| `panelclose <name>`                                                                                       | Click the close cross of a named panel, such as Dependencies of Extrude 1.                                       |
+| `featureeye <name>` / `dialogtab <name>`                                                                  | Hover a Feature list row and click its Show/Hide eye; click a dialog tab such as Extrude's Add.                  |
+| `selectfeature <name>`                                                                                    | Click one named Feature list row once, a default plane included.                                                 |
+| `exportstep <file>` / `savedesign <file>`                                                                 | Download the shown parts as STEP (mm) through Export…, or the design through Save to file.                       |
 
 ### Expectations
 

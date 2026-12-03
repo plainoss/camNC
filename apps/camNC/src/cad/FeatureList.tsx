@@ -10,7 +10,7 @@ import { PartRowMenu } from './PartRowMenu';
 import { formatCadValue } from './valueExpressions';
 import { useFolderControls } from './FolderControls';
 import { RollbackBar } from './RollbackBar';
-import { useStepDrop, type StepDropCheck } from './stepDrop';
+import { kListEnd, useStepDrop, type StepDropCheck } from './stepDrop';
 import { folderFeatureEntries, folderOfFeature, type ListedFeatureEntry } from './folderFeatureEntries';
 import './featureList.css';
 
@@ -675,6 +675,28 @@ export function FeatureList({
               )}
             </button>
           </li>
+        )}
+        {onReorder && (
+          // The free space under the last row: a step dropped there goes to the end of the list.
+          <li
+            className={[
+              'cad-feature-end-drop',
+              stepDrop.drop?.onto === kListEnd && stepDrop.drop.before === null && 'cad-feature-drop-before',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            aria-label="End of feature list"
+            onDragOver={event => {
+              if (event.dataTransfer.types.includes('text/x-cad-step')) stepDrop.over(event, kListEnd);
+            }}
+            onDrop={event => {
+              if (!event.dataTransfer.types.includes('text/x-cad-step')) return;
+              event.preventDefault();
+              stepDrop.end();
+              const dragged = event.dataTransfer.getData('text/x-cad-step');
+              if (dragged) onReorder(dragged, kListEnd);
+            }}
+          />
         )}
       </ol>
       {onRollTo && rollbackAt < 0 && (

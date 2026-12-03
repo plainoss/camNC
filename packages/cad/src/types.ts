@@ -721,6 +721,11 @@ export interface CadEdgeFillet {
   suppressed?: true;
   /** A Chamfer step: its edges cut off flat at 45°, `radius` taken off each face they join (Equal distance). */
   chamfer?: true;
+  /**
+   * The step it's listed after when it was dragged further down the feature list than its parts' own steps. It rounds
+   * the same edges wherever it's listed; a Fillet over edges of several parts is held, with the same id, by each.
+   */
+  after?: string;
 }
 
 /** What a Hole step drills: its diameter, and the drill's tip, which the hole's depth doesn't count. */

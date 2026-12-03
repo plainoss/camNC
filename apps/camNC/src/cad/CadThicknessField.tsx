@@ -40,6 +40,8 @@ function thicknessValue(
   const parsed = parseCadValue(text, { unit: 'mm', variables });
   if ('error' in parsed) return parsed;
   const size = allowNegative ? Math.abs(parsed.value) : parsed.value;
+  // Where it can go either way, nothing at all is taken too: the step then fails on its row, as the reference has it.
+  if (allowNegative && parsed.value === 0) return parsed;
   return size >= CAD_MIN_THICKNESS ? parsed : { error: `Thickness must be at least ${minimumText(lengthUnit)}.` };
 }
 

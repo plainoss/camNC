@@ -1,4 +1,4 @@
-import { addLine, createCadPart } from './document';
+import { addLine, createCadPart, originId } from './document';
 import { cadSketchRegions, isCadPart } from './features';
 import { cadFaceSketches, faceIsUnderside, flipUnderside } from './featureModel';
 import { evaluateCadPart, pointInPolygon } from './geometry';
@@ -30,7 +30,7 @@ export function withPartPieces(document: CadDocument, earlier: CadDocument = doc
       let name = before.get(id)?.name;
       for (let n = 1; !name || names.has(name); n++) name = `Part ${n}`;
       names.add(name);
-      made.push(pieceOfPart(part, id, name, far, part.split!.id));
+      made.push(pieceOfPart(part, id, name, far, part.split!.id, before.get(id)));
       return part;
     }
     const split = severed(part);
@@ -41,7 +41,7 @@ export function withPartPieces(document: CadDocument, earlier: CadDocument = doc
       let name = before.get(id)?.name;
       for (let n = 1; !name || names.has(name); n++) name = `Part ${n}`;
       names.add(name);
-      return pieceOfPart(part, id, name, points, split.by);
+      return pieceOfPart(part, id, name, points, split.by, before.get(id));
     });
     made.push(...pieces);
     return { ...part, piece: { sketchId: split.sketchId, regionId: kept!.id, by: split.by } };
@@ -50,13 +50,32 @@ export function withPartPieces(document: CadDocument, earlier: CadDocument = doc
   return { ...document, parts: [...parts, ...made] };
 }
 
-/** A piece of `part` split off by step `by`: a part of its own, drawn as `points`, in the part's place. */
-function pieceOfPart(part: CadPart, id: string, name: string, points: { x: number; y: number }[], by: string): CadPart {
+/**
+ * A piece of `part` split off by step `by`: a part of its own, drawn as `points`, in the part's place. Its outline's
+ * corners and sides are named after the piece, so a Fillet that rounds its edges, which it keeps from `earlier`, finds
+ * them again each time the piece is made.
+ */
+function pieceOfPart(part: CadPart, id: string, name: string, points: { x: number; y: number }[], by: string, earlier?: CadPart): CadPart {
   let sketch = createCadPart(name, part.thickness).sketch;
   points.forEach((a, i) => {
     const b = points[(i + 1) % points.length]!;
     sketch = addLine(sketch, { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
   });
+  const sketchId = `${id}:sketch`;
+  const named = new Map<string, string>([[originId(sketch), `${sketchId}:origin`]]);
+  let corner = 0,
+    side = 0;
+  for (const entity of sketch.entities)
+    if (!named.has(entity.id)) named.set(entity.id, entity.type === 'point' ? `${id}:v${corner++}` : `${id}:e${side++}`);
+  sketch = {
+    ...sketch,
+    id: sketchId,
+    entities: sketch.entities.map(entity =>
+      entity.type === 'line'
+        ? { ...entity, id: named.get(entity.id)!, startId: named.get(entity.startId)!, endId: named.get(entity.endId)! }
+        : { ...entity, id: named.get(entity.id)! }
+    ),
+  };
   // Its own outline, whole: none of the part's picked regions, features, copies, patterns or its split.
   const {
     features: _features,
@@ -69,7 +88,14 @@ function pieceOfPart(part: CadPart, id: string, name: string, points: { x: numbe
     piece: _piece,
     ...shape
   } = part;
-  return { ...shape, id, name, sketch, pieceOf: { partId: part.id, by } } as CadPart;
+  return {
+    ...shape,
+    id,
+    name,
+    sketch,
+    pieceOf: { partId: part.id, by },
+    ...(earlier?.fillets?.length && { fillets: earlier.fillets }),
+  } as CadPart;
 }
 
 /** A polygon's side of a line: the points with (p − o)·n ≥ 0, cut off where the line crosses it. */

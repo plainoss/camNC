@@ -1,5 +1,6 @@
 import { cadFolderForPart, cadFolderIssue, designSteps, isCadBody, isSpatialRemoval, type CadDocument, type CadPart } from '@wbcnc/cad';
 import type { DesignStep } from '@wbcnc/cad';
+import { kListEnd } from './stepDrop';
 
 /** The parts a part is built on: drawn on, sketched from, added to or cut into. They come before it. */
 function builtOn(part: CadPart): string[] {
@@ -48,8 +49,15 @@ const movesPart = (step: DesignStep) => partLevel(step) || step.kind === 'fillet
 export function reorderedSteps(
   document: CadDocument,
   dragged: DesignStep,
-  target: DesignStep
+  /** The step it's dropped just before; null drops it below the last one. */
+  target: DesignStep | null
 ): { document: CadDocument } | { error: string } {
+  // Among its own part's steps a fillet keeps the part-by-part rules below: it reorders among the part's fillets.
+  if (dragged.kind === 'fillet' && (!target || target.partId !== dragged.partId)) {
+    const later = filletMovedDown(document, dragged, target);
+    if (later) return later;
+  }
+  if (!target) return { error: `${dragged.label} can’t go to the end of the list: a part’s steps move together.` };
   const name = (id: string) => document.parts.find(part => part.id === id)?.name ?? 'a part';
   // A Cut parts step's row follows the last of the parts it uses, so it's no part's place to drop on.
   if (target.kind === 'partCut') return { error: 'A Cut parts step comes after the parts it uses, so steps can’t be dropped on it.' };
@@ -103,14 +111,52 @@ export function reorderedSteps(
     return { error: `${dragged.label} is on ${part.name}’s faces, so it comes after ${made?.label ?? extrude}.` };
   }
   if (dragged.kind === 'fillet') {
-    if (target.kind === 'fillet') return movedFillet(document, part, dragged.id, target.id);
+    // Moved back up among its part's fillets, it's listed where its part puts it again.
+    const placed = (moved: { document: CadDocument }) => ({ document: withFilletAfter(moved.document, dragged.id, undefined) });
+    if (target.kind === 'fillet') return placed(movedFillet(document, part, dragged.id, target.id));
     // Copies and patterns copy the rounded part, so a fillet dropped on one goes last of the part's fillets.
-    if (target.kind === 'copy' || target.kind === 'pattern') return movedFillet(document, part, dragged.id, null);
+    if (target.kind === 'copy' || target.kind === 'pattern') return placed(movedFillet(document, part, dragged.id, null));
     if (target.kind === 'sketch' || target.kind === 'extrude')
       return { error: `${dragged.label} rounds the edges ${extrude} makes, so it comes after it.` };
     return { error: `${dragged.label} rounds ${part.name}’s outline, so it moves only among its fillets.` };
   }
   return { error: 'That step can’t go there: a part’s steps move together.' };
+}
+
+/** The design with a Fillet's listed place set, on every part holding it: after a step, or where its parts put it. */
+function withFilletAfter(document: CadDocument, filletId: string, after: string | undefined): CadDocument {
+  return {
+    ...document,
+    revision: document.revision + 1,
+    parts: document.parts.map(part =>
+      part.fillets?.some(fillet => fillet.id === filletId)
+        ? {
+            ...part,
+            fillets: part.fillets.map(fillet => {
+              if (fillet.id !== filletId) return fillet;
+              const { after: _after, ...rest } = fillet;
+              return after ? { ...rest, after } : rest;
+            }),
+          }
+        : part
+    ),
+  };
+}
+
+/**
+ * A Fillet dragged below steps that come after its own place, or to the end of the list, as the reference allows: it's
+ * listed after the step just above where it's dropped, and rounds the same edges. Dropped back at or above its own
+ * place it goes back there. Null when the drop is above its own place, which the part-by-part rules below decide.
+ */
+function filletMovedDown(document: CadDocument, dragged: DesignStep, target: DesignStep | null): { document: CadDocument } | null {
+  const own = withFilletAfter(document, dragged.id, undefined);
+  const steps = designSteps(own);
+  const at = steps.findIndex(step => step.id === dragged.id);
+  const rest = steps.filter(step => step.id !== dragged.id);
+  const before = target ? rest.findIndex(step => step.id === target.id) : rest.length;
+  if (at < 0 || before < 0 || before < at) return null;
+  // Dropped just below its own place, it's back where its parts put it.
+  return { document: withFilletAfter(document, dragged.id, before === at ? undefined : rest[before - 1]!.id) };
 }
 
 const withPart = (document: CadDocument, part: CadPart): CadDocument => ({
@@ -165,13 +211,17 @@ export function reorderDrop(
 ): { before: string | null } | { error: string } | null {
   const steps = designSteps(document);
   const dragged = steps.find(step => step.id === draggedId);
-  const target = steps.find(step => step.id === targetId);
-  if (!dragged || !target || dragged.id === target.id) return null;
+  const target = targetId === kListEnd ? null : steps.find(step => step.id === targetId);
+  if (!dragged || target === undefined || dragged.id === target?.id) return null;
   const result = reorderedSteps(document, dragged, target);
   if ('error' in result) return result;
   const order = designSteps(result.document).map(step => step.id);
   // A drop that leaves the order as it was isn't a move.
   if (order.every((id, i) => id === steps[i]?.id)) return null;
+  // A Fillet moved down the list lands just ahead of the step it's dropped on, or at the end.
+  if (!target) return { before: null };
+  if (dragged.kind === 'fillet' && dragged.partId !== target.partId && order.indexOf(dragged.id) > steps.indexOf(dragged))
+    return { before: target.id };
   // Within its part the step lands just ahead of the step that follows it once moved: the one it's dropped on, or, when
   // it goes last of its sketches and cuts or its fillets, the step after those. On another part, the part's steps land
   // ahead of the first of that part's. Named from the list as it stands, not from what follows the moved run afterwards:

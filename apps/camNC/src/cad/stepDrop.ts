@@ -1,5 +1,8 @@
 import { useRef, useState, type DragEvent } from 'react';
 
+/** The free space under the feature list's last row: a step dropped there goes to the end of the list. */
+export const kListEnd = '\u0000end';
+
 /** What dropping the dragged step on a row would do: the step it then goes before (null at the end), or why it can't. */
 export type StepDropCheck = (stepId: string, ontoId: string) => { before: string | null } | { error: string } | null;
 /** The row a step is dragged over, and what dropping it there would do. */

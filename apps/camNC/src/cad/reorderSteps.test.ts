@@ -226,7 +226,8 @@ describe('reordering around a Remove', () => {
     const pocket = { ...plate('Pocket'), drawnOn: { on: { plane: 'top' as const }, offset: 0 }, remove: { depth: 6 } };
     const document: CadDocument = { ...createCadDocument(), parts: [board, pocket, shelf] };
     const why = 'Extrude · Pocket cuts Board, so Board comes before it.';
-    expect(reorderDrop(document, 'round', `${shelf.id}:sketch`)).toEqual({ error: why });
+    // Its fillet moves alone, listed below the Remove; it rounds the same edges.
+    expect(reorderDrop(document, 'round', `${shelf.id}:sketch`)).toEqual({ before: `${shelf.id}:sketch` });
     expect(reorderDrop(document, `${pocket.id}:extrude`, `${board.id}:sketch`)).toEqual({ error: why });
     // A body moved ahead of it is cut too, which is a move the Remove can take.
     expect(reorderDrop(document, `${shelf.id}:extrude`, `${pocket.id}:sketch`)).toEqual({ before: `${pocket.id}:sketch` });
@@ -245,5 +246,49 @@ describe('reordering around a Remove', () => {
       movesPast(planePocket, { folders: [{ id: 'off', name: 'Off', partIds: [planePocket.id], suppressed: true }] }));
     it('when it’s only a sketch', () => movesPast({ ...planePocket, extrude: false }));
     it('when it’s a Hole', () => movesPast({ ...planePocket, hole: { diameter: 5 } }));
+  });
+});
+
+describe('a Fillet over edges of two parts, and moved down the list', () => {
+  const corner = (part: CadPart) => part.sketch.entities.find(entity => entity.type === 'point')!.id;
+  const design = (): CadDocument => {
+    const [a, b, c] = [plate('A'), plate('B'), plate('C')];
+    const shared = { id: 'f', radius: 5 };
+    return {
+      ...createCadDocument(),
+      parts: [{ ...a, fillets: [{ ...shared, corners: [corner(a)] }] }, { ...b, fillets: [{ ...shared, corners: [corner(b)] }] }, c],
+    };
+  };
+
+  it('is one step, listed with the last of its parts, and loads with its id on both', () => {
+    const document = design();
+    expect(designSteps(document).filter(candidate => candidate.id === 'f')).toHaveLength(1);
+    expect(designSteps(document).map(candidate => candidate.id)).toEqual([
+      ...designSteps({ ...document, parts: [document.parts[0]!] })
+        .filter(s => s.id !== 'f')
+        .map(s => s.id),
+      `${document.parts[1]!.id}:sketch`,
+      `${document.parts[1]!.id}:extrude`,
+      'f',
+      `${document.parts[2]!.id}:sketch`,
+      `${document.parts[2]!.id}:extrude`,
+    ]);
+    expect(parseCadDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
+    for (const part of document.parts.slice(0, 2)) expect(edgeFilletProblems(part)).toEqual([]);
+  });
+
+  it('goes to the very end of the list and back, rounding the same corners', () => {
+    const document = design();
+    const end = reorderedSteps(document, step(document, 'f'), null);
+    if ('error' in end) throw new Error(end.error);
+    expect(designSteps(end.document).at(-1)!.id).toBe('f');
+    expect(end.document.parts.map(part => part.fillets?.map(fillet => fillet.corners))).toEqual(
+      document.parts.map(part => part.fillets?.map(fillet => fillet.corners))
+    );
+    expect(reorderDrop(document, 'f', '\u0000end')).toEqual({ before: null });
+    const back = reorderedSteps(end.document, step(end.document, 'f'), step(end.document, `${document.parts[2]!.id}:sketch`));
+    if ('error' in back) throw new Error(back.error);
+    expect(designSteps(back.document).map(s => s.id)).toEqual(designSteps(document).map(s => s.id));
+    expect(back.document.parts.some(part => part.fillets?.some(fillet => fillet.after))).toBe(false);
   });
 });

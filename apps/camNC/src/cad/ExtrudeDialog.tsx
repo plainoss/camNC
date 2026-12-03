@@ -8,6 +8,7 @@ import {
   evaluateCadPart,
   extrudeStepProblem,
   isCadBody,
+  overlappedParts,
   partIsBuiltOn,
   removeSupport,
   isSpatialRemoval,
@@ -144,11 +145,13 @@ export function ExtrudeDialog({
   // it, and back to New when it no longer does, as the reference's dialog does. A picked operation stays as picked.
   const operationPicked = useRef(false);
   const autoAdded = useRef(false);
+  // Opened as a New extrude, an Add it's in now came about by itself, as a region picked against a part does.
+  const startedNew = useRef(part.addTo === undefined && !part.remove && !part.intersect);
   const withAutoAdd = (current: CadDocument): CadDocument => {
     if (operationPicked.current) return current;
     const now = current.parts.find(candidate => candidate.id === part.id);
     if (!now) return current;
-    if (autoAdded.current && now.addTo !== undefined) {
+    if ((autoAdded.current || startedNew.current) && now.addTo !== undefined) {
       const fresh = { ...now };
       delete fresh.addTo;
       const placed = { ...current, parts: current.parts.map(p => (p.id === part.id ? fresh : p)) };
@@ -438,6 +441,12 @@ export function ExtrudeDialog({
               {removeError || stepProblem}
             </p>
           )}
+          {/* A cut that reaches none of its parts is still made, cutting nothing: said, as the reference says it. */}
+          {spatialRemove && !removeError && !stepProblem && removesNothing(document, part) && (
+            <p role="status" className="cad-feature-banner">
+              Selected tools and targets do not intersect.
+            </p>
+          )}
         </>
       ) : null}
       <>
@@ -700,5 +709,17 @@ export function ExtrudeDialog({
         )}
       </>
     </FeatureDialog>
+  );
+}
+
+/** Whether a Remove's profile reaches none of the parts it cuts. */
+function removesNothing(document: CadDocument, part: CadPart): boolean {
+  const targets = removalTargets(document, part);
+  return (
+    !!part.regions?.length &&
+    targets.length > 0 &&
+    !targets.some(
+      target => overlappedParts(document, part.id).includes(target.id) || overlappedParts(document, target.id).includes(part.id)
+    )
   );
 }

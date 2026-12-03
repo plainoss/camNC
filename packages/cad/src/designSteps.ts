@@ -9,7 +9,7 @@ import { resolveExtrudeSteps } from './extrudeSteps';
 import { cadFaceSketches, faceIsUnderside } from './featureModel';
 import { cadCopyName } from './partPatterns';
 import { cadPartReferenceName, cadPartReferenceOwner } from './partReferences';
-import type { CadDocument, CadLengthUnit, CadPart } from './types';
+import type { CadDocument, CadEdgeFillet, CadLengthUnit, CadPart } from './types';
 import { cadLengthUnitMm } from './sketchExport';
 import { trimCadFolders } from './folderModel';
 import { copyOperationPrefix } from './copyTransforms';
@@ -166,6 +166,10 @@ export function designSteps(document: CadDocument): DesignStep[] {
     const regions =
       step.kind === 'extrude' && part && !own
         ? (missingRegionProblem(part) ??
+          // Nothing picked to extrude yet, as a new Extrude starts, it's marked until something is.
+          (part.regions?.length === 0 && !part.thin && !part.thinWall && !part.faceProfile && !part.revolve
+            ? missingRegionMessage(1)
+            : null) ??
           (part.addTo === '' && !part.mergeAll ? 'Select the parts to merge with. 1 missing selection' : null))
         : null;
     // A sketch or extrude that lost what it stands on is missing its picks, and says so as the reference does.
@@ -186,7 +190,7 @@ export function designSteps(document: CadDocument): DesignStep[] {
               : null;
     // A Remove whose depth comes to nothing, as a variable can set it, fails as the reference says; its part is kept.
     const nothing =
-      step.kind === 'extrude' && part?.remove && part.remove.depth === 0 && !step.suppressed
+      step.kind === 'extrude' && !step.suppressed && (part?.remove ? part.remove.depth === 0 : part?.thickness === 0 && !part.revolve)
         ? 'Failed to extrude selections, check input.'
         : null;
     const reason = lost ?? regions ?? nothing ?? onFace;
@@ -198,8 +202,12 @@ export function designSteps(document: CadDocument): DesignStep[] {
       step.kind === 'fillet' && part && !step.suppressed && !part.suppressed && !masked.has(part.id)
         ? // A part that can't be built has nothing to round. Rounds that run into each other say so, as the reference does.
           (() => {
-            const problems = filletProblems(document, part).filter(problem => problem.filletId === step.id);
-            if (!own && !problems.length) return undefined;
+            // A Fillet over edges of several parts fails where any of them can't take it.
+            const holders = document.parts.filter(
+              holder => holder.fillets?.some(fillet => fillet.id === step.id) && !holder.suppressed && !masked.has(holder.id)
+            );
+            const problems = holders.flatMap(holder => filletProblems(document, holder).filter(problem => problem.filletId === step.id));
+            if (!holders.some(holder => broken.has(holder.id)) && !problems.length) return undefined;
             return problems.some(problem => /overlap/.test(problem.message)) ? 'Overlapping fillets.' : 'Failed to fillet selections.';
           })()
         : undefined;
@@ -314,157 +322,196 @@ function listedSteps(document: CadDocument): DesignStep[] {
   }
   const byId = new Map(document.parts.map(part => [part.id, part]));
   const madeWith = (part: CadPart) => !!part.extrudedWith && !!byId.get(part.extrudedWith) && !byId.get(part.extrudedWith)!.extrudedWith;
+  // A Fillet over edges of several parts is one step, listed with the last of its parts; a piece a split made has no
+  // steps of its own, so its fillets are listed with the part it was split off.
+  const filletRows = new Map<string, { fillet: CadEdgeFillet; holders: CadPart[] }>();
+  for (const part of document.parts)
+    for (const fillet of part.fillets ?? []) {
+      const row = filletRows.get(fillet.id);
+      if (row) row.holders.push(part);
+      else filletRows.set(fillet.id, { fillet, holders: [part] });
+    }
+  const rowPart = (holders: CadPart[]) => {
+    const listed = holders.map(holder => (holder.pieceOf && byId.get(holder.pieceOf.partId)) || holder);
+    return listed.reduce((last, part) => (document.parts.indexOf(part) > document.parts.indexOf(last) ? part : last));
+  };
+  const filletsListedWith = new Map<string, { fillet: CadEdgeFillet; holders: CadPart[] }[]>();
+  for (const row of filletRows.values()) {
+    const at = rowPart(row.holders).id;
+    filletsListedWith.set(at, [...(filletsListedWith.get(at) ?? []), row]);
+  }
   return numberedSteps(
     document,
-    filletsAfterTheirCuts(
-      document,
-      document.parts.flatMap((part, partIndex) => {
-        // A piece a through cut split off a part is a part, not a step of the design.
-        if (part.pieceOf) return [];
-        const steps: DesignStep[] = [
-          // A part extruding another's sketch has none of its own, nor has a copy taken out of its pattern to be split.
-          ...(part.sketchOf || part.faceProfile || part.split?.fromCopy
-            ? []
-            : [{ id: `${part.id}:sketch`, kind: 'sketch' as const, label: sketchStepLabel(part), partId: part.id }]),
-          // A sketch not yet extruded is only its sketch, and a part made by another's extrude is listed in that one.
-          ...(part.extrude === false || madeWith(part) || part.split?.fromCopy
-            ? []
-            : [
-                {
-                  id: `${part.id}:extrude`,
-                  kind: 'extrude' as const,
-                  label: part.extrudeName ?? (part.hole ? cadHoleName(part) : `${part.revolve ? 'Revolve' : 'Extrude'} · ${part.name}`),
-                  detail: withPartCount(
-                    extrudeDetail(document, part),
-                    1 + (part.extrudedWith ? 0 : document.parts.filter(other => other.extrudedWith === part.id).length)
-                  ),
-                  partId: part.id,
-                  suppressed: !!part.suppressed,
-                },
-              ]),
-          // Moved without copying, by a Transform of its own.
-          ...(part.moved
-            ? [
-                {
-                  id: `${part.id}:move`,
-                  kind: 'move' as const,
-                  label: `Transform · ${part.name}`,
-                  detail:
-                    'by' in part.moved
-                      ? `${part.moved.turn ? `turned ${+part.moved.turn.degrees.toFixed(3)}°, ` : ''}moved ${part.moved.by.map(value => +value.toFixed(3)).join(', ')} mm`
-                      : `moved ${+part.moved.distance.toFixed(3)} mm`,
-                  partId: part.id,
-                },
-              ]
-            : []),
-        ];
-        let cut = 0;
-        const featureName = (copyId?: string) => {
-          if (!copyId) return part.name;
-          const index = part.copies?.findIndex(copy => copy.id === copyId) ?? -1;
-          return index >= 0 ? cadCopyName(part, index) : `${part.name} · absent copy`;
-        };
-        const absent = (copyId?: string) =>
-          copyId && !part.copies?.some(copy => copy.id === copyId)
-            ? 'This copy is absent. Restore its pattern count to build these features.'
-            : undefined;
-        for (const feature of part.features ?? []) {
-          // What an Extrude → Remove cuts is that step's, listed where it is.
-          if (feature.removedBy) continue;
-          if (feature.type === 'sketch')
-            steps.push({
-              id: feature.id,
-              kind: 'faceSketch',
-              label: `Sketch on ${faceName(part, feature.on)} · ${featureName(feature.copyId)}`,
-              partId: part.id,
-              sketchId: feature.sketch.id,
-              ...(feature.copyId && { copyId: feature.copyId }),
-              broken: absent(feature.copyId),
-            });
-          else {
-            cut++;
-            steps.push({
-              id: feature.id,
-              kind: 'cut',
-              label: `Cut ${cut} · ${featureName(feature.copyId)}`,
-              detail: feature.suppressed
-                ? 'off'
-                : feature.depth === 'through'
-                  ? 'through'
-                  : typed(feature.depthExpression, feature.depth, document.lengthUnit),
-              partId: part.id,
-              suppressed: !!feature.suppressed,
-              cutId: feature.id,
-              sketchId: feature.sketchId,
-              ...(feature.copyId && { copyId: feature.copyId }),
-              broken: absent(feature.copyId),
-            });
+    filletsWhereDragged(
+      filletRows,
+      filletsAfterTheirCuts(
+        document,
+        document.parts.flatMap((part, partIndex) => {
+          // A piece a through cut split off a part is a part, not a step of the design.
+          if (part.pieceOf) return [];
+          const steps: DesignStep[] = [
+            // A part extruding another's sketch has none of its own, nor has a copy taken out of its pattern to be split.
+            ...(part.sketchOf || part.faceProfile || part.split?.fromCopy
+              ? []
+              : [{ id: `${part.id}:sketch`, kind: 'sketch' as const, label: sketchStepLabel(part), partId: part.id }]),
+            // A sketch not yet extruded is only its sketch, and a part made by another's extrude is listed in that one.
+            ...(part.extrude === false || madeWith(part) || part.split?.fromCopy
+              ? []
+              : [
+                  {
+                    id: `${part.id}:extrude`,
+                    kind: 'extrude' as const,
+                    label: part.extrudeName ?? (part.hole ? cadHoleName(part) : `${part.revolve ? 'Revolve' : 'Extrude'} · ${part.name}`),
+                    detail: withPartCount(
+                      extrudeDetail(document, part),
+                      1 + (part.extrudedWith ? 0 : document.parts.filter(other => other.extrudedWith === part.id).length)
+                    ),
+                    partId: part.id,
+                    suppressed: !!part.suppressed,
+                  },
+                ]),
+            // Moved without copying, by a Transform of its own.
+            ...(part.moved
+              ? [
+                  {
+                    id: `${part.id}:move`,
+                    kind: 'move' as const,
+                    label: `Transform · ${part.name}`,
+                    detail:
+                      'by' in part.moved
+                        ? `${part.moved.turn ? `turned ${+part.moved.turn.degrees.toFixed(3)}°, ` : ''}moved ${part.moved.by.map(value => +value.toFixed(3)).join(', ')} mm`
+                        : `moved ${+part.moved.distance.toFixed(3)} mm`,
+                    partId: part.id,
+                  },
+                ]
+              : []),
+          ];
+          let cut = 0;
+          const featureName = (copyId?: string) => {
+            if (!copyId) return part.name;
+            const index = part.copies?.findIndex(copy => copy.id === copyId) ?? -1;
+            return index >= 0 ? cadCopyName(part, index) : `${part.name} · absent copy`;
+          };
+          const absent = (copyId?: string) =>
+            copyId && !part.copies?.some(copy => copy.id === copyId)
+              ? 'This copy is absent. Restore its pattern count to build these features.'
+              : undefined;
+          for (const feature of part.features ?? []) {
+            // What an Extrude → Remove cuts is that step's, listed where it is.
+            if (feature.removedBy) continue;
+            if (feature.type === 'sketch')
+              steps.push({
+                id: feature.id,
+                kind: 'faceSketch',
+                label: `Sketch on ${faceName(part, feature.on)} · ${featureName(feature.copyId)}`,
+                partId: part.id,
+                sketchId: feature.sketch.id,
+                ...(feature.copyId && { copyId: feature.copyId }),
+                broken: absent(feature.copyId),
+              });
+            else {
+              cut++;
+              steps.push({
+                id: feature.id,
+                kind: 'cut',
+                label: `Cut ${cut} · ${featureName(feature.copyId)}`,
+                detail: feature.suppressed
+                  ? 'off'
+                  : feature.depth === 'through'
+                    ? 'through'
+                    : typed(feature.depthExpression, feature.depth, document.lengthUnit),
+                partId: part.id,
+                suppressed: !!feature.suppressed,
+                cutId: feature.id,
+                sketchId: feature.sketchId,
+                ...(feature.copyId && { copyId: feature.copyId }),
+                broken: absent(feature.copyId),
+              });
+            }
           }
-        }
-        for (const fillet of part.fillets ?? [])
-          steps.push({
-            id: fillet.id,
-            kind: 'fillet',
-            label: `${fillet.chamfer ? 'Chamfer' : 'Fillet'} · ${part.name}`,
-            detail: fillet.suppressed
-              ? 'off'
-              : `${fillet.chamfer ? 'd' : 'r'} ${typed(fillet.radiusExpression, fillet.radius, document.lengthUnit)}`,
-            partId: part.id,
-            suppressed: !!fillet.suppressed,
-          });
-        for (const draft of part.drafts ?? [])
-          steps.push({
-            id: draft.id,
-            kind: 'draft',
-            label: `Draft · ${part.name}`,
-            detail: draft.suppressed ? 'off' : `${+draft.degrees.toFixed(3)} deg`,
-            partId: part.id,
-            suppressed: !!draft.suppressed,
-          });
-        for (const join of part.mirrorJoins ?? [])
-          steps.push({ id: join.id, kind: 'mirror', label: `Mirror · ${part.name}`, partId: part.id, suppressed: !!join.suppressed });
-        (part.copies ?? []).forEach((copy, index) => {
-          if (!copy.pattern)
+          for (const { fillet, holders } of filletsListedWith.get(part.id) ?? [])
             steps.push({
-              id: copy.id,
-              kind: 'copy',
-              label: `${copy.offset ? 'Transform' : copy.mirrored ? 'Mirrored copy' : 'Copy'} · ${cadCopyName(part, index)}`,
-              partId: part.id,
-              copyId: copy.id,
-              suppressed: !!copy.suppressed,
+              id: fillet.id,
+              kind: 'fillet',
+              label: `${fillet.chamfer ? 'Chamfer' : 'Fillet'} · ${holders.map(holder => holder.name).join(', ')}`,
+              detail: fillet.suppressed
+                ? 'off'
+                : `${fillet.chamfer ? 'd' : 'r'} ${typed(fillet.radiusExpression, fillet.radius, document.lengthUnit)}`,
+              partId: holders.at(-1)!.id,
+              suppressed: !!fillet.suppressed,
             });
-        });
-        if (part.pattern)
-          steps.push({
-            id: part.pattern.id,
-            kind: 'pattern',
-            // A Remove's pattern repeats its cuts: a feature pattern, numbered among them.
-            label:
-              part.remove && !part.pattern.circular
-                ? `Linear pattern ${document.parts.filter(other => other.remove && other.pattern && !other.pattern.circular).indexOf(part) + 1}`
-                : part.pattern.circular
-                  ? // Numbered among the circular patterns, as the reference numbers features.
-                    `Circular pattern ${document.parts.filter(other => other.pattern?.circular).indexOf(part) + 1}`
-                  : `Pattern · ${part.name} × ${part.pattern.count} along ${part.pattern.axis}`,
-            detail: part.pattern.circular
-              ? `angle ${part.pattern.circular.angleExpression ? `${part.pattern.circular.angleExpression} = ` : ''}${+part.pattern.circular.angle.toFixed(3)}°`
-              : `spacing ${typed(part.pattern.spacingExpression, part.pattern.spacing, document.lengthUnit)}`,
-            partId: part.id,
-            suppressed: !!part.pattern.suppressed,
+          for (const draft of part.drafts ?? [])
+            steps.push({
+              id: draft.id,
+              kind: 'draft',
+              label: `Draft · ${part.name}`,
+              detail: draft.suppressed ? 'off' : `${+draft.degrees.toFixed(3)} deg`,
+              partId: part.id,
+              suppressed: !!draft.suppressed,
+            });
+          for (const join of part.mirrorJoins ?? [])
+            steps.push({ id: join.id, kind: 'mirror', label: `Mirror · ${part.name}`, partId: part.id, suppressed: !!join.suppressed });
+          (part.copies ?? []).forEach((copy, index) => {
+            if (!copy.pattern)
+              steps.push({
+                id: copy.id,
+                kind: 'copy',
+                label: `${copy.offset ? 'Transform' : copy.mirrored ? 'Mirrored copy' : 'Copy'} · ${cadCopyName(part, index)}`,
+                partId: part.id,
+                copyId: copy.id,
+                suppressed: !!copy.suppressed,
+              });
           });
-        // A Split, numbered among them as the reference numbers features.
-        if (part.split)
-          steps.push({
-            id: part.split.id,
-            kind: 'split',
-            label: `Split ${document.parts.filter(other => other.split).indexOf(part) + 1}`,
-            partId: part.id,
-            suppressed: !!part.split.suppressed,
-          });
-        return [...steps, ...(after.get(partIndex) ?? [])];
-      })
+          if (part.pattern)
+            steps.push({
+              id: part.pattern.id,
+              kind: 'pattern',
+              // A Remove's pattern repeats its cuts: a feature pattern, numbered among them.
+              label:
+                part.remove && !part.pattern.circular
+                  ? `Linear pattern ${document.parts.filter(other => other.remove && other.pattern && !other.pattern.circular).indexOf(part) + 1}`
+                  : part.pattern.circular
+                    ? // Numbered among the circular patterns, as the reference numbers features.
+                      `Circular pattern ${document.parts.filter(other => other.pattern?.circular).indexOf(part) + 1}`
+                    : `Pattern · ${part.name} × ${part.pattern.count} along ${part.pattern.axis}`,
+              detail: part.pattern.circular
+                ? `angle ${part.pattern.circular.angleExpression ? `${part.pattern.circular.angleExpression} = ` : ''}${+part.pattern.circular.angle.toFixed(3)}°`
+                : `spacing ${typed(part.pattern.spacingExpression, part.pattern.spacing, document.lengthUnit)}`,
+              partId: part.id,
+              suppressed: !!part.pattern.suppressed,
+            });
+          // A Split, numbered among them as the reference numbers features.
+          if (part.split)
+            steps.push({
+              id: part.split.id,
+              kind: 'split',
+              label: `Split ${document.parts.filter(other => other.split).indexOf(part) + 1}`,
+              partId: part.id,
+              suppressed: !!part.split.suppressed,
+            });
+          return [...steps, ...(after.get(partIndex) ?? [])];
+        })
+      )
     )
   );
+}
+
+/**
+ * A Fillet dragged further down the feature list, below later steps or to its very end, is listed after the step it was
+ * dropped below. It rounds the same edges wherever it's listed. A step it was dropped below that comes before its own
+ * place, or is gone, leaves it where its parts put it.
+ */
+function filletsWhereDragged(rows: Map<string, { fillet: CadEdgeFillet }>, steps: DesignStep[]): DesignStep[] {
+  let ordered = steps;
+  for (const step of steps) {
+    const after = step.kind === 'fillet' ? rows.get(step.id)?.fillet.after : undefined;
+    if (!after) continue;
+    const at = ordered.indexOf(step);
+    const below = ordered.findIndex(candidate => candidate.id === after);
+    if (below <= at) continue;
+    ordered = [...ordered.slice(0, at), ...ordered.slice(at + 1, below + 1), step, ...ordered.slice(below + 1)];
+  }
+  return ordered;
 }
 
 /**
