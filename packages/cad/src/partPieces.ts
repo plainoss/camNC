@@ -109,7 +109,9 @@ function pieceOfPart(part: CadPart, id: string, name: string, points: { x: numbe
     sketch,
     pieceOf: { partId: part.id, by },
     ...(earlier?.fillets?.length && { fillets: earlier.fillets }),
-    // Its own Splits, made on it after it was split off, stay with it.
+    // What was made on it after it was split off stays with it: its copies and Transforms, and its own Splits.
+    ...(earlier?.copies?.length && { copies: earlier.copies }),
+    ...(earlier?.moved && { moved: earlier.moved }),
     ...(earlier?.split && { split: earlier.split }),
     ...(earlier?.moreSplits && { moreSplits: earlier.moreSplits }),
   } as CadPart;

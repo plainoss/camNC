@@ -22,7 +22,7 @@ import { DialogPartField } from './DialogPartField';
 import { useDialogPartPick, type DialogPartPicks } from './useDialogPartPick';
 
 const kAxisLabels = ['X', 'Y', 'Z'] as const;
-type TransformKind = 'xyz' | 'distance' | 'mate' | 'rotate' | 'line';
+type TransformKind = 'xyz' | 'distance' | 'mate' | 'rotate' | 'line' | 'copyInPlace';
 /** The points each kind picks in the view, with what each is called on its button and above its value. */
 const kPicks = {
   from: { label: 'Mate connector', title: 'Connector on the part' },
@@ -121,7 +121,7 @@ export function TransformDialog({
   const [direction, setDirection] = useState<CadDrawnOn['on'] | null>(alongNow?.along ?? null);
   const [flip, setFlip] = useState(!!alongNow?.flip);
   const [distanceText, setDistanceText] = useState(
-    alongNow ? (copy?.along?.distanceExpression ?? lengthText(alongNow.distance)) : lengthText(100)
+    alongNow ? (copy?.along?.distanceExpression ?? lengthText(alongNow.distance)) : lengthText(25)
   );
   const [picking, setPicking] = useState(false);
   const pick = () => {
@@ -291,13 +291,16 @@ export function TransformDialog({
         degrees: angle.value,
         ...(angle.expression && { degreesExpression: angle.expression }),
       };
+    } else if (kind === 'copyInPlace') {
+      // A copy right where the part is: nothing to move it by.
+      values = [{ value: 0 }, { value: 0 }, { value: 0 }];
     } else {
       const parsed = text.map(value => parseCadValue(value, { unit: 'mm', variables }));
       const failed = parsed.find(result => 'error' in result);
       if (failed && 'error' in failed) return invalid(failed.error);
       values = parsed as { value: number; expression?: string }[];
     }
-    if (!copyPart)
+    if (!copyPart && kind !== 'copyInPlace')
       return saveMove({
         by: values.map(result => result.value) as [number, number, number],
         // Typed with variables, the move follows them.
@@ -414,9 +417,7 @@ export function TransformDialog({
           <option value="xyz">Translate by XYZ</option>
           {pickPoint && <option value="mate">Transform by mate connectors</option>}
           {pickPoint && <option value="rotate">Rotate</option>}
-          <option value="copyInPlace" disabled>
-            Copy in place
-          </option>
+          {!copy && !move && <option value="copyInPlace">Copy in place</option>}
           <option value="scale" disabled>
             Scale
           </option>
@@ -507,13 +508,14 @@ export function TransformDialog({
             {lengthUnit}
           </label>
         ))}
-      {!copy && !move && (
+      {/* Copy in place always copies: there's no box for it. */}
+      {!copy && !move && kind !== 'copyInPlace' && (
         <label>
           <input type="checkbox" checked={copyPart} onChange={event => setCopyPart(event.target.checked)} />
           Copy part
         </label>
       )}
-      {copyPart && (
+      {copyPart && kind !== 'copyInPlace' && (
         <label>
           <input type="checkbox" checked={mirrored} onChange={event => setMirrored(event.target.checked)} />
           Mirror image

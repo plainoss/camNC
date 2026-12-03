@@ -360,14 +360,31 @@ function listedSteps(document: CadDocument): DesignStep[] {
         document.parts.flatMap((part, partIndex) => {
           // A piece a through cut split off a part is a part, not a step of the design.
           // A piece's own Splits are steps of the design, listed where it is.
+          // So are its copies, as a Transform with Copy part makes them.
           if (part.pieceOf)
-            return cadPartSplits(part).map(split => ({
-              id: split.id,
-              kind: 'split' as const,
-              label: `Split ${allSplits.indexOf(split.id) + 1}`,
-              partId: part.id,
-              suppressed: !!split.suppressed,
-            }));
+            return [
+              ...(part.copies ?? []).flatMap((copy, index): DesignStep[] =>
+                copy.pattern
+                  ? []
+                  : [
+                      {
+                        id: copy.id,
+                        kind: 'copy',
+                        label: `${copy.offset ? 'Transform' : copy.mirrored ? 'Mirrored copy' : 'Copy'} · ${cadCopyName(part, index)}`,
+                        partId: part.id,
+                        copyId: copy.id,
+                        suppressed: !!copy.suppressed,
+                      },
+                    ]
+              ),
+              ...cadPartSplits(part).map(split => ({
+                id: split.id,
+                kind: 'split' as const,
+                label: `Split ${allSplits.indexOf(split.id) + 1}`,
+                partId: part.id,
+                suppressed: !!split.suppressed,
+              })),
+            ];
           const sketchRow: DesignStep[] =
             part.sketchOf || part.faceProfile || part.split?.fromCopy || part.sketchPlace === 'deleted'
               ? []
