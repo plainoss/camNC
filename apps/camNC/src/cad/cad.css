@@ -1186,6 +1186,10 @@
 }
 /** The variables a value field offers after `#`. */
 /** The Create variable popup, under the field it was opened from. */
+/*
+ * Opened on the page body, outside the studio: it sets the studio's own light colours and type rather than taking the
+ * page's, which are light text on dark under a dark app theme.
+ */
 .cad-create-variable {
   position: fixed;
   z-index: 45;
@@ -1197,7 +1201,17 @@
   border-radius: 5px;
   background: #fff;
   box-shadow: 0 4px 16px #24324722;
-  font-size: 13px;
+  color: #243247;
+  color-scheme: light;
+  font:
+    13px/1.45 ui-sans-serif,
+    system-ui,
+    sans-serif;
+}
+.cad-create-variable button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 .cad-create-variable [role='tablist'] {
   display: flex;
@@ -1207,6 +1221,7 @@
 .cad-create-variable [role='tab'] {
   padding: 2px 6px;
   border: 0;
+  border-bottom: 2px solid transparent;
   background: none;
 }
 .cad-create-variable [role='tab'][aria-selected='true'] {
@@ -1215,11 +1230,24 @@
 }
 .cad-create-variable [role='tab']:disabled {
   color: var(--cad-disabled);
+  cursor: default;
 }
 .cad-create-variable input {
-  padding: 2px 4px;
-  border: 1px solid #c3cedb;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid var(--cad-control-border);
   border-radius: 3px;
+  background: #fff;
+  color: #243247;
+  font: inherit;
+}
+.cad-create-variable input:focus-visible,
+.cad-create-variable button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+.cad-create-variable header strong {
+  font-weight: 600;
 }
 .cad-create-variable header {
   display: flex;
@@ -1229,20 +1257,27 @@
 .cad-create-variable label {
   display: grid;
   gap: 2px;
+  color: var(--cad-muted);
+  font-size: 12px;
 }
 .cad-create-variable .cad-create-variable-ok {
   color: #fff;
-  background: #2f9e44;
+  background: #1e8e3e;
+  border: 0;
   border-radius: 3px;
-  padding: 0 6px;
+  padding: 2px 8px;
 }
 .cad-create-variable .cad-create-variable-cancel {
   color: #c73535;
-  padding: 0 6px;
+  background: none;
+  border: 0;
+  padding: 2px 8px;
 }
 .cad-variable-menu {
   position: fixed;
   z-index: 40;
+  color: #243247;
+  color-scheme: light;
   margin: 0;
   padding: 3px 0;
   list-style: none;
