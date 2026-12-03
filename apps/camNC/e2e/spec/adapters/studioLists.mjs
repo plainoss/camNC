@@ -93,11 +93,11 @@ export async function readDialogFields(page) {
       control.getAttribute('aria-label') ??
       [...(control.labels ?? [])]
         .map(label =>
+          // The label's own words come first; a unit after the field, as "mm", is a text node of its own.
           [...label.childNodes]
             .filter(node => node.nodeType === Node.TEXT_NODE)
-            .map(node => node.textContent)
-            .join('')
-            .trim()
+            .map(node => node.textContent.trim())
+            .find(Boolean) ?? ''
         )
         .find(Boolean) ??
       null;
