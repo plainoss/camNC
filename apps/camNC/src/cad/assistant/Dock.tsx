@@ -431,7 +431,7 @@ export function AssistantDock({
             onReadingImage={value => {
               if (mounted.current) setReadingImage(value);
             }}
-            context={selection ? `⬚ ${selection.name}` : '⬚ Whole studio'}
+            context={`Working on: ${selection ? selection.name : 'whole studio'}`}
             running={running}
             canSend={!readingImage && !!credentials && (!!text.trim() || !!images.length)}
             onSend={() => void send()}
