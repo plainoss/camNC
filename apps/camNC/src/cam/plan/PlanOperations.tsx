@@ -13,6 +13,8 @@ import type { PlanPlayback } from '../plan3d/planPlayback';
 import { useCamMachine } from '../machine/camMachine';
 import { groupOpsOf, type PlanOpGroup } from '../plan3d/planModel';
 import { CuttingDataEditor } from './CuttingDataEditor';
+import { PassSection } from './PassSection';
+import { hasPassSection, type PassChoices } from './passBands';
 import { usePlanLayout } from './planLayoutStore';
 
 export type EditProps = Omit<ComponentProps<typeof CuttingDataEditor>, 'fields'>;
@@ -37,6 +39,7 @@ export function PlanOperations({
   plan,
   playback,
   editFor,
+  passes,
   children,
 }: {
   /** e.g. "board A": the list and table are "Operations for board A". */
@@ -44,6 +47,8 @@ export function PlanOperations({
   plan: PlanResult;
   playback: PlanPlayback;
   editFor: (op: OpSummary) => EditProps;
+  /** The job's finish lap and way in, edited on the selected outline's or pocket's wall section. */
+  passes?: PassChoices;
   children?: React.ReactNode;
 }) {
   const mode = usePlan3dView(s => s.mode);
@@ -93,7 +98,10 @@ export function PlanOperations({
             return g.note ? (
               <ProgramNumbers group={g} seconds={sim} />
             ) : (
-              <OpNumbers op={g.op} seconds={sim / g.count} count={g.count} edit={editFor(g.op)} stepover={stepover(g.op)} />
+              <>
+                {passes && hasPassSection(g.op) && <PassSection op={g.op} choices={passes} />}
+                <OpNumbers op={g.op} seconds={sim / g.count} count={g.count} edit={editFor(g.op)} stepover={stepover(g.op)} />
+              </>
             );
           }}
         />

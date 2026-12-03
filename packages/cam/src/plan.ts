@@ -62,6 +62,10 @@ export interface OpSummary {
   zBottom: number;
   /** Distinct depths the operation cuts at (pocket stepdowns, outline roughing + final). */
   depthSteps: number;
+  /** Those depths, top down (Z of each lap's or pass's floor). */
+  levels?: number[];
+  /** The last depth is a finish lap: roughing before it stayed off the wall. */
+  finishes?: boolean;
   /** The deepest single step down, mm, from where the operation starts cutting. */
   stepdown: number;
   /** Cutting feeds used, fastest first (the final pass may be slower). */
@@ -745,6 +749,8 @@ function opSummaries(cam: PartCam, partTop: number): OpSummary[] {
       zTop,
       zBottom: minOf(zs),
       depthSteps: levels.size,
+      levels: depths.slice(1),
+      ...(op.passes.some(p => p.phase === 'finish') && { finishes: true }),
       stepdown: Math.max(...depths.slice(1).map((z, i) => depths[i] - z)),
       // Whole mm/min, as the feeds are set: a stay-down link between pocket passes is slowed to a fraction, which the
       // G-code keeps but the plan doesn't need to show.

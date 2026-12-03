@@ -20,11 +20,12 @@ import { PlanSettingsPanel } from '@/cam/plan/PlanSettingsPanel';
 import { PlanningProgress } from '@/cam/plan/PlanningProgress';
 import { ProgramDownloads } from '@/cam/plan/ProgramDownloads';
 import { PlanOperations, type EditProps } from '@/cam/plan/PlanOperations';
+import type { PassChoices } from '@/cam/plan/passBands';
 import { usePlanLayout, type PlanTab } from '@/cam/plan/planLayoutStore';
 import { PlanView3D } from '@/cam/plan3d/PlanView3D';
 import { usePlanPlayback } from '@/cam/plan3d/planPlayback';
 import { formatDuration } from '@/visualize/stockSim/jobTimeline';
-import { jobCutting, kDefaultPlan, withHoleChoice, type PlanSettingsV1 } from '@/cam/planSettings';
+import { entryOf, finishLapOn, jobCutting, kDefaultPlan, withHoleChoice, type PlanSettingsV1 } from '@/cam/planSettings';
 import { holeChoiceKey } from '@/cam/holeChoices';
 import { BitChip } from '@/cam/plan/BitPicker';
 import { clearMachineView, loadIntoMachineView } from '@/cam/showOnMachine';
@@ -340,6 +341,11 @@ function PlanStep() {
         fetching={current.fetching}
         name={name}
         editFor={editFor}
+        passes={{
+          finishLap: finishLapOn(settings),
+          entry: entryOf(settings),
+          onChange: patch => savePlan({ ...settings, ...patch }),
+        }}
         mark={
           !result
             ? null
@@ -448,6 +454,7 @@ function PlanWorkspace({
   fetching,
   name,
   editFor,
+  passes,
   mark,
   above,
   status,
@@ -464,6 +471,7 @@ function PlanWorkspace({
   /** e.g. "board A". */
   name: string;
   editFor: (op: OpSummary) => EditProps;
+  passes: PassChoices;
   /** A check failed, or a warning: flagged on the Operations tab, so it shows from the Settings tab too. */
   mark: 'problem' | 'warning' | null;
   /** Banners above the view. */
@@ -550,7 +558,7 @@ function PlanWorkspace({
           {tab === 'settings' ? (
             settings
           ) : plan && playback ? (
-            <PlanOperations name={name} plan={plan} playback={playback} editFor={editFor}>
+            <PlanOperations name={name} plan={plan} playback={playback} editFor={editFor} passes={passes}>
               {checks}
             </PlanOperations>
           ) : (
