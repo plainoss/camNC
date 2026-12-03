@@ -330,6 +330,27 @@ function listedSteps(document: CadDocument): DesignStep[] {
   const madeWith = (part: CadPart) => !!part.extrudedWith && !!byId.get(part.extrudedWith) && !byId.get(part.extrudedWith)!.extrudedWith;
   // A Fillet over edges of several parts is one step, listed with the last of its parts; a piece a split made has no
   // steps of its own, so its fillets are listed with the part it was split off.
+  /** A part's pattern as its row. */
+  const patternRow = (part: CadPart): DesignStep[] =>
+    part.pattern
+      ? [
+          {
+            id: part.pattern.id,
+            kind: 'pattern',
+            // A Remove's pattern repeats its cuts: a feature pattern, numbered among them.
+            label: part.pattern.circular
+              ? // Numbered among the circular patterns, as the reference numbers features.
+                `Circular pattern ${document.parts.filter(other => other.pattern?.circular).indexOf(part) + 1}`
+              : // A part's linear pattern, or a Remove's repeating its cuts, numbered among the linear patterns.
+                `Linear pattern ${document.parts.filter(other => other.pattern && !other.pattern.circular).indexOf(part) + 1}`,
+            detail: part.pattern.circular
+              ? `angle ${part.pattern.circular.angleExpression ? `${part.pattern.circular.angleExpression} = ` : ''}${+part.pattern.circular.angle.toFixed(3)}°`
+              : `spacing ${typed(part.pattern.spacingExpression, part.pattern.spacing, document.lengthUnit)}`,
+            partId: part.id,
+            suppressed: !!part.pattern.suppressed,
+          },
+        ]
+      : [];
   // Splits are numbered in design order, a part's later ones after its first.
   const allSplits = document.parts.flatMap(part => cadPartSplits(part).map(split => split.id));
   const filletRows = new Map<string, { fillet: CadEdgeFillet; holders: CadPart[] }>();
@@ -360,9 +381,10 @@ function listedSteps(document: CadDocument): DesignStep[] {
         document.parts.flatMap((part, partIndex) => {
           // A piece a through cut split off a part is a part, not a step of the design.
           // A piece's own Splits are steps of the design, listed where it is.
-          // So are its copies, as a Transform with Copy part makes them.
+          // So are its copies and its pattern, as a Transform with Copy part or a Linear pattern makes them.
           if (part.pieceOf)
             return [
+              ...patternRow(part),
               ...(part.copies ?? []).flatMap((copy, index): DesignStep[] =>
                 copy.pattern
                   ? []
@@ -502,24 +524,7 @@ function listedSteps(document: CadDocument): DesignStep[] {
                 suppressed: !!copy.suppressed,
               });
           });
-          if (part.pattern)
-            steps.push({
-              id: part.pattern.id,
-              kind: 'pattern',
-              // A Remove's pattern repeats its cuts: a feature pattern, numbered among them.
-              label:
-                part.remove && !part.pattern.circular
-                  ? `Linear pattern ${document.parts.filter(other => other.remove && other.pattern && !other.pattern.circular).indexOf(part) + 1}`
-                  : part.pattern.circular
-                    ? // Numbered among the circular patterns, as the reference numbers features.
-                      `Circular pattern ${document.parts.filter(other => other.pattern?.circular).indexOf(part) + 1}`
-                    : `Pattern · ${part.name} × ${part.pattern.count} along ${part.pattern.axis}`,
-              detail: part.pattern.circular
-                ? `angle ${part.pattern.circular.angleExpression ? `${part.pattern.circular.angleExpression} = ` : ''}${+part.pattern.circular.angle.toFixed(3)}°`
-                : `spacing ${typed(part.pattern.spacingExpression, part.pattern.spacing, document.lengthUnit)}`,
-              partId: part.id,
-              suppressed: !!part.pattern.suppressed,
-            });
+          steps.push(...patternRow(part));
           // A Split, numbered among them as the reference numbers features.
           for (const split of cadPartSplits(part))
             steps.push({

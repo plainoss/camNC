@@ -28,8 +28,11 @@ function patternCopies(
   const axis = kAxes[pattern.axis];
   const circular = pattern.circular;
   const angle = circular && circularPartPatternStep(circular, pattern.count);
-  return Array.from({ length: Math.max(0, pattern.count - 1) }, (_, i) => i)
-    .filter(i => !pattern.excluded?.includes(i + 1))
+  // Centered, a linear pattern repeats its count on both sides of the part, as the reference lays it out.
+  const steps = Array.from({ length: Math.max(0, pattern.count - 1) }, (_, i) => i + 1).filter(n => !pattern.excluded?.includes(n));
+  const offsets = !circular && pattern.centered ? [...steps, ...steps.map(n => -n)] : steps;
+  return offsets
+    .map(n => n - 1)
     .map(i => {
       const id = `${pattern.id}:${i + 1}`;
       const { name, suppressed } = before.get(id) ?? {};
