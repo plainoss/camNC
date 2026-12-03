@@ -1,6 +1,7 @@
 import {
   cadPartReferenceName,
   designSteps,
+  overlappedParts,
   newCadId,
   updatePartCut,
   type CadBooleanOperation,
@@ -19,6 +20,45 @@ export interface BooleanChange {
   tools: string[];
   targets: string[];
   consumeTools?: true;
+}
+
+/** As the reference says it when a union's parts don't meet. */
+const kNoChange = 'Boolean resulted in no geometry change. The parts either do not intersect or are totally contained.';
+
+const kKeepToolsKey = 'camnc.boolean.keepTools';
+function rememberedKeepTools(): boolean {
+  try {
+    return localStorage.getItem(kKeepToolsKey) === '1';
+  } catch {
+    return false;
+  }
+}
+function rememberKeepTools(keep: boolean) {
+  try {
+    localStorage.setItem(kKeepToolsKey, keep ? '1' : '0');
+  } catch {
+    // Not remembered where storage isn't available.
+  }
+}
+
+/**
+ * The parts of a union's picks that meet the first picked of them that meets any, directly or through each other, in
+ * the order picked: the group the union joins. Parts that meet none are left as they are.
+ */
+function meetingGroup(document: CadDocument, picked: readonly string[]): string[] {
+  const meets = (a: string, b: string) => overlappedParts(document, a).includes(b) || overlappedParts(document, b).includes(a);
+  const seed = picked.find(id => picked.some(other => other !== id && meets(id, other)));
+  if (!seed) return [];
+  const group = new Set([seed]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const id of picked)
+      if (!group.has(id) && [...group].some(member => meets(member, id))) {
+        group.add(id);
+        grew = true;
+      }
+  }
+  return picked.filter(id => group.has(id));
 }
 
 const kOperations: { id: CadBooleanOperation; label: string }[] = [
@@ -59,7 +99,8 @@ export function BooleanDialog({
   const [tools, setTools] = useState<string[]>(step ? (step.operation === 'subtract' ? step.tools : [...step.targets, ...step.tools]) : []);
   const [targets, setTargets] = useState<string[]>(step?.operation === 'subtract' ? step.targets : []);
   const [active, setActive] = useState<Box>('tools');
-  const [keepTools, setKeepTools] = useState(!!step && !step.consumeTools);
+  // Keep tools stays as it was last used, from one Boolean to the next, as the reference keeps it.
+  const [keepTools, setKeepTools] = useState(() => (step ? !step.consumeTools : rememberedKeepTools()));
   const [error, setError] = useState<string | null>(null);
   const seen = useRef(pick?.seq);
   useEffect(() => {
@@ -67,25 +108,31 @@ export function BooleanDialog({
     seen.current = pick.seq;
     const toggle = (list: string[]) => (list.includes(pick.partId) ? list.filter(id => id !== pick.partId) : [...list, pick.partId]);
     if (active === 'targets' && operation === 'subtract') setTargets(toggle);
-    else setTools(toggle);
+    else {
+      setTools(toggle);
+      // A Subtract's first tool picked, its Targets take the next click.
+      if (operation === 'subtract' && !targets.length && !tools.includes(pick.partId)) setActive('targets');
+    }
     setError(null);
-  }, [pick, active, operation]);
+  }, [pick, active, operation, targets.length, tools]);
   useEffect(() => onPicked?.({ tools, targets: operation === 'subtract' ? targets : [] }), [tools, targets, operation, onPicked]);
   const result = useMemo<{ error: string } | { change: BooleanChange }>(() => {
     const consumeTools = keepTools ? undefined : (true as const);
     if (operation === 'subtract') {
       if (!tools.length || !targets.length) return { error: 'Pick the parts to subtract, and the parts to subtract them from.' };
-      if (tools.some(id => targets.includes(id))) return { error: 'A part can’t be subtracted from itself.' };
       return { change: { operation, tools, targets, consumeTools } };
     }
     if (tools.length < 2) return { error: 'Pick at least two parts.' };
-    // The part made keeps the place and name of the one made first; a saved step keeps the part it made.
+    // A union joins the parts that meet; one that meets none is left as it is, and with none meeting nothing changes.
+    // An intersect keeps the place and name of the part made first, as before.
     const order = (id: string) => document.parts.findIndex(part => part.id === id);
-    const kept = step?.operation === operation && tools.includes(step.targets[0]!) ? step.targets[0] : undefined;
-    const sorted = [...tools].sort((a, b) => order(a) - order(b));
-    const [first, ...rest] = kept ? [kept, ...sorted.filter(id => id !== kept)] : sorted;
+    const joined = operation === 'union' ? meetingGroup(document, tools) : [...tools].sort((a, b) => order(a) - order(b));
+    if (joined.length < 2) return { error: kNoChange };
+    // A union keeps the place and name of the part picked first; a saved step keeps the part it made.
+    const kept = step?.operation === operation && joined.includes(step.targets[0]!) ? step.targets[0] : undefined;
+    const [first, ...rest] = kept ? [kept, ...joined.filter(id => id !== kept)] : joined;
     return { change: { operation, targets: [first!], tools: rest, consumeTools } };
-  }, [operation, tools, targets, keepTools, document.parts, step]);
+  }, [operation, tools, targets, keepTools, document, step]);
   const [featureId] = useState(() => step?.id ?? newCadId());
   // Named as its row is, Boolean 1, 2, …: a new one after the highest there is.
   const [title] = useState(() => {
@@ -111,13 +158,23 @@ export function BooleanDialog({
   const name = (id: string) => cadPartReferenceName(document, id) ?? 'a removed part';
   const missing = 'error' in result ? result.error : null;
   // Parts picked into both boxes are a mistake to say out loud, not only on the disabled OK.
-  const shown = error ?? (operation === 'subtract' && tools.some(id => targets.includes(id)) ? missing : null);
+  const shown = error;
+  // Said in a banner, as the reference does: a union that changes nothing, or a subtract whose tools miss its targets.
+  const meets = (a: string, b: string) => overlappedParts(document, a).includes(b) || overlappedParts(document, b).includes(a);
+  const banner =
+    missing === kNoChange
+      ? kNoChange
+      : operation === 'subtract' && tools.length && targets.length && !tools.some(tool => targets.some(target => meets(tool, target)))
+        ? 'Selected tools and targets do not intersect.'
+        : null;
   const box = (which: Box, label: string, chosen: string[], choose: (ids: string[]) => void) => (
     <div
       className="cad-feature-selection cad-part-cut-box"
       role="group"
       aria-label={label}
       data-active={active === which || undefined}
+      // A Subtract's Targets are required: red until one is picked.
+      data-required={which === 'targets' && !chosen.length ? '' : undefined}
       onClick={() => setActive(which)}>
       <small>{label}</small>
       {chosen.length ? (
@@ -171,10 +228,28 @@ export function BooleanDialog({
       {box('tools', 'Tools', tools, setTools)}
       {/* Subtract's Targets come after its Tools, and are picked once the Tools are. */}
       {operation === 'subtract' && box('targets', 'Targets', targets, setTargets)}
+      {operation === 'subtract' && (
+        <label title="Not available yet">
+          <input type="checkbox" disabled />
+          Offset
+        </label>
+      )}
       <label>
-        <input type="checkbox" checked={keepTools} onChange={event => setKeepTools(event.target.checked)} />
+        <input
+          type="checkbox"
+          checked={keepTools}
+          onChange={event => {
+            setKeepTools(event.target.checked);
+            rememberKeepTools(event.target.checked);
+          }}
+        />
         Keep tools
       </label>
+      {banner && (
+        <p role="status" className="cad-feature-banner">
+          {banner}
+        </p>
+      )}
       {shown && (
         <p role="alert" className="cad-thickness-error">
           {shown}

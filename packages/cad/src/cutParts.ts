@@ -656,7 +656,8 @@ export function applyPartCuts(
         }
       }
     // A tool that was refused reaches in; it says why itself.
-    if (!made && !refused && step.tools.length && step.targets.length)
+    // A Boolean › Subtract whose tools miss its targets is still made, as the reference makes it: they're only used up.
+    if (!made && !refused && step.tools.length && step.targets.length && step.operation !== 'subtract')
       warn('A "cut parts" step cuts nothing: none of its tools reach into its targets.');
   }
   // Copies of one target are cut alike, so their corners are said once, at the first one's.

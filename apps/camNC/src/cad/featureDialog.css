@@ -299,3 +299,12 @@
   border-color: #c0392b;
   background: #fdeeee;
 }
+/* A dialog's blue note, as when a Boolean changes nothing or its parts miss each other. */
+.cad-editor .cad-feature-banner {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: #e8f1fc;
+  color: #174f8f;
+  font-size: 12px;
+}

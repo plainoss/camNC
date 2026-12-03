@@ -1,0 +1,272 @@
+[
+ {
+  "id": "studio/boolean-edges/c3-c4-union-groups",
+  "title": "Union: parts that meet none change nothing; the meeting ones join under the first picked name",
+  "evidence": "boolean-edges C3 C4",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 60,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 30,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 80,15",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 70,7,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 90,0 110,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 100,20,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   {
+    "expect": {
+     "studio": {
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   "searchtool Boolean",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Boolean 1",
+      "activeSelection": "Tools",
+      "dialogFields": {
+       "Keep tools": false
+      }
+     }
+    }
+   },
+   "selectpart Part 1",
+   "selectpart Part 3",
+   {
+    "expect": {
+     "pageText": "Boolean resulted in no geometry change"
+    }
+   },
+   "selectpart Part 2",
+   {
+    "expect": {
+     "studio": {
+      "dialogSelections": {
+       "Tools": [
+        "Part 1",
+        "Part 3",
+        "Part 2"
+       ]
+      }
+     }
+    }
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 3"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/boolean-edges/c5-subtract-missing",
+  "title": "Subtract whose tools miss: a banner, still made, the tool used up",
+  "evidence": "boolean-edges C5",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 60,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 30,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 80,15",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 70,7,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 90,0 110,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 100,20,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   {
+    "expect": {
+     "studio": {
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   "searchtool Boolean",
+   "dialogtab Subtract",
+   "selectpart Part 1",
+   {
+    "expect": {
+     "studio": {
+      "activeSelection": "Targets"
+     }
+    }
+   },
+   "selectpart Part 3",
+   {
+    "expect": {
+     "pageText": "Selected tools and targets do not intersect"
+    }
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 2",
+       "Part 3"
+      ],
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       "Sketch 2",
+       "Extrude 2",
+       "Sketch 3",
+       "Extrude 3",
+       {
+        "name": "Boolean 1",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/boolean-edges/c8-subtract-itself",
+  "title": "Subtract a part from itself: fails on its row",
+  "evidence": "boolean-edges C8",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 60,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 30,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 80,15",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 70,7,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 90,0 110,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 100,20,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   {
+    "expect": {
+     "studio": {
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   "searchtool Boolean",
+   "dialogtab Subtract",
+   "selectpart Part 1",
+   "selectpart Part 1",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       {
+        "name": "Boolean 1",
+        "state": [
+         "error"
+        ],
+        "message": "Boolean 1 did not regenerate properly: Boolean operation failed to return a valid part."
+       },
+       "Sketch 2",
+       "Extrude 2",
+       "Sketch 3",
+       "Extrude 3"
+      ]
+     }
+    }
+   }
+  ]
+ }
+]
