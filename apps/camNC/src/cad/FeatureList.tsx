@@ -3,7 +3,7 @@ import { filteredFeatureRows, useFeatureFilter } from './featureFilter';
 import { FeatureDependenciesPanel, FeatureFilterBox } from './FeatureListTools';
 import { cadFolderSteps, cadVariableValues, designSteps, moveCadFolder, type CadDocument } from '@wbcnc/cad';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { pendingProblemNow, subscribePendingProblem } from './pendingProblem';
+import { dialogFailingNow, pendingProblemNow, subscribeDialogFailing, subscribePendingProblem } from './pendingProblem';
 import { kBasePlanes } from './basePlanes';
 import type { DesignStep } from '@wbcnc/cad';
 import { PartRowMenu } from './PartRowMenu';
@@ -245,8 +245,13 @@ export function FeatureList({
   const variableOff = (id: string) => !!document.variables?.find(variable => variable.id === id)?.suppressed;
   const pendingProblem = useSyncExternalStore(subscribePendingProblem, pendingProblemNow);
   const previewed = useMemo(() => (preview && preview !== document ? designSteps(preview) : null), [preview, document]);
+  const dialogFailing = useSyncExternalStore(subscribeDialogFailing, dialogFailingNow);
+  const pendingShown = pendingProblem ?? (pending && dialogFailing?.title === pending.label ? dialogFailing.message : null);
   const entries = folderFeatureEntries(document).map(entry => {
     if (entry.kind !== 'step' || entry.step.broken || entry.step.suppressed) return entry;
+    // The step an open dialog is setting fails as its title says.
+    if (dialogFailing && dialogFailing.title === entry.step.label)
+      return { ...entry, step: { ...entry.step, broken: dialogFailing.message } };
     const failing = previewed?.find(step => step.id === entry.step.id)?.broken;
     if (failing) return { ...entry, step: { ...entry.step, broken: failing } };
     // An extrude that wasn't built says why, and its sketch says when it isn't fully defined.
@@ -658,18 +663,18 @@ export function FeatureList({
           );
         })}
         {pending && (
-          <li className={pendingProblem ? 'cad-feature-pending cad-feature-broken' : 'cad-feature-pending'}>
+          <li className={pendingShown ? 'cad-feature-pending cad-feature-broken' : 'cad-feature-pending'}>
             <button
               type="button"
-              aria-description={pendingProblem ? `${pending.label} did not regenerate properly: ${pendingProblem}` : undefined}>
+              aria-description={pendingShown ? `${pending.label} did not regenerate properly: ${pendingShown}` : undefined}>
               <span aria-hidden="true">{kIcons[pending.kind]}</span>
               <span>{pending.label}</span>
-              {pendingProblem && (
+              {pendingShown && (
                 <span
                   className="cad-feature-warning"
                   role="img"
                   aria-label="Error"
-                  title={`${pending.label} did not regenerate properly: ${pendingProblem}`}>
+                  title={`${pending.label} did not regenerate properly: ${pendingShown}`}>
                   ⚠
                 </span>
               )}

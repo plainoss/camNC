@@ -1,0 +1,166 @@
+[
+ {
+  "id": "studio/fillet-chamfer-edges/c1-fillet",
+  "title": "Fillet: too large a radius fails on its row; zero is not a valid value",
+  "evidence": "specs/edge-cases/fillet-chamfer-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   "key Shift+7",
+   {
+    "spec": "C1 1 command"
+   },
+   "searchtool Fillet",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Fillet 1",
+      "dialogFields": {
+       "Allow edge overflow": true,
+       "Tangent propagation": true
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 2 pick"
+   },
+   "viewpick 50,0,20",
+   {
+    "expect": {
+     "pageText": "Edge of Extrude 1"
+    }
+   },
+   {
+    "spec": "C1 3 field"
+   },
+   "dialogfill Radius = 50",
+   "key Tab",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Fillet 1",
+        "state": [
+         "error"
+        ],
+        "message": "Fillet 1 did not regenerate properly: Failed to fillet selections."
+       }
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 4 field"
+   },
+   "dialogfill Radius = 0",
+   "key Tab",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Fillet 1",
+        "state": [
+         "error"
+        ],
+        "message": "Fillet 1 did not regenerate properly: Failed to fillet selections. A parameter value is not valid."
+       }
+      ]
+     }
+    }
+   },
+   "dialogcancel"
+  ]
+ },
+ {
+  "id": "studio/fillet-chamfer-edges/c2-chamfer",
+  "title": "Chamfer: 3 mm by default; too large a distance fails on its row",
+  "evidence": "specs/edge-cases/fillet-chamfer-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   "key Shift+7",
+   {
+    "spec": "C2 1 command"
+   },
+   "searchtool Chamfer",
+   "viewpick 50,0,20",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Chamfer 1",
+      "dialogFields": {
+       "Distance": {
+        "text": "3"
+       }
+      }
+     }
+    }
+   },
+   {
+    "spec": "C2 2 field"
+   },
+   "dialogfill Distance = 50",
+   "key Tab",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Chamfer 1",
+        "state": [
+         "error"
+        ],
+        "message": "Chamfer 1 did not regenerate properly: Failed to chamfer selections."
+       }
+      ]
+     }
+    }
+   },
+   "dialogcancel"
+  ]
+ }
+]

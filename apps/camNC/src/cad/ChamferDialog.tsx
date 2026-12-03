@@ -69,7 +69,7 @@ export function ChamferDialog({
         )
       : []
   );
-  const [distanceText, setDistanceText] = useState(chamfer ? (chamfer.radiusExpression ?? lengthText(chamfer.radius)) : lengthText(7.5));
+  const [distanceText, setDistanceText] = useState(chamfer ? (chamfer.radiusExpression ?? lengthText(chamfer.radius)) : lengthText(3));
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const listen = () =>
@@ -131,6 +131,8 @@ export function ChamferDialog({
   useDialogPreview(candidate, onPreview);
   const owned = candidate?.parts.find(part => part.id === owner);
   const refusal = (candidate && owned && filletProblems(candidate, owned).find(problem => problem.filletId === featureId)?.message) ?? null;
+  const parsedDistance = parseCadValue(distanceText, { unit: 'mm', variables });
+  const distanceValid = !('error' in parsedDistance) && parsedDistance.value > 0;
   const save = () => {
     const distance = parseCadValue(distanceText, { unit: 'mm', variables });
     if ('error' in distance) return setError(distance.error);
@@ -155,8 +157,12 @@ export function ChamferDialog({
   return (
     <FeatureDialog
       title={designStepLabel(candidate ?? document, featureId) ?? nextChamferLabel(document)}
-      okDisabled={!picked.length}
-      failing={refusal}
+      okDisabled={!picked.length || !distanceValid}
+      failing={
+        !distanceValid && picked.length
+          ? 'Failed to chamfer selections. A parameter value is not valid.'
+          : refusal && 'Failed to chamfer selections.'
+      }
       onOk={save}
       onCancel={onCancel}>
       <div className="cad-feature-selection" data-active="">
@@ -209,7 +215,13 @@ export function ChamferDialog({
       <label className="cad-number-field">
         Distance
         <span>
-          <CadValueInput bare aria-label="Distance" value={distanceText} onChange={event => setDistanceText(event.target.value)} />
+          <CadValueInput
+            bare
+            aria-label="Distance"
+            aria-invalid={distanceValid ? undefined : true}
+            value={distanceText}
+            onChange={event => setDistanceText(event.target.value)}
+          />
         </span>
         {lengthUnit}
       </label>

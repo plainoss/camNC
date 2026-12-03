@@ -211,7 +211,9 @@ export function designSteps(document: CadDocument): DesignStep[] {
             );
             const problems = holders.flatMap(holder => filletProblems(document, holder).filter(problem => problem.filletId === step.id));
             if (!holders.some(holder => broken.has(holder.id)) && !problems.length) return undefined;
-            return problems.some(problem => /overlap/.test(problem.message)) ? 'Overlapping fillets.' : 'Failed to fillet selections.';
+            if (problems.some(problem => /overlap/.test(problem.message))) return 'Overlapping fillets.';
+            const chamfer = holders.some(holder => holder.fillets?.some(fillet => fillet.id === step.id && fillet.chamfer));
+            return chamfer ? 'Failed to chamfer selections.' : 'Failed to fillet selections.';
           })()
         : undefined;
     // An Extrude › Intersect that keeps nothing says so on its row.

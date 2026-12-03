@@ -17,6 +17,8 @@ import type { CadConnectorPick } from './PartFeatureDialogs';
 import { pickedOf, pickKey, type Picked } from './edgePicks';
 
 const kUnsupported = 'Not available yet';
+/** A new Fillet starts at the radius the last one was given in this session, 1 mm at first. */
+let lastRadius = 1;
 
 /**
  * A Fillet step: edges through a part's thickness, and edges along its faces, picked in the view, rounded to a radius.
@@ -56,7 +58,7 @@ export function FilletDialog({
         })
       : []
   );
-  const [radiusText, setRadiusText] = useState(fillet ? (fillet.radiusExpression ?? lengthText(fillet.radius)) : lengthText(5));
+  const [radiusText, setRadiusText] = useState(fillet ? (fillet.radiusExpression ?? lengthText(fillet.radius)) : lengthText(lastRadius));
   const [error, setError] = useState<string | null>(null);
   // Edges are picked while the dialog is open, one click after another, each toggling its corner.
   useEffect(() => {
@@ -128,11 +130,14 @@ export function FilletDialog({
         })
         .at(0)?.message) ??
     null;
+  const parsedRadius = parseCadValue(radiusText, { unit: 'mm', variables });
+  const radiusValid = !('error' in parsedRadius) && parsedRadius.value > 0;
   const save = () => {
     const radius = parseCadValue(radiusText, { unit: 'mm', variables });
     if ('error' in radius) return setError(radius.error);
     if (!(radius.value > 0)) return setError('A fillet needs a radius.');
     if (!owner || !picked.length) return setError('Pick the edges to round.');
+    lastRadius = radius.value;
     if (candidate) onSave(candidate);
   };
   // An edge is named for the feature that made it, as Edge of Extrude 1, and a face too; where it stands tells picked
@@ -163,8 +168,12 @@ export function FilletDialog({
     <FeatureDialog
       // Once an edge is picked the fillet has its place among its part's steps, and the number that goes with it.
       title={designStepLabel(candidate ?? document, featureId) ?? nextFilletLabel(document)}
-      okDisabled={!picked.length}
-      failing={refusal && /overlap/.test(refusal) ? 'Overlapping fillets.' : refusal}
+      okDisabled={!picked.length || !radiusValid}
+      failing={
+        !radiusValid && picked.length
+          ? 'Failed to fillet selections. A parameter value is not valid.'
+          : refusal && (/overlap/.test(refusal) ? 'Overlapping fillets.' : 'Failed to fillet selections.')
+      }
       onOk={save}
       onCancel={onCancel}>
       <div className="cad-feature-tabs" role="tablist" aria-label="Fillet type">
@@ -223,7 +232,13 @@ export function FilletDialog({
       <label className="cad-number-field">
         Radius
         <span>
-          <CadValueInput bare aria-label="Radius" value={radiusText} onChange={event => setRadiusText(event.target.value)} />
+          <CadValueInput
+            bare
+            aria-label="Radius"
+            aria-invalid={radiusValid ? undefined : true}
+            value={radiusText}
+            onChange={event => setRadiusText(event.target.value)}
+          />
         </span>
         {lengthUnit}
       </label>
