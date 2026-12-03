@@ -1,6 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { cadCopyName, createCadPart, type CadDocument, type CadPart, type CadSketchSolveStatus, cadVariableProblems } from '@wbcnc/cad';
 import type { CadHistoryMark } from '@wbcnc/cad-editor/session';
+import { useSketchPlaneCleared } from './sketchPlanePick';
 import type { CadEditorProps } from './CadEditor.types';
 import type { SketchEditorInput } from './sketchEditorInput';
 import type { StudioNavigationInput } from './studioNavigation';
@@ -247,6 +248,7 @@ export function CadEditorSidebar({
   setRho,
   setConicEditing,
 }: SidebarProps) {
+  const planeCleared = useSketchPlaneCleared();
   return (
     <aside className="cad-sidebar" aria-label="Parts and sketch properties">
       {faceSketch && (
@@ -277,7 +279,9 @@ export function CadEditorSidebar({
           onRollTo={showWorkspace ? setRolledTo : undefined}
           onHover={entry => setHoveredStepParts(entry?.kind === 'step' ? featureRowParts(doc, entry.step) : null)}
           {...(showWorkspace ? { selectedPlane, onPickPlane: pickPlane, onNewSketch: newSketchOn } : { onPickPlane: pickPlane })}
-          {...{ shown: featureShown, featureProblems, pending: pendingRow(doc, dialog, choosingFace, userRollback) }}
+          {...{ shown: featureShown, pending: pendingRow(doc, dialog, choosingFace, userRollback) }}
+          // An open sketch whose plane was cleared shows on its row as missing one.
+          featureProblems={planeCleared ? { ...featureProblems, [`${planeCleared}:sketch`]: 'Select a sketch plane' } : featureProblems}
           preview={dialog?.kind === 'fillet' || dialog?.kind === 'chamfer' ? studioPreview.document : undefined}
           onToggleShown={id => setFeatureVisibility(previous => ({ ...previous, [id]: !featureShown(id) }))}
         />

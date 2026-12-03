@@ -32,7 +32,7 @@ import type { FeatureAction, FeatureEntry } from './FeatureList';
 import { newSketchPart } from './newSketchPart';
 import type { PatternOpening } from './partPatternKind';
 import { pickedPlane, planeOffsetFrom } from './basePlanes';
-import { straightOn, type SketchTurn } from './sketchOrbit';
+import { reframedTurn, straightOn, type SketchTurn } from './sketchOrbit';
 import { focusSketchCanvas } from './sketchViewport';
 import { captureSketchCamera, carriedSketchCamera, type StudioCameraRef } from './studioCamera';
 import type { StudioFeatureDialog, StudioDialog } from './studioDialog';
@@ -457,7 +457,12 @@ export function pickStudioPlane(editor: StudioNavigationInput, plane: string) {
   if (!editor.showWorkspace) {
     const placed = pickedPlane(documentRef.current, plane);
     const sketchPick = placed && takeSketchPlanePick();
-    if (placed && sketchPick) sketchPick(placed.on, placed.datum);
+    if (!placed || !sketchPick) return;
+    // The picture stays as it was, so the drawing is seen moving onto the plane picked.
+    const from = editor.part && cadFaceFrame(documentRef.current, editor.part.drawnOn?.on ?? { plane: 'top' });
+    const to = cadFaceFrame(documentRef.current, placed.on);
+    if (from && !('error' in from) && !('error' in to)) editor.setSketchTurn(turn => reframedTurn(turn, from, to));
+    sketchPick(placed.on, placed.datum);
     return;
   }
   const connector = documentRef.current.mateConnectors?.find(candidate => candidate.id === plane);

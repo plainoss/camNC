@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { CadDocument, CadDrawnOn } from '@wbcnc/cad';
 
 /**
@@ -34,3 +35,20 @@ export function movedSketch(document: CadDocument, partId: string, on: CadDrawnO
     }),
   };
 }
+
+/** The open sketch whose plane is cleared, by its part, for its Feature list row to show it's missing one. */
+let cleared: string | null = null;
+const listeners = new Set<() => void>();
+export function setSketchPlaneCleared(partId: string | null) {
+  if (cleared === partId) return;
+  cleared = partId;
+  listeners.forEach(listener => listener());
+}
+export const useSketchPlaneCleared = () =>
+  useSyncExternalStore(
+    listener => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => cleared
+  );

@@ -16,7 +16,7 @@ import { StudioToolbar, type StudioCommand } from './StudioToolbar';
 import { SketchToolbar } from './SketchToolbar';
 import { StudioProposals } from './StudioProposals';
 import { StudioSketchDialog } from './StudioSketchDialog';
-import { movedSketch, setSketchPlanePick } from './sketchPlanePick';
+import { movedSketch, setSketchPlaneCleared, setSketchPlanePick } from './sketchPlanePick';
 import { sketchTools as tools } from './sketchTools';
 import { sketchPlaneName } from './drawnOnName';
 import { startExtrude } from './studioExtrude';
@@ -197,11 +197,19 @@ export function CadOpenSketchDialog({
   // Its plane cleared, the sketch waits for another to be picked in the Feature list, as the reference's does. The
   // move goes in the sketch's history, so Cancel puts it back where it was.
   const [planeCleared, setPlaneCleared] = useState(false);
-  useEffect(() => () => setSketchPlanePick(null), []);
+  useEffect(
+    () => () => {
+      setSketchPlanePick(null);
+      setSketchPlaneCleared(null);
+    },
+    []
+  );
   const clearPlane = () => {
     setPlaneCleared(true);
+    setSketchPlaneCleared(part.id);
     setSketchPlanePick((on, datum) => {
       setPlaneCleared(false);
+      setSketchPlaneCleared(null);
       commit(movedSketch(doc, part.id, on, datum));
     });
   };
