@@ -109,6 +109,8 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
       typeof revolve !== 'object' ||
       !['full', 'one', 'symmetric'].includes(revolve.type) ||
       (revolve.axis !== undefined && typeof revolve.axis !== 'string') ||
+      (revolve.axisEdge !== undefined &&
+        (!revolve.axisEdge || typeof revolve.axisEdge.partId !== 'string' || typeof revolve.axisEdge.edge !== 'string')) ||
       (revolve.degreesExpression !== undefined && typeof revolve.degreesExpression !== 'string') ||
       (revolve.opposite !== undefined && revolve.opposite !== true)
     )

@@ -464,8 +464,10 @@ export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagn
     });
     const line = part.sketch.entities.find(entity => entity.id === revolve.axis);
     const at = (id: string) => part.sketch.entities.find(entity => entity.id === id) as CadPoint | undefined;
-    const a = line?.type === 'line' ? at(line.startId) : undefined,
-      b = line?.type === 'line' ? at(line.endId) : undefined;
+    // A part's edge as the axis comes as worked out where the sketch is; a sketch line as drawn.
+    const a = revolve.axisEdge ? revolve.axisLine?.a : line?.type === 'line' ? at(line.startId) : undefined,
+      b = revolve.axisEdge ? revolve.axisLine?.b : line?.type === 'line' ? at(line.endId) : undefined;
+    if (revolve.axisEdge && (!a || !b)) return fail('Its revolve axis must be an edge lying in the sketch’s plane.');
     if (!a || !b) return fail(revolve.axis ? 'Its revolve axis is gone.' : 'Select a revolve axis.');
     // An angle goes round as far as it says modulo a full turn, and none at all is all the way round, as the reference
     // takes them.

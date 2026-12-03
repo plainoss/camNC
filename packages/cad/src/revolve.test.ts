@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addLine, addRectangle, createCadPart } from './document';
+import { addLine, addRectangle, createCadPart, createPlateDocument } from './document';
+import { resolveDrawnPlacements } from './drawnOn';
+import { cadEdgeAt } from './mateConnectors';
 import { designSteps } from './designSteps';
 import { evaluateCadPart } from './geometry';
 import { sketchRegions } from './sketchRegions';
@@ -50,5 +52,28 @@ describe('a Revolve', () => {
     expect(fails(across)).toBe('Part 1: Revolve would create self-intersecting part.');
     const step = designSteps({ ...createCadDocument(), parts: [across] }).find(candidate => candidate.kind === 'extrude')!;
     expect(step.broken).toBe('Revolve would create self-intersecting part.');
+  });
+});
+
+describe('a Revolve about a part’s edge', () => {
+  it('turns about the edge where it lies in the sketch’s plane, and fails off it', () => {
+    const plate = createPlateDocument({ width: 100, height: 50, thickness: 20 });
+    const board = { ...plate.parts[0]!, id: 'board', drawnOn: { on: { plane: 'top' as const }, offset: 0 } };
+    const at = (x: number, y: number, z: number): [number, number, number] => [x, y, z];
+    const plain = { ...createCadDocument(), parts: [board] };
+    const placed = resolveDrawnPlacements(plain).document;
+    // The board's underside edge along y = 0 lies in the Front plane, where the sketch is.
+    const front = cadEdgeAt(placed, 'board', at(0, 0, 0), at(100, 0, 0))!;
+    const back = cadEdgeAt(placed, 'board', at(0, 50, 0), at(100, 50, 0))!;
+    const sketch = revolved({ axis: undefined, axisEdge: { partId: 'board', ...front } });
+    const resolve = (part: CadPart) => resolveDrawnPlacements({ ...plain, parts: [board, part] });
+    const onFront = resolve(sketch);
+    expect(onFront.diagnostics).toEqual([]);
+    const shape = evaluateCadPart(onFront.document.parts[1]!).part!;
+    expect(Math.abs(shape.revolve!.axis.direction.y)).toBeLessThan(1e-9);
+    expect(shape.revolve!.axis.origin.y).toBeCloseTo(0, 9);
+    const off = resolve(revolved({ axis: undefined, axisEdge: { partId: 'board', ...back } }));
+    expect(off.diagnostics.map(d => d.message)).toEqual(['Part 1: Its revolve axis must lie in the sketch’s plane.']);
+    expect(evaluateCadPart(off.document.parts[1]!).part).toBeUndefined();
   });
 });

@@ -216,7 +216,8 @@ export function designSteps(document: CadDocument): DesignStep[] {
     if (unmirrored) return { ...step, broken: unmirrored };
     // An extrude along a direction it can't go along, or a Draft that can't be made, says why on its row.
     if (part && !step.suppressed && step.kind === 'extrude' && part.revolve) {
-      const problem = evaluateCadPart(part).diagnostics.find(d => d.code === 'revolve');
+      const resolved = (slants ??= resolveExtrudeSlants(document)).document.parts.find(candidate => candidate.id === part.id) ?? part;
+      const problem = evaluateCadPart(resolved).diagnostics.find(d => d.code === 'revolve');
       if (problem) return { ...step, broken: problem.message.replace(`${part.name}: `, '') };
     }
     if (part && !step.suppressed && ((step.kind === 'extrude' && part.direction) || step.kind === 'draft')) {

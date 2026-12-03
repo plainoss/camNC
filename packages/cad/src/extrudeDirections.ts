@@ -1,5 +1,5 @@
 import { cadDirectionVector } from './directions';
-import { cadFaceFrame } from './drawnOn';
+import { cadFaceFrame, cadPartEdge } from './drawnOn';
 import { cadConnectorFrameById } from './mateConnectors';
 import { CAD_IDENTITY_PLACEMENT, rotateVector, type Vec3 } from './placement';
 import type { CadDiagnostic, CadDocument, CadDraft, CadPart } from './types';
@@ -11,14 +11,15 @@ const tidy = (value: number) => Math.round(value * 1e9) / 1e9 || 0;
  * part's thickness. One whose direction lies in its sketch's plane, or is gone, is extruded square and says why.
  */
 export function resolveExtrudeSlants(document: CadDocument): { document: CadDocument; diagnostics: CadDiagnostic[] } {
-  if (!document.parts.some(part => part.direction || part.slant || part.drafts?.length)) return { document, diagnostics: [] };
+  if (!document.parts.some(part => part.direction || part.slant || part.drafts?.length || part.revolve?.axisEdge))
+    return { document, diagnostics: [] };
   const diagnostics: CadDiagnostic[] = [];
   const square = (part: CadPart) => {
     if (!part.slant) return part;
     const { slant: _slant, ...rest } = part;
     return rest;
   };
-  const parts = document.parts.map(part => withDraftPlanes(document, slanted(part)));
+  const parts = document.parts.map(part => withRevolveEdge(document, withDraftPlanes(document, slanted(part)), diagnostics));
   function slanted(part: CadPart): CadPart {
     if (!part.direction) return square(part);
     const problem = (message: string) => {
@@ -65,4 +66,24 @@ function withDraftPlanes(document: CadDocument, part: CadPart): CadPart {
     return JSON.stringify(plane) === JSON.stringify(draft.plane) ? draft : { ...rest, plane };
   });
   return drafts.every((draft, i) => draft === part.drafts![i]) ? part : { ...part, drafts };
+}
+
+/** A Revolve about a part's edge gets that edge in its sketch's coordinates, as the part is placed now. */
+function withRevolveEdge(document: CadDocument, part: CadPart, diagnostics: CadDiagnostic[]): CadPart {
+  const revolve = part.revolve;
+  if (!revolve?.axisEdge) return part;
+  const { axisLine: _line, ...rest } = revolve;
+  const problem = (message: string) => {
+    diagnostics.push({ code: 'revolve', severity: 'error', partId: part.id, message: `${part.name}: ${message}` });
+    return { ...part, revolve: rest };
+  };
+  const edge = cadPartEdge(document, revolve.axisEdge);
+  if ('error' in edge) return problem('Its revolve axis is gone.');
+  const { position, rotation } = part.placement ?? CAD_IDENTITY_PLACEMENT;
+  const back = [-rotation[0], -rotation[1], -rotation[2], rotation[3]];
+  const local = (point: Vec3) => rotateVector(back, [point[0] - position[0], point[1] - position[1], point[2] - position[2]]);
+  const [a, b] = [local(edge.a), local(edge.b)];
+  if (Math.abs(a[2]) > 1e-6 || Math.abs(b[2]) > 1e-6) return problem('Its revolve axis must lie in the sketch’s plane.');
+  const axisLine = { a: { x: tidy(a[0]), y: tidy(a[1]) }, b: { x: tidy(b[0]), y: tidy(b[1]) } };
+  return JSON.stringify(axisLine) === JSON.stringify(revolve.axisLine) ? part : { ...part, revolve: { ...rest, axisLine } };
 }

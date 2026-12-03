@@ -1,7 +1,9 @@
 import { useDesignUnits } from './designUnits';
 import {
+  cadEdgeAt,
   designStepLabel,
   evaluateCadPart,
+  resolveDrawnPlacements,
   sketchOwnerId,
   sketchStepLabel,
   type CadDocument,
@@ -13,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { CadValueInput } from './CadValueInput';
 import { regionEntrySizes } from './enclosedRegions';
 import { FeatureDialog } from './FeatureDialog';
+import type { CadConnectorPick } from './TransformDialog';
 import { changePart } from './extrudeDialogChanges';
 
 const kOperations = [
@@ -36,6 +39,7 @@ export function RevolveDialog({
   profilePicking,
   onPickProfile,
   pickLine,
+  pickPoint,
 }: {
   document: CadDocument;
   part: CadPart;
@@ -47,6 +51,8 @@ export function RevolveDialog({
   onPickProfile?: () => void;
   /** Starts picking one of this part's sketch lines in the view; the pick comes back once, and null stops it. */
   pickLine?: (pick: { partId: string; picked: (lineId: string) => void } | null) => void;
+  /** Starts picking a point or edge on a part in the view; the pick comes back once, and null stops it. */
+  pickPoint?: (picked: ((pick: CadConnectorPick) => void) | null) => void;
 }) {
   const { parseCadValue } = useDesignUnits();
   const revolve = part.revolve!;
@@ -61,20 +67,38 @@ export function RevolveDialog({
       })
     );
   const [pickingAxis, setPickingAxis] = useState(false);
+  // The axis is a line of the sketch or a straight edge of a part, whichever is clicked next.
   const pickAxis = () => {
     if (!pickLine) return;
     setPickingAxis(true);
+    const done = () => {
+      setPickingAxis(false);
+      pickLine(null);
+      pickPoint?.(null);
+    };
     pickLine({
       partId: sketchOwnerId(part),
       picked: lineId => {
-        setPickingAxis(false);
-        setRevolve({ axis: lineId });
+        done();
+        setRevolve({ axis: lineId, axisEdge: undefined, axisLine: undefined });
       },
+    });
+    pickPoint?.(pick => {
+      const found = pick.edge && !pick.copy && cadEdgeAt(document, pick.partId, pick.edge.a, pick.edge.b);
+      if (!found) return;
+      done();
+      setRevolve({ axisEdge: { partId: pick.partId, ...found }, axis: undefined, axisLine: undefined });
     });
   };
   // The axis box isn't made active by itself: once the regions are picked, it's clicked and then the line.
   const regionsPicked = !!part.regions?.length;
-  useEffect(() => () => pickLine?.(null), [pickLine]);
+  useEffect(
+    () => () => {
+      pickLine?.(null);
+      pickPoint?.(null);
+    },
+    [pickLine, pickPoint]
+  );
   const [angleText, setAngleText] = useState(revolve.degreesExpression ?? String(revolve.degrees));
   const takeAngle = (text: string) => {
     setAngleText(text);
@@ -84,9 +108,15 @@ export function RevolveDialog({
   };
   const owner = document.parts.find(candidate => candidate.id === sketchOwnerId(part)) ?? part;
   const sketchName = designStepLabel(document, `${owner.id}:sketch`) ?? sketchStepLabel(owner);
-  const axisLine = !!revolve.axis && owner.sketch.entities.some(entity => entity.id === revolve.axis);
+  const edgePart = revolve.axisEdge && document.parts.find(candidate => candidate.id === revolve.axisEdge!.partId);
+  const axisLine = edgePart ? true : !!revolve.axis && owner.sketch.entities.some(entity => entity.id === revolve.axis);
+  const axisName = edgePart
+    ? `Edge of ${designStepLabel(document, `${edgePart.extrudedWith ?? edgePart.id}:extrude`) ?? edgePart.name}`
+    : `Edge of ${sketchName}`;
+  // Read as the design is laid out, where an edge picked as the axis is worked out in the sketch.
+  const laidOut = resolveDrawnPlacements(document).document.parts.find(candidate => candidate.id === part.id) ?? part;
   const problem =
-    evaluateCadPart(part)
+    evaluateCadPart(laidOut)
       .diagnostics.find(d => d.code === 'revolve')
       ?.message.replace(`${part.name}: `, '') ?? null;
   const full = revolve.type === 'full';
@@ -141,7 +171,7 @@ export function RevolveDialog({
         data-active={pickingAxis ? '' : undefined}
         onClick={pickAxis}>
         <small>Revolve axis</small>
-        <span>{axisLine ? `Edge of ${sketchName}` : ''}</span>
+        <span>{axisLine ? axisName : ''}</span>
       </button>
       {revolve.operation && (
         <label title="Every part the revolve meets; picking some of them comes later">

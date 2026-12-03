@@ -692,6 +692,10 @@ export interface CadDraft {
 export interface CadRevolve {
   /** The sketch line it turns about. */
   axis?: string;
+  /** Or a part's straight edge lying in the sketch's plane, which it follows. */
+  axisEdge?: { partId: string; copyId?: string; edge: string; side: 'top' | 'underside' };
+  /** That edge in the sketch's own coordinates, worked out as the design is laid out. */
+  axisLine?: { a: { x: number; y: number }; b: { x: number; y: number } };
   type: 'full' | 'one' | 'symmetric';
   degrees: number;
   degreesExpression?: string;

@@ -116,6 +116,7 @@ export function StudioDialogHost({
             profilePicking={!!profilePicking}
             onPickProfile={() => onPickProfile?.()}
             pickLine={pickLine}
+            pickPoint={pickPoint}
           />
         );
       if (dialog.kind === 'extrude')
