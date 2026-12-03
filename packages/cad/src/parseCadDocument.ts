@@ -65,6 +65,7 @@ export function parseCadDocument(input: unknown): CadDocument {
       if (!on || typeof on !== 'object' || ('plane' in on ? !['top', 'front', 'right'].includes(on.plane) : typeof on.partId !== 'string'))
         throw new Error('Invalid CAD plane');
       if (plane.offsetExpression !== undefined && typeof plane.offsetExpression !== 'string') throw new Error('Invalid CAD plane');
+      if (plane.after !== undefined && typeof plane.after !== 'string') throw new Error('Invalid CAD plane');
       number(plane.offset);
     }
   }

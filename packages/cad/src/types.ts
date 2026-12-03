@@ -454,6 +454,8 @@ export interface CadDatumPlane {
   /** mm out along the normal of what it's on; negative goes the other way. */
   offset: number;
   offsetExpression?: string;
+  /** The step that was last when it was made: it's listed after it. Without one it's listed first. */
+  after?: string;
 }
 /**
  * A point with its own X, Y and Z axes, placed at the middle of a part's straight edge: Z runs along the edge, X out of

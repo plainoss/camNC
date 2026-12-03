@@ -1,5 +1,14 @@
 import { useDesignUnits } from './designUnits';
-import { newCadId, nextDatumName, resolveDatumPlanes, type CadDocument, type CadDrawnOn, type CadValueScope } from '@wbcnc/cad';
+import {
+  designSteps,
+  newCadId,
+  nextDatumName,
+  resolveDatumPlanes,
+  type CadDatumPlane,
+  type CadDocument,
+  type CadDrawnOn,
+  type CadValueScope,
+} from '@wbcnc/cad';
 import { useEffect, useMemo, useState } from 'react';
 import { CadValueInput } from './CadValueInput';
 import { sketchPlaneName } from './drawnOnName';
@@ -63,13 +72,16 @@ export function PlaneDialog({
   }, []);
   const [featureId] = useState(() => plane?.id ?? newCadId());
   const [name] = useState(() => plane?.name ?? nextDatumName(document));
+  const [lastStep] = useState(() => designSteps(document).at(-1)?.id);
   const candidate = useMemo(() => {
     if (!on) return null;
     const offset = parseCadValue(offsetText, { unit: 'mm', variables });
     if ('error' in offset) return null;
-    const next = {
+    const next: CadDatumPlane = {
       id: featureId,
       name,
+      // Listed where it's made: after the step that's last as it's made, or the one an edited plane was after.
+      ...((plane ? plane.after : lastStep) && { after: plane ? plane.after : lastStep }),
       on,
       offset: flipped ? -offset.value : offset.value,
       ...(offset.expression && { offsetExpression: flipped ? `-(${offset.expression})` : offset.expression }),
@@ -78,7 +90,7 @@ export function PlaneDialog({
       ? (document.planes ?? []).map(candidate => (candidate.id === plane.id ? next : candidate))
       : [...(document.planes ?? []), next];
     return resolveDatumPlanes({ ...document, revision: document.revision + 1, planes });
-  }, [document, plane, featureId, on, offsetText, flipped, name, variables, parseCadValue]);
+  }, [document, plane, featureId, on, offsetText, flipped, name, variables, parseCadValue, lastStep]);
   useDialogPreview(candidate, onPreview);
   const save = () => {
     if (!on) return setError(kPickPlane);

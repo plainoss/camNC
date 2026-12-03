@@ -453,6 +453,24 @@
    {
     "expect": {
      "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       "Plane 2"
+      ]
+     }
+    }
+   },
+   {
+    "expect": {
+     "studio": {
       "dialog": null,
       "parts": [
        "Part 1",

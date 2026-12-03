@@ -30,7 +30,11 @@ export function folderFeatureEntries(document: CadDocument): ListedFeatureEntry[
       )
       .map(variable => ({ kind: 'variable' as const, id: variable.id })),
     ...(document.planes ?? [])
-      .filter(plane => !document.folders?.some(folder => folder.planeIds?.includes(plane.id)))
+      .filter(
+        plane =>
+          !document.folders?.some(folder => folder.planeIds?.includes(plane.id)) &&
+          !(plane.after && steps.some(entry => entry.kind === 'step' && entry.step.id === plane.after))
+      )
       .map(plane => ({ kind: 'plane' as const, id: plane.id })),
   ];
   // A mate connector comes after the last step of the part it sits on, where it could first be made.
@@ -68,6 +72,11 @@ export function folderFeatureEntries(document: CadDocument): ListedFeatureEntry[
     if (entry.kind === 'step')
       for (const variable of document.variables ?? [])
         if (!variable.folderId && variable.after === entry.step.id) entries.push({ kind: 'variable', id: variable.id });
+    // A plane comes after the step that was last when it was made, where it was made.
+    if (entry.kind === 'step')
+      for (const plane of document.planes ?? [])
+        if (plane.after === entry.step.id && !document.folders?.some(folder => folder.planeIds?.includes(plane.id)))
+          entries.push({ kind: 'plane', id: plane.id });
     entries.push(...connectorsAfter(entry));
   }
   for (const folder of document.folders ?? []) emitFolder(folder.id);
