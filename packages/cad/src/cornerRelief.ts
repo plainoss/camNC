@@ -5,6 +5,8 @@ import type { CadPoint, EvaluatedCadPart } from './types';
 const kMinTurn = 10;
 /** Arc points per full turn of a bone. */
 const kArcSteps = 48;
+/** How far from square, in degrees, a slot end's corners may be. */
+const kSquareTurn = 1;
 
 const sub = (a: CadPoint, b: CadPoint) => ({ x: a.x - b.x, y: a.y - b.y });
 const length = (v: CadPoint) => Math.hypot(v.x, v.y);
@@ -44,6 +46,46 @@ function onSegment(p: CadPoint, a: CadPoint, b: CadPoint): boolean {
 }
 export const onLoop = (p: CadPoint, loop: CadPoint[]) => loop.some((a, i) => onSegment(p, a, loop[(i + 1) % loop.length]!));
 
+/** The arc of the circle at `centre` from `from` to `to`, the way round that passes `via`, ends included. */
+function arc(centre: CadPoint, radius: number, from: CadPoint, to: CadPoint, via: CadPoint): CadPoint[] {
+  const angle = (q: CadPoint) => Math.atan2(q.y - centre.y, q.x - centre.x);
+  const normal = (value: number) => ((value % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const start = angle(from);
+  let sweep = normal(angle(to) - start);
+  if (normal(angle(via) - start) > sweep) sweep -= 2 * Math.PI;
+  const steps = Math.max(2, Math.ceil((Math.abs(sweep) / (2 * Math.PI)) * kArcSteps));
+  const points = [from];
+  for (let k = 1; k < steps; k++) {
+    const t = start + (sweep * k) / steps;
+    points.push({ x: centre.x + radius * Math.cos(t), y: centre.y + radius * Math.sin(t) });
+  }
+  points.push(to);
+  return points;
+}
+
+/**
+ * The end of a slot too narrow for a bone in each corner, square corners at `a` and `b` turning the same way, cut
+ * round past its end instead: the bit runs a radius beyond it, so it reaches both corners, and the slot's sides stay
+ * whole. The slot is at least as wide as the bit. `beyond` points out past the end, along the sides. `a` and `b`
+ * included.
+ */
+function slotEnd(a: CadPoint, b: CadPoint, beyond: CadPoint, radius: number): CadPoint[] {
+  const along = unit(sub(b, a));
+  const at = (p: CadPoint, s: number, t: number) => ({ x: p.x + s * along.x + t * beyond.x, y: p.y + s * along.y + t * beyond.y });
+  // A quarter round from each corner, joined straight across.
+  const first = at(a, radius, 0),
+    last = at(b, -radius, 0);
+  const tip = (centre: CadPoint) => at(centre, 0, radius);
+  const quarter = (centre: CadPoint, from: CadPoint, to: CadPoint) => {
+    const mid = { x: (from.x + to.x) / 2 - centre.x, y: (from.y + to.y) / 2 - centre.y };
+    const scale = radius / length(mid);
+    return arc(centre, radius, from, to, { x: centre.x + mid.x * scale, y: centre.y + mid.y * scale });
+  };
+  const end = [...quarter(first, a, tip(first)), ...quarter(last, tip(last), b)];
+  // A slot exactly as wide as the bit meets in one point.
+  return end.filter((p, i) => i === 0 || length(sub(p, end[i - 1]!)) > 1e-9);
+}
+
 /**
  * One loop with a bone at each corner a round bit of `radius` can't reach: every corner whose angle on the cut-away
  * side is under 180°. `cutInside` says which side that is. A bone is the bit's circle through the corner, centred on the
@@ -70,6 +112,26 @@ function relieveLoop(
     const turn = turnAngle(unit(sub(p, a)), unit(sub(b, p))) - (facets[(i + loop.length - 1) % loop.length]! + facets[i]!) / 2;
     return (cutInside ? turn > kMinTurn : turn < -kMinTurn) && !keep(p);
   });
+  // Square corners at both ends of an edge too short for a bone at each: the end of a slot about as wide as the bit.
+  const square = (i: number) => {
+    const a = loop[(i + loop.length - 1) % loop.length]!,
+      b = loop[(i + 1) % loop.length]!;
+    return Math.abs(Math.abs(turnAngle(unit(sub(loop[i]!, a)), unit(sub(b, loop[i]!)))) - 90) < kSquareTurn;
+  };
+  const ends = new Map<number, CadPoint[]>();
+  const inEnd = new Set<number>();
+  loop.forEach((p, i) => {
+    const j = (i + 1) % loop.length;
+    if (!wanted[i] || !wanted[j] || inEnd.has(i) || inEnd.has(j) || !square(i) || !square(j)) return;
+    // Wide enough for the bit to pass, too narrow for two bones.
+    const width = length(sub(loop[j]!, p));
+    if (width < 2 * radius - 1e-9 || width / 2 >= radius * Math.SQRT2) return;
+    const beyond = unit(sub(p, loop[(i + loop.length - 1) % loop.length]!));
+    const end = slotEnd(p, loop[j]!, beyond, radius);
+    if (!fits(end, p)) return;
+    ends.set(i, end.slice(0, -1));
+    inEnd.add(i).add(j);
+  });
   loop.forEach((p, i) => {
     const before = (i + loop.length - 1) % loop.length,
       after = (i + 1) % loop.length;
@@ -79,34 +141,23 @@ function relieveLoop(
       outward = sub(b, p),
       d1 = unit(inward),
       d2 = unit(outward);
-    if (!wanted[i]) return out.push(p);
+    const end = ends.get(i);
+    if (end) return out.push(...end);
+    if (!wanted[i] || inEnd.has(i)) return out.push(p);
     const bisector = unit({ x: d2.x - d1.x, y: d2.y - d1.y }),
       centre = { x: p.x + radius * bisector.x, y: p.y + radius * bisector.y };
     const back = 2 * radius * dot(bisector, { x: -d1.x, y: -d1.y }),
       ahead = 2 * radius * dot(bisector, d2);
     // An edge is shared with the corner at its other end: half of it each when that corner wants a bone too.
-    const room = (edge: CadPoint, other: number) => length(edge) / (wanted[other] ? 2 : 1);
+    const room = (edge: CadPoint, other: number) => length(edge) / (wanted[other] && !inEnd.has(other) ? 2 : 1);
     if (back > room(inward, before) || ahead > room(outward, after)) {
       skipped.push(p);
       return out.push(p);
     }
     const from = { x: p.x - back * d1.x, y: p.y - back * d1.y },
       to = { x: p.x + ahead * d2.x, y: p.y + ahead * d2.y };
-    const angle = (q: CadPoint) => Math.atan2(q.y - centre.y, q.x - centre.x);
     // The bone bulges past the corner, the long way round from one edge to the other.
-    const start = angle(from);
-    let sweep = angle(to) - start;
-    const through = angle(p) - start;
-    const normal = (value: number) => ((value % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-    if (normal(through) > normal(sweep)) sweep = normal(sweep) - 2 * Math.PI;
-    else sweep = normal(sweep);
-    const steps = Math.max(4, Math.ceil((Math.abs(sweep) / (2 * Math.PI)) * kArcSteps));
-    const bone = [from];
-    for (let k = 1; k < steps; k++) {
-      const t = start + (sweep * k) / steps;
-      bone.push({ x: centre.x + radius * Math.cos(t), y: centre.y + radius * Math.sin(t) });
-    }
-    bone.push(to);
+    const bone = arc(centre, radius, from, to, p);
     // A bone that would break into another contour, such as a hole's bone through a nearby edge, isn't cut.
     if (!fits(bone, p)) {
       skipped.push(p);
