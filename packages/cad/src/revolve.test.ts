@@ -25,7 +25,7 @@ describe('a Revolve', () => {
       axis: { origin: { x: 0, y: -20 }, direction: { x: 0, y: 15 } },
       degrees: 360,
       startDegrees: 0,
-      opposite: false,
+      opposite: true,
     });
     expect(designSteps({ ...createCadDocument(), parts: [part] }).map(step => [step.label, step.detail])).toEqual([
       ['Sketch 1', undefined],
@@ -38,15 +38,16 @@ describe('a Revolve', () => {
     expect(evaluateCadPart(revolved({ type: 'symmetric', degrees: 90 })).part!.revolve).toMatchObject({ degrees: 90, startDegrees: -45 });
   });
 
-  it('fails with no axis, an angle out of range, or a profile across its axis, and says so on its row', () => {
+  it('fails with no axis or a profile across its axis, and says so on its row', () => {
     const fails = (part: CadPart) => evaluateCadPart(part).diagnostics.find(d => d.code === 'revolve')?.message;
     expect(fails(revolved({ axis: undefined }))).toMatch(/Select a revolve axis/);
-    expect(fails(revolved({ type: 'one', degrees: 0 }))).toMatch(/more than 0°/);
-    expect(fails(revolved({ type: 'one', degrees: 400 }))).toMatch(/at most 360°/);
+    // Angles go round modulo a full turn, none being all the way round, and aren't refused.
+    expect(evaluateCadPart(revolved({ type: 'one', degrees: 0 })).part!.revolve!.degrees).toBe(360);
+    expect(evaluateCadPart(revolved({ type: 'symmetric', degrees: 400 })).part!.revolve).toMatchObject({ degrees: 40, startDegrees: -20 });
     // An axis line below the rectangle whose line runs up through it.
     const across = revolved({}, 30);
-    expect(fails(across)).toMatch(/crosses the revolve axis/);
+    expect(fails(across)).toBe('Part 1: Revolve would create self-intersecting part.');
     const step = designSteps({ ...createCadDocument(), parts: [across] }).find(candidate => candidate.kind === 'extrude')!;
-    expect(step.broken).toBe('The profile crosses the revolve axis.');
+    expect(step.broken).toBe('Revolve would create self-intersecting part.');
   });
 });

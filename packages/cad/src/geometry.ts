@@ -460,14 +460,17 @@ export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagn
     const a = line?.type === 'line' ? at(line.startId) : undefined,
       b = line?.type === 'line' ? at(line.endId) : undefined;
     if (!a || !b) return fail(revolve.axis ? 'Its revolve axis is gone.' : 'Select a revolve axis.');
-    const degrees = revolve.type === 'full' ? 360 : revolve.degrees;
-    if (!(degrees > 0 && degrees <= 360)) return fail('Revolve angle must be more than 0° and at most 360°.');
+    // An angle goes round as far as it says modulo a full turn, and none at all is all the way round, as the reference
+    // takes them.
+    const turned = ((revolve.degrees % 360) + 360) % 360 || 360;
+    const degrees = revolve.type === 'full' ? 360 : turned;
     const axis = { origin: { x: a.x, y: a.y }, direction: { x: b.x - a.x, y: b.y - a.y } };
     // A profile reaching across the axis would turn through itself.
     const length = Math.hypot(axis.direction.x, axis.direction.y);
     const side = (p: CadPoint) => ((p.x - a.x) * axis.direction.y - (p.y - a.y) * axis.direction.x) / length;
     const sides = [made.part.outline, ...made.part.holes].flat().map(side);
-    if (sides.some(value => value > 1e-6) && sides.some(value => value < -1e-6)) return fail('The profile crosses the revolve axis.');
+    if (sides.some(value => value > 1e-6) && sides.some(value => value < -1e-6))
+      return fail('Revolve would create self-intersecting part.');
     return {
       ...made,
       part: {
@@ -476,7 +479,9 @@ export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagn
           axis,
           degrees,
           startDegrees: revolve.type === 'symmetric' ? -degrees / 2 : 0,
-          opposite: !!revolve.opposite,
+          // The kernel turns toward the sketch's normal; the reference turns the right-hand way about the axis line, from
+          // its start to its end, which is the other way.
+          opposite: !revolve.opposite,
         },
       },
     };

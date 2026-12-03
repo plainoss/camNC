@@ -19,7 +19,7 @@ import {
   type CadPart,
   type DesignStep,
 } from '@wbcnc/cad';
-import { markCadSession, restoreCadSession, type CadHistoryMark, type CadSession } from '@wbcnc/cad-editor/session';
+import { markCadSession, restoreCadSession, squashCadSession, type CadHistoryMark, type CadSession } from '@wbcnc/cad-editor/session';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { ApartPartIds } from './apartExtrudePreview';
 import type { Tool, View } from './cadEditorShared';
@@ -132,6 +132,9 @@ export function closeStudioFeature(editor: StudioNavigationInput, keep: boolean)
     const split = handOverEmptyExtrude(splitApartRegions(documentRef.current, feature.partId, apartIds), feature.partId);
     if (split !== documentRef.current) commit(split);
   }
+  // A Revolve kept is one step for Undo, as the reference takes it back whole.
+  if (keep && feature?.kind === 'extrude' && documentRef.current.parts.find(p => p.id === feature.partId)?.revolve)
+    squashCadSession(session, feature.before);
   // A Remove is a cut in the board its sketch is drawn on, so that board is the one selected.
   const step = keep && feature && documentRef.current.parts.find(p => p.id === feature.partId);
   const on = step && step.remove && step.drawnOn?.on;
@@ -559,7 +562,7 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     commit(
       replacePart(started.document, started.partId, p => {
         const { thin: _thin, ...solid } = p;
-        return { ...solid, regions: p.regions ?? [], revolve: { type: 'full', degrees: 360 } };
+        return { ...solid, regions: p.regions ?? [], revolve: { type: 'full', degrees: 30 } };
       })
     );
     openFeature('extrude', started.partId, mark);

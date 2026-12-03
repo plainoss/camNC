@@ -1,92 +1,199 @@
 [
-  {
-    "id": "studio/revolve/tube-about-a-sketch-line",
-    "title": "A rectangle beside a line on the Front plane, revolved all the way round about the line into a tube, then by 90\u00b0",
-    "evidence": "Revolve of a sketch region about a sketch line: full by default, one direction by an angle",
-    "steps": [
-      "dialogcancel",
-      "selectfeature Front",
-      "key Shift+s",
-      "key Shift+1",
-      "key g",
-      "rect 20,10 40,70",
-      "line 0,0 0,50",
-      "closesketch",
-      "view iso",
-      "selectfeature Sketch 1",
-      "key Shift+w",
-      {
-        "expect": {
-          "studio": {
-            "dialog": "Revolve 1",
-            "activeSelection": "Faces and sketch regions to revolve",
-            "dialogFields": {
-              "Revolve type": "Full"
-            }
-          }
-        }
-      },
-      "viewpick 30,0,40",
-      {
-        "expect": {
-          "studio": {
-            "activeSelection": "Revolve axis"
-          }
-        }
-      },
-      "viewpick 0,0,30",
-      "dialogconfirm",
-      {
-        "expect": {
-          "studio": {
-            "dialog": null,
-            "features": ["Sketch 1", "Revolve 1"],
-            "parts": ["Part 1"]
-          }
-        }
-      },
-      "feature Revolve 1",
-      {
-        "expect": {
-          "studio": {
-            "dialog": "Revolve 1",
-            "dialogFields": {
-              "Revolve type": "Full"
-            }
-          }
-        }
-      },
-      "dialogselect Revolve type = One direction",
-      "dialogfill Revolve angle = 90",
-      {
-        "expect": {
-          "studio": {
-            "dialogFields": {
-              "Revolve angle": {
-                "text": "90",
-                "value": 90
-              },
-              "Opposite direction": false
-            }
-          }
-        }
-      },
-      "dialogconfirm",
-      {
-        "expect": {
-          "studio": {
-            "dialog": null,
-            "features": [
-              "Sketch 1",
-              {
-                "name": "Revolve 1",
-                "state": []
-              }
-            ],
-            "parts": ["Part 1"]
-          }
-        }
+ {
+  "id": "studio/revolve/full-by-default",
+  "title": "Revolve: full by default, the axis box red until clicked and its line picked, a tube",
+  "evidence": "Revolve observed in the reference (edge-cases/revolve-basics)",
+  "steps": [
+   "dialogcancel",
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,10 40,70",
+   "line 0,0 0,50",
+   "closesketch",
+   "view iso",
+   "selectfeature Sketch 1",
+   "key Shift+w",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Revolve 1",
+      "activeSelection": "Faces and sketch regions to revolve",
+      "dialogFields": {
+       "Full revolve": true
       }
-    ]
-  }
+     }
+    }
+   },
+   "viewpick 30,0,40",
+   {
+    "expect": {
+     "studio": {
+      "activeSelection": "Faces and sketch regions to revolve"
+     }
+    }
+   },
+   "dialogfocus Revolve axis",
+   {
+    "expect": {
+     "studio": {
+      "activeSelection": "Revolve axis"
+     }
+    }
+   },
+   "viewpick 0,0,30",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Full revolve": true
+      }
+     }
+    }
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       "Sketch 1",
+       {
+        "name": "Revolve 1",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   "key Control+z",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       "Sketch 1"
+      ],
+      "parts": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/revolve/blind-ninety",
+  "title": "Revolve: Full revolve unchecked shows Blind at 30°, then 90° sweeps a quarter tube toward +Y",
+  "evidence": "Revolve observed in the reference (edge-cases/revolve-basics)",
+  "steps": [
+   "dialogcancel",
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,10 40,70",
+   "line 0,0 0,50",
+   "closesketch",
+   "view iso",
+   "selectfeature Sketch 1",
+   "key Shift+w",
+   "viewpick 30,0,40",
+   "dialogfocus Revolve axis",
+   "viewpick 0,0,30",
+   "dialogcheck Full revolve = false",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "End type": "Blind",
+       "Revolve angle": {
+        "text": "30",
+        "value": 30
+       },
+       "Symmetric": false
+      }
+     }
+    }
+   },
+   "dialogfill Revolve angle = 90",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/revolve/symmetric-and-any-angle",
+  "title": "Revolve: symmetric 90°, then 0° is a full turn and 400° turns 40°, none refused",
+  "evidence": "Revolve observed in the reference (edge-cases/revolve-basics)",
+  "steps": [
+   "dialogcancel",
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,10 40,70",
+   "line 0,0 0,50",
+   "closesketch",
+   "view iso",
+   "selectfeature Sketch 1",
+   "key Shift+w",
+   "viewpick 30,0,40",
+   "dialogfocus Revolve axis",
+   "viewpick 0,0,30",
+   "dialogcheck Full revolve = false",
+   "dialogfill Revolve angle = 90",
+   "dialogcheck Symmetric = true",
+   "dialogfill Revolve angle = 0",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Revolve angle": {
+        "text": "0",
+        "value": 0
+       }
+      },
+      "features": [
+       "Sketch 1",
+       {
+        "name": "Revolve 1",
+        "state": []
+       }
+      ]
+     }
+    }
+   },
+   "dialogfill Revolve angle = 400",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Revolve angle": {
+        "text": "400",
+        "value": 400
+       }
+      },
+      "features": [
+       "Sketch 1",
+       {
+        "name": "Revolve 1",
+        "state": []
+       }
+      ]
+     }
+    }
+   },
+   "dialogconfirm"
+  ]
+ }
 ]
