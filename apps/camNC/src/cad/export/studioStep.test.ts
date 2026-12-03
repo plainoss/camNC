@@ -234,6 +234,38 @@ describe('studio STEP export', () => {
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices) / volume(mesh.positions, mesh.indices)).toBeCloseTo(1, 4);
   });
 
+  it('writes a block a revolved tube was removed from, the tube used up, as the solid the 3D view shows', async () => {
+    await loadSolidKernel(manifoldWasm);
+    const block: CadPart = {
+      ...createCadPart('Part 1', 80),
+      id: 'block',
+      drawnOn: { on: { plane: 'front' }, offset: 0 },
+      symmetric: true,
+    };
+    block.sketch = addRectangle(block.sketch, { x: -50, y: 0, width: 100, height: 100 });
+    const tube: CadPart = { ...createCadPart('Part 2', 18), id: 'tube', drawnOn: { on: { plane: 'front' }, offset: 0 } };
+    tube.sketch = addRectangle(addLine(tube.sketch, { x1: 0, y1: 0, x2: 0, y2: 80 }), { x: 20, y: 10, width: 20, height: 60 });
+    const axis = tube.sketch.entities.find(entity => entity.type === 'line')!.id;
+    const region = sketchRegions(tube.sketch).find(candidate => candidate.points.length >= 4)!;
+    const document: CadDocument = {
+      ...createCadDocument(),
+      parts: [block, { ...tube, regions: [region.id], revolve: { type: 'full', degrees: 30, axis, operation: 'remove' } }],
+    };
+    const model = assemblyModel(document);
+    expect(model.problems).toEqual([]);
+    expect(model.meshes.map(mesh => mesh.partId)).toEqual(['block']);
+    const mesh = model.meshes[0]!;
+    const left = 100 * 100 * 80 - Math.PI * (40 * 40 - 20 * 20) * 60;
+    expect(volume(mesh.positions, mesh.indices) / left).toBeCloseTo(1, 3);
+    const result = studioStep(document);
+    expect(result.problems).toEqual([]);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    // One solid, its sealed hollow a void of it, read back as one body facing out of the hollow too.
+    expect(result.text.match(/BREP_WITH_VOIDS/g)).toHaveLength(1);
+    expect(bodies).toHaveLength(1);
+    expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices) / left).toBeCloseTo(1, 3);
+  });
+
   it('writes a block with one top edge chamfered as the flat 45° face the chamfer cuts', async () => {
     const part: CadPart = { ...createCadPart('Part 1', 10), id: 'block' };
     part.sketch = addRectangle(part.sketch, { x: 0, y: 0, width: 100, height: 40 });

@@ -580,7 +580,7 @@ export interface EvaluatedCadPart {
    * Tools made by the solid kernel, slanted or drafted, that a Cut parts or Boolean step takes out of this part as they
    * are: each tool as evaluated, and where its frame sits in this part's.
    */
-  solidCuts?: { id: string; tool: EvaluatedCadPart; placement: CadPlacement }[];
+  solidCuts?: { id: string; tool: EvaluatedCadPart; placement: CadPlacement; operation?: 'subtract' | 'add' | 'intersect' }[];
   /** Made by a Revolve: its profile turned about this line of its sketch, as `revolvedSolid` takes it. */
   revolve?: {
     axis: { origin: { x: number; y: number }; direction: { x: number; y: number } };
@@ -696,6 +696,9 @@ export interface CadRevolve {
   degrees: number;
   degreesExpression?: string;
   opposite?: true;
+  /** Joined to, cut out of or intersected with other parts rather than a new part; those in `scope`, or every one it meets. */
+  operation?: 'add' | 'remove' | 'intersect';
+  scope?: string[];
 }
 export interface CadEdgeFillet {
   id: string;

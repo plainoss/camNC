@@ -25,6 +25,8 @@ export function consumedTools(document: CadDocument): Set<string> {
     // An Extrude › Intersect that can't be made leaves only its own body unmade.
     else if (merged?.lost) for (const id of merged.lost) consumed.add(id);
   }
+  // A Revolve that adds to, removes from or intersects other parts is used up doing so.
+  for (const part of document.parts) if (part.revolve?.operation && !part.suppressed) consumed.add(part.id);
   // Consuming a host also uses up the active Add material that belongs to it.
   for (const part of document.parts) if (part.addTo && consumed.has(part.addTo) && isJoinedBody(document, part)) consumed.add(part.id);
   return consumed;

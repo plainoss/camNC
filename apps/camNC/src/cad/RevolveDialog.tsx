@@ -15,6 +15,13 @@ import { regionEntrySizes } from './enclosedRegions';
 import { FeatureDialog } from './FeatureDialog';
 import { changePart } from './extrudeDialogChanges';
 
+const kOperations = [
+  { id: 'new', label: 'New' },
+  { id: 'add', label: 'Add' },
+  { id: 'remove', label: 'Remove' },
+  { id: 'intersect', label: 'Intersect' },
+] as const;
+
 /**
  * A Revolve: the sketch's regions picked in the view, turned about one of its lines, also picked in the view, all the way
  * round, by an angle one way, or half of it each way. It changes the design as it's set, as an Extrude does.
@@ -49,6 +56,7 @@ export function RevolveDialog({
         const next = { ...p.revolve!, ...change };
         if (!next.opposite) delete next.opposite;
         if (!next.degreesExpression) delete next.degreesExpression;
+        if (!next.operation) delete next.operation;
         return { ...p, revolve: next };
       })
     );
@@ -101,11 +109,13 @@ export function RevolveDialog({
         ))}
       </div>
       <div className="cad-feature-tabs" role="tablist" aria-label="Revolve operation">
-        <button type="button" role="tab" aria-selected>
-          New
-        </button>
-        {['Add', 'Remove', 'Intersect'].map(label => (
-          <button key={label} type="button" role="tab" aria-selected={false} disabled title="Not available yet">
+        {kOperations.map(({ id, label }) => (
+          <button
+            key={label}
+            type="button"
+            role="tab"
+            aria-selected={(revolve.operation ?? 'new') === id}
+            onClick={() => setRevolve({ operation: id === 'new' ? undefined : id })}>
             {label}
           </button>
         ))}
@@ -133,6 +143,12 @@ export function RevolveDialog({
         <small>Revolve axis</small>
         <span>{axisLine ? `Edge of ${sketchName}` : ''}</span>
       </button>
+      {revolve.operation && (
+        <label title="Every part the revolve meets; picking some of them comes later">
+          <input type="checkbox" checked disabled />
+          Merge with all
+        </label>
+      )}
       <label>
         <input type="checkbox" checked={full} onChange={event => setRevolve({ type: event.target.checked ? 'full' : 'one' })} />
         Full revolve

@@ -108,6 +108,16 @@ export function subtractedSolid(a: SolidMesh, b: SolidMesh): SolidMesh {
   return using(keep => toMesh(keep(keep(fromMesh(a)).subtract(keep(fromMesh(b))))));
 }
 
+/** `a` and `b` joined into one solid. */
+export function unitedSolid(a: SolidMesh, b: SolidMesh): SolidMesh {
+  return using(keep => toMesh(keep(keep(fromMesh(a)).add(keep(fromMesh(b))))));
+}
+
+/** What `a` and `b` share. */
+export function intersectedSolid(a: SolidMesh, b: SolidMesh): SolidMesh {
+  return using(keep => toMesh(keep(keep(fromMesh(a)).intersect(keep(fromMesh(b))))));
+}
+
 /** The volume a closed mesh encloses. */
 export function solidVolume(mesh: SolidMesh): number {
   let sum = 0;

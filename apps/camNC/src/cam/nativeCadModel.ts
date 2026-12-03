@@ -5,6 +5,8 @@ import {
   profileFeatures,
   revolvedSolid,
   subtractedSolid,
+  unitedSolid,
+  intersectedSolid,
   slantedExtrude,
   summarizePart,
   withDrillTips,
@@ -93,7 +95,10 @@ export function nativePart(source: EvaluatedCadPart): {
     geometry.dispose();
   }
   if (tips.length) ({ positions, indices } = withDrillTips(positions, indices, tips));
-  for (const cut of source.solidCuts ?? []) ({ positions, indices } = subtractedSolid({ positions, indices }, toolMesh(cut, offset)));
+  for (const cut of source.solidCuts ?? []) {
+    const combine = cut.operation === 'add' ? unitedSolid : cut.operation === 'intersect' ? intersectedSolid : subtractedSolid;
+    ({ positions, indices } = combine({ positions, indices }, toolMesh(cut, offset)));
+  }
   const kernelMade = !!(source.revolve || source.convex || source.solidCuts?.length);
   // CAM runs a roundover bit around each, where one of its radius is in the job. A chamfer isn't milled yet: its edge
   // is cut square.
@@ -208,9 +213,11 @@ function revolvedMesh(source: EvaluatedCadPart, offset: { x: number; y: number }
 /** A slanted or drafted tool where it cuts a part, in that part's features' frame. */
 function toolMesh(cut: NonNullable<EvaluatedCadPart['solidCuts']>[number], offset: { x: number; y: number }) {
   const own = { x: 0, y: 0 };
-  const mesh = cut.tool.convex
-    ? convexMesh(cut.tool, own)
-    : slantedMesh({ ...cut.tool, slant: cut.tool.slant ?? [0, 0, cut.tool.thickness] }, own);
+  const mesh = cut.tool.revolve
+    ? revolvedMesh(cut.tool, own)
+    : cut.tool.convex
+      ? convexMesh(cut.tool, own)
+      : slantedMesh({ ...cut.tool, slant: cut.tool.slant ?? [0, 0, cut.tool.thickness] }, own);
   const { position, rotation } = cut.placement;
   const positions = new Float64Array(mesh.positions.length);
   for (let v = 0; v < positions.length; v += 3) {

@@ -1,6 +1,6 @@
 import type { Vec3 } from '../geom';
 import type { Brep } from './brep';
-import { brepShells } from './shells';
+import { brepShells, shellVolume } from './shells';
 import { fusedSolids } from './fuse';
 
 export type StepLengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -65,9 +65,19 @@ export function writeStep(products: readonly StepProduct[], options: StepOptions
   for (const product of products) {
     // One solid per piece of material: a piece in another's shell reads as a void in it.
     // Bodies joined face to face are one piece of material, written as one solid.
-    const pieces = fusedSolids(product.solids).flatMap(({ brep, matrix }) => brepShells(brep).map(shell => ({ brep: shell, matrix })));
-    const solids = pieces.map(({ brep, matrix }, index) =>
-      solid(brep, matrix, pieces.length > 1 ? `${product.name} ${index + 1}` : product.name)
+    // A shell facing inward is a hollow: a void of the piece around it.
+    const pieces = fusedSolids(product.solids).flatMap(({ brep, matrix }) => {
+      const shells = brepShells(brep);
+      const hollows = shells.filter(shell => shellVolume(shell) < 0);
+      const outers = shells.filter(shell => shellVolume(shell) >= 0);
+      return outers.map(outer => ({
+        brep: outer,
+        matrix,
+        voids: hollows.filter(hollow => outers.length === 1 || encloses(outer, hollow)),
+      }));
+    });
+    const solids = pieces.map(({ brep, matrix, voids }, index) =>
+      solid(brep, matrix, pieces.length > 1 ? `${product.name} ${index + 1}` : product.name, voids)
     );
     const origin = add(`AXIS2_PLACEMENT_3D('',${point([0, 0, 0])},${direction([0, 0, 1])},${direction([1, 0, 0])})`);
     const representation = add(
@@ -88,7 +98,8 @@ export function writeStep(products: readonly StepProduct[], options: StepOptions
     const length = Math.hypot(...d);
     return add(`DIRECTION('',(${d.map(v => real(v / length)).join(',')}))`);
   }
-  function solid(brep: Brep, matrix: readonly number[] | undefined, name: string) {
+  /** One closed shell of `brep`'s faces; `turned`, each face seen from its other side, as a void's shell is written. */
+  function shell(brep: Brep, matrix: readonly number[] | undefined, turned = false) {
     const m = matrix ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     const at = (p: Vec3): Vec3 => [0, 1, 2].map(r => m[r]! * p[0] + m[4 + r]! * p[1] + m[8 + r]! * p[2] + m[12 + r]!) as Vec3;
     const turn = (d: Vec3): Vec3 => [0, 1, 2].map(r => m[r]! * d[0] + m[4 + r]! * d[1] + m[8 + r]! * d[2]) as Vec3;
@@ -112,7 +123,7 @@ export function writeStep(products: readonly StepProduct[], options: StepOptions
       curve = add(`LINE('',${point(from)},${add(`VECTOR('',${direction(span)},${real(Math.hypot(...span) * scale)})`)})`);
       return add(`EDGE_CURVE('',${vertices[edge.start]},${vertices[edge.end]},${curve},.T.)`);
     });
-    const faces = brep.faces.map(face => {
+    const faceOf = (face: Brep['faces'][number]) => {
       const bounds = face.loops.map(loop => {
         const oriented = loop.map(({ edge, forward }) => add(`ORIENTED_EDGE('',*,*,${edges[edge]},${forward ? '.T.' : '.F.'})`));
         return add(`FACE_BOUND('',${add(`EDGE_LOOP('',(${oriented.join(',')}))`)},.T.)`);
@@ -139,8 +150,20 @@ export function writeStep(products: readonly StepProduct[], options: StepOptions
       const { x, y, r } = surface.circle;
       const cylinder = add(`CYLINDRICAL_SURFACE('',${placement(at([x, y, 0]), up, across)},${real(r * scale)})`);
       return add(`ADVANCED_FACE('',(${bounds.join(',')}),${cylinder},${surface.outward ? '.T.' : '.F.'})`);
-    });
-    return add(`MANIFOLD_SOLID_BREP(${text(name)},${add(`CLOSED_SHELL('',(${faces.join(',')}))`)})`);
+    };
+    const faces = brep.faces.map(face => faceOf(turned ? turnedFace(face) : face));
+    return add(`CLOSED_SHELL('',(${faces.join(',')}))`);
+  }
+  /**
+   * A piece of material as a solid: its outer shell, and a void for each hollow sealed inside it, as a part a groove
+   * was cut round the inside of. A void's faces look into the hollow; its shell is written facing out of the hollow, as
+   * a closed shell faces, and turned round where the solid uses it.
+   */
+  function solid(brep: Brep, matrix: readonly number[] | undefined, name: string, voids: readonly Brep[] = []) {
+    const outer = shell(brep, matrix);
+    if (!voids.length) return add(`MANIFOLD_SOLID_BREP(${text(name)},${outer})`);
+    const inner = voids.map(hollow => add(`ORIENTED_CLOSED_SHELL('',*,${shell(hollow, matrix, true)},.F.)`));
+    return add(`BREP_WITH_VOIDS(${text(name)},${outer},(${inner.join(',')}))`);
   }
 
   const name = options.fileName ?? 'export.step',
@@ -158,4 +181,24 @@ export function writeStep(products: readonly StepProduct[], options: StepOptions
     'END-ISO-10303-21;',
     '',
   ].join('\n');
+}
+
+/** A flat face seen from its other side: its plane facing the other way and its loops run backward. */
+function turnedFace(face: Brep['faces'][number]): Brep['faces'][number] {
+  if (face.surface.kind !== 'plane') return face;
+  const { origin, normal } = face.surface;
+  return {
+    ...face,
+    surface: { kind: 'plane', origin, normal: [-normal[0], -normal[1], -normal[2]] },
+    loops: face.loops.map(loop => [...loop].reverse().map(({ edge, forward }) => ({ edge, forward: !forward }))),
+  };
+}
+
+/** Whether `outer`'s bounds hold `inner`'s: a hollow lies in the piece around it. */
+function encloses(outer: Brep, inner: Brep): boolean {
+  const bounds = (brep: Brep) =>
+    [0, 1, 2].map(axis => [Math.min(...brep.points.map(p => p[axis]!)), Math.max(...brep.points.map(p => p[axis]!))] as const);
+  const a = bounds(outer),
+    b = bounds(inner);
+  return a.every(([lo, hi], axis) => lo <= b[axis]![0] + 1e-6 && hi >= b[axis]![1] - 1e-6);
 }

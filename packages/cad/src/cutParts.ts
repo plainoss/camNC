@@ -672,6 +672,26 @@ export function applyPartCuts(
       reliefSaid.add(message);
     }
   }
+  // A Revolve's Add, Remove or Intersect is made by the solid kernel, in each part it works on, after the steps above.
+  for (const source of document.parts) {
+    const revolve = source.revolve;
+    const tool = revolve?.operation && !source.suppressed ? before.get(source.id) : undefined;
+    const toolAt = tool && effectivePlacement(source, supports);
+    if (!revolve?.operation || !tool?.revolve || !toolAt) continue;
+    const operation = revolve.operation === 'remove' ? 'subtract' : revolve.operation;
+    for (const [targetId, instances] of targets) {
+      if (targetId === source.id || (revolve.scope ? !revolve.scope.includes(targetId) : !sources.get(targetId))) continue;
+      const target = instances[0]!;
+      if (!target.at) continue;
+      const back = conjugate(target.at.rotation);
+      const placement = {
+        position: rotateVector(back, [0, 1, 2].map(a => toolAt.position[a]! - target.at!.position[a]!) as Vec3),
+        rotation: multiplyQuat(back as [number, number, number, number], toolAt.rotation),
+      };
+      const cut = { id: `revolve:${source.id}`, tool, placement, operation } as const;
+      target.shape = { ...target.shape, solidCuts: [...(target.shape.solidCuts ?? []), cut] };
+    }
+  }
   for (const [id, instances] of targets) {
     const original = instances[0]!.shape;
     const copyCuts: Record<string, EvaluatedCadCut[]> = {};
@@ -702,7 +722,14 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
     const merge = mergedWithAll(document, candidate);
     return merge?.hostId === part.partId && 'part' in merge.made ? merge.joined : [];
   });
-  if (!steps.length && !merged.length && !document.parts.some(candidate => candidate.remove)) return part;
+  // A Revolve that works on this part is a tool of it too.
+  const revolves = document.parts.filter(
+    candidate =>
+      candidate.revolve?.operation &&
+      candidate.id !== part.partId &&
+      (!candidate.revolve.scope || candidate.revolve.scope.includes(part.partId))
+  );
+  if (!steps.length && !merged.length && !revolves.length && !document.parts.some(candidate => candidate.remove)) return part;
   const toolIds = [
     ...new Set([
       ...steps.flatMap(step =>
@@ -711,6 +738,7 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
         )
       ),
       ...merged,
+      ...revolves.map(candidate => candidate.id),
     ]),
   ].filter(id => id !== part.partId);
   const tools = toolIds.flatMap(id => {

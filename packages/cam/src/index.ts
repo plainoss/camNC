@@ -146,6 +146,8 @@ export {
   slantedExtrude,
   trimmedSolid,
   subtractedSolid,
+  unitedSolid,
+  intersectedSolid,
   solidVolume,
   type SolidMesh,
 } from './solid/kernel';
