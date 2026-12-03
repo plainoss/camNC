@@ -6,7 +6,7 @@ import { CAD_IDENTITY_PLACEMENT, mirroredPlacement, rotateVector, turnAbout } fr
 import { cadDirectionVector } from './directions';
 import { circularPartPatternStep } from './circularPartPattern';
 import { numberedCadCopy } from './copyNumbers';
-import type { CadDocument, CadMirrorJoin, CadPart, CadPartCopy, CadPartPattern, CadPlacement } from './types';
+import type { CadDocument, CadMirrorJoin, CadPart, CadPartCopy, CadPartPattern, CadPartSplit, CadPlacement } from './types';
 
 const kAxes = { x: 0, y: 1, z: 2 } as const;
 /** The most pieces a pattern makes, counting the part itself. */
@@ -137,18 +137,23 @@ export function resolvePartPatterns(document: CadDocument): CadDocument {
       return line ? { ...join, line } : join;
     });
     // A Split follows where its plane crosses the part, as a Mirror › Add does.
-    let split = part.split;
-    if (split) {
-      const { line: _line, ...plain } = split;
+    const placedSplit = (given: CadPartSplit): CadPartSplit => {
+      const { line: _line, ...plain } = given;
       const line = mirrorJoinLine(placed, at, { id: plain.id, across: plain.across, ...(plain.datum && { datum: plain.datum }) });
       // The part keeps the side behind the plane, against its normal, and the side in front is the new part: split by
       // the Right plane, the part keeps the side toward the Origin.
-      split = line ? { ...plain, line: { ...line, nx: -line.nx || 0, ny: -line.ny || 0 } } : plain;
-    }
-    if (JSON.stringify(mirrorJoins) === JSON.stringify(part.mirrorJoins) && JSON.stringify(split) === JSON.stringify(part.split))
+      return line ? { ...plain, line: { ...line, nx: -line.nx || 0, ny: -line.ny || 0 } } : plain;
+    };
+    const split = part.split && placedSplit(part.split);
+    const moreSplits = part.moreSplits?.map(placedSplit);
+    if (
+      JSON.stringify(mirrorJoins) === JSON.stringify(part.mirrorJoins) &&
+      JSON.stringify(split) === JSON.stringify(part.split) &&
+      JSON.stringify(moreSplits) === JSON.stringify(part.moreSplits)
+    )
       return part;
     changed = true;
-    return { ...part, ...(mirrorJoins && { mirrorJoins }), ...(split && { split }) };
+    return { ...part, ...(mirrorJoins && { mirrorJoins }), ...(split && { split }), ...(moreSplits && { moreSplits }) };
   });
   const named = namedCopies(joined);
   return changed || named !== joined ? { ...document, parts: named } : document;

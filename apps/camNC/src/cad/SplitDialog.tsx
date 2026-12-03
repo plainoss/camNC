@@ -1,4 +1,13 @@
-import { cadPartReferenceName, designStepLabel, designSteps, newCadId, type CadDocument, type CadDrawnOn } from '@wbcnc/cad';
+import {
+  cadPartReferenceName,
+  designStepLabel,
+  designSteps,
+  newCadId,
+  type CadDocument,
+  type CadDrawnOn,
+  cadPartSplits,
+  splitSides,
+} from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sketchPlaneName } from './drawnOnName';
 import { FeatureDialog } from './FeatureDialog';
@@ -12,6 +21,7 @@ import { useDialogPreview } from './useDialogPreview';
 export function SplitDialog({
   document,
   partId,
+  splitId,
   pick,
   pickPlane,
   onPreview,
@@ -21,6 +31,8 @@ export function SplitDialog({
   document: CadDocument;
   /** The part whose Split is being changed, or none for a new one. */
   partId?: string;
+  /** Which of that part's Splits, its first when not given. */
+  splitId?: string;
   /** The last part clicked, as a part or copy reference. */
   pick?: { partId: string; seq: number } | null;
   /** Starts picking a plane; the pick comes back once. Null stops it. */
@@ -29,7 +41,8 @@ export function SplitDialog({
   onSave: (document: CadDocument) => void;
   onCancel: () => void;
 }) {
-  const existing = partId ? document.parts.find(part => part.id === partId)?.split : undefined;
+  const owner = partId ? document.parts.find(part => part.id === partId) : undefined;
+  const existing = owner && (splitId ? cadPartSplits(owner).find(split => split.id === splitId) : owner.split);
   const [target, setTarget] = useState<string | null>(existing ? partId! : null);
   const [plane, setPlane] = useState<SplitPlane | null>(
     existing ? { across: existing.across, ...(existing.datum && { datum: existing.datum }) } : null
@@ -61,6 +74,12 @@ export function SplitDialog({
   useEffect(() => () => latestPickPlane.current?.(null), []);
   const made = useMemo(() => (target && plane ? splitPartWith(document, target, plane, id) : null), [document, target, plane, id]);
   const problem = made && 'error' in made ? made.error : null;
+  // A plane that misses the part is taken, and the Split changes nothing: it says so, as it's set.
+  const misses = (() => {
+    if (!made || 'error' in made) return false;
+    const split = made.document.parts.find(part => part.id === made.partId);
+    return !!split && !splitSides(split)?.pieces.some(piece => piece.split.id === id);
+  })();
   useDialogPreview(made && 'document' in made ? made.document : null, onPreview);
   const title =
     (existing && designStepLabel(document, existing.id)) ||
@@ -115,8 +134,9 @@ export function SplitDialog({
           <span className="cad-feature-hint">Click a plane or face</span>
         )}
       </div>
+      {/* A plane picked to split with is kept: planes are never used up. */}
       <label title="Not available yet">
-        <input type="checkbox" disabled />
+        <input type="checkbox" checked={!!plane} disabled readOnly />
         Keep tools
       </label>
       <label title="Not available yet">
@@ -127,6 +147,11 @@ export function SplitDialog({
         <input type="checkbox" checked disabled readOnly />
         Keep both sides
       </label>
+      {misses && (
+        <p role="status" className="cad-feature-banner">
+          Selected entity does not split selected parts.
+        </p>
+      )}
       {problem && (
         <p role="alert" className="cad-thickness-error">
           {problem}

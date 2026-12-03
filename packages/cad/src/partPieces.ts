@@ -4,7 +4,7 @@ import { cadFaceSketches, faceIsUnderside, flipUnderside } from './featureModel'
 import { evaluateCadPart, pointInPolygon } from './geometry';
 import { regionInteriorPoint } from './sketchRegions';
 import { cadCuts } from './featureModel';
-import type { CadDocument, CadPart, EvaluatedCadPart } from './types';
+import type { CadDocument, CadPart, CadPartSplit, EvaluatedCadPart } from './types';
 
 /**
  * Splits each part a Remove's through cuts run across, edge to edge, into its pieces, as the reference does: the part
@@ -23,14 +23,16 @@ export function withPartPieces(document: CadDocument, earlier: CadDocument = doc
   );
   const made: CadPart[] = [];
   parts = parts.map(part => {
-    // A Split's far side is a part of its own; the part keeps the near side (`pieceProfile`).
-    const far = splitHalves(part)?.far;
-    if (far) {
-      const id = `${part.id}-${part.split!.id}`;
-      let name = before.get(id)?.name;
-      for (let n = 1; !name || names.has(name); n++) name = `Part ${n}`;
-      names.add(name);
-      made.push(pieceOfPart(part, id, name, far, part.split!.id, before.get(id)));
+    // Each Split's far side is a part of its own; the part keeps the near side of them all (`pieceProfile`).
+    const sides = splitSides(part);
+    if (sides?.pieces.length) {
+      for (const { split, far } of sides.pieces) {
+        const id = `${part.id}-${split.id}`;
+        let name = before.get(id)?.name;
+        for (let n = 1; !name || names.has(name); n++) name = `Part ${n}`;
+        names.add(name);
+        made.push(pieceOfPart(part, id, name, far, split.id, before.get(id)));
+      }
       return part;
     }
     const split = severed(part);
@@ -46,6 +48,17 @@ export function withPartPieces(document: CadDocument, earlier: CadDocument = doc
     made.push(...pieces);
     return { ...part, piece: { sketchId: split.sketchId, regionId: kept!.id, by: split.by } };
   });
+  // A piece can be split again by a Split of its own: its far sides are parts too.
+  for (let at = 0; at < made.length; at++) {
+    const piece = made[at]!;
+    for (const { split, far } of splitSides(piece)?.pieces ?? []) {
+      const id = `${piece.id}-${split.id}`;
+      let name = before.get(id)?.name;
+      for (let n = 1; !name || names.has(name); n++) name = `Part ${n}`;
+      names.add(name);
+      made.push(pieceOfPart(piece, id, name, far, split.id, before.get(id)));
+    }
+  }
   if (!made.length && parts.every((part, i) => part === document.parts[i]) && parts.length === document.parts.length) return document;
   return { ...document, parts: [...parts, ...made] };
 }
@@ -85,6 +98,7 @@ function pieceOfPart(part: CadPart, id: string, name: string, points: { x: numbe
     addedRegions: _added,
     fillets: _fillets,
     split: _split,
+    moreSplits: _moreSplits,
     piece: _piece,
     ...shape
   } = part;
@@ -95,6 +109,9 @@ function pieceOfPart(part: CadPart, id: string, name: string, points: { x: numbe
     sketch,
     pieceOf: { partId: part.id, by },
     ...(earlier?.fillets?.length && { fillets: earlier.fillets }),
+    // Its own Splits, made on it after it was split off, stay with it.
+    ...(earlier?.split && { split: earlier.split }),
+    ...(earlier?.moreSplits && { moreSplits: earlier.moreSplits }),
   } as CadPart;
 }
 
@@ -122,18 +139,41 @@ export function clipToSide(points: { x: number; y: number }[], line: { x: number
 const area = (points: { x: number; y: number }[]) =>
   Math.abs(points.reduce((sum, a, i) => sum + a.x * points[(i + 1) % points.length]!.y - points[(i + 1) % points.length]!.x * a.y, 0)) / 2;
 
+/** A part's Split steps in order, the first and those after it. */
+export const cadPartSplits = (part: CadPart): CadPartSplit[] => (part.split ? [part.split, ...(part.moreSplits ?? [])] : []);
+
+type Point = { x: number; y: number };
+
 /**
- * The two sides of a part its Split's plane cuts it into, in its sketch's coordinates: `near`, which it keeps, and
+ * The sides of a part its Splits cut it into, in its sketch's coordinates: `near`, which it keeps, and the far side of
+ * each Split that cuts what was kept before it. A Split that's off, or whose plane misses or doesn't stand across the
+ * sketch plane, cuts nothing. None when no Split cuts the part.
+ */
+export function splitSides(part: CadPart): { near: Point[]; pieces: { split: CadPartSplit; far: Point[] }[] } | null {
+  const splits = cadPartSplits(part).filter(split => !split.suppressed && split.line);
+  if (!splits.length) return null;
+  const outline = evaluateCadPart({ ...part, split: undefined, moreSplits: undefined } as CadPart).part?.outline;
+  if (!outline) return null;
+  let near = outline;
+  const pieces: { split: CadPartSplit; far: Point[] }[] = [];
+  for (const split of splits) {
+    const line = split.line!;
+    const kept = clipToSide(near, line);
+    const far = clipToSide(near, { ...line, nx: -line.nx, ny: -line.ny });
+    if (area(kept) <= 1e-6 || area(far) <= 1e-6) continue;
+    pieces.push({ split, far });
+    near = kept;
+  }
+  return pieces.length ? { near, pieces } : null;
+}
+
+/**
+ * The two sides of a part its first Split's plane cuts it into, in its sketch's coordinates: `near`, which it keeps, and
  * `far`. None when it has no Split, the plane misses it, or doesn't stand across its sketch plane.
  */
-export function splitHalves(part: CadPart): { near: { x: number; y: number }[]; far: { x: number; y: number }[] } | null {
-  const line = part.split && !part.split.suppressed ? part.split.line : undefined;
-  if (!line) return null;
-  const outline = evaluateCadPart({ ...part, split: undefined } as CadPart).part?.outline;
-  if (!outline) return null;
-  const near = clipToSide(outline, line);
-  const far = clipToSide(outline, { ...line, nx: -line.nx, ny: -line.ny });
-  return area(near) > 1e-6 && area(far) > 1e-6 ? { near, far } : null;
+export function splitHalves(part: CadPart): { near: Point[]; far: Point[] } | null {
+  const sides = splitSides({ ...part, moreSplits: undefined } as CadPart);
+  return sides ? { near: sides.near, far: sides.pieces[0]!.far } : null;
 }
 
 /** The design with its parts whole again: no pieces split off, and no part keeping only one of its pieces. */
@@ -180,14 +220,21 @@ function severed(part: CadPart): { sketchId: string; by: string; pieces: { id: s
 
 /** A split part's own piece as its profile: that region's outline, with the cuts that split it off taken out. */
 export function pieceProfile(part: CadPart, profile: EvaluatedCadPart): { part: CadPart; profile: EvaluatedCadPart } {
-  // A Split part keeps the near side of its plane, with the holes that lie there.
-  const line = part.split && !part.split.suppressed ? part.split.line : undefined;
-  if (line) {
-    const near = clipToSide(profile.outline, line);
-    const far = clipToSide(profile.outline, { ...line, nx: -line.nx, ny: -line.ny });
-    if (area(near) > 1e-6 && area(far) > 1e-6) {
-      const onNear = (points: { x: number; y: number }[]) =>
-        points.every(p => (p.x - line.x) * line.nx + (p.y - line.y) * line.ny >= -1e-9);
+  // A Split part keeps the near side of its planes, with the holes that lie there.
+  const lines = cadPartSplits(part).flatMap(split => (!split.suppressed && split.line ? [split.line] : []));
+  if (lines.length) {
+    let near = profile.outline;
+    const used: typeof lines = [];
+    for (const line of lines) {
+      const kept = clipToSide(near, line);
+      const far = clipToSide(near, { ...line, nx: -line.nx, ny: -line.ny });
+      if (area(kept) <= 1e-6 || area(far) <= 1e-6) continue;
+      near = kept;
+      used.push(line);
+    }
+    if (used.length) {
+      const onNear = (points: Point[]) =>
+        used.every(line => points.every(p => (p.x - line.x) * line.nx + (p.y - line.y) * line.ny >= -1e-9));
       const loop = profile.loops.find(candidate => candidate.kind === 'outer');
       return {
         part,

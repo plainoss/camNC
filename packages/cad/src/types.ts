@@ -117,6 +117,11 @@ export interface CadPart {
    * part, taken out of its pattern to be split, so its sketch and extrude are that part's, not steps of its own.
    */
   split?: CadPartSplit;
+  /**
+   * Later Splits of the same part, in order: each cuts the side the part kept so far, and its far side is a part of its
+   * own too. A plane that misses the part leaves it as it is.
+   */
+  moreSplits?: CadPartSplit[];
   /** What it's made of, from the material library: its weight follows from its density. Not a step of the design. */
   material?: CadPartMaterial;
   /** Regions Extrude → Add steps join to this part. The design writes it from those steps; it's never edited. */
@@ -245,6 +250,8 @@ export interface CadPartSplit {
   fromCopy?: true;
   /** Where the plane crosses the sketch plane, in the sketch's coordinates, worked out as the design is laid out. */
   line?: { x: number; y: number; nx: number; ny: number };
+  /** The step that was last when it was made: it's listed after it, wherever its part's other steps are. */
+  after?: string;
 }
 
 export interface CadPartCopy {

@@ -1,5 +1,6 @@
 import { resolveExtrudeSlants } from './extrudeDirections';
 import { upToProblem } from './upTo';
+import { cadPartSplits } from './partPieces';
 import { cadPartsMissingVariables, kVariableMissing } from './variables';
 import { cadHoleName } from './holeName';
 import { cadCuts } from './featureModel';
@@ -329,6 +330,8 @@ function listedSteps(document: CadDocument): DesignStep[] {
   const madeWith = (part: CadPart) => !!part.extrudedWith && !!byId.get(part.extrudedWith) && !byId.get(part.extrudedWith)!.extrudedWith;
   // A Fillet over edges of several parts is one step, listed with the last of its parts; a piece a split made has no
   // steps of its own, so its fillets are listed with the part it was split off.
+  // Splits are numbered in design order, a part's later ones after its first.
+  const allSplits = document.parts.flatMap(part => cadPartSplits(part).map(split => split.id));
   const filletRows = new Map<string, { fillet: CadEdgeFillet; holders: CadPart[] }>();
   for (const part of document.parts)
     for (const fillet of part.fillets ?? []) {
@@ -347,13 +350,24 @@ function listedSteps(document: CadDocument): DesignStep[] {
   }
   return numberedSteps(
     document,
-    filletsWhereDragged(
-      filletRows,
+    stepsListedAfter(
+      new Map([
+        ...[...filletRows].map(([id, row]) => [id, row.fillet.after] as const),
+        ...document.parts.flatMap(part => cadPartSplits(part).map(split => [split.id, split.after] as const)),
+      ]),
       filletsAfterTheirCuts(
         document,
         document.parts.flatMap((part, partIndex) => {
           // A piece a through cut split off a part is a part, not a step of the design.
-          if (part.pieceOf) return [];
+          // A piece's own Splits are steps of the design, listed where it is.
+          if (part.pieceOf)
+            return cadPartSplits(part).map(split => ({
+              id: split.id,
+              kind: 'split' as const,
+              label: `Split ${allSplits.indexOf(split.id) + 1}`,
+              partId: part.id,
+              suppressed: !!split.suppressed,
+            }));
           const steps: DesignStep[] = [
             // A part extruding another's sketch has none of its own, nor has a copy taken out of its pattern to be split.
             ...(part.sketchOf || part.faceProfile || part.split?.fromCopy
@@ -486,13 +500,13 @@ function listedSteps(document: CadDocument): DesignStep[] {
               suppressed: !!part.pattern.suppressed,
             });
           // A Split, numbered among them as the reference numbers features.
-          if (part.split)
+          for (const split of cadPartSplits(part))
             steps.push({
-              id: part.split.id,
+              id: split.id,
               kind: 'split',
-              label: `Split ${document.parts.filter(other => other.split).indexOf(part) + 1}`,
+              label: `Split ${allSplits.indexOf(split.id) + 1}`,
               partId: part.id,
-              suppressed: !!part.split.suppressed,
+              suppressed: !!split.suppressed,
             });
           return [...steps, ...(after.get(partIndex) ?? [])];
         })
@@ -503,20 +517,22 @@ function listedSteps(document: CadDocument): DesignStep[] {
 
 /**
  * A Fillet dragged further down the feature list, below later steps or to its very end, is listed after the step it was
- * dropped below. It rounds the same edges wherever it's listed. A step it was dropped below that comes before its own
+ * dropped below, and a Split after the step that was last when it was made. It rounds the same edges wherever it's listed. A step it was dropped below that comes before its own
  * place, or is gone, leaves it where its parts put it.
  */
-function filletsWhereDragged(rows: Map<string, { fillet: CadEdgeFillet }>, steps: DesignStep[]): DesignStep[] {
+function stepsListedAfter(placed: Map<string, string | undefined>, steps: DesignStep[]): DesignStep[] {
   let ordered = steps;
   for (const step of steps) {
-    const after = step.kind === 'fillet' ? rows.get(step.id)?.fillet.after : undefined;
+    const after = step.kind === 'fillet' || step.kind === 'split' ? placed.get(step.id) : undefined;
     if (!after) continue;
     const at = ordered.indexOf(step);
     const below = ordered.findIndex(candidate => candidate.id === after);
     if (below <= at) continue;
     ordered = [...ordered.slice(0, at), ...ordered.slice(at + 1, below + 1), step, ...ordered.slice(below + 1)];
   }
-  return ordered;
+  // Splits are numbered in the order they're listed, as they were made.
+  let split = 0;
+  return ordered.map(step => (step.kind === 'split' ? { ...step, label: `Split ${++split}` } : step));
 }
 
 /**

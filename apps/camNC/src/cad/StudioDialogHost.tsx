@@ -283,6 +283,7 @@ export function StudioDialogHost({
           key={dialogKey(dialog)}
           document={document}
           partId={dialog.partId}
+          splitId={dialog.splitId}
           pick={partPicks?.pick}
           pickPlane={setDirectionPicker}
           onPreview={onPreview}

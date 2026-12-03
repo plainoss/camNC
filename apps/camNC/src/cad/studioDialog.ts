@@ -36,7 +36,7 @@ export type StudioDialog =
   /** A "cut parts" or Boolean step being added, or the one being changed. */
   | { kind: 'partCut'; id?: string; boolean?: true; joint?: true }
   /** A part being split with a plane, or the Split of `partId` being changed. */
-  | { kind: 'split'; partId?: string };
+  | { kind: 'split'; partId?: string; splitId?: string };
 
 /** The toolbar command each dialog belongs to, which shows as active while it is open. */
 export const dialogCommand: Record<StudioDialog['kind'], StudioCommand> = {
@@ -137,7 +137,7 @@ export function editedStepId(document: CadDocument, dialog: StudioDialog | null)
     case 'chamfer':
       return dialog.filletId ?? null;
     case 'split':
-      return (dialog.partId && document.parts.find(part => part.id === dialog.partId)?.split?.id) || null;
+      return dialog.splitId ?? ((dialog.partId && document.parts.find(part => part.id === dialog.partId)?.split?.id) || null);
     default:
       return null;
   }

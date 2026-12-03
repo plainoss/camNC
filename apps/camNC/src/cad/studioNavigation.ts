@@ -17,6 +17,7 @@ import {
   type CadDocument,
   type CadDrawnOn,
   type CadPart,
+  type CadPartSplit,
   type DesignStep,
 } from '@wbcnc/cad';
 import { markCadSession, restoreCadSession, squashCadSession, type CadHistoryMark, type CadSession } from '@wbcnc/cad-editor/session';
@@ -278,7 +279,7 @@ function openDesignStep(editor: StudioNavigationInput, step: DesignStep) {
     openDialog({ kind: 'partCut', id: step.partCutId });
   } else if (step.kind === 'split') {
     setShowWorkspace(true);
-    openDialog({ kind: 'split', partId: step.partId });
+    openDialog({ kind: 'split', partId: step.partId, splitId: step.id });
   } else if (step.kind === 'cut') {
     setShowWorkspace(false);
     setShow3D(hasOutline(documentRef.current, step.partId));
@@ -387,7 +388,14 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
   } else if (step.kind === 'pattern') commitKept(setPartPattern(current, step.partId, null));
   else if (step.kind === 'partCut' && step.partCutId) commitKept(removePartCut(current, step.partCutId));
   // The part is whole again; one taken out of a pattern to be split stays a part of its own.
-  else if (step.kind === 'split') commitKept(replacePart(current, step.partId, ({ split: _split, ...p }) => p));
+  else if (step.kind === 'split')
+    // The part's next Split takes the first one's place when that one goes.
+    commitKept(
+      replacePart(current, step.partId, ({ split, moreSplits, ...p }) => {
+        const rest = [split, ...(moreSplits ?? [])].filter((each): each is CadPartSplit => !!each && each.id !== step.id);
+        return { ...p, ...(rest[0] && { split: rest[0] }), ...(rest.length > 1 && { moreSplits: rest.slice(1) }) };
+      })
+    );
   else if (step.kind === 'cut' && step.cutId) commitKept(removeCadFeature(current, step.partId, step.cutId));
 }
 

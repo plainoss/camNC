@@ -200,24 +200,8 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
     if (!material || typeof material.name !== 'string' || !material.name) throw new Error('Invalid CAD material');
     number(material.density);
   }
-  if (p.split !== undefined) {
-    const split = p.split as unknown as Record<string, unknown> | null;
-    const across = split?.across as Record<string, unknown> | undefined;
-    if (
-      !split ||
-      typeof split.id !== 'string' ||
-      !across ||
-      typeof across !== 'object' ||
-      ('plane' in across ? !['top', 'front', 'right'].includes(across.plane as string) : typeof across.partId !== 'string') ||
-      (split.datum !== undefined && typeof split.datum !== 'string') ||
-      (split.suppressed !== undefined && split.suppressed !== true) ||
-      (split.fromCopy !== undefined && split.fromCopy !== true)
-    )
-      throw new Error('Invalid CAD split');
-    addId(split.id);
-    const line = split.line as Record<string, unknown> | undefined;
-    if (line !== undefined) for (const key of ['x', 'y', 'nx', 'ny'] as const) number(line[key]);
-  }
+  if (p.moreSplits !== undefined && (!Array.isArray(p.moreSplits) || !p.split)) throw new Error('Invalid CAD split');
+  for (const split of [p.split, ...(p.moreSplits ?? [])].filter(each => each !== undefined)) checkSplit(split, addId);
   if (p.mirrorJoins !== undefined) {
     if (!Array.isArray(p.mirrorJoins) || !p.mirrorJoins.length) throw new Error('Invalid CAD mirror');
     for (const join of p.mirrorJoins) {
@@ -260,4 +244,27 @@ function validSupport(on: unknown): boolean {
     (!('copyId' in on) || on.copyId === undefined || typeof on.copyId === 'string') &&
     (face === 'top' || face === 'underside' || (typeof face === 'object' && !!face && 'edge' in face && typeof face.edge === 'string'))
   );
+}
+
+/** A Split step as saved: what it's split by, and where that crosses the part's sketch plane once laid out. */
+function checkSplit(given: unknown, addId: (id: unknown) => void): void {
+  {
+    const split = given as Record<string, unknown> | null;
+    const across = split?.across as Record<string, unknown> | undefined;
+    if (
+      !split ||
+      typeof split.id !== 'string' ||
+      !across ||
+      typeof across !== 'object' ||
+      ('plane' in across ? !['top', 'front', 'right'].includes(across.plane as string) : typeof across.partId !== 'string') ||
+      (split.datum !== undefined && typeof split.datum !== 'string') ||
+      (split.suppressed !== undefined && split.suppressed !== true) ||
+      (split.fromCopy !== undefined && split.fromCopy !== true) ||
+      (split.after !== undefined && typeof split.after !== 'string')
+    )
+      throw new Error('Invalid CAD split');
+    addId(split.id);
+    const line = split.line as Record<string, unknown> | undefined;
+    if (line !== undefined) for (const key of ['x', 'y', 'nx', 'ny'] as const) number(line[key]);
+  }
 }
