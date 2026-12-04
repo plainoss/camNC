@@ -58,3 +58,16 @@ describe('PassSection', () => {
     expect(finish.finish).toBe(true);
   });
 });
+
+describe('PassSection on a through hole', () => {
+  it('names the hole wall', () => {
+    render(
+      <PassSection
+        op={{ ...outline([-0.3]), label: 'Platform · Through hole' }}
+        choices={{ finishLap: false, entry: 'plunge', onChange: () => {} }}
+      />
+    );
+    expect(screen.getByText('Hole wall, side view')).toBeTruthy();
+    cleanup();
+  });
+});

@@ -11,13 +11,17 @@ export function PassSection({ op, choices }: { op: OpSummary; choices: PassChoic
   const outline = op.kind === 'profile';
   const ramp = choices.entry === 'ramp';
   const laps = bands.length;
+  // A through hole is a profile too, cut from inside: its waste is the hole.
+  const hole = outline && /Through hole/.test(op.label);
   const lapWord = outline ? (laps === 1 ? 'lap' : 'laps') : laps === 1 ? 'pass' : 'passes';
   const { W, H, top, depthPx, wall, bitPx, stock } = kSection;
   const x0 = wall + 6;
   return (
     <section aria-label={`${op.label}: passes`} className="flex flex-col gap-2 rounded-md border bg-background p-2.5">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium">{outline ? 'Outline wall, side view' : 'Pocket wall, side view'}</span>
+        <span className="font-medium">
+          {hole ? 'Hole wall, side view' : outline ? 'Outline wall, side view' : 'Pocket wall, side view'}
+        </span>
         <span className="rounded-full bg-muted px-2 py-0.5 font-mono">
           {laps} {lapWord}
         </span>
@@ -29,7 +33,7 @@ export function PassSection({ op, choices }: { op: OpSummary; choices: PassChoic
           {outline ? 'part' : 'wall'}
         </text>
         <text x={W - 4} y={12} textAnchor="end" className="fill-muted-foreground text-[10px]">
-          {outline ? 'waste' : 'pocket'}
+          {hole ? 'hole' : outline ? 'waste' : 'pocket'}
         </text>
         <line x1={wall} y1={top} x2={wall} y2={H} className="stroke-foreground/60" strokeDasharray="3 3" />
         {bands.map((b, i) => (
