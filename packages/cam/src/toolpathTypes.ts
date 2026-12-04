@@ -137,11 +137,6 @@ export interface CamSettings {
    * there; the part's top face is not faced. Default: the part's top.
    */
   stockTop?: number;
-  /**
-   * How much of `stockTop` is an assumed allowance above the parts, not measured: it may be air, so roughing from the
-   * stock top doesn't take an extra pass for it.
-   */
-  unmeasuredAllowance?: number;
   /** Cut through holes and outlines (off for a flipped second setup that only does the bottom pockets). */
   cutThrough: boolean;
 }

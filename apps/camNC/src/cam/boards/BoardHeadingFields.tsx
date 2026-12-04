@@ -1,7 +1,7 @@
 import { MATERIALS } from '@wbcnc/cam/settings';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
-import { kStockAllowance, stockTopOf, type BoardNest, type BoardV1 } from '../boards';
+import { stockTopOf, type BoardNest, type BoardV1 } from '../boards';
 import { Hint } from '../Hint';
 import { NumberInput } from '../NumberInput';
 import type { MaterialKey } from '../planSettings';
@@ -33,11 +33,11 @@ export function BoardHeadingFields({ board, nest, onChange }: { board: BoardV1; 
         </SelectContent>
       </Select>
       <Hint
-        text={`${board.measuredThickness === undefined ? `Not measured yet: assumed ${fmt(board.thickness)} mm parts + ${kStockAllowance} mm. ` : ''}Measure the board with a caliper: cutting starts at this height. The parts are ${fmt(board.thickness)} mm. Too high cuts air at first, too low makes the first pass deeper.`}
+        text={`${board.measuredThickness === undefined ? `Not measured yet: taken as thick as the parts, ${fmt(board.thickness)} mm. ` : ''}Measure the board with a caliper: cutting starts at this height. The parts are ${fmt(board.thickness)} mm. Too high cuts air at first, too low makes the first pass deeper.`}
         id="board-thickness-hint">
         <span className="inline-flex items-center gap-1">
-          {/* The board as bought (or measured), which is thicker than its parts: says so, since the drawing's label shows
-              the parts' thickness. Left out on a phone, where the word would wrap the heading and shrink the drawing. */}
+          {/* The board as measured (else the parts' thickness): says so, since the drawing's label shows the parts'
+              thickness. Left out on a phone, where the word would wrap the heading and shrink the drawing. */}
           <span className="hidden sm:inline">stock</span>
           <NumberInput
             id="board-thickness"

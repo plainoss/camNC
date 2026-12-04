@@ -328,7 +328,7 @@ describe('the machine queue card', () => {
   it('first step of a board: measure the stock, showing what’s assumed, and pass on what was measured', () => {
     setQueue([board('A')], [plan([3.175])]);
     const { rerender } = render(view());
-    expect(card().getByText(/1\. Measure its thickness/).parentElement!.textContent).toMatch(/assumed parts \+ 0\.3 mm/);
+    expect(card().getByText(/1\. Measure its thickness/).parentElement!.textContent).toMatch(/assumed as thick as the parts/);
     const field = card().getByRole('textbox', { name: /Stock thickness of board A/ });
     fireEvent.change(field, { target: { value: '8,6' } });
     fireEvent.blur(field);

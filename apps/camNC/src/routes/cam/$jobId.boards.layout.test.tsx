@@ -193,12 +193,13 @@ describe('CAM boards layout', () => {
     expect(size).toMatchObject({ fit: false, w: 300 });
   }, 90_000);
 
-  it('names the stock height on the heading and the parts’ thickness on the drawing, which differ by the allowance', async () => {
+  it('names the stock height on the heading and the parts’ thickness on the drawing, the same until measured', async () => {
     const job = await open();
     const parts = Number(/parts (\d+(?:\.\d+)?) mm/.exec(document.querySelector('[data-board-label]')!.textContent!)?.[1]);
     expect(parts).toBeGreaterThan(0);
     const stock = document.getElementById('board-thickness') as HTMLInputElement;
-    expect(Number(stock.value)).toBeCloseTo(parts + 0.3, 5);
+    // Unmeasured, the stock is taken as thick as the parts: no guessed allowance.
+    expect(Number(stock.value)).toBeCloseTo(parts, 5);
     expect(stock.parentElement!.textContent).toMatch(/^stock/); // On a desktop window; a phone leaves the word out.
     // A measured height replaces the assumed one; the drawing still shows the parts.
     fireEvent.change(stock, { target: { value: String(parts + 0.5) } });

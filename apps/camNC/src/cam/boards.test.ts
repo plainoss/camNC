@@ -412,8 +412,8 @@ describe('boards', () => {
     expect(nestBoard({ ...tabs, thickness: 20 }, parts, 3.175).stickout).toBe(31);
     expect(nestBoard({ ...tabs, thickness: 6 }, parts, 3.175).stickout).toBe(20);
     expect(nutAboveOf({ ...tabs, thickness: 20 })).toBeGreaterThan(9);
-    expect(nutAboveOf(tabs, 45)).toBe(36.4);
-    expect(nestBoard(tabs, parts, 3.175, { stickout: 45 })).toMatchObject({ stickout: 45, nutAbove: 36.4 });
+    expect(nutAboveOf(tabs, 45)).toBe(36.7);
+    expect(nestBoard(tabs, parts, 3.175, { stickout: 45 })).toMatchObject({ stickout: 45, nutAbove: 36.7 });
     const a = { ...tabs, retention: 'skin' as const };
     const nest = nestBoard(a, parts, 3.175);
     expect(nest.margin).toBe(5.2);
@@ -536,17 +536,10 @@ describe('boards', () => {
     expect(new Set(a.map(x => x.id)).size).toBe(a.length);
   });
 
-  it('stock top: parts thickness + 0.3 unless measured', () => {
+  it('stock top: the parts’ thickness unless measured, with no guessed allowance', () => {
     const [a] = reconcileBoards(undefined, parts, 'oak');
-    expect(stockTopOf(a)).toBe(8.3);
+    expect(stockTopOf(a)).toBe(8);
     expect(stockTopOf({ ...a, measuredThickness: 8.12 })).toBe(8.12);
-  });
-
-  it('tells CAM the 0.3 allowance is assumed until the board is measured, so it adds no depth pass', () => {
-    const [a] = reconcileBoards(undefined, parts, 'oak');
-    const nest = nestBoard(a, parts, 3.175);
-    expect(boardRequest(a, nest, parts)).toMatchObject({ stockTop: 8.3, assumedAllowance: 0.3 });
-    expect(boardRequest({ ...a, measuredThickness: 8.12 }, nest, parts).assumedAllowance).toBeUndefined();
   });
 
   describe('parts first, fixtures second', () => {

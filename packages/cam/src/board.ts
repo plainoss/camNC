@@ -81,8 +81,6 @@ export interface BoardSpec {
   rotationDeg?: number;
   /** Z of the stock top if thicker than the parts (allowance or measured); default the board thickness. */
   stockTop?: number;
-  /** Of that, mm assumed above the parts and not measured (may be air): it adds no depth pass. */
-  assumedAllowance?: number;
   parts: BoardPart[];
   /** Clear the piece in the middle of a through hole where that's quick, and report what happens to each (`holeMiddles`). */
   clearHoles?: boolean;
@@ -406,13 +404,7 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
           : h?.how === 'unheld'
             ? { tabs: false }
             : {};
-    const requested: Partial<CamSettings> = {
-      ...settings,
-      tabs,
-      stockTop,
-      ...(board.assumedAllowance && { unmeasuredAllowance: board.assumedAllowance }),
-      ...own,
-    };
+    const requested: Partial<CamSettings> = { ...settings, tabs, stockTop, ...own };
     // Future holes in a neighbor are not proved cleared stock; protect its complete outer silhouette.
     const pocketNeighbors = board.parts
       .filter(other => other.id !== part.id)

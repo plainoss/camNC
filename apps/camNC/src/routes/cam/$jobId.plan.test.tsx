@@ -159,8 +159,8 @@ describe('CAM plan step', () => {
     fireEvent.click(await showOnMachineItem());
     expect(navigate).toHaveBeenLastCalledWith({ to: '/start', search: { for: 'cam', job: job.id, board: expect.any(String) } });
     bed.bounds = {};
-    // The machine view gets the board's setup: stock top 8 + 0.3 allowance, Z0 at the bottom, the 1/8" flat bit.
-    expect(store.setStockHeight).toHaveBeenCalledWith(8.3);
+    // The machine view gets the board's setup: stock top 8 (as thick as the parts until measured), Z0 at the bottom, the 1/8" flat bit.
+    expect(store.setStockHeight).toHaveBeenCalledWith(8);
     expect(store.setToolDiameter).toHaveBeenCalledWith(3.175);
     expect(depth.setZeroAt).toHaveBeenCalledWith('bottom');
     expect(depth.setToolShape).toHaveBeenCalledWith('flat');
