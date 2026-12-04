@@ -15,9 +15,9 @@ afterEach(() => {
 
 const settled = () =>
   waitFor(() => expect(document.querySelector('.cad-editor')!.getAttribute('aria-busy')).toBe('false'), { timeout: 20_000 });
-const message = 'Cut Side with Front can’t use its tool Front, which isn’t extruded.';
+const message = 'Joint 2 can’t use its tool Front, which isn’t extruded.';
 
-it('says on the Cut parts row and the joined parts that the tool whose Extrude was deleted isn’t built', async () => {
+it('says on the Joint row and the joined parts that the tool whose Extrude was deleted isn’t built', async () => {
   const source = parseCadDocument(structuredClone(saved));
   sessionId = source.id;
   let latest: CadDocument = source;
@@ -34,11 +34,9 @@ it('says on the Cut parts row and the joined parts that the tool whose Extrude w
   await waitFor(() => expect(latest.parts.find(part => part.name === 'Front')?.extrude).toBe(false));
   await settled();
   // The step still names Front as its tool, and now says it cuts without it rather than silently.
-  const step = within(features).getByRole('button', { name: /^Cut Side with Front/ });
+  const step = within(features).getByRole('button', { name: /^Joint 2/ });
   await waitFor(() =>
-    expect(within(step).getByRole('img', { name: 'Error' }).getAttribute('title')).toBe(
-      `Cut Side with Front did not regenerate properly: ${message}`
-    )
+    expect(within(step).getByRole('img', { name: 'Error' }).getAttribute('title')).toBe(`Joint 2 did not regenerate properly: ${message}`)
   );
   expect(within(features).getByRole('status', { name: '1 with errors' })).toBeDefined();
   const parts = within(screen.getByRole('list', { name: 'Parts' }));

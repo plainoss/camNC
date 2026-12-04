@@ -36,9 +36,9 @@ function bed(d: DesignEdit, v: Sizes) {
   base.profile.rect({ at: [n('board*1.5', 4.5), v.board], w: n('width - 3*board', 57), h: n('length - 2*board', 94) });
   base.drawOn('top', { offset: 11 });
   const joint = { clearance: v.clearance, cornerRelief: { dogbone: v.bit } };
-  d.cutParts(head, { with: rails, ...joint });
-  d.cutParts(foot, { with: rails, ...joint });
-  for (const rail of rails) d.cutParts(rail, { with: base, ...joint });
+  d.subtract(head, { with: rails, ...joint });
+  d.subtract(foot, { with: rails, ...joint });
+  for (const rail of rails) d.subtract(rail, { with: base, ...joint });
 }
 
 const build = async (start: CadDocument, sizes: Sizes) => {

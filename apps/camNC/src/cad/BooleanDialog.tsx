@@ -1,5 +1,9 @@
 import {
+  activeDesign,
   cadPartReferenceName,
+  cadPartReferenceOwner,
+  isCadPart,
+  resolvePartCutTargets,
   designSteps,
   overlappedParts,
   newCadId,
@@ -7,22 +11,28 @@ import {
   type CadBooleanOperation,
   type CadDocument,
   type CadPartCut,
+  type CadValueScope,
 } from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FeatureDialog } from './FeatureDialog';
 import { nextBooleanLabel } from './drawnOnName';
+import { booleanStepChange } from './booleanChange';
+import { useFitFields, type FitValue } from './useFitFields';
 import { setPendingProblem } from './pendingProblem';
 import { useDialogPreview } from './useDialogPreview';
 import './partCutDialog.css';
 
 type Box = 'tools' | 'targets';
 
-export interface BooleanChange {
+export interface BooleanChange extends Partial<FitValue> {
   operation: CadBooleanOperation;
   tools: string[];
   targets: string[];
   consumeTools?: true;
 }
+
+/** Room a new Subtract leaves around its tools when the design has no fit variable. */
+const kDefaultClearance = 0.2;
 
 /** As the reference says it when a union's parts don't meet. */
 const kNoChange = 'Boolean resulted in no geometry change. The parts either do not intersect or are totally contained.';
@@ -70,13 +80,16 @@ const kOperations: { id: CadBooleanOperation; label: string }[] = [
 ];
 
 /**
- * One Boolean step: Union joins the parts in Tools into the one made first; Subtract cuts the Tools out of the Targets;
- * Intersect keeps only what the Tools share, in the place of the one made first. A new one starts with nothing picked; parts are picked into the active box by
- * clicking them in the view or the parts list. Not kept, the tools are used up.
+ * One Boolean step: Union joins the parts in Tools into the one made first; Subtract cuts the Tools out of the Targets,
+ * with a clearance and bone corners for the bit; Intersect keeps only what the Tools share, in the place of the one made
+ * first. A new one starts with nothing picked; parts are picked into the active box by clicking them in the view or
+ * the parts list. Not kept, the tools are used up.
  */
 export function BooleanDialog({
   document,
   step,
+  operation: initialOperation,
+  variables,
   pick,
   onPicked,
   onSave,
@@ -87,6 +100,9 @@ export function BooleanDialog({
   document: CadDocument;
   /** The step being changed, or none for a new one. */
   step?: CadPartCut;
+  /** The operation a new step starts with; Union when left out. */
+  operation?: CadBooleanOperation;
+  variables?: CadValueScope;
   /** The last part clicked, added to the box being filled or taken out of it. `seq` tells two clicks apart. */
   pick?: { partId: string; seq: number } | null;
   /** The parts in the boxes, for the view to show. */
@@ -96,7 +112,7 @@ export function BooleanDialog({
   onRemove?: () => void;
   onClose: () => void;
 }) {
-  const [operation, setOperation] = useState<CadBooleanOperation>(step?.operation ?? 'union');
+  const [operation, setOperation] = useState<CadBooleanOperation>(step?.operation ?? initialOperation ?? 'union');
   // A union's parts are all tools, the first of them the one they're joined into.
   const [tools, setTools] = useState<string[]>(step ? (step.operation === 'subtract' ? step.tools : [...step.targets, ...step.tools]) : []);
   const [targets, setTargets] = useState<string[]>(step?.operation === 'subtract' ? step.targets : []);
@@ -104,6 +120,14 @@ export function BooleanDialog({
   // Keep tools stays as it was last used, from one Boolean to the next, as the reference keeps it.
   const [keepTools, setKeepTools] = useState(() => (step ? !step.consumeTools : rememberedKeepTools()));
   const [error, setError] = useState<string | null>(null);
+  // Only a Subtract makes openings to machine, so only it has a clearance and bone corners.
+  const fitFields = useFitFields({
+    step: step?.operation === 'subtract' ? step : undefined,
+    variables,
+    label: 'Clearance',
+    defaultFit: kDefaultClearance,
+    onEdit: () => setError(null),
+  });
   const seen = useRef(pick?.seq);
   useEffect(() => {
     if (!pick || pick.seq === seen.current) return;
@@ -122,7 +146,16 @@ export function BooleanDialog({
     const consumeTools = keepTools ? undefined : (true as const);
     if (operation === 'subtract') {
       if (!tools.length || !targets.length) return { error: 'Pick the parts to subtract, and the parts to subtract them from.' };
-      return { change: { operation, tools, targets, consumeTools } };
+      // A later step may use up this one's target: a saved reference stays good while that part or copy is still made.
+      const selection = resolvePartCutTargets({ parts: activeDesign(document).parts.filter(isCadPart) }, targets);
+      if (selection.missing.length) return { error: 'A target copy or part is not present. Restore it or choose another target.' };
+      const owner = (id: string) => cadPartReferenceOwner(document, id)?.id;
+      if (tools.every(id => targets.every(target => owner(target) === owner(id)))) return { error: 'A part can’t be cut out of itself.' };
+      // The core uses up whole parts only: a copy as a tool stays.
+      if (!keepTools && tools.some(id => !document.parts.some(part => part.id === id)))
+        return { error: 'Using up a single copy is not supported. Keep tools to cut with a copy.' };
+      if ('error' in fitFields.value) return { error: fitFields.value.error };
+      return { change: { operation, tools, targets, consumeTools, ...fitFields.value } };
     }
     if (tools.length < 2) return { error: 'Pick at least two parts.' };
     // A union joins the parts that meet; one that meets none is left as it is, and with none meeting nothing changes.
@@ -134,7 +167,7 @@ export function BooleanDialog({
     const kept = step?.operation === operation && joined.includes(step.targets[0]!) ? step.targets[0] : undefined;
     const [first, ...rest] = kept ? [kept, ...joined.filter(id => id !== kept)] : joined;
     return { change: { operation, targets: [first!], tools: rest, consumeTools } };
-  }, [operation, tools, targets, keepTools, document, step]);
+  }, [operation, tools, targets, keepTools, document, step, fitFields.value]);
   const [featureId] = useState(() => step?.id ?? newCadId());
   // Named as its row is, Boolean 1, 2, …: a new one after the highest there is.
   const [title] = useState(() => {
@@ -156,9 +189,10 @@ export function BooleanDialog({
   }, [rowProblem]);
   const candidate = useMemo(() => {
     if ('error' in result) return null;
-    if (step) return updatePartCut(document, step.id, { ...result.change, consumeTools: result.change.consumeTools });
+    if (step) return updatePartCut(document, step.id, booleanStepChange(result.change));
     const added: CadPartCut = { id: featureId, clearance: 0, ...result.change };
     if (!added.consumeTools) delete added.consumeTools;
+    if (!added.clearanceExpression) delete added.clearanceExpression;
     return {
       ...document,
       revision: document.revision + 1,
@@ -246,6 +280,7 @@ export function BooleanDialog({
           Offset
         </label>
       )}
+      {operation === 'subtract' && fitFields.fieldset}
       <label>
         <input
           type="checkbox"

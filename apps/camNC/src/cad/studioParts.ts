@@ -47,7 +47,6 @@ export function disabledStudioCommands(part: CadPart | undefined, partHasOutline
             pattern: 'Select a part first',
             transform: 'Select a part first',
           }),
-    ...(partCount < 2 && { cutParts: 'Cutting parts needs two parts' }),
     ...(partCount < 2 && { boolean: 'A Boolean needs two parts' }),
     ...(partCount < 1 && { linearPattern: 'A pattern needs a part' }),
   };

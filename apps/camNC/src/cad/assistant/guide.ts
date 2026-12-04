@@ -33,13 +33,12 @@ const top = p.sketchOn('top'); top.circle({ at: [100, 80], d: 20 }); p.cut(top.r
 depth: 'through' makes a hole; through cuts cannot reach the part edge. Change the profile for open notches. Underside sketches reverse local X.
 const s = d.existingCopy('Shelf 2'); const face = s.sketchOn('top'); face.circle({ at: [100, 80], d: 60 }); s.cut(face.regionAt(100, 80), { depth: 'through' }); changes only that physical copy.
 p.thickness(24); p.existingCut(handle).depth(6); p.profile.fillet([p.profile.find(cornerHandle)], 12) edit existing geometry.
-d.step(handle).set accepts thickness on extrudes; depth on cuts; tools/targets/clearance on cut-parts, plus style/count/width/shoulder on joints; count/spacing/axis on linear part patterns; radius on fillets; suppression where supported.
+d.step(handle).set accepts thickness on extrudes; depth on cuts; tools/targets/clearance on Booleans and joints, plus style/count/width/shoulder on joints; count/spacing/axis on linear part patterns; radius on fillets; suppression where supported.
 Studio axes: X left/right, Y front/back, Z up. Draw a part's profile BEFORE calling drawOn. p.drawOn('front', { offset: 'board' }) places it on a plane ('top', 'front', 'right'); p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face.
 p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a placed copy.
-d.cutParts(target, { with: [tools], clearance: 'fit' }) houses intersecting rectangular tools. A source tool includes its copies.
-d.cutParts(target, { with: tenon, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) puts bones for that cutter in only this step's openings; 'off' keeps them square.
-d.cutParts(a, { with: b, split: 'half' }) makes a half lap; split: { fingers: 5 } makes fingers. Start with plain boards; retrieve assembly help for limits.
-d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width, shoulder, fit, cornerRelief }) is the Joint feature (mortise and tenon, tabs and slots); prefer it to drawn tenons. Retrieve joints help, e.g. to convert Cut parts.
+d.subtract(target, { with: [tools], clearance: 'fit' }) houses intersecting rectangular tools, keeping them. A source tool includes its copies.
+d.subtract(target, { with: tenon, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) puts bones for that cutter in only this step's openings; 'off' keeps them square.
+d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width, shoulder, fit, cornerRelief }) is the Joint feature; prefer it to drawn tenons. style: 'half' laps overlapping boards where they cross, 'fingers' (count) at a corner. Retrieve joints help.
 sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats holes/curves; cutting the seed region cuts the pattern. Counts/steps can be expressions.
 d.detachCopy('Shelf 2', 'Cable shelf') makes a separately editable part. Retrieve editing help before detaching mirrored/referenced copies or deleting entities.
 cupboard({ name?, width?, height?, depth?, board?, shelves?, at? })(d) inserts a folder of editable parts/variables; lengths are expression strings, shelves a number, at XYZ mm. Defaults use pin rows.

@@ -1,7 +1,7 @@
 import { partCutInputProblems, type CadDocument, type CadSketchSolveStatus } from '@wbcnc/cad';
 
 /**
- * Why a part can't take its current values, for the mark beside it in the Parts list: a value in error, a Cut parts
+ * Why a part can't take its current values, for the mark beside it in the Parts list: a value in error, a Boolean or Joint
  * step that can't use it as a tool or target, or a sketch that can't be solved.
  */
 export function partTrouble(

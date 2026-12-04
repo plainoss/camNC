@@ -73,7 +73,7 @@ it('lets a corner pick reach the solid face through its decorative edge overlay'
 it('updates the visible edges with the solid when a joint changes from five to three to eight fingers', async () => {
   const document = parseCadDocument(JSON.parse(designText));
   const meshes = [5, 3, 8].map(fingers => {
-    document.partCuts![0]!.split = { fingers };
+    document.partCuts![0]!.joint = { style: 'fingers', count: fingers };
     return assemblyModel(document).meshes[0]!;
   });
   const view = render(<View mesh={meshes[0]!} />);

@@ -289,7 +289,7 @@ export async function nativeCadModel(document: CadDocument): Promise<{ model: Mo
     const native = nativePart(asMilled(part));
     native.info.names = names;
     // A mirrored copy is cut as a part of its own, relieved like the part it mirrors.
-    // Its Cut parts steps may relieve their openings for a smaller bit than the part's own setting.
+    // Its Subtract and Joint steps may relieve their openings for a smaller bit than the part's own setting.
     const relief = smallestCornerRelief(solved.document, part.partId.split(':')[0]!);
     if (relief) native.entry.cornerRelief = relief;
     return native;

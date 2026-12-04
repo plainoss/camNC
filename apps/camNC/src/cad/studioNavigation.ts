@@ -580,7 +580,7 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
   } else if (command === 'mateConnector') openDialog({ kind: 'mateConnector' });
   else if (command === 'draft') openDialog({ kind: 'draft' });
   else if (command === 'split') openDialog({ kind: 'split' });
-  else if (command === 'cutParts' || command === 'boolean' || command === 'joint')
+  else if (command === 'boolean' || command === 'joint')
     openDialog({
       kind: 'partCut',
       ...(command === 'boolean' && { boolean: true as const }),

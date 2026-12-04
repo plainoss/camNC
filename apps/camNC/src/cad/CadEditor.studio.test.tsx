@@ -24,7 +24,7 @@ import { solveCadDocument } from './solveCad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { ModelViewport } from '@/cam/model/ModelViewport';
 import { settled } from '@/test/settled';
-import { studioCommand } from './studioToolbarTesting';
+import { closeStudioMenu, studioCommand } from './studioToolbarTesting';
 
 vi.mock('@/cam/model/ModelViewport', { spy: true });
 
@@ -1521,15 +1521,10 @@ it('finishes a sketch as a sketch, and extrudes a one-line sketch as a thin boar
   const features = await screen.findByRole('region', { name: 'Features' });
   // It's a feature, not a part.
   expect(within(features).queryByRole('button', { name: /Extrude · Back/ })).toBeNull();
-  // Nor can it be cut with, or into, while it's a sketch: one part is all there is to cut.
-  expect(
-    within(screen.getByRole('toolbar', { name: 'Part Studio toolbar' }))
-      .getByRole('button', { name: /Cut parts/ })
-      .hasAttribute('disabled') ||
-      within(screen.getByRole('toolbar', { name: 'Part Studio toolbar' }))
-        .getByRole('button', { name: /Cut parts/ })
-        .getAttribute('aria-disabled') === 'true'
-  ).toBe(true);
+  // Nor can a Boolean use it while it's a sketch: one part is all there is to subtract from.
+  const boolean = await studioCommand(/^Boolean/);
+  expect(boolean.hasAttribute('disabled') || boolean.getAttribute('aria-disabled') === 'true').toBe(true);
+  await closeStudioMenu();
   expect(within(screen.getByRole('region', { name: 'Parts panel' })).queryByText('Back')).toBeNull();
   await userEvent.dblClick(within(features).getByRole('button', { name: /Sketch · Back/ }));
   const sketch = await screen.findByRole('dialog', { name: 'Sketch · Back' });

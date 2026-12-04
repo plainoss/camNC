@@ -26,6 +26,11 @@ const checked = () =>
     },
     { timeout: 20_000 }
   );
+/**
+ * A narrow toolbar is 640 px, in the test frame's 414 px viewport: there the More menu opens clear of the search
+ * palette, which sits above it in the top layer and would take a pointer meant for a menu item.
+ */
+const kNarrow = 640;
 async function setup(width = 1200) {
   const source = (await solveCadDocument(createPlateDocument({ width: 60, height: 40 }))).document;
   const session = cadSession(source);
@@ -149,7 +154,7 @@ const moreMenu = () => screen.queryByRole('menu');
 const moreButton = () => studioToolbar().getByRole('button', { name: /^More/ });
 
 it('opens More to mark a highlighted command that does not fit, keeping focus in search, and closes it with the search', async () => {
-  const { unchanged } = await setup(600);
+  const { unchanged } = await setup(kNarrow);
   expect(studioToolbar().queryByRole('button', { name: 'Variable' })).toBeNull();
   const input = await search('variable');
   const menu = await screen.findByRole('menu');
@@ -184,7 +189,7 @@ it('opens More to mark a highlighted command that does not fit, keeping focus in
 });
 
 it('runs a command chosen from search while More shows it, without pulling focus back to More', async () => {
-  await setup(600);
+  await setup(kNarrow);
   await search('variable');
   expect(await screen.findByRole('menu')).toBeVisible();
   await userEvent.keyboard('{Enter}');
@@ -212,7 +217,7 @@ it('follows the highlighted command into and out of More as the toolbar narrows 
 });
 
 it('closes the search with Escape while More shows its match, also after the pointer crossed the menu', async () => {
-  await setup(600);
+  await setup(kNarrow);
   await search('variable');
   expect(await screen.findByRole('menu')).toBeVisible();
   await userEvent.keyboard('{Escape}');

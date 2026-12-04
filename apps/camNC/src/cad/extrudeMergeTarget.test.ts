@@ -22,7 +22,7 @@ it('keeps the support default when a separate cut removes the apparent contact f
   const document = {
     ...source,
     parts: [panel!, shelf!, side!, tool],
-    partCuts: [{ id: 'cut-contact', tools: [tool.id], targets: [shelf!.id], clearance: 0 }],
+    partCuts: [{ id: 'cut-contact', operation: 'subtract' as const, tools: [tool.id], targets: [shelf!.id], clearance: 0 }],
   };
   expect(extrudeMergeTarget(document, side!, panel!.id)).toBe(panel!.id);
   const remove = {

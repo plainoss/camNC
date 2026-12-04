@@ -66,7 +66,7 @@ export default function WorkspaceView({
   onHover,
   onOpen,
   onNewPart,
-  onCutParts,
+  onSubtract,
   choosing: choosingProp,
   onChoosingChange,
   highlightIds,
@@ -107,8 +107,8 @@ export default function WorkspaceView({
   /** Starts a new part drawn on a base plane or a part's face. */
   /** A new part drawn on a plane or a face, or on one of the design's planes, offset from what it's on. */
   onNewPart?: (on: CadDrawnOn['on'], datum?: string) => void;
-  /** Starts a step cutting some parts out of others. */
-  onCutParts?: () => void;
+  /** Starts a Boolean › Subtract cutting some parts out of others. */
+  onSubtract?: () => void;
   /**
    * Whether a plane or face is being picked for a new part, when the studio's toolbar starts it. Then the view has no
    * buttons of its own for starting steps.
@@ -392,9 +392,9 @@ export default function WorkspaceView({
             New part
           </button>
         )}
-        {onCutParts && !choosing && document.parts.length > 1 && (
-          <button type="button" onClick={onCutParts}>
-            Cut parts
+        {onSubtract && !choosing && document.parts.length > 1 && (
+          <button type="button" onClick={onSubtract}>
+            Subtract
           </button>
         )}
         {selectedId && !choosing && !controlled && (

@@ -79,7 +79,7 @@ describe('where a dragged step would land', () => {
     const document: CadDocument = {
       ...createCadDocument(),
       parts: [side, back, shelf],
-      partCuts: [{ id: 'joint', tools: [shelf.id], targets: [side.id], clearance: 0 }],
+      partCuts: [{ id: 'joint', operation: 'subtract', tools: [shelf.id], targets: [side.id], clearance: 0 }],
     };
     expect(reorderDrop(document, `${shelf.id}:extrude`, `${back.id}:extrude`)).toEqual({ before: `${back.id}:sketch` });
   });

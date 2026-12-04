@@ -1,6 +1,7 @@
 import {
   cadPartReferenceName,
   cadPartReferenceOwner,
+  kDefaultFingers,
   kJointHousing,
   newCadId,
   updatePartCut,
@@ -11,15 +12,15 @@ import {
   type CadValueScope,
 } from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CadValueInput } from './CadValueInput';
 import { useDesignUnits } from './designUnits';
 import { FeatureDialog } from './FeatureDialog';
-import { useReliefBit } from './reliefBit';
+import { DialogValueField } from './DialogValueField';
+import { useFitFields } from './useFitFields';
 import { useDialogPreview } from './useDialogPreview';
 import './partCutDialog.css';
 
 /** Room left on each side of a tenon when the design has no fit variable: a glue fit. */
-const kDefaultFit = '0.1';
+const kDefaultFit = 0.1;
 /** A mortise part at least this thick is solid stock: a tenon goes into it rather than tabs through it. */
 const kSolidThickness = 30;
 
@@ -35,24 +36,64 @@ export interface JointChange {
   cornerRelief: CadPartCut['cornerRelief'];
 }
 
-const kStyles: { value: CadJointStyle; label: string; hint: string }[] = [
-  { value: 'tabs', label: 'Tabs and slots', hint: 'Tabs on the tenon part’s end through slots in the other part. Both are 2D profiles.' },
+/** How a style names its two part boxes and says where the parts have to meet. */
+interface StyleText {
+  value: CadJointStyle;
+  label: string;
+  hint: string;
+  tools: string;
+  targets: string;
+  meet: string;
+}
+const kTenonParts = {
+  tools: 'Tenon parts',
+  targets: 'Mortise parts',
+  meet: 'Joins where the parts meet: each tenon part’s end against a mortise part’s face.',
+};
+const kStyles: StyleText[] = [
+  {
+    value: 'tabs',
+    label: 'Tabs and slots',
+    hint: 'Tabs on the tenon part’s end through slots in the other part. Both are 2D profiles.',
+    ...kTenonParts,
+  },
   {
     value: 'tenon',
     label: 'Full-thickness tenon',
     hint: 'Edge shoulders only: the tenon is part of the rail’s outline, its mortise a pocket from the face it meets.',
+    ...kTenonParts,
   },
   {
     value: 'flush',
     label: 'Flush tenon',
     hint: 'Shouldered down from the top face to half thickness, so the rail’s other face stays flush.',
+    ...kTenonParts,
   },
   {
     value: 'housed',
     label: 'Housed tenon',
     hint: 'The whole rail end is let in a little, then the tenon goes deeper. Stops rails twisting and hides gaps.',
+    ...kTenonParts,
+  },
+  {
+    value: 'half',
+    label: 'Half lap',
+    hint: 'Each part loses half its height where the other crosses it, from opposite edges. Both parts are kept.',
+    tools: 'Parts',
+    targets: 'Crossing parts',
+    meet: 'Draw the parts overlapping where they cross: the joint shares the overlap between them.',
+  },
+  {
+    value: 'fingers',
+    label: 'Finger joint',
+    hint: 'Alternate fingers cut from both parts along the overlap. Both parts are kept.',
+    tools: 'Parts',
+    targets: 'Mating parts',
+    meet: 'Draw the parts overlapping at the corner: the joint shares the overlap between them.',
   },
 ];
+/** A half lap and a finger joint share the overlap rather than putting a tenon into a mortise. */
+const isSplit = (style: CadJointStyle) => style === 'half' || style === 'fingers';
 
 /**
  * A Joint step: pick the tenon parts and the mortise parts, and the joint goes where they meet. The tenon parts get tabs
@@ -84,7 +125,6 @@ export function JointDialog({
   onClose: () => void;
 }) {
   const { parseCadValue, lengthText, lengthUnit } = useDesignUnits();
-  const fit = ['fit', 'tolerance', 'tollerance', 'clearance'].find(name => variables && Object.hasOwn(variables, name));
   const [tools, setTools] = useState<string[]>(step?.tools ?? (tool ? [tool] : []));
   const [targets, setTargets] = useState<string[]>(step?.targets ?? []);
   const [active, setActive] = useState<Box>(step || !tool ? 'tools' : 'targets');
@@ -93,20 +133,14 @@ export function JointDialog({
   // A new joint picks its style from the first mortise part until a style is chosen.
   const styleChosen = useRef(!!saved);
   const text = (value: number | undefined) => (value === undefined ? '' : lengthText(value));
-  const [countText, setCountText] = useState(saved?.count === undefined ? '' : String(saved.count));
+  const [countText, setCountText] = useState(saved?.countExpression ?? (saved?.count === undefined ? '' : String(saved.count)));
   const [widthText, setWidthText] = useState(text(saved?.width));
   const [depthText, setDepthText] = useState(text(saved?.depth));
   const [shoulderText, setShoulderText] = useState(text(saved?.shoulder));
   const [housingText, setHousingText] = useState(text(saved?.housing));
-  const [fitText, setFitText] = useState(
-    step ? (step.clearanceExpression ?? lengthText(step.clearance)) : (fit ?? lengthText(Number(kDefaultFit)))
-  );
-  const plannedBit = useReliefBit();
-  const [bones, setBones] = useState(step ? step.cornerRelief !== null : true);
-  const [diameterText, setDiameterText] = useState(
-    step?.cornerRelief ? (step.cornerRelief.diameterExpression ?? lengthText(step.cornerRelief.diameter)) : lengthText(plannedBit)
-  );
   const [error, setError] = useState<string | null>(null);
+  const fitFields = useFitFields({ step, variables, label: 'Fit', defaultFit: kDefaultFit, onEdit: () => setError(null) });
+  const styleText = kStyles.find(option => option.value === style)!;
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter(candidate => candidate !== id) : [...list, id]);
   const seen = useRef(pick?.seq);
   useEffect(() => {
@@ -125,48 +159,58 @@ export function JointDialog({
   const [featureId] = useState(() => step?.id ?? newCadId());
 
   const result = useMemo<{ error: string } | { change: JointChange }>(() => {
-    if (!tools.length || !targets.length) return { error: 'Pick at least one tenon part, and one mortise part it meets.' };
+    if (!tools.length || !targets.length)
+      return {
+        error: isSplit(style)
+          ? `Pick at least one part, and one ${style === 'half' ? 'it crosses' : 'it meets at a corner'}.`
+          : 'Pick at least one tenon part, and one mortise part it meets.',
+      };
     const owner = (id: string) => cadPartReferenceOwner(document, id)?.id;
     if (tools.some(id => targets.some(target => owner(target) === owner(id))))
-      return { error: 'A part can’t be both a tenon part and a mortise part of one joint.' };
+      return {
+        error: isSplit(style)
+          ? 'A part can’t be on both sides of one joint.'
+          : 'A part can’t be both a tenon part and a mortise part of one joint.',
+      };
+    // A half lap or finger joint cuts both parts alike, so it joins whole parts, never one copy of a pattern.
+    if (isSplit(style) && targets.some(id => owner(id) !== id))
+      return { error: 'A half lap or finger joint can’t join a single copy. Pick the whole part, or use Boolean › Subtract.' };
     /** A blank field follows the parts; a filled one must be a positive length. */
     const optional = (value: string, label: string, unit: 'mm' | 'scalar' = 'mm', zero = false) => {
-      if (!value.trim()) return { value: undefined };
+      if (!value.trim()) return { value: undefined, expression: undefined };
       const parsed = parseCadValue(value, { unit, variables });
       if ('error' in parsed) return { error: `${label}: ${parsed.error}` };
       if (zero ? parsed.value < 0 : !(parsed.value > 0))
         return { error: `${label} must be greater than ${zero ? 'or equal to ' : ''}zero.` };
-      return { value: parsed.value };
+      return { value: parsed.value, expression: parsed.expression };
     };
-    const count = optional(countText, 'Tabs', 'scalar');
+    // A half lap has no count; a finger joint's count is its fingers, at least two.
+    const fingers = style === 'fingers';
+    const counted = style !== 'half';
+    const none = { value: undefined } as ReturnType<typeof optional>;
+    const countLabel = fingers ? 'Fingers' : 'Tabs';
+    const count = counted ? optional(countText, countLabel, 'scalar') : none;
     if ('error' in count) return { error: count.error! };
-    if (count.value !== undefined && !Number.isInteger(count.value)) return { error: 'Use a whole number of tabs.' };
-    const width = optional(widthText, 'Width'),
-      depth = optional(depthText, 'Length'),
-      shoulder = optional(shoulderText, 'Shoulder', 'mm', true),
-      housing = optional(housingText, 'Housing');
+    if (count.value !== undefined && !(Number.isInteger(count.value) && count.value >= (fingers ? 2 : 1) && (fingers || count.value <= 50)))
+      return { error: fingers ? 'Use a whole number of fingers, at least 2.' : 'Use a whole number of tabs, up to 50.' };
+    // A half lap and a finger joint are sized by the overlap: the tenon sizes don't apply to them.
+    const sized = !isSplit(style);
+    const width = sized ? optional(widthText, 'Width') : none,
+      depth = sized ? optional(depthText, 'Length') : none,
+      shoulder = sized ? optional(shoulderText, 'Shoulder', 'mm', true) : none,
+      housing = sized ? optional(housingText, 'Housing') : none;
     for (const field of [width, depth, shoulder, housing]) if ('error' in field) return { error: field.error! };
-    const parsedFit = parseCadValue(fitText, { unit: 'mm', variables });
-    if ('error' in parsedFit) return { error: parsedFit.error };
-    if (parsedFit.value < 0) return { error: 'A fit can’t be less than nothing.' };
-    let cornerRelief: CadPartCut['cornerRelief'] = null;
-    if (bones) {
-      const diameter = parseCadValue(diameterText, { unit: 'mm', variables });
-      if ('error' in diameter) return { error: diameter.error };
-      if (!(diameter.value > 0)) return { error: 'Bone corners need a bit diameter greater than zero.' };
-      cornerRelief = { diameter: diameter.value, ...(diameter.expression && { diameterExpression: diameter.expression }) };
-    }
+    if ('error' in fitFields.value) return { error: fitFields.value.error };
+    const countExpression = count.expression;
     const joint: CadPartJoint = {
       style,
-      ...(count.value !== undefined && { count: count.value }),
+      ...(count.value !== undefined && { count: count.value, ...(countExpression && { countExpression }) }),
       ...(width.value !== undefined && { width: width.value }),
       ...(depth.value !== undefined && { depth: depth.value }),
       ...(shoulder.value !== undefined && { shoulder: shoulder.value }),
       ...(style === 'housed' && housing.value !== undefined && { housing: housing.value }),
     };
-    return {
-      change: { tools, targets, clearance: parsedFit.value, clearanceExpression: parsedFit.expression, joint, cornerRelief },
-    };
+    return { change: { tools, targets, ...fitFields.value, joint } };
   }, [
     document,
     tools,
@@ -177,9 +221,7 @@ export function JointDialog({
     depthText,
     shoulderText,
     housingText,
-    fitText,
-    bones,
-    diameterText,
+    fitFields.value,
     variables,
     parseCadValue,
   ]);
@@ -232,24 +274,17 @@ export function JointDialog({
     </div>
   );
   const field = (label: string, value: string, set: (value: string) => void, placeholder: string, unit: string | null = lengthUnit) => (
-    <label className="cad-part-cut-clearance">
-      {label}
-      <CadValueInput
-        bare
-        {...(unit === null && { unit: 'scalar' as const })}
-        value={value}
-        placeholder={placeholder}
-        aria-label={label}
-        spellCheck={false}
-        onChange={event => {
-          set(event.target.value);
-          setError(null);
-        }}
-      />
-      {unit}
-    </label>
+    <DialogValueField
+      label={label}
+      value={value}
+      placeholder={placeholder}
+      unit={unit}
+      onChange={next => {
+        set(next);
+        setError(null);
+      }}
+    />
   );
-  const styleHint = kStyles.find(option => option.value === style)!.hint;
   return (
     <FeatureDialog
       title="Joint"
@@ -257,9 +292,9 @@ export function JointDialog({
       onOk={save}
       onCancel={onClose}
       className="cad-part-cut-dialog cad-joint-dialog">
-      {box('tools', 'Tenon parts', tools, setTools)}
-      {box('targets', 'Mortise parts', targets, setTargets)}
-      <p className="cad-feature-hint">Joins where the parts meet: each tenon part’s end against a mortise part’s face.</p>
+      {box('tools', styleText.tools, tools, setTools)}
+      {box('targets', styleText.targets, targets, setTargets)}
+      <p className="cad-feature-hint">{styleText.meet}</p>
       <label>
         Joint style
         <select
@@ -276,24 +311,26 @@ export function JointDialog({
           ))}
         </select>
       </label>
-      <p className="cad-feature-hint">{styleHint}</p>
-      <fieldset>
-        <legend>Size</legend>
-        {field('Tabs', countText, setCountText, style === 'tabs' ? 'Auto' : '1', null)}
-        {field('Width', widthText, setWidthText, 'Auto')}
-        {field('Length', depthText, setDepthText, style === 'tabs' ? 'Through' : '⅔ of the part')}
-        {field('Shoulder', shoulderText, setShoulderText, 'Auto')}
-        {style === 'housed' && field('Housing', housingText, setHousingText, lengthText(kJointHousing))}
-      </fieldset>
-      <fieldset>
-        <legend>Fit and CNC</legend>
-        {field('Fit', fitText, setFitText, lengthText(Number(kDefaultFit)))}
-        <label>
-          <input type="checkbox" checked={bones} onChange={event => setBones(event.target.checked)} />
-          Bone corners
-        </label>
-        {bones && field('Bit diameter', diameterText, setDiameterText, lengthText(plannedBit))}
-      </fieldset>
+      <p className="cad-feature-hint">{styleText.hint}</p>
+      {/* A half lap is sized by the overlap alone; a finger joint only by its count. */}
+      {style === 'fingers' ? (
+        <fieldset>
+          <legend>Size</legend>
+          {field('Fingers', countText, setCountText, String(kDefaultFingers), null)}
+        </fieldset>
+      ) : (
+        !isSplit(style) && (
+          <fieldset>
+            <legend>Size</legend>
+            {field('Tabs', countText, setCountText, style === 'tabs' ? 'Auto' : '1', null)}
+            {field('Width', widthText, setWidthText, 'Auto')}
+            {field('Length', depthText, setDepthText, style === 'tabs' ? 'Through' : '⅔ of the part')}
+            {field('Shoulder', shoulderText, setShoulderText, 'Auto')}
+            {style === 'housed' && field('Housing', housingText, setHousingText, lengthText(kJointHousing))}
+          </fieldset>
+        )
+      )}
+      {fitFields.fieldset}
       {error && (
         <p role="alert" className="cad-thickness-error">
           {error}

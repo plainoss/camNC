@@ -28,7 +28,7 @@ it('names the toolbar command of every dialog', () => {
     'fillet',
     'plane',
     'variable',
-    'cutParts',
+    'boolean',
   ]);
 });
 

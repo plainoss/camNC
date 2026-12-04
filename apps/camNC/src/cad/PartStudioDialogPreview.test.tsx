@@ -5,7 +5,7 @@ import { VariableDialog } from './VariableDialog';
 import { PlaneDialog } from './PlaneDialog';
 import { MirrorDialog } from './MirrorDialog';
 import { FilletDialog } from './FilletDialog';
-import { PartCutDialog } from './PartCutDialog';
+import { BooleanDialog } from './BooleanDialog';
 
 afterEach(cleanup);
 const callbacks = () => ({ onPreview: vi.fn<(document: CadDocument | null) => void>(), onSave: vi.fn(), onCancel: vi.fn() });
@@ -63,12 +63,12 @@ it('previews an edited fillet radius while typing', async () => {
   expect(handlers.onSave).not.toHaveBeenCalled();
 });
 
-it('previews cut clearance without confirming the dialog', async () => {
+it('previews a Subtract’s clearance without confirming the dialog', async () => {
   const document = createPlateDocument(),
     handlers = callbacks();
-  const step = { id: 'cut', tools: ['tool'], targets: [document.parts[0]!.id], clearance: 0.2 };
+  const step = { id: 'cut', operation: 'subtract' as const, tools: ['tool'], targets: [document.parts[0]!.id], clearance: 0.2 };
   document.partCuts = [step];
-  render(<PartCutDialog document={document} step={step} {...handlers} onClose={handlers.onCancel} />);
+  render(<BooleanDialog document={document} step={step} {...handlers} onClose={handlers.onCancel} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'Clearance' }), { target: { value: '0.5' } });
   await waitFor(() => expect(handlers.onPreview.mock.calls.at(-1)?.[0]?.partCuts?.[0]?.clearance).toBe(0.5));
   expect(handlers.onSave).not.toHaveBeenCalled();

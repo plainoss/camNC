@@ -25,7 +25,8 @@ it.each(['copy', 'pattern', 'body', 'consumed'] as const)(
     if (kind === 'copy') target.copies![1]!.suppressed = true;
     else if (kind === 'pattern') target.pattern!.suppressed = true;
     else if (kind === 'body') target.suppressed = true;
-    else hidden.partCuts = [{ id: 'consume', tools: [part.id], targets: [base.id], consumeTools: true, clearance: 0 }];
+    else
+      hidden.partCuts = [{ id: 'consume', operation: 'subtract', tools: [part.id], targets: [base.id], consumeTools: true, clearance: 0 }];
     rerender(hidden);
     expect(target.copies![1]!.id).toBe('pattern:2');
     expect(result.current.selectedTool).toBeUndefined();

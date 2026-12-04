@@ -5,7 +5,6 @@ export type StudioCommand =
   | 'sketch'
   | 'extrude'
   | 'revolve'
-  | 'cutParts'
   | 'joint'
   | 'boolean'
   | 'linearPattern'
@@ -35,15 +34,9 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
     glyph: <path d="M5 15h9v5H5zM5 15l4-4h9l-4 4M18 11v5l-4 4M9 11V4M7 6l2-2 2 2" />,
   },
   {
-    id: 'cutParts',
-    label: 'Cut parts',
-    hint: 'Cut parts out of the parts they reach into, with a clearance',
-    glyph: <path d="M3 9h18v9H3zM9 9V4h6v5M8 9v4h8V9" />,
-  },
-  {
     id: 'joint',
     label: 'Joint',
-    hint: 'Tabs and slots or a mortise and tenon where one part’s end meets another part’s face',
+    hint: 'Tabs and slots or a mortise and tenon where one part’s end meets another part’s face, or a half lap or finger joint where parts overlap',
     glyph: <path d="M3 4h7v16H3zM10 9h4v6h-4M14 4h7v16h-7z" />,
   },
   {
@@ -127,7 +120,7 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
   {
     id: 'boolean',
     label: 'Boolean',
-    hint: 'Join parts into one, subtract parts from others, or keep only what they share',
+    hint: 'Join parts into one, subtract parts from others with a clearance, or keep only what they share',
     glyph: <path d="M3 4h11v11H3zM10 9h11v11H10z" />,
   },
 ];

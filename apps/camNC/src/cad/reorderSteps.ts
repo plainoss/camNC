@@ -64,8 +64,8 @@ export function reorderedSteps(
   }
   if (!target) return { error: `${dragged.label} can’t go to the end of the list: a part’s steps move together.` };
   const name = (id: string) => document.parts.find(part => part.id === id)?.name ?? 'a part';
-  // A Cut parts step's row follows the last of the parts it uses, so it's no part's place to drop on.
-  if (target.kind === 'partCut') return { error: 'A Cut parts step comes after the parts it uses, so steps can’t be dropped on it.' };
+  // A Boolean or Joint row follows the last of the parts it uses, so it's no part's place to drop on.
+  if (target.kind === 'partCut') return { error: 'A Boolean or Joint comes after the parts it uses, so steps can’t be dropped on it.' };
   // An Extrude dragged above its own sketch is taken, as the reference takes it: it then has no sketch before it to
   // extrude, so it's left missing its selection. Its sketch dragged back above it lists it first again.
   const sketched = document.parts.find(candidate => candidate.id === dragged.partId);
@@ -294,7 +294,7 @@ export function reorderDrop(
   // Within its part the step lands just ahead of the step that follows it once moved: the one it's dropped on, or, when
   // it goes last of its sketches and cuts or its fillets, the step after those. On another part, the part's steps land
   // ahead of the first of that part's. Named from the list as it stands, not from what follows the moved run afterwards:
-  // a Cut parts step listed after the moved part moves along with it, and the line would then be drawn at that Cut's
+  // a Boolean or Joint listed after the moved part moves along with it, and the line would then be drawn at that step's
   // row, below where the steps land.
   if (dragged.partId === target.partId) {
     const next = order[order.indexOf(dragged.id) + 1];

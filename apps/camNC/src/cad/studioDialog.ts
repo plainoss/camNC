@@ -33,8 +33,8 @@ export type StudioDialog =
   | { kind: 'mateConnector'; id?: string }
   /** A variable being added, or the one being changed. */
   | { kind: 'variable'; id?: string }
-  /** A "cut parts" or Boolean step being added, or the one being changed. */
-  | { kind: 'partCut'; id?: string; boolean?: true; joint?: true }
+  /** A Boolean or Joint step being added, or the one being changed; a new Boolean can start as a Subtract. */
+  | { kind: 'partCut'; id?: string; boolean?: true; joint?: true; subtract?: true }
   /** A part being split with a plane, or the Split of `partId` being changed. */
   | { kind: 'split'; partId?: string; splitId?: string };
 
@@ -52,7 +52,7 @@ export const dialogCommand: Record<StudioDialog['kind'], StudioCommand> = {
   plane: 'plane',
   mateConnector: 'mateConnector',
   variable: 'variable',
-  partCut: 'cutParts',
+  partCut: 'boolean',
   split: 'split',
 };
 

@@ -1,5 +1,6 @@
 import { addPartCut, removePartCut, updatePartCut, type CadDocument, type CadDrawnOn, type CadValueScope } from '@wbcnc/cad';
 import { BooleanDialog, type BooleanChange } from './BooleanDialog';
+import { booleanStepChange } from './booleanChange';
 import { LinearPatternDialog } from './LinearPatternDialog';
 import { useRef, type ComponentProps } from 'react';
 import { ExtrudeDialog } from './PartFeatureDialogs';
@@ -8,7 +9,6 @@ import { ChamferDialog } from './ChamferDialog';
 import { HoleDialog } from './HoleDialog';
 import { NewHoleDialog } from './NewHoleDialog';
 import { MirrorDialog } from './MirrorDialog';
-import { PartCutDialog } from './PartCutDialog';
 import { JointDialog } from './JointDialog';
 import { withJoint } from './jointChange';
 import { DraftDialog } from './DraftDialog';
@@ -24,21 +24,10 @@ import { dialogKey, type StudioDialog } from './studioDialog';
 import type { DialogPartPicks } from './useDialogPartPick';
 import { prepareStudioPreview } from './useStudioPreview';
 
-type PartCutChange = Parameters<ComponentProps<typeof PartCutDialog>['onSave']>[0];
-
-/** The design with a "cut parts" step added, or the step `id` changed. */
-function withPartCut(document: CadDocument, id: string | undefined, change: PartCutChange): CadDocument {
-  const { clearance, clearanceExpression, split, consumeTools, cornerRelief, tools, targets } = change;
-  const made = id
-    ? { document: updatePartCut(document, id, change), id }
-    : addPartCut(document, tools, targets, { value: clearance, expression: clearanceExpression }, split);
-  return updatePartCut(made.document, made.id, { consumeTools, cornerRelief });
-}
-
 /** The design with a Boolean step added, or the step `id` changed. */
 function withBoolean(document: CadDocument, id: string | undefined, change: BooleanChange): CadDocument {
   const made = id ? { document, id } : addPartCut(document, change.tools, change.targets, { value: 0 });
-  return updatePartCut(made.document, made.id, change);
+  return updatePartCut(made.document, made.id, booleanStepChange(change));
 }
 
 /**
@@ -87,9 +76,9 @@ export function StudioDialogHost({
   profilePicking?: boolean;
   onPickProfile?: () => void;
   onEditSketch?: (partId: string) => void;
-  /** The part a new "cut parts" step starts out cutting with. */
+  /** The part a new Joint starts out with. */
   cutTool?: string;
-  onCutPicked?: ComponentProps<typeof PartCutDialog>['onPicked'];
+  onCutPicked?: ComponentProps<typeof BooleanDialog>['onPicked'];
 }) {
   const { start: pickPoint, startLine: pickLine } = pointPicker;
   const opening = useRef({ dialog, generation: 0 });
@@ -331,44 +320,21 @@ export function StudioDialogHost({
             }}
           />
         );
-      if (dialog.boolean || saved?.operation)
-        return (
-          <BooleanDialog
-            key={dialogKey(dialog)}
-            document={document}
-            onPreview={onPreview}
-            step={saved}
-            pick={partPicks?.pick}
-            onPicked={onCutPicked}
-            onClose={close}
-            onRemove={remove}
-            onSave={made => {
-              change(current => prepareStudioPreview(withBoolean(current, id, made)));
-              close();
-            }}
-          />
-        );
+      // Every other step is a Boolean: a plain cut is a Subtract.
       return (
-        <PartCutDialog
+        <BooleanDialog
           key={dialogKey(dialog)}
           document={document}
           onPreview={onPreview}
-          step={document.partCuts?.find(step => step.id === id)}
-          tool={cutTool}
+          step={saved}
+          operation={dialog.subtract ? 'subtract' : undefined}
           variables={variables}
           pick={partPicks?.pick}
           onPicked={onCutPicked}
           onClose={close}
-          onRemove={
-            id
-              ? () => {
-                  change(current => removePartCut(current, id));
-                  close();
-                }
-              : undefined
-          }
-          onSave={saved => {
-            change(current => prepareStudioPreview(withPartCut(current, id, saved)));
+          onRemove={remove}
+          onSave={made => {
+            change(current => prepareStudioPreview(withBoolean(current, id, made)));
             close();
           }}
         />

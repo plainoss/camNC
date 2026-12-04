@@ -62,7 +62,16 @@ it('subtracts tools from targets, and intersects at least two parts', async () =
   rerender(view({ partId: 'two', seq: 2 }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Keep tools' }));
   fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+  // A Subtract leaves a clearance around its tools and bones for the planned bit, as a Joint does.
   await waitFor(() =>
-    expect(onSave).toHaveBeenCalledWith({ operation: 'subtract', targets: ['one'], tools: ['two'], consumeTools: undefined })
+    expect(onSave).toHaveBeenCalledWith({
+      operation: 'subtract',
+      targets: ['one'],
+      tools: ['two'],
+      consumeTools: undefined,
+      clearance: 0.2,
+      clearanceExpression: undefined,
+      cornerRelief: { diameter: 3.175 },
+    })
   );
 });

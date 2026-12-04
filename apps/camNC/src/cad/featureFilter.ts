@@ -49,13 +49,16 @@ const kStepTypes: Record<DesignStep['kind'], string> = {
   mirror: 'Mirror',
   copy: 'Transform',
   pattern: 'Linear pattern',
-  partCut: 'Cut parts',
+  partCut: 'Boolean',
   split: 'Split',
 };
 
 const typeOf = (row: FilterRow) =>
   row.kind === 'step'
-    ? kStepTypes[row.step!.kind]
+    ? // A Joint is listed with the Booleans, but is a feature of its own.
+      row.step!.kind === 'partCut' && row.step!.label.startsWith('Joint')
+      ? 'Joint'
+      : kStepTypes[row.step!.kind]
     : row.kind === 'variable'
       ? 'Variable'
       : row.kind === 'plane'

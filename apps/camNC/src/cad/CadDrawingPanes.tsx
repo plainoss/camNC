@@ -271,7 +271,7 @@ export function CadWorkspacePane({
         }}
         {...(studioSession
           ? { choosing: choosingFace, onChoosingChange: setChoosingFace }
-          : { onCutParts: () => openDialog({ kind: 'partCut' }) })}
+          : { onSubtract: () => openDialog({ kind: 'partCut', boolean: true, subtract: true }) })}
         onNewPart={newPartOn}
         selectedPlane={selectedPlane}
         {...{ selectedFace, pickingMirrorPlane: dialog?.kind === 'mirror' && !!directionPicker }}
@@ -307,7 +307,7 @@ export function CadWorkspacePane({
         {studioSession && choosingFace && (
           <SketchPlaneDialog title={nextSketchLabel(doc, userRollback)} onCancel={() => setChoosingFace(false)} />
         )}
-        {/* Cut parts sits in the view's own box, below the canvas bar. */}
+        {/* A Boolean or Joint dialog sits in the view's own box, below the canvas bar. */}
         {dialog?.kind === 'partCut' && stepDialog}
       </WorkspaceView>
     </Suspense>
