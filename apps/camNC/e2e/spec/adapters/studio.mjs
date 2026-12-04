@@ -36,7 +36,8 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
     const workspaceLabel = await workspaceHeading.count() === 1 ? await workspaceHeading.locator('..').innerText() : '';
     const workspacePartCount = !workspaceLabel ? null : /\bone part\b/.test(workspaceLabel) ? 1 : Number(/\b(\d+) parts\b/.exec(workspaceLabel)?.[1]);
     const dialogSelections = {};
-    for (const name of ['Tools', 'Targets']) {
+    // A Boolean's boxes, and a Joint's under each style's names.
+    for (const name of ['Tools', 'Targets', 'Tenon parts', 'Mortise parts', 'Parts', 'Crossing parts', 'Mating parts']) {
       const group = dialog.getByRole('group', { name, exact: true });
       if (await group.count()) dialogSelections[name] = await group.getByRole('listitem').evaluateAll(items => items.map(item =>
         [...item.childNodes].filter(node => node.nodeName !== 'BUTTON').map(node => node.textContent).join('').trim()));

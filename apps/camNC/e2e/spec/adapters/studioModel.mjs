@@ -41,11 +41,13 @@ export function studioState(document) {
     copyIds: Object.fromEntries(document.parts.map(part => [part.name, (part.copies ?? []).map(copy => copy.id)])),
     cutExpressions: (document.partCuts ?? []).map(cut => cut.clearanceExpression ?? null),
     cutReferences: (document.partCuts ?? []).map(cut => ({ id: cut.id, tools: [...cut.tools], targets: [...cut.targets] })),
+    // A step is a Boolean (its operation) or a Joint (its style and count), so a plain cut shows as a Subtract.
     cutSettings: (document.partCuts ?? []).map(cut => ({
+      ...(cut.operation === undefined ? {} : { operation: cut.operation }),
       clearance: cut.clearance, suppressed: !!cut.suppressed, keepTools: !cut.consumeTools,
       tools: cut.tools.map(referenceName).sort(),
       targets: cut.targets.map(referenceName).sort(),
-      ...(cut.split === undefined ? {} : { split: structuredClone(cut.split) }),
+      ...(cut.joint === undefined ? {} : { joint: structuredClone(cut.joint) }),
     })),
   };
 }
