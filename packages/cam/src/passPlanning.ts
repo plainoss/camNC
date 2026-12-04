@@ -107,11 +107,20 @@ export function stepdownFor(tool: Tool, s: Pick<CamSettings, 'maxStepdown' | 'ma
   return s.maxStepdown ?? tool.stepdown ?? s.material.stepdownFactor * tool.diameter;
 }
 
-export function depthLevels(top: number, bottom: number, maxStep: number): number[] {
+/**
+ * Equal depth levels from `top` down to `bottom`, each at most `maxStep` deep. `air`: the top of that range may be air
+ * (an assumed, unmeasured stock allowance), so it doesn't count toward the steps: a 3 mm board assumed 3.3 thick, cut
+ * 0.3 into the spoilboard, takes one 3.5 mm stepdown, not two.
+ */
+export function depthLevels(top: number, bottom: number, maxStep: number, air = 0): number[] {
   validateDepthRange(top, bottom, maxStep);
-  const n = Math.max(1, Math.ceil((top - bottom) / maxStep - 1e-9));
+  const n = Math.max(1, Math.ceil((top - bottom - Math.max(0, air)) / maxStep - 1e-9));
   return Array.from({ length: n }, (_, k) => (k === n - 1 ? bottom : top - ((k + 1) * (top - bottom)) / n));
 }
+
+/** What of a cut starting at `top` may be air: the assumed stock allowance, when it starts at the stock top. */
+export const airAbove = (top: number, s: Pick<CamSettings, 'stockTop' | 'unmeasuredAllowance'>) =>
+  s.unmeasuredAllowance && s.stockTop !== undefined && top >= s.stockTop - 1e-6 ? s.unmeasuredAllowance : 0;
 
 /** The settings a bit cuts with: its own cutting data over the job's. */
 export function cuttingWith(tool: Tool, s: CamSettings): CamSettings {

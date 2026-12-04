@@ -27,6 +27,7 @@ import {
   components,
   stepdownFor,
   depthLevels,
+  airAbove,
   cuttingWith,
   scheduledPass,
   finishRoles,
@@ -263,7 +264,7 @@ export function profileOperation(
   const finishWithRoughing = s.leaveStock === 0 && s.profileFinishStepdown === undefined;
   const extendRoughing = !finishAtRelease && !finishWithRoughing && roughBottom - floorZ > profileStep + 1e-9;
   const roughTo = extendRoughing || finishAtRelease || finishWithRoughing ? floorZ : roughBottom;
-  const roughLevels = topZ - roughTo > 0.01 ? depthLevels(topZ, roughTo, profileStep) : [];
+  const roughLevels = topZ - roughTo > 0.01 ? depthLevels(topZ, roughTo, profileStep, airAbove(topZ, s)) : [];
   if (extendRoughing) roughLevels.pop();
   const append = (baseLoop: Loop, zFrom: number, z: number, feed: number, phase: 'rough' | 'finish') => {
     const requested = s.profileEntry ?? 'ramp';

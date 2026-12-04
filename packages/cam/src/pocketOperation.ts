@@ -19,6 +19,7 @@ import {
   components,
   stepdownFor,
   depthLevels,
+  airAbove,
   cuttingWith,
   scheduledPass,
   finishRoles,
@@ -276,7 +277,7 @@ function openPocketPasses(
   const r = tool.diameter / 2;
   const offsetPaths = (paths: PathsD, delta: number) => offset(paths, delta, offsetToleranceFor(s));
   const stepdown = stepdownFor(tool, s);
-  const levels = depthLevels(topZ, floorZ, stepdown);
+  const levels = depthLevels(topZ, floorZ, stepdown, airAbove(topZ, s));
   // A shallow pocket (the last few tenths of a rabbet) cuts its walls lightly anyway: no separate finishing pass.
   const allowance = s.pocketWallAllowance || (topZ - floorZ > 1 ? (s.openWallAllowance ?? kOpenWallAllowance) : 0);
   const free = offsetPaths(comp, -r);
@@ -553,7 +554,7 @@ export function pocketOperation(
     const groups = order.map(ri => rings[ri]);
     forEachRegion(groups, regionLinks(groups, tool.diameter + ringSpacing, true), true, pos, region => {
       let prevZ = topZ;
-      for (const z of depthLevels(topZ, floorZ, stepdown)) {
+      for (const z of depthLevels(topZ, floorZ, stepdown, airAbove(topZ, s))) {
         let last: Vec3 | undefined;
         for (const { group, index } of region) {
           const ri = order[group];

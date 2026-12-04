@@ -542,6 +542,13 @@ describe('boards', () => {
     expect(stockTopOf({ ...a, measuredThickness: 8.12 })).toBe(8.12);
   });
 
+  it('tells CAM the 0.3 allowance is assumed until the board is measured, so it adds no depth pass', () => {
+    const [a] = reconcileBoards(undefined, parts, 'oak');
+    const nest = nestBoard(a, parts, 3.175);
+    expect(boardRequest(a, nest, parts)).toMatchObject({ stockTop: 8.3, assumedAllowance: 0.3 });
+    expect(boardRequest({ ...a, measuredThickness: 8.12 }, nest, parts).assumedAllowance).toBeUndefined();
+  });
+
   describe('parts first, fixtures second', () => {
     const bit = 3.175;
     const clamp = (side: 'left' | 'right' | 'bottom' | 'top', at: number): Fixture => ({ kind: 'clamp', side, at });

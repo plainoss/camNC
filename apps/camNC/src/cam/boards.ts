@@ -849,6 +849,7 @@ export function boardRequest(
     h: nest.board.h,
     thickness: board.thickness,
     stockTop: stockTopOf(board),
+    ...(board.measuredThickness === undefined && kStockAllowance > 0 && { assumedAllowance: kStockAllowance }),
     holdDown: holdDownOf(board),
     clearHoles: true,
     ...(board.taped && { taped: true }),

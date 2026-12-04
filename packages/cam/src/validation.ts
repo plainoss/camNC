@@ -129,6 +129,7 @@ export function validateCamSettings(settings: CamSettings): void {
       fail('stepoverFactor', 'must produce at least 0.001 mm between passes');
   for (const key of ['leaveStock', 'pocketWallAllowance', 'innerCornerRadius'] as const) nonnegative(key, settings[key]);
   if (settings.openWallAllowance !== undefined) nonnegative('openWallAllowance', settings.openWallAllowance);
+  if (settings.unmeasuredAllowance !== undefined) nonnegative('unmeasuredAllowance', settings.unmeasuredAllowance);
   if (settings.profileEntry !== undefined && !['plunge', 'ramp'].includes(settings.profileEntry))
     fail('profileEntry', 'must be plunge or ramp');
   if (settings.pocketEntry !== undefined && !['plunge', 'ramp'].includes(settings.pocketEntry))
