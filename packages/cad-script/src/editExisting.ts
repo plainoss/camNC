@@ -37,7 +37,12 @@ function jointSettings(
   const style = settings.style ?? current?.style;
   if (!style || !kJointStyles.includes(style)) return fail(`A joint's style must be ${kStyleList}.`);
   const split = (value: string) => value === 'half' || value === 'fingers';
+  // A change of kind drops the sizes the new style has not; a half lap has no count either.
   const next: CadPartJoint = current && split(current.style) !== split(style) ? { style } : { ...current, style };
+  if (style === 'half') {
+    delete next.count;
+    delete next.countExpression;
+  }
   for (const key of ['count', 'width', 'depth', 'shoulder', 'housing'] as const) {
     const value = settings[key];
     if (value === undefined) continue;

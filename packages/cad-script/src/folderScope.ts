@@ -31,7 +31,8 @@ function translated(value: unknown, names: ReadonlyMap<string, string>): unknown
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        ['id', 'name', 'sketchId', 'regionId', 'partId', 'axis', 'x', 'y'].includes(key) || (key === 'depth' && item === 'through')
+        // A joint's style is a keyword, never an expression: a folder variable named `fingers` mustn't rename it.
+        ['id', 'name', 'sketchId', 'regionId', 'partId', 'axis', 'x', 'y', 'style'].includes(key) || (key === 'depth' && item === 'through')
           ? item
           : translated(item, names),
       ])

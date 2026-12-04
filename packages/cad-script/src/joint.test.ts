@@ -135,3 +135,38 @@ it("changes a Joint's settings, puts one back to its default, and refuses what i
   const bed = (await editCad(null, subtractBed)).document;
   expect((await editCad(bed, d => d.step('Boolean 1').set({ count: 1 }))).scriptError).toMatch(/Give it a style/);
 });
+
+/** Two boards meeting at a corner, overlapping where they meet. */
+const corner = (d: DesignEdit) => {
+  const front = d.newPart('Front', { thickness: 18 });
+  front.profile.rect({ at: [0, 0], w: 300, h: 100 });
+  front.drawOn('front', { offset: -500, inward: true });
+  const side = d.newPart('Side', { thickness: 18 });
+  side.profile.rect({ at: [500, 0], w: 200, h: 100 });
+  side.drawOn('right', { offset: 282 });
+  return { front, side };
+};
+
+it('switches a finger joint to a half lap, dropping its count', async () => {
+  const start = await editCad(null, d => {
+    const { front, side } = corner(d);
+    d.joint(front, side, { style: 'fingers', count: 5 });
+  });
+  expect(start.scriptError).toBeUndefined();
+  const changed = await editCad(start.document, d => d.step('Joint 1').set({ style: 'half' }));
+  expect(changed.scriptError).toBeUndefined();
+  expect(changed.document.partCuts![0]!.joint).toEqual({ style: 'half' });
+});
+
+it('keeps a finger joint’s style in a folder whose variable is also named fingers', async () => {
+  const made = await editCad(null, d => {
+    d.variable('fingers', '4');
+    d.folder('Box', f => {
+      f.variable('fingers', '6');
+      const { front, side } = corner(f);
+      f.joint(front, side, { style: 'fingers', count: 'fingers' });
+    });
+  });
+  expect(made.scriptError).toBeUndefined();
+  expect(made.document.partCuts![0]!.joint).toEqual({ style: 'fingers', count: 6, countExpression: 'fingers_2' });
+});
