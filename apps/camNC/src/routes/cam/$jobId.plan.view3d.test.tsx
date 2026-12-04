@@ -125,7 +125,8 @@ describe('CAM plan step, 3D view', () => {
     const values = [...numbers.querySelectorAll('dd')].map(d => d.textContent!);
     expect(values[0]).toMatch(/^[\d.]+ → -?[\d.]+$/);
     expect(values[1]).toMatch(/^\d+$/);
-    expect(values[2]).toMatch(/^[\d.]+ mm$/);
+    // The depth each pass cuts, and the stepdown setting when the depth is split into shallower equal passes.
+    expect(values[2]).toMatch(/^[\d.]+ mm( · max [\d.]+)?$/);
     expect(values[4]).toMatch(/mm\/min$/);
     expect(values[5]).toMatch(/^\d+:\d\d$/);
     // A grouped row says its numbers are each op's; the row itself says its time is the simulated one.
@@ -133,7 +134,7 @@ describe('CAM plan step, 3D view', () => {
     expect(hole.textContent).toMatch(/\d+:\d\d sim/);
     expect(description(within(hole).getByText('Stepdown'))).toMatch(/How deep each pass cuts/);
     // A number there is changed where it is, like in the table.
-    fireEvent.click(within(hole).getAllByRole('button', { name: /^[\d.]+ mm$/ })[0]);
+    fireEvent.click(within(hole).getAllByRole('button', { name: /^[\d.]+ mm( · max [\d.]+)?$/ })[0]);
     const popover = await screen.findByRole('dialog');
     expect(within(popover).getByRole('textbox', { name: /^Stepdown/ })).toBeTruthy();
     // Focused in a real window, the field's tooltip opens too; Escape still closes the popover, not only that.

@@ -21,10 +21,15 @@ export type EditProps = Omit<ComponentProps<typeof CuttingDataEditor>, 'fields'>
 
 const fmtZ = (z: number) => `${+z.toFixed(2)}`;
 
+/** A pass's depth, and the stepdown setting when the passes are shallower than it: "1.8 mm · max 3.5". */
+const stepdownText = (actual: number, max: number | undefined) =>
+  max !== undefined && max > actual + 0.005 ? `${+actual.toFixed(2)} mm · max ${+max.toFixed(2)}` : `${+actual.toFixed(2)} mm`;
+
 const kHints = {
   depth: 'Where the operation starts and ends cutting, in mm up from the bottom of the board (Z0).',
   passes: 'How many depths the operation cuts at. More passes take longer but each one is lighter.',
-  stepdown: 'How deep each pass cuts. Less is gentler on the bit and slower. Click a value to change it.',
+  stepdown:
+    'How deep each pass cuts, and the most it may (max: the stepdown setting). The depth is split into equal passes, so a cut a little deeper than the max takes two shallower ones. Click a value to change the max.',
   stepover: 'How far each pocket pass moves sideways. Less leaves a smoother floor and is slower. Click a value to change it.',
   feed: 'How fast the bit moves through the wood, in mm/min; a second value is the slower final pass. Click a value to change it.',
 };
@@ -54,10 +59,13 @@ export function PlanOperations({
   const mode = usePlan3dView(s => s.mode);
   const { opsView, setOpsView } = usePlanLayout();
   const saved = useCuttingData(s => s.saved);
-  const stepover = (op: OpSummary) => {
+  const cutting = (op: OpSummary) => {
     const e = editFor(op);
-    return resolveCutting(e.bit, e.material, savedCuttingFor(saved, e.bit, e.material), e.job).values.stepover;
+    return resolveCutting(e.bit, e.material, savedCuttingFor(saved, e.bit, e.material), e.job).values;
   };
+  const stepover = (op: OpSummary) => cutting(op).stepover;
+  // Only flat-bit pockets and outlines are planned with the cutting data's stepdown; other bits use their own.
+  const maxStepdown = (op: OpSummary) => (hasPassSection(op) ? cutting(op).stepdown : undefined);
   const label = `Operations for ${name}`;
   return (
     <div className="flex flex-col gap-3">
@@ -100,13 +108,20 @@ export function PlanOperations({
             ) : (
               <>
                 {passes && hasPassSection(g.op) && <PassSection op={g.op} choices={passes} />}
-                <OpNumbers op={g.op} seconds={sim / g.count} count={g.count} edit={editFor(g.op)} stepover={stepover(g.op)} />
+                <OpNumbers
+                  op={g.op}
+                  seconds={sim / g.count}
+                  count={g.count}
+                  edit={editFor(g.op)}
+                  stepover={stepover(g.op)}
+                  maxStepdown={maxStepdown(g.op)}
+                />
               </>
             );
           }}
         />
       ) : (
-        <OperationsTable label={label} playback={playback} editFor={editFor} stepover={stepover} />
+        <OperationsTable label={label} playback={playback} editFor={editFor} stepover={stepover} maxStepdown={maxStepdown} />
       )}
       {children}
     </div>
@@ -158,6 +173,7 @@ function OpNumbers({
   count,
   edit,
   stepover,
+  maxStepdown,
 }: {
   op: OpSummary;
   /** Simulated, for one op of the group. */
@@ -166,6 +182,8 @@ function OpNumbers({
   count: number;
   edit: EditProps;
   stepover: number;
+  /** The stepdown setting the passes are planned with. */
+  maxStepdown: number | undefined;
 }) {
   const line = (term: string, hint: string | null, value: React.ReactNode) => (
     <div className="contents">
@@ -199,7 +217,7 @@ function OpNumbers({
           'Stepdown',
           kHints.stepdown,
           <CuttingValue edit={edit} field="stepdown">
-            {+op.stepdown.toFixed(2)} mm
+            {stepdownText(op.stepdown, maxStepdown)}
           </CuttingValue>
         )}
         {line(
@@ -290,11 +308,13 @@ function OperationsTable({
   playback,
   editFor,
   stepover,
+  maxStepdown,
 }: {
   label: string;
   playback: PlanPlayback;
   editFor: (op: OpSummary) => EditProps;
   stepover: (op: OpSummary) => number;
+  maxStepdown: (op: OpSummary) => number | undefined;
 }) {
   const { model, selected, select } = playback;
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -320,7 +340,7 @@ function OperationsTable({
           `${+op.stepdown.toFixed(2)} mm`
         ) : (
           <CuttingValue edit={editFor(op)} field="stepdown">
-            {+op.stepdown.toFixed(2)} mm
+            {stepdownText(op.stepdown, maxStepdown(op))}
           </CuttingValue>
         )}
       </td>

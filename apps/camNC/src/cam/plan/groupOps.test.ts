@@ -35,12 +35,12 @@ describe('groupOps', () => {
       op('vert1 · Through hole'),
       op('vert1 · Through hole'),
       op('vert1 · Through hole'),
-      op('vert1 · Outline: rough + final pass', { timeMin: 3 }),
+      op('vert1 · Outline + finish lap', { timeMin: 3 }),
     ]);
     expect(rows.map(r => [r.label, r.count, r.members, r.timeMin])).toEqual([
       ['vert1 · Pocket 4.2 deep', 1, [0], 2],
       ['vert1 · Through hole', 3, [1, 2, 3], 1.5],
-      ['vert1 · Outline: rough + final pass', 1, [4], 3],
+      ['vert1 · Outline + finish lap', 1, [4], 3],
     ]);
   });
 

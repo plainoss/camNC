@@ -487,7 +487,7 @@
     "minutes": 15.2,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 19.3,
       "steps": 13
      }
@@ -578,7 +578,7 @@
     "minutes": 15.4,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 19.3,
       "steps": 13
      }
@@ -803,22 +803,22 @@
    "minutes": 61,
    "operations": [
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 19.3,
      "steps": 13
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 19.3,
      "steps": 13
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 19.3,
      "steps": 13
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 19.3,
      "steps": 13
     }

@@ -824,11 +824,7 @@ describe('toolpath summary', () => {
     expect(toolpaths.bit).toBe(3.175);
     expect(toolpaths.blocked).toEqual([]);
     expect(toolpaths.minutes).toBeGreaterThan(0);
-    expect(toolpaths.operations.map(op => op.label)).toEqual([
-      '1 pocket 8 deep',
-      '1 pocket 14 deep, from 8',
-      'Outline: rough + final pass',
-    ]);
+    expect(toolpaths.operations.map(op => op.label)).toEqual(['1 pocket 8 deep', '1 pocket 14 deep, from 8', 'Outline + finish lap']);
     expect(JSON.stringify(report)).not.toMatch(/gcode|G0 |G1 /i);
   });
 
