@@ -10,22 +10,22 @@
  "warnings": [
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Base"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider 2 cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider 2 cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Base"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider 3 cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider 3 cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Base"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider 4 cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Divider 4 cuts in Base, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Base"
   }
  ],
@@ -487,7 +487,7 @@
   {
    "id": "8961ee94-ebf7-41de-83df-d6edfef885c1",
    "kind": "partCut",
-   "label": "Cut Base with Divider",
+   "label": "Boolean 1",
    "part": "Base",
    "settings": {
     "tools": [
@@ -499,7 +499,8 @@
     "clearance": {
      "value": 0,
      "expression": "fit"
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [

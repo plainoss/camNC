@@ -530,7 +530,7 @@ describe('part studio', () => {
       const rail = d.newPart('Rail', { thickness: 18 });
       rail.profile.rect({ at: [-50, -40], w: 300, h: 40 });
       rail.drawOn('top', { offset: '400mm - 9mm' });
-      d.cutParts(leg, { with: rail, clearance: 'fit' });
+      d.subtract(leg, { with: rail, clearance: 'fit' });
     });
     expect(report.errors).toEqual([]);
     const [opening] = report.steps!.flatMap(step => (step.kind === 'partCut' ? step.cuts : []));
@@ -550,7 +550,7 @@ describe('part studio', () => {
       const b = d.newPart('Leg B', { thickness: 'board' });
       b.profile.rect({ at: [-150, 0], w: 300, h: 400 });
       b.drawOn('right', { offset: '-board/2' });
-      d.cutParts(a, { with: b, split: 'half', clearance: '0.2mm' });
+      d.joint(b, a, { style: 'half', fit: '0.2mm' });
       // A frame's corner.
       const front = d.newPart('Front', { thickness: 'board' });
       front.profile.rect({ at: [0, 0], w: 300, h: 100 });
@@ -558,7 +558,7 @@ describe('part studio', () => {
       const side = d.newPart('Side', { thickness: 'board' });
       side.profile.rect({ at: [500, 0], w: 200, h: 100 });
       side.drawOn('right', { offset: '300mm - board' });
-      d.cutParts(side, { with: front, split: { fingers } });
+      d.joint(front, side, { style: 'fingers', count: fingers });
     };
     const { report } = await editCad(null, script(5));
     expect(report.errors).toEqual([]);
@@ -570,7 +570,7 @@ describe('part studio', () => {
     // Five fingers: three slots in the side, two in the front.
     expect(cuts('Side')).toHaveLength(3);
     expect(cuts('Front')).toHaveLength(2);
-    expect((await editCad(null, script(1.5))).scriptError).toBe('A finger joint needs a whole number of fingers, at least 2, not 1.5.');
+    expect((await editCad(null, script(1.5))).scriptError).toBe('A finger joint needs a whole number of fingers, at least 2.');
   });
 
   it('cuts with one copy of a part, from a pattern or placed by hand', async () => {
@@ -585,7 +585,7 @@ describe('part studio', () => {
       rail.drawOn('top', { offset: '100mm' });
       const [, middle] = rail.pattern({ axis: 'z', count: 3, spacing: '100mm' });
       const spare = rail.copy({ at: [0, 1000, 0], name: 'Spare rail' });
-      d.cutParts(leg, { with: [middle!, spare] });
+      d.subtract(leg, { with: [middle!, spare] });
       // A copy placed after the pattern doesn't renumber it, so the middle rail stays Rail 3.
       names = [middle!.name, spare.name];
     });

@@ -119,23 +119,21 @@ function check(method: string, args: unknown[]) {
     tuple(value.at, 3, `${method}.at`);
   } else if (method === 'place') tuple(second, 2, 'place coordinates');
   if (method === 'drawOn' && second !== undefined) options(second, method, ['offset', 'inward']);
-  if (method === 'cutParts') {
-    const value = options(second, method, ['with', 'clearance', 'split', 'cornerRelief'], ['with']);
-    if (value.clearance !== undefined) length(value.clearance, 'cutParts.clearance');
+  if (method === 'subtract') {
+    const value = options(second, method, ['with', 'clearance', 'keepTools', 'cornerRelief'], ['with']);
+    if (value.clearance !== undefined) length(value.clearance, 'subtract.clearance');
+    if (value.keepTools !== undefined && typeof value.keepTools !== 'boolean') fail('subtract.keepTools must be true or false.');
     if (value.cornerRelief !== undefined && value.cornerRelief !== 'off') {
-      const relief = options(value.cornerRelief, 'cutParts.cornerRelief', ['dogbone'], ['dogbone']);
-      length(relief.dogbone, 'cutParts.cornerRelief.dogbone');
-    }
-    if (value.split !== undefined && value.split !== 'half') {
-      const split = options(value.split, 'cutParts.split', ['fingers'], ['fingers']);
-      length(split.fingers, 'cutParts.split.fingers');
+      const relief = options(value.cornerRelief, 'subtract.cornerRelief', ['dogbone'], ['dogbone']);
+      length(relief.dogbone, 'subtract.cornerRelief.dogbone');
     }
   }
   if (method === 'joint' && third !== undefined) {
     const value = options(third, method, ['style', 'count', 'width', 'depth', 'shoulder', 'housing', 'fit', 'cornerRelief']);
-    if (value.style !== undefined && !['tabs', 'tenon', 'flush', 'housed'].includes(value.style as string))
-      fail("joint.style must be 'tabs', 'tenon', 'flush' or 'housed'.");
-    for (const key of ['count', 'width', 'depth', 'shoulder', 'housing'])
+    if (value.style !== undefined && !['tabs', 'tenon', 'flush', 'housed', 'half', 'fingers'].includes(value.style as string))
+      fail("joint.style must be 'tabs', 'tenon', 'flush', 'housed', 'half' or 'fingers'.");
+    if (value.count !== undefined) length(value.count, 'joint.count');
+    for (const key of ['width', 'depth', 'shoulder', 'housing'])
       if (value[key] !== undefined && (typeof value[key] !== 'number' || !Number.isFinite(value[key])))
         fail(`joint.${key} must be a finite number.`);
     if (value.fit !== undefined) length(value.fit, 'joint.fit');

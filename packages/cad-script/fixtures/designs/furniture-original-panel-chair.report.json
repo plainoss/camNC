@@ -15,17 +15,17 @@
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Seat cuts in Left side, missing by up to 0.37 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Seat cuts in Left side, missing by up to 0.37 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Left side"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Back panel cuts in Left side, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Back panel cuts in Left side, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Left side"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Lower rail cuts in Left side, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Lower rail cuts in Left side, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Left side"
   }
  ],
@@ -403,7 +403,7 @@
   {
    "id": "c71d5e3c-98f6-4723-8349-716067fa0f9a",
    "kind": "partCut",
-   "label": "Cut Left side with Seat, Back panel, Lower rail",
+   "label": "Boolean 1",
    "part": "Left side",
    "settings": {
     "tools": [
@@ -417,7 +417,8 @@
     "clearance": {
      "value": 0.2,
      "expression": "fit"
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [

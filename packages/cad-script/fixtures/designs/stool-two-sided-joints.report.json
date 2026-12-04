@@ -10,37 +10,37 @@
  "warnings": [
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large left back post cuts in Large seat, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large left back post cuts in Large seat, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Large seat"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large right back post cuts in Large seat, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large right back post cuts in Large seat, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Large seat"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large front apron cuts in Large left panel, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large front apron cuts in Large left panel, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Large left panel"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large back apron cuts in Large left panel, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Large back apron cuts in Large left panel, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Large left panel"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Back slat 1 cuts in Large left back post, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Back slat 1 cuts in Large left back post, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Large left back post"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Back slat 2 cuts in Large left back post, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Back slat 2 cuts in Large left back post, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Large left back post"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Back slat 3 cuts in Large left back post, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 4 of the 4 corners of the opening Back slat 3 cuts in Large left back post, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Large left back post"
   }
  ],
@@ -546,7 +546,7 @@
   {
    "id": "8e669b6c-627c-4293-a917-b44c93c1523e",
    "kind": "partCut",
-   "label": "Cut Large seat with Large left panel, Large right panel",
+   "label": "Boolean 1",
    "part": "Large seat",
    "settings": {
     "tools": [
@@ -558,7 +558,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -696,7 +697,7 @@
   {
    "id": "356697b2-b967-4a3d-bd74-4e9ddf3cca17",
    "kind": "partCut",
-   "label": "Cut Large left panel with Large front apron, Large back apron",
+   "label": "Boolean 2",
    "part": "Large left panel",
    "settings": {
     "tools": [
@@ -708,7 +709,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -744,7 +746,7 @@
   {
    "id": "5be26c30-01ce-40fc-a15f-db7d5e83289a",
    "kind": "partCut",
-   "label": "Cut Large right panel with Large front apron, Large back apron",
+   "label": "Boolean 3",
    "part": "Large right panel",
    "settings": {
     "tools": [
@@ -756,7 +758,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -892,7 +895,7 @@
   {
    "id": "519758c9-ecec-4660-a3a9-a5fe34e39971",
    "kind": "partCut",
-   "label": "Cut Large seat with Large left back post, Large right back post",
+   "label": "Boolean 4",
    "part": "Large seat",
    "settings": {
     "tools": [
@@ -904,7 +907,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -991,7 +995,7 @@
   {
    "id": "a5bbe952-a165-4988-ae1a-e7d22f2b309a",
    "kind": "partCut",
-   "label": "Cut Large left back post with Back slat 1",
+   "label": "Boolean 5",
    "part": "Large left back post",
    "settings": {
     "tools": [
@@ -1002,7 +1006,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -1025,7 +1030,7 @@
   {
    "id": "0d958b3b-6482-4dcd-8ac5-617a41791ea2",
    "kind": "partCut",
-   "label": "Cut Large right back post with Back slat 1",
+   "label": "Boolean 6",
    "part": "Large right back post",
    "settings": {
     "tools": [
@@ -1036,7 +1041,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -1110,7 +1116,7 @@
   {
    "id": "4a678147-fe63-49ff-9792-4813c2936645",
    "kind": "partCut",
-   "label": "Cut Large left back post with Back slat 2",
+   "label": "Boolean 7",
    "part": "Large left back post",
    "settings": {
     "tools": [
@@ -1121,7 +1127,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -1144,7 +1151,7 @@
   {
    "id": "706f8092-02fb-4460-9e91-e8c861a910be",
    "kind": "partCut",
-   "label": "Cut Large right back post with Back slat 2",
+   "label": "Boolean 8",
    "part": "Large right back post",
    "settings": {
     "tools": [
@@ -1155,7 +1162,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -1229,7 +1237,7 @@
   {
    "id": "7d3b6e31-55e8-4d24-b331-5488664c0e6e",
    "kind": "partCut",
-   "label": "Cut Large left back post with Back slat 3",
+   "label": "Boolean 9",
    "part": "Large left back post",
    "settings": {
     "tools": [
@@ -1240,7 +1248,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -1263,7 +1272,7 @@
   {
    "id": "6091097c-e169-4146-8448-50f278a779e5",
    "kind": "partCut",
-   "label": "Cut Large right back post with Back slat 3",
+   "label": "Boolean 10",
    "part": "Large right back post",
    "settings": {
     "tools": [
@@ -1274,7 +1283,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [

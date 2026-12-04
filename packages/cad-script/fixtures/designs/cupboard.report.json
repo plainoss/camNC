@@ -875,7 +875,7 @@
   {
    "id": "7ed8781c-3edc-4831-8809-0c862f9295d4",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 1",
    "part": "Side",
    "settings": {
     "tools": [
@@ -888,7 +888,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [

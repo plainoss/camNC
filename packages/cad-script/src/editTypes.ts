@@ -147,7 +147,7 @@ export interface PartEdit {
   /**
    * Another of this part, placed like `place`. A mirrored copy is the part's mirror image across its sketch's y axis
    * (x becomes -x), for a left and right pair that aren't alike; CAM cuts it as a part of its own. It can be a
-   * `cutParts` tool or ordinary Cut out target by itself.
+   * `subtract` tool or target by itself.
    */
   copy(options: CadPlaceOptions & { mirrored?: boolean; name?: string }): PartCopy;
   /**
@@ -164,11 +164,11 @@ export interface PartEdit {
   drawOn(on: CadPlane | CadPartFace, options?: { offset?: Len; inward?: boolean }): void;
   /**
    * Copies of the part in a row along a studio axis, `spacing` apart. The count and spacing can follow variables. Each
-   * copy can be a `cutParts` tool or ordinary Cut out target by itself; one the count later drops cuts nothing, and the check warns.
+   * copy can be a `subtract` tool or target by itself; one the count later drops cuts nothing, and the check warns.
    */
   pattern(options: { axis: 'x' | 'y' | 'z'; count: Len; spacing: Len }): readonly PartCopy[];
 }
-/** One copy of a part, to cut with or into on its own. A source `cutParts` reference includes every copy. */
+/** One copy of a part, to cut with or into on its own. A source `subtract` reference includes every copy. */
 export interface PartCopy {
   readonly id: string;
   readonly name: string;
@@ -207,19 +207,19 @@ export interface DesignEdit {
   /** Adds a variable, or changes the one with this name, and returns its name. Later values can use it in expressions. */
   variable(name: string, expression: string): string;
   /**
-   * Cuts the `with` parts out of the target parts wherever they reach in, with `clearance` mm of room: housings, grooves,
-   * rebates and mortises that follow both parts. The clearance grows every side of an opening inside the target and
-   * deepens a blind one; a side that runs off the target's edge stays open. With `split`, two parts that cross share the
-   * material where they meet instead: `'half'` for a half-lap, `{ fingers: n }` for a finger joint at a corner.
-   * `cornerRelief` relieves the inside corners of this step's openings for a round cutter: `{ dogbone: diameter }` with
-   * the diameter of the bit that will cut them, or `'off'` for square corners. Left out, the target part's own setting applies.
+   * A Boolean › Subtract: cuts the `with` parts (tools) out of the target parts wherever they reach in, with `clearance`
+   * mm of room: housings, grooves, rebates and mortises that follow both parts. The clearance grows every side of an
+   * opening inside the target and deepens a blind one; a side that runs off the target's edge stays open. The tools are
+   * kept as parts of their own unless `keepTools` is false. `cornerRelief` relieves the inside corners of this step's
+   * openings for a round cutter: `{ dogbone: diameter }` with the diameter of the bit that will cut them, or `'off'` for
+   * square corners. Left out, the target part's own setting applies. A half lap or finger joint is a `joint`.
    */
-  cutParts(
+  subtract(
     targets: PartEdit | PartCopy | readonly (PartEdit | PartCopy)[],
     options: {
       with: PartEdit | PartCopy | readonly (PartEdit | PartCopy)[];
       clearance?: Len;
-      split?: 'half' | { fingers: Len };
+      keepTools?: boolean;
       cornerRelief?: 'off' | { dogbone: Len };
     }
   ): void;
@@ -230,13 +230,16 @@ export interface DesignEdit {
    * rail end is also let in `housing` mm. A tenon part drawn running into the mortise part is cut back to its face first.
    * Left out: `count` 1 (2 or 3 tabs along a long edge), `width` fills the edge less `shoulder` (10) mm at each end,
    * `depth` through for tabs and two thirds otherwise, `fit` 0.1 mm per side, and `cornerRelief` the tenon part's own.
+   * `'half'` (a half lap where two parts cross) and `'fingers'` (a finger joint where they meet at a corner, `count`
+   * fingers, 5 when left out) instead cut alternate segments out of both parts where they overlap: draw them overlapping.
    */
   joint(
     tenons: PartEdit | readonly PartEdit[],
     mortises: PartEdit | PartCopy | readonly (PartEdit | PartCopy)[],
     options?: {
-      style?: 'tabs' | 'tenon' | 'flush' | 'housed';
-      count?: number;
+      style?: 'tabs' | 'tenon' | 'flush' | 'housed' | 'half' | 'fingers';
+      /** A number, or an expression such as `'fingers'` that follows a variable. */
+      count?: Len;
       width?: number;
       depth?: number;
       shoulder?: number;
@@ -263,15 +266,15 @@ export interface ScriptStepSettings {
   clearance?: Len;
   tools?: readonly (PartEdit | PartCopy)[];
   targets?: readonly (PartEdit | PartCopy)[];
-  /** Bones for this cutter in a Cut parts or Joint step's openings, or `'off'` for square corners. */
+  /** Bones for this cutter in a Subtract or Joint step's openings, or `'off'` for square corners. */
   cornerRelief?: 'off' | { dogbone: Len };
-  /** A Joint's style. Given on a Cut parts step, it makes that step a Joint, keeping its tools as the tenon parts. */
-  style?: 'tabs' | 'tenon' | 'flush' | 'housed';
+  /** A Joint's style. Given on a Subtract, it makes that step a Joint, keeping its tools as the tenon parts. */
+  style?: 'tabs' | 'tenon' | 'flush' | 'housed' | 'half' | 'fingers';
   /** A Joint's tab width, shoulder at each end and housing depth, in mm; null goes back to the default. */
   width?: number | null;
   shoulder?: number | null;
   housing?: number | null;
-  /** A pattern's count; on a Joint, its tabs along each edge that meets (null: its default). */
+  /** A pattern's count; on a Joint, its tabs along each edge that meets or a finger joint's fingers (null: its default). */
   count?: Len | null;
   spacing?: Len;
   axis?: 'x' | 'y' | 'z';

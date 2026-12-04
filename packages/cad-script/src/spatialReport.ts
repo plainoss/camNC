@@ -92,7 +92,7 @@ export function spatialReport(source: CadDocument, evaluation: CadEvaluation): C
   if (source.operationOrder === undefined) return;
   const moves = new Map(source.copyTransforms?.map(move => [move.id, move])),
     cuts = new Map(source.partCuts?.map(cut => [cut.id, cut]));
-  // The feature list's row for each Cut parts step: its name, and why it can't follow its values, if it can't.
+  // The feature list's row for each Boolean or Joint step: its name, and why it can't follow its values, if it can't.
   const listed = new Map(designSteps(source).map(step => [step.id, step]));
   const operations = copyOperationSteps(source).map((step): CadSpatialReportOperation => {
     const prefix = reportPrefix(source, step.id),

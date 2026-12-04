@@ -152,9 +152,9 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
       });
       return actual;
     },
-    cutParts(targets, options) {
+    subtract(targets, options) {
       const before = new Set(ctx.get().partCuts?.map(cut => cut.id));
-      root.cutParts(targets, translated(options, names) as typeof options);
+      root.subtract(targets, translated(options, names) as typeof options);
       update({
         partCutIds: [...(current().partCutIds ?? []), ...(ctx.get().partCuts ?? []).filter(cut => !before.has(cut.id)).map(cut => cut.id)],
       });

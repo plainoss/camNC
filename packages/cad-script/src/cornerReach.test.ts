@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { editCad, inspectCadDocument, type DesignEdit } from './index';
 
-type Relief = Parameters<DesignEdit['cutParts']>[1]['cornerRelief'];
+type Relief = Parameters<DesignEdit['subtract']>[1]['cornerRelief'];
 
 /** A 40 × 18 tenon in an 18 mm seat: 9 mm deep, or through. */
 async function mortise(through: boolean, cornerRelief: Relief | undefined, clearance: string, bit?: number) {
@@ -12,7 +12,7 @@ async function mortise(through: boolean, cornerRelief: Relief | undefined, clear
     const tenon = d.newPart('Tenon', { thickness: 18 });
     tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
     tenon.drawOn('top', { offset: through ? 0 : '9mm' });
-    d.cutParts(seat, { with: tenon, clearance, ...(cornerRelief !== undefined && { cornerRelief }) });
+    d.subtract(seat, { with: tenon, clearance, ...(cornerRelief !== undefined && { cornerRelief }) });
   });
   expect(report.errors).toEqual([]);
   const inspected = await inspectCadDocument(document, new Map(), bit === undefined ? {} : { bit });
@@ -63,7 +63,7 @@ it('leaves corners of an opening that runs off the part edge unchecked', async (
     const rail = d.newPart('Rail', { thickness: 18 });
     rail.profile.rect({ at: [-10, 91], w: 60, h: 18 });
     rail.drawOn('top', { offset: '9mm' });
-    d.cutParts(seat, { with: rail, clearance: '0mm' });
+    d.subtract(seat, { with: rail, clearance: '0mm' });
   });
   const seat = (await inspectCadDocument(document, new Map(), { bit: 6 })).report.parts.find(part => part.name === 'Seat')!;
   // Only the two corners inside the seat need the bit.
@@ -79,7 +79,7 @@ it('maps a part drawn away from the origin onto its board, and skips corners on 
     const tenon = d.newPart('Tenon', { thickness: 18 });
     tenon.profile.rect({ at: [130, 121], w: 40, h: 18 });
     tenon.drawOn('top', { offset: '9mm' });
-    d.cutParts(seat, { with: tenon, clearance: '0.2mm', cornerRelief: { dogbone: 6 } });
+    d.subtract(seat, { with: tenon, clearance: '0.2mm', cornerRelief: { dogbone: 6 } });
   });
   const seat = (await inspectCadDocument(document, new Map(), { bit: 6 })).report.parts.find(part => part.name === 'Seat')!;
   // The hole is centred on one corner, so three are left, all reached.
@@ -94,7 +94,7 @@ it('checks a tenon from below that the clearance carries through the top', async
     const tenon = d.newPart('Tenon', { thickness: 18 });
     tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
     tenon.drawOn('top', { offset: '-0.1mm' });
-    d.cutParts(seat, { with: tenon, clearance: '0.2mm' });
+    d.subtract(seat, { with: tenon, clearance: '0.2mm' });
   });
   const seat = (await inspectCadDocument(document, new Map(), { bit: 6 })).report.parts.find(part => part.name === 'Seat')!;
   expect(seat.cuts).toEqual([expect.objectContaining({ side: 'underside', through: true })]);
@@ -109,7 +109,7 @@ it('names the opening after the tool as it is now when the planned summary is re
     const tenon = d.newPart('Tenon', { thickness: 18 });
     tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
     tenon.drawOn('top', { offset: '9mm' });
-    d.cutParts(seat, { with: tenon, clearance: '0mm' });
+    d.subtract(seat, { with: tenon, clearance: '0mm' });
   });
   const reach = async (source: typeof document, bit: number) =>
     (await inspectCadDocument(source, new Map(), { bit })).report.parts.find(part => part.name === 'Seat')!.toolpaths!.cornerReach;

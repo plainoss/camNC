@@ -148,7 +148,7 @@ describe('workflow checkpoints', () => {
     tool.placement = { position: [40, 20, 10], rotation: [0, 0, 0, 1] };
     tool.copies = [{ id: 'tool-copy', placement: { position: [70, 20, 10], rotation: [0, 0, 0, 1] } }];
     target.parts.push(tool);
-    target.partCuts = [{ id: 'tool-cut', tools: [tool.id], targets: [target.parts[0]!.id], clearance: 0 }];
+    target.partCuts = [{ id: 'tool-cut', operation: 'subtract', tools: [tool.id], targets: [target.parts[0]!.id], clearance: 0 }];
     const checks = [
       {
         layer: 'cam' as const,

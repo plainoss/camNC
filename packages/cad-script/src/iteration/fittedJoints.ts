@@ -107,13 +107,13 @@ export function fittedJointsWorkflow(): CadWorkflow {
               tool = target === 'Side' ? 'Front' : 'Side';
             return (
               document.partCuts?.length === 2 &&
-              lap?.split === 'half' &&
+              lap?.joint?.style === 'half' &&
               JSON.stringify(lap.tools) === JSON.stringify([owners['Leg B']]) &&
               JSON.stringify(lap.targets) === JSON.stringify([owners['Leg A']]) &&
               !!finger &&
-              typeof finger.split === 'object' &&
-              finger.split.fingers === s.intent.fingers &&
-              finger.split.fingersExpression === 'fingers' &&
+              finger.joint?.style === 'fingers' &&
+              finger.joint.count === s.intent.fingers &&
+              finger.joint.countExpression === 'fingers' &&
               JSON.stringify(finger.tools) === JSON.stringify([owners[tool]]) &&
               JSON.stringify(finger.targets) === JSON.stringify([owners[target]]) &&
               [lap, finger].every(

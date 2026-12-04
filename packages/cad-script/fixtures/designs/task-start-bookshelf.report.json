@@ -450,7 +450,7 @@
   {
    "id": "774d2ced-e232-43b2-a511-03be3eeb1771",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back, Shelf",
+   "label": "Boolean 1",
    "part": "Side",
    "settings": {
     "tools": [
@@ -464,7 +464,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [

@@ -41,7 +41,7 @@ describe('report pieces', () => {
       const pin = d.newPart('Pin', { thickness: 18 });
       pin.profile.rect({ at: [0, 0], w: 20, h: 20 });
       pin.place({ at: [90, 40, 10] });
-      d.cutParts(panel, { with: [pin], clearance: 0 });
+      d.subtract(panel, { with: [pin], clearance: 0 });
     });
     expect(report.errors).toEqual([]);
     expect(report.parts[0]!.pieces).toEqual({ names: ['Panel', 'Panel 2', 'Panel 3'], mirrored: [] });
@@ -128,7 +128,7 @@ describe('report edge notches', () => {
         tool.place({ at: [x!, y!, 0] });
         return tool;
       });
-      d.cutParts(part, { with: tools, clearance: 0 });
+      d.subtract(part, { with: tools, clearance: 0 });
       part.expect({ holes: 1, notches: 2 });
     });
     expect(report.errors).toEqual([]);
@@ -313,11 +313,11 @@ describe('finger count variables', () => {
       const side = d.newPart('Side', { thickness: 18 });
       side.profile.rect({ at: [500, 0], w: 200, h: 100 });
       side.drawOn('right', { offset: 282 });
-      d.cutParts(side, { with: front, split: { fingers: 'n' } });
+      d.joint(front, side, { style: 'fingers', count: 'n', fit: 0.2 });
     });
     expect(created.scriptError).toBeUndefined();
     expect(created.report.errors).toEqual([]);
-    expect(created.document.partCuts![0]!.split).toEqual({ fingers: 5, fingersExpression: 'n' });
+    expect(created.document.partCuts![0]!.joint).toEqual({ style: 'fingers', count: 5, countExpression: 'n' });
     expect(created.report.parts.map(part => part.cuts.length)).toEqual([2, 3]);
     const changed = await editCad(created.document, d => {
       d.variable('n', '7');

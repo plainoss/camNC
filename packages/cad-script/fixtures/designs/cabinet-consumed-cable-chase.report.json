@@ -1067,7 +1067,7 @@
   {
    "id": "665ac762-2e7b-49b2-a238-3bc32db5df7f",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 1",
    "part": "Side",
    "settings": {
     "tools": [
@@ -1080,7 +1080,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -1264,7 +1265,7 @@
   {
    "id": "67a0f5b5-2b57-43f4-92bc-5b9d0b2f489d",
    "kind": "partCut",
-   "label": "Cut Shelf 3 with Cable chase",
+   "label": "Boolean 2",
    "part": "Shelf",
    "settings": {
     "tools": [
@@ -1275,7 +1276,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [

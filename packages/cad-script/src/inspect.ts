@@ -132,7 +132,7 @@ export interface CadToolpathSummary {
   warnings: string[];
   /** What would stop the job in the app: broken safety rules, or something coming loose. */
   blocked: string[];
-  /** Openings "cut parts" makes from the top or through, and whether the bit reaches the corners of the tool fitting each. */
+  /** Openings Subtract and Joint steps make from the top or through, and whether the bit reaches the corners of the tool fitting each. */
   cornerReach?: CadCornerReach[];
   /** Notches and sharp corners the outline and hole paths can't reach, side A's, in the planner's part coordinates. */
   uncut?: Omit<OutlineNotches, 'part'>[];
@@ -147,7 +147,7 @@ export interface CadReport {
   assembly?: CadAssemblyReport;
   /**
    * What each step relating parts refers to and what it came to, in design order: the face a part is drawn on, with that
-   * face's frame in words, part patterns, and the openings each "cut parts" step makes.
+   * face's frame in words, part patterns, and the openings each Subtract or Joint step makes.
    */
   steps?: (CadStepReportEntry & { frameInWords?: string })[];
   /** V4-only ordered history and physical state. Generation remains separate from this after-generation stream. */
@@ -414,7 +414,7 @@ export async function inspectCadDocument(
     return ids.map(id => handles.get(id) ?? id);
   };
   // A value that can't follow its variables keeps its last good one, so the design the check solved disagrees with them.
-  // A Cut parts step whose tool or target isn't built is left out of the built design, so the solve can't say it.
+  // A Boolean or Joint step whose tool or target isn't built is left out of the built design, so the solve can't say it.
   for (const d of [...solved.diagnostics, ...cadVariableProblems(input), ...partCutInputProblems(input)]) {
     const part = solved.document.parts.find(part => part.id === d.partId);
     const constraints = part && [part.sketch, ...cadFaceSketches(part).map(face => face.sketch)].flatMap(sketch => sketch.constraints);
@@ -443,7 +443,7 @@ export async function inspectCadDocument(
   // Physical membership is derived for quantity/name metadata; authoring sketches and history stay in the saved source.
   const physical = physicalJoinedCopies(activeDesign(geometry.document));
   // Bones widen a cut past what was drawn, so its opening is measured on the part without them.
-  // A Cut parts step can relieve its own openings, so its override is dropped as well.
+  // A Subtract or Joint can relieve its own openings, so its override is dropped as well.
   const unrelieved =
     solved.document.parts.some(part => part.cornerRelief) || solved.document.partCuts?.some(step => step.cornerRelief)
       ? evaluateCadDocument({
@@ -651,7 +651,7 @@ export async function inspectCadDocument(
             if (reach.unreached)
               warnings.push({
                 code: 'corner-unreachable',
-                message: `The ⌀${toolpaths.bit} bit doesn't reach ${reach.unreached} of the ${reach.corners} corners of the opening ${reach.ref} cuts in ${part.name}${reach.short === undefined ? '' : `, missing by up to ${reach.short} mm`}, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.`,
+                message: `The ⌀${toolpaths.bit} bit doesn't reach ${reach.unreached} of the ${reach.corners} corners of the opening ${reach.ref} cuts in ${part.name}${reach.short === undefined ? '' : `, missing by up to ${reach.short} mm`}, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.`,
                 part: part.name,
               });
           if (toolpaths.blocked.length)

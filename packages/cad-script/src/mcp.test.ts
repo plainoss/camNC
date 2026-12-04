@@ -41,7 +41,7 @@ it('offers the guide, the examples and the check', async () => {
     'read_design',
   ]);
   const [guide] = texts(await client.callTool({ name: 'cad_script_guide', arguments: {} }));
-  expect(guide).toContain('d.cutParts');
+  expect(guide).toContain('d.subtract');
   expect(guide).toMatch(/Examples, readable with cad_script_example: .*cupboard/);
   const [cupboard] = texts(await client.callTool({ name: 'cad_script_example', arguments: { name: 'cupboard' } }));
   expect(cupboard).toContain("from '@wbcnc/cad-script'");

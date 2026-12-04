@@ -20,21 +20,37 @@ import {
 } from '@wbcnc/cad';
 import type { DesignEdit, ExistingCutEdit, Len, PartCopy, PartEdit, ScriptStepEdit, ScriptStepSettings } from './editTypes';
 
-/** What a Joint step's `set` changes besides the Cut parts settings; giving a Cut parts step a style makes it a Joint. */
+/** What a Joint step's `set` changes besides the Subtract settings; giving a Subtract a style makes it a Joint. */
 const kJointSettings = ['style', 'count', 'width', 'depth', 'shoulder', 'housing'] as const;
-const kJointStyles: readonly string[] = ['tabs', 'tenon', 'flush', 'housed'];
+const kJointStyles: readonly string[] = ['tabs', 'tenon', 'flush', 'housed', 'half', 'fingers'];
+const kStyleList = "'tabs', 'tenon', 'flush', 'housed', 'half' or 'fingers'";
 
-/** A Joint step's settings with these changes: a number sets one, `null` goes back to the default that follows the parts. */
-function jointSettings(current: CadPartJoint | undefined, settings: ScriptStepSettings): CadPartJoint {
+/**
+ * A Joint step's settings with these changes: a number sets one, `null` goes back to the default that follows the parts.
+ * A count can be an expression; `count` works it out. A change of style drops the sizes the new style has not.
+ */
+function jointSettings(
+  current: CadPartJoint | undefined,
+  settings: ScriptStepSettings,
+  count: (expression: string) => number
+): CadPartJoint {
   const style = settings.style ?? current?.style;
-  if (!style || !kJointStyles.includes(style)) return fail("A joint's style must be 'tabs', 'tenon', 'flush' or 'housed'.");
-  const next: CadPartJoint = { ...current, style };
+  if (!style || !kJointStyles.includes(style)) return fail(`A joint's style must be ${kStyleList}.`);
+  const split = (value: string) => value === 'half' || value === 'fingers';
+  const next: CadPartJoint = current && split(current.style) !== split(style) ? { style } : { ...current, style };
   for (const key of ['count', 'width', 'depth', 'shoulder', 'housing'] as const) {
     const value = settings[key];
     if (value === undefined) continue;
-    if (value === null) delete next[key];
+    if (value === null) {
+      delete next[key];
+      if (key === 'count') delete next.countExpression;
+    } else if (key === 'count' && typeof value === 'string') next.count = count(value);
     else if (typeof value === 'number' && Number.isFinite(value)) next[key] = value;
     else fail(`A joint's ${key} is a number of ${key === 'count' ? 'tabs' : 'mm'}, or null for its default: not ${JSON.stringify(value)}.`);
+    if (key === 'count' && value !== null) {
+      if (typeof value === 'string') next.countExpression = value;
+      else delete next.countExpression;
+    }
   }
   const issue = partJointIssue(next);
   if (issue) fail(issue);
@@ -186,12 +202,12 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
       if (!partCut) return fail('This step no longer exists.');
       const jointKeys = kJointSettings.filter(key => settings[key] !== undefined);
       if (jointKeys.length && !partCut.joint && settings.style === undefined)
-        fail(`A Cut parts step has no ${jointKeys[0]}. Give it a style ('tabs', 'tenon', 'flush' or 'housed') to make it a Joint.`);
-      if (jointKeys.length && (partCut.split || partCut.operation))
-        fail(
-          `${partCut.split ? 'A half-lap or finger joint' : 'A Boolean step'} can't become a Joint. Remove it and add d.joint(...) instead.`
-        );
-      const joint = jointKeys.length ? jointSettings(partCut.joint, settings) : undefined;
+        fail(`A Subtract has no ${jointKeys[0]}. Give it a style (${kStyleList}) to make it a Joint.`);
+      if (jointKeys.length && partCut.operation && partCut.operation !== 'subtract')
+        fail("A Union or Intersect can't become a Joint. Remove it and add d.joint(...) instead.");
+      const joint = jointKeys.length
+        ? jointSettings(partCut.joint, settings, expression => checked(expression, 'Count', true, 'scalar'))
+        : undefined;
       const relief = settings.cornerRelief;
       if (relief !== undefined && relief !== 'off' && (typeof relief !== 'object' || relief === null || !('dogbone' in relief)))
         fail("cornerRelief must be 'off' or { dogbone: diameter }.");
@@ -209,7 +225,8 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
             clearanceExpression: typeof settings.clearance === 'string' ? settings.clearance : undefined,
           }),
           ...(settings.suppressed !== undefined && { suppressed: settings.suppressed ? (true as const) : undefined }),
-          ...(joint && { joint }),
+          // A Subtract given a style becomes a Joint, which keeps both of its parts.
+          ...(joint && { joint, operation: undefined, consumeTools: undefined }),
           ...(relief !== undefined && {
             cornerRelief:
               relief === 'off'

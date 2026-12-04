@@ -1105,7 +1105,7 @@
   {
    "id": "7209bd7e-4167-4a11-8378-a6555bd3127d",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 1",
    "part": "Side",
    "settings": {
     "tools": [
@@ -1118,7 +1118,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -2179,7 +2180,7 @@
   {
    "id": "982f0319-3dee-4938-ad9f-fa1d1e06d80e",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 2",
    "part": "Side",
    "settings": {
     "tools": [
@@ -2192,7 +2193,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [

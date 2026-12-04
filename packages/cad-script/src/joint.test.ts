@@ -46,7 +46,7 @@ it('refuses an unknown joint style', async () => {
 });
 
 /** Two rails with tenons drawn into their profiles, through a head board and a foot board, and Cut parts steps. */
-const cutPartsBed = (d: DesignEdit) => {
+const subtractBed = (d: DesignEdit) => {
   d.variable('board', '3mm');
   d.variable('fit', '0.1mm');
   d.variable('railBottom', '8mm');
@@ -79,15 +79,15 @@ const cutPartsBed = (d: DesignEdit) => {
     return part;
   };
   const rails = [rail('Left rail', 6), rail('Right rail', 51)];
-  d.cutParts(head, { with: rails, clearance: 'fit' });
-  d.cutParts(foot, { with: rails, clearance: 'fit' });
+  d.subtract(head, { with: rails, clearance: 'fit' });
+  d.subtract(foot, { with: rails, clearance: 'fit' });
 };
 
-it('turns a Cut parts step into a Joint, with the tenon parts redrawn as plain boards', async () => {
-  const start = (await editCad(null, cutPartsBed)).document;
+it('turns a Subtract into a Joint, with the tenon parts redrawn as plain boards', async () => {
+  const start = (await editCad(null, subtractBed)).document;
   const { document, report, scriptError } = await editCad(start, d => {
-    for (const label of ['Cut Headboard with Left rail, Right rail', 'Cut Footboard with Left rail, Right rail'])
-      d.step(label).set({ style: 'tabs', count: 1, shoulder: 2 });
+    // Each Subtract made a Joint, the next is Boolean 1: name them by ID.
+    for (const step of start.partCuts!) d.step(step.id).set({ style: 'tabs', count: 1, shoulder: 2 });
     for (const name of ['Left rail', 'Right rail']) {
       const rail = d.part(name);
       rail.profile.clear();
@@ -98,6 +98,7 @@ it('turns a Cut parts step into a Joint, with the tenon parts redrawn as plain b
   expect(report.errors).toEqual([]);
   // The steps keep their identity, tools, targets and fit.
   expect(document.partCuts!.map(step => step.id)).toEqual(start.partCuts!.map(step => step.id));
+  expect(document.partCuts!.every(step => step.operation === undefined)).toBe(true);
   expect(document.partCuts!.map(step => [step.joint, step.clearanceExpression])).toEqual([
     [{ style: 'tabs', count: 1, shoulder: 2 }, 'fit'],
     [{ style: 'tabs', count: 1, shoulder: 2 }, 'fit'],
@@ -129,10 +130,8 @@ it("changes a Joint's settings, puts one back to its default, and refuses what i
   expect(changed.scriptError).toBeUndefined();
   expect(changed.document.partCuts![0]).toMatchObject({ joint: { style: 'housed', housing: 4 }, cornerRelief: null });
   expect(changed.document.partCuts![0]!.joint).not.toHaveProperty('count');
-  expect((await editCad(start, d => d.step('Joint 1').set({ count: '2mm' as never }))).scriptError).toMatch(/count is a number/);
+  expect((await editCad(start, d => d.step('Joint 1').set({ count: '2mm' }))).scriptError).toMatch(/^Count "2mm": Use a unitless value/);
   expect((await editCad(start, d => d.step('Joint 1').set({ style: 'dovetail' as never }))).scriptError).toMatch(/style must be/);
-  const bed = (await editCad(null, cutPartsBed)).document;
-  expect((await editCad(bed, d => d.step('Cut Headboard with Left rail, Right rail').set({ count: 1 }))).scriptError).toMatch(
-    /Give it a style/
-  );
+  const bed = (await editCad(null, subtractBed)).document;
+  expect((await editCad(bed, d => d.step('Boolean 1').set({ count: 1 }))).scriptError).toMatch(/Give it a style/);
 });

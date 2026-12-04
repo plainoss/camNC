@@ -1351,7 +1351,7 @@
   {
    "id": "43e9ed08-6247-40e5-8de8-5f9902167b60",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 1",
    "part": "Side",
    "settings": {
     "tools": [
@@ -1364,7 +1364,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": []
@@ -2197,7 +2198,7 @@
   {
    "id": "72407651-73e7-4ea6-937d-1500b373fff1",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 2",
    "part": "Side",
    "settings": {
     "tools": [
@@ -2210,7 +2211,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
