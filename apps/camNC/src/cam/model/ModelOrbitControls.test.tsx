@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three-stdlib';
 import { FitCamera, type ViewRequest } from './ModelViewport';
-import { ModelOrbitControls } from './ModelOrbitControls';
+import { kUpDownPerPixel, ModelOrbitControls } from './ModelOrbitControls';
 import { kOrbitSurface } from './orbitPicking';
 
 let camera: THREE.Camera;
@@ -181,4 +181,69 @@ it('chooses a fresh point for the next drag', async () => {
   drag({ x: rect.left + 10, y: rect.top + 10 });
   await finishMotion();
   expect(projected(pivot).distanceTo(before)).toBeLessThan(1e-6);
+});
+
+function dragBy(from: { x: number; y: number }, dx: number, dy: number) {
+  pointer('pointerdown', from.x, from.y);
+  for (let i = 1; i <= 10; i++) pointer('pointermove', from.x + (dx * i) / 10, from.y + (dy * i) / 10);
+  pointer('pointerup', from.x + dx, from.y + dy);
+}
+
+it('turns about the world vertical only for a drag across the screen, from above as from an angle', async () => {
+  await ready();
+  const rect = controls.domElement!.getBoundingClientRect();
+  const corner = { x: rect.left + 10, y: rect.top + 10 };
+  // From straight above, the view spins about the vertical: it still looks straight down.
+  dragBy(corner, 120, 0);
+  await finishMotion();
+  expect(camera.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(-1);
+  // Tilted, a drag across keeps the tilt: the camera's height above the middle doesn't change.
+  dragBy(corner, 0, -60);
+  await finishMotion();
+  const tilt = camera.getWorldDirection(new THREE.Vector3()).z;
+  expect(tilt).toBeGreaterThan(-0.99);
+  dragBy(corner, 200, 0);
+  await finishMotion();
+  expect(camera.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(tilt);
+});
+
+it('turns up and down past straight above without stopping or flipping', async () => {
+  await ready();
+  const rect = controls.domElement!.getBoundingClientRect();
+  const corner = { x: rect.left + 10, y: rect.top + 10 };
+  // 200 px is 120 degrees from straight above: over the top, to look up at it from the far side.
+  dragBy(corner, 0, 200);
+  await finishMotion();
+  const direction = camera.getWorldDirection(new THREE.Vector3());
+  expect(direction.z).toBeCloseTo(-Math.cos(200 * kUpDownPerPixel));
+  expect(direction.z).toBeGreaterThan(0.4);
+  // The picture turned smoothly: the camera's up still points across the view, not flipped back.
+  expect(camera.up.dot(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion))).toBeCloseTo(1);
+});
+
+it('turns a quarter turn about the vertical for 200 px across', async () => {
+  await ready();
+  const rect = controls.domElement!.getBoundingClientRect();
+  const before = camera.quaternion.clone();
+  dragBy({ x: rect.left + 10, y: rect.top + 10 }, 200, 0);
+  await finishMotion();
+  expect(camera.quaternion.angleTo(before)).toBeCloseTo(Math.PI / 2, 1);
+});
+
+it('turns 15 degrees about the vertical per arrow key, a quarter turn with Shift, and tilts with Up and Down', async () => {
+  await ready();
+  const canvas = controls.domElement!;
+  const press = (key: string, shiftKey = false) =>
+    canvas.parentElement!.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true }));
+  const before = camera.quaternion.clone();
+  press('ArrowRight');
+  expect(camera.quaternion.angleTo(before)).toBeCloseTo(Math.PI / 12);
+  expect(camera.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(-1);
+  press('ArrowLeft');
+  expect(camera.quaternion.angleTo(before)).toBeCloseTo(0);
+  press('ArrowRight', true);
+  expect(camera.quaternion.angleTo(before)).toBeCloseTo(Math.PI / 2);
+  // Eight steps down from straight above go on past it, with no stop at the pole.
+  for (let i = 0; i < 8; i++) press('ArrowDown');
+  expect(camera.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(-Math.cos((8 * Math.PI) / 12));
 });
