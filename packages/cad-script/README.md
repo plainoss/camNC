@@ -246,7 +246,8 @@ export default design(d => {
 `d.existingCopy(nameOrHandle)` finds a copy, including a named pattern instance,
 without creating an empty part. `d.step(handleOrExactLabel)` finds a feature-list step;
 `set` accepts thickness on an extrude, depth on a cut, tools/targets/clearance on a
-cut-parts step, count/spacing/axis on a linear pattern, radius on a fillet, and suppression
+cut-parts step (and style/count/width/depth/shoulder/housing on a Joint, see
+[Joint steps](#joint-steps)), cornerRelief on both, count/spacing/axis on a linear pattern, radius on a fillet, and suppression
 on steps that support it. Unknown settings list the available ones. Removing a shelf
 from a housing step can leave interfering material: read the check and preview's
 cost before applying, and change the shelf's fit as well when necessary.
@@ -398,6 +399,69 @@ by the parts that fit them.
   plane or face.
 - The report's `assembly` lists each part's box, and an error `parts-collide` says where
   two parts need the same material. Openings count as empty.
+- For mortise and tenon or tabs and slots, use a Joint step, `d.joint` (below), rather than
+  tenons drawn into a profile and cut with `cutParts`: the Joint draws the tenons too.
+
+## Joint steps
+
+`d.joint(tenons, mortises, options)` adds a Joint step, the studio's Joint feature: where a
+tenon part's end meets a mortise part's top or underside, it draws tabs or a tenon into
+the tenon part's outline and cuts the matching slots, mortises or housing into the mortise
+part, with the fit and bone corners. Draw the tenon parts as plain boards that end on the
+mortise part's face, or run into it: a part drawn running into the other is cut back to
+its face first. Don't draw tenons into a profile, and don't add a `cutParts` step for the
+same meeting; the Joint makes both sides, and changing its settings or the boards' sizes
+re-flows them.
+
+```ts
+d.joint([leftRail, rightRail], [headboard, footboard], {
+  style: 'tabs', // 'tabs' | 'tenon' | 'flush' | 'housed'
+  count: 1, // tabs along each edge that meets
+  shoulder: 2, // mm left at each end of the edge
+  fit: 'fit', // clearance per side, a length or expression
+  cornerRelief: { dogbone: 'cutter' }, // or 'off'
+});
+d.joint([leftRail, rightRail], platform, { count: 2, width: 10, fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+```
+
+- `'tabs'` (tabs and slots) goes through the mortise part: right for sheet goods and thin
+  boards. `'tenon'` is one full-thickness tenon in a blind mortise, `'flush'` a tenon
+  shouldered from the top face to half thickness, and `'housed'` a tenon whose whole rail
+  end is also let in `housing` mm. Every style keeps each part cuttable from one face; a
+  mortise part that would need blind cuts in both faces gets a `joint-two-faces` warning.
+- Left out, `count` is 1 (2 or 3 tabs along a long edge), `width` fills the edge less its
+  shoulders, `shoulder` is 10 mm (less on a short edge), `depth` goes through for tabs and
+  two thirds of the mortise part otherwise, and `fit` is 0.1 mm. `count`, `width`,
+  `depth`, `shoulder` and `housing` are plain numbers (mm, or tabs); only `fit` and the
+  dogbone take expressions such as `'fit'` and `'cutter'`.
+- One step can join several tenon parts to several mortise parts, but its settings apply
+  to every meeting: use a step per kind of meeting, such as rails into end boards and
+  rails into a platform. A tenon part is shaped with all its copies alike.
+- The feature list names it `Joint 1`, `Joint 2`, …. The report's `steps` entry has its
+  `joint` settings, its `tools` (the tenon parts), `targets` (the mortise parts) and each
+  slot or mortise under `cuts`; the tenon part's own `outline` grows by its tabs. A
+  `joint-narrow` warning says the tabs are under three times the bit, and
+  `joint-unresolved` that a tenon part's end doesn't meet a mortise part's face.
+- `d.step('Joint 1').set({ style, count, width, depth, shoulder, housing, clearance,
+cornerRelief, tools, targets })` changes an existing Joint; `null` puts a number back to
+  its default.
+
+To turn plain Cut parts joints into Joint steps, give each Cut parts step a style: its tools
+become the tenon parts and its targets the mortise parts, and it keeps its place, fit,
+bones and folder. Then redraw each tenon part's profile as a plain board, since the Joint
+draws the tenons now:
+
+```ts
+d.step('Cut Headboard with Left rail, Right rail').set({ style: 'tabs', count: 1, shoulder: 2 });
+for (const name of ['Left rail', 'Right rail']) {
+  const rail = d.part(name);
+  rail.profile.clear(); // the hand-drawn tenons go; variables stay
+  rail.profile.rect({ at: [0, 'railBottom'], w: 'bedLength', h: 'railHeight' });
+}
+```
+
+`sketch.clear()` removes everything drawn in a sketch with its dimensions, keeping where
+it's drawn. A Cut parts step with `split` (half-lap or fingers) can't become a Joint.
 
 ## The toolpath summary
 

@@ -616,6 +616,7 @@ export async function fullCadReport(
           tools: made?.tools ?? partCut.tools,
           targets: made?.targets ?? partCut.targets.map(partName),
           clearance: typed(partCut.clearance, partCut.clearanceExpression),
+          ...(partCut.joint && { joint: partCut.joint }),
           ...(partCut.split && {
             split: partCut.split === 'half' ? 'half' : { fingers: typed(partCut.split.fingers, partCut.split.fingersExpression) },
           }),

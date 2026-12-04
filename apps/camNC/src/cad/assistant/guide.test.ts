@@ -14,5 +14,10 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(readAssistantGuide('assembly')).toContain("cornerRelief: { dogbone: 'cutter' }");
   expect(assistantGuide).toContain("cornerRelief: { dogbone: 'cutter' }");
   expect(readAssistantGuide('folders')).toContain('globally unique');
-  expect(readAssistantGuide('unknown')).toContain('Available: geometry, editing, variables, folders, assembly, reports');
+  // The Joint feature is in the quick reference, and its section says how to turn Cut parts steps into joints.
+  expect(assistantGuide).toContain('d.joint(tenons, mortises');
+  expect(readAssistantGuide('joints')).toContain("d.step('Cut Headboard with Left rail, Right rail').set({ style: 'tabs'");
+  expect(readAssistantGuide('joints')).toContain('rail.profile.clear()');
+  expect(readAssistantGuide('assembly')).not.toContain('## Joint steps');
+  expect(readAssistantGuide('unknown')).toContain('Available: geometry, editing, variables, folders, assembly, joints, reports');
 });

@@ -94,6 +94,11 @@ export interface SketchEdit {
     items: readonly (CadRef | { edges: readonly CadRef[] | Record<string, CadRef> })[],
     options: { count: Len; step: LenXy; rows?: { count: Len; step: LenXy } }
   ): void;
+  /**
+   * Removes everything drawn in this sketch, with its dimensions and relations, so it can be drawn again: a part's
+   * hand-drawn tenons can be redrawn as a plain board for a Joint step to shape. Cuts made from its regions break.
+   */
+  clear(): void;
   /** Looks up a handle from the report. */
   find(handle: string): CadRef;
   /** The innermost region at a point, as a click picks it. Resolved now to a stable ID, so solving can't move the pick. */
@@ -253,11 +258,21 @@ export interface ExistingCutEdit extends CadCutRef {
 /** Settings that can be changed on an existing feature-list step. Unsupported settings are refused. */
 export interface ScriptStepSettings {
   thickness?: Len;
-  depth?: Len | 'through';
+  /** A cut's depth; on a Joint, how far its tenons reach in, in mm (null: its default). */
+  depth?: Len | 'through' | null;
   clearance?: Len;
   tools?: readonly (PartEdit | PartCopy)[];
   targets?: readonly (PartEdit | PartCopy)[];
-  count?: Len;
+  /** Bones for this cutter in a Cut parts or Joint step's openings, or `'off'` for square corners. */
+  cornerRelief?: 'off' | { dogbone: Len };
+  /** A Joint's style. Given on a Cut parts step, it makes that step a Joint, keeping its tools as the tenon parts. */
+  style?: 'tabs' | 'tenon' | 'flush' | 'housed';
+  /** A Joint's tab width, shoulder at each end and housing depth, in mm; null goes back to the default. */
+  width?: number | null;
+  shoulder?: number | null;
+  housing?: number | null;
+  /** A pattern's count; on a Joint, its tabs along each edge that meets (null: its default). */
+  count?: Len | null;
   spacing?: Len;
   axis?: 'x' | 'y' | 'z';
   offset?: Len;
