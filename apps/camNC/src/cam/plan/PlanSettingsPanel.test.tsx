@@ -129,6 +129,7 @@ describe('Plan settings', () => {
     expect(changed.bit.rampFeed).toBeUndefined();
     expect(changed.bit.leadOutFeed).toBeUndefined();
     expect(changed.cutting).toEqual({ feed: 2200 });
+    fireEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
     expect((screen.getByRole('textbox', { name: /^Ramp feed/ }) as HTMLInputElement).value).toBe('480');
     expect((screen.getByRole('textbox', { name: /^Lead-out feed/ }) as HTMLInputElement).value).toBe('2200');
     expect(useToolLibrary.getState().bits[0].presetId).toBe('rough');
@@ -164,6 +165,10 @@ describe('Plan settings', () => {
     const bit = { ...kDefaultPlan.bit, guid: 'physical' };
     useCuttingData.setState({ saved: { [cuttingKey(bit, 'oak')]: { rampFeed: 390 } } });
     render(<Panel initial={{ ...kDefaultPlan, bit }} onChange={() => {}} />);
+    // Under Advanced, which says one of its values is changed.
+    const advanced = screen.getByRole('button', { name: /^Advanced/ });
+    expect(advanced.textContent).toMatch(/1 changed/);
+    fireEvent.click(advanced);
     const ramp = screen.getByRole('textbox', { name: /^Ramp feed/ }) as HTMLInputElement;
     expect(ramp.value).toBe('390');
     fireEvent.click(screen.getByRole('button', { name: 'Ramp feed: back to the library or default value' }));

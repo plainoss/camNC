@@ -46,6 +46,11 @@ export const kCuttingFields: CuttingField[] = [
   'outlineFinish',
 ];
 
+/** The values people tune: shown first. */
+export const kMainCuttingFields: CuttingField[] = ['stepdown', 'feed', 'plungeFeed', 'rpm'];
+/** The rest, under Advanced. */
+export const kAdvancedCuttingFields: CuttingField[] = kCuttingFields.filter(f => !kMainCuttingFields.includes(f));
+
 export const kCuttingLabels: Record<CuttingField, { label: string; unit: string; step: number; min?: number }> = {
   feed: { label: 'Feed', unit: 'mm/min', step: 50 },
   plungeFeed: { label: 'Plunge feed', unit: 'mm/min', step: 10 },

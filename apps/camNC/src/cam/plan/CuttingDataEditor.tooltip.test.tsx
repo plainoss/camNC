@@ -8,7 +8,7 @@ import { kDefaultBit } from '../planSettings';
 import { CuttingDataEditor } from './CuttingDataEditor';
 
 const openTooltip = async () => {
-  const field = screen.getByRole('textbox', { name: /Lead-out feed/ });
+  const field = screen.getByRole('textbox', { name: /Plunge feed/ });
   act(() => field.focus());
   fireEvent.focus(field);
   await screen.findByRole('tooltip');

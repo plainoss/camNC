@@ -1,13 +1,14 @@
 import type { LibraryTool } from '@wbcnc/cam';
 import { Button } from '@wbcnc/ui/components/button';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { RotateCcw, Save } from 'lucide-react';
-import { useId } from 'react';
+import { ChevronRight, RotateCcw, Save } from 'lucide-react';
+import { useId, useState } from 'react';
 import {
   cuttingKey,
   savedCuttingFor,
-  kCuttingFields,
+  kAdvancedCuttingFields,
   kCuttingHints,
+  kMainCuttingFields,
   kCuttingLabels,
   kSourceLabels,
   without,
@@ -32,7 +33,7 @@ export function CuttingDataEditor({
   material,
   job,
   onJobChange,
-  fields = kCuttingFields,
+  fields,
   className,
 }: {
   bit: LibraryTool;
@@ -40,9 +41,13 @@ export function CuttingDataEditor({
   /** This job's overrides; only the job's main bit has them. */
   job?: Partial<CuttingData>;
   onJobChange?: (job: Partial<CuttingData>) => void;
+  /** Only these values. Unset: the ones people tune, and the rest under Advanced. */
   fields?: CuttingField[];
   className?: string;
 }) {
+  const shown = fields ?? kMainCuttingFields;
+  const advanced = fields ? [] : kAdvancedCuttingFields;
+  const [open, setOpen] = useState(false);
   const key = cuttingKey(bit, material);
   const uid = useId();
   const saved = useCuttingData(s => savedCuttingFor(s.saved, bit, material));
@@ -67,8 +72,63 @@ export function CuttingDataEditor({
     save(key, moving);
     onJobChange(Object.fromEntries(Object.entries(job).filter(([f]) => !(f in moving))));
   };
-  const jobOnly = fields.filter(f => source[f] === 'job');
+  const jobOnly = [...shown, ...advanced].filter(f => source[f] === 'job');
+  const changedInAdvanced = advanced.filter(f => source[f] === 'job' || source[f] === 'saved').length;
   const forAll = `${bitName(bit)} + ${material}`;
+
+  const row = (field: CuttingField) => {
+    const { label, unit } = kCuttingLabels[field];
+    const id = `${uid}-${field}`;
+    const back = saved?.[field] !== undefined && source[field] === 'job' ? 'saved' : 'library or default';
+    return (
+      <div key={field} className="grid grid-cols-[1fr_96px_auto] items-center gap-x-2 text-[13px]">
+        <Hint text={kCuttingHints[field]} id={`${id}-hint`} side="left">
+          <div className="col-span-2 grid grid-cols-subgrid items-center">
+            <label htmlFor={id} className="flex flex-col">
+              <span>{label}</span>
+              <span className={cn('text-[11px]', source[field] === 'job' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
+                {unit} · {kSourceLabels[source[field]]}
+              </span>
+            </label>
+            <div className="flex flex-col">
+              <NumberInput
+                id={id}
+                className="h-8"
+                digits={3}
+                value={values[field]}
+                onCommit={v => apply(field, v)}
+                aria-describedby={`${id}-hint`}
+                {...rangeOf(field)}
+              />
+            </div>
+          </div>
+        </Hint>
+        <span className="flex">
+          {source[field] === 'job' && onJobChange && (
+            <Hint text={`Save ${label.toLowerCase()} for every job with ${forAll}.`}>
+              <Button size="icon" variant="ghost" className="size-7" aria-label={`${label}: save as default`} onClick={() => keep(field)}>
+                <Save className="size-3.5" />
+              </Button>
+            </Hint>
+          )}
+          {source[field] === 'job' || source[field] === 'saved' ? (
+            <Hint text={`Forget this change and use the ${back} value again.`}>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7"
+                aria-label={`${label}: back to the ${back} value`}
+                onClick={() => undo(field)}>
+                <RotateCcw className="size-3.5" />
+              </Button>
+            </Hint>
+          ) : (
+            <span className="w-7" />
+          )}
+        </span>
+      </div>
+    );
+  };
 
   return (
     <div className={cn('flex flex-col gap-2', className)}>
@@ -84,65 +144,63 @@ export function CuttingDataEditor({
         </div>
       )}
       {!onJobChange && <p className="text-[11px] text-muted-foreground">Changes here are saved for every job with {forAll}.</p>}
-      {fields.map(field => {
-        const { label, unit } = kCuttingLabels[field];
-        const id = `${uid}-${field}`;
-        const back = saved?.[field] !== undefined && source[field] === 'job' ? 'saved' : 'library or default';
-        return (
-          <div key={field} className="grid grid-cols-[1fr_96px_auto] items-center gap-x-2 text-[13px]">
-            <Hint text={kCuttingHints[field]} id={`${id}-hint`} side="left">
-              <div className="col-span-2 grid grid-cols-subgrid items-center">
-                <label htmlFor={id} className="flex flex-col">
-                  <span>{label}</span>
-                  <span
-                    className={cn('text-[11px]', source[field] === 'job' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
-                    {unit} · {kSourceLabels[source[field]]}
-                  </span>
-                </label>
-                <div className="flex flex-col">
-                  <NumberInput
-                    id={id}
-                    className="h-8"
-                    digits={3}
-                    value={values[field]}
-                    onCommit={v => apply(field, v)}
-                    aria-describedby={`${id}-hint`}
-                    {...rangeOf(field)}
-                  />
-                </div>
-              </div>
-            </Hint>
-            <span className="flex">
-              {source[field] === 'job' && onJobChange && (
-                <Hint text={`Save ${label.toLowerCase()} for every job with ${forAll}.`}>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-7"
-                    aria-label={`${label}: save as default`}
-                    onClick={() => keep(field)}>
-                    <Save className="size-3.5" />
-                  </Button>
-                </Hint>
-              )}
-              {source[field] === 'job' || source[field] === 'saved' ? (
-                <Hint text={`Forget this change and use the ${back} value again.`}>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-7"
-                    aria-label={`${label}: back to the ${back} value`}
-                    onClick={() => undo(field)}>
-                    <RotateCcw className="size-3.5" />
-                  </Button>
-                </Hint>
-              ) : (
-                <span className="w-7" />
-              )}
-            </span>
-          </div>
-        );
-      })}
+      {shown.map(row)}
+      {advanced.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="mt-1 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-[13px] hover:bg-muted/60">
+            <ChevronRight aria-hidden className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
+            Advanced · {advanced.length} values
+            {changedInAdvanced > 0 && <span className="text-amber-600 dark:text-amber-400">· {changedInAdvanced} changed</span>}
+          </button>
+          {open && advanced.map(row)}
+        </>
+      )}
     </div>
+  );
+}
+
+/**
+ * One cutting value as a small field where it acts (the open operation): applied on Enter or leaving it, to this job
+ * for the job's main bit, else saved for the bit + material. It names where the value comes from in its title.
+ */
+export function InlineCuttingValue({
+  bit,
+  material,
+  job,
+  onJobChange,
+  field,
+}: {
+  bit: LibraryTool;
+  material: MaterialKey;
+  job?: Partial<CuttingData>;
+  onJobChange?: (job: Partial<CuttingData>) => void;
+  field: CuttingField;
+}) {
+  const id = useId();
+  const saved = useCuttingData(s => savedCuttingFor(s.saved, bit, material));
+  const { save } = useCuttingData.getState();
+  const { values, source } = resolveCutting(bit, material, saved, job);
+  const { label, unit, min } = kCuttingLabels[field];
+  return (
+    <span className="inline-flex items-center gap-1.5" title={`${label}: ${kSourceLabels[source[field]]}`}>
+      <NumberInput
+        id={id}
+        aria-label={label}
+        className={cn('h-7 w-20 px-1.5 text-xs', source[field] === 'job' && 'border-amber-500/70')}
+        digits={3}
+        value={values[field]}
+        min={min ?? 0}
+        minExclusive={min === undefined}
+        unit={unit.split(' ')[0]}
+        onCommit={v =>
+          onJobChange ? onJobChange({ ...job, [field]: v }) : save(cuttingKey(bit, material), { [field]: v } as Partial<CuttingData>)
+        }
+      />
+      <span className="text-muted-foreground">{unit.split(' ')[0]}</span>
+    </span>
   );
 }

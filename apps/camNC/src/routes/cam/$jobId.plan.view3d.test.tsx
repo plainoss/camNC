@@ -125,23 +125,18 @@ describe('CAM plan step, 3D view', () => {
     const values = [...numbers.querySelectorAll('dd')].map(d => d.textContent!);
     expect(values[0]).toMatch(/^[\d.]+ → -?[\d.]+$/);
     expect(values[1]).toMatch(/^\d+$/);
-    // The depth each pass cuts, and the stepdown setting when the depth is split into shallower equal passes.
-    expect(values[2]).toMatch(/^[\d.]+ mm( · max [\d.]+)?$/);
-    expect(values[4]).toMatch(/mm\/min$/);
+    // Stepdown and feed are fields right here; beside the stepdown, how deep the passes really are.
+    const dds = [...numbers.querySelectorAll('dd')];
+    expect(within(dds[2]).getByRole('textbox', { name: 'Stepdown' })).toBeTruthy();
+    expect(values[2]).toMatch(/max · passes [\d.]+ mm$/);
+    expect(within(dds[4]).getByRole('textbox', { name: 'Feed' })).toBeTruthy();
+    expect(values[4]).toMatch(/mm\/min/);
     expect(values[5]).toMatch(/^\d+:\d\d$/);
     // A grouped row says its numbers are each op's; the row itself says its time is the simulated one.
     expect(within(hole).getByText(/^Per op, for each of the \d+ identical ops/)).toBeTruthy();
     expect(hole.textContent).toMatch(/\d+:\d\d sim/);
     expect(description(within(hole).getByText('Stepdown'))).toMatch(/How deep each pass cuts/);
-    // A number there is changed where it is, like in the table.
-    fireEvent.click(within(hole).getAllByRole('button', { name: /^[\d.]+ mm( · max [\d.]+)?$/ })[0]);
-    const popover = await screen.findByRole('dialog');
-    expect(within(popover).getByRole('textbox', { name: /^Stepdown/ })).toBeTruthy();
-    // Focused in a real window, the field's tooltip opens too; Escape still closes the popover, not only that.
-    fireEvent.focus(document.activeElement!);
-    fireEvent.focusIn(document.activeElement!);
-    fireEvent.keyDown(popover, { key: 'Escape' });
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(hole).getByText(/apply on Enter, to every ⌀[\d.]+ operation of this job/)).toBeTruthy();
     fireEvent.click(within(hole).getByRole('button', { name: 'Jump to start' }));
     expect(Number(playhead.getAttribute('aria-valuenow'))).toBeLessThan(Number(playhead.getAttribute('aria-valuemax')));
     expect(screen.queryByRole('button', { name: /^Hide / })).toBeNull();

@@ -12,7 +12,7 @@ import { usePlan3dView } from '../plan3d/plan3dViewStore';
 import type { PlanPlayback } from '../plan3d/planPlayback';
 import { useCamMachine } from '../machine/camMachine';
 import { groupOpsOf, type PlanOpGroup } from '../plan3d/planModel';
-import { CuttingDataEditor } from './CuttingDataEditor';
+import { CuttingDataEditor, InlineCuttingValue } from './CuttingDataEditor';
 import { PassSection } from './PassSection';
 import { hasPassSection, type PassChoices } from './passBands';
 import { usePlanLayout } from './planLayoutStore';
@@ -204,7 +204,7 @@ function OpNumbers({
   return (
     <>
       {count > 1 && <p className="text-xs text-muted-foreground">Per op, for each of the {count} identical ops:</p>}
-      <dl aria-label={`${op.label}: numbers`} className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+      <dl aria-label={`${op.label}: numbers`} className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs">
         {line(
           'Z from bottom',
           kHints.depth,
@@ -216,9 +216,17 @@ function OpNumbers({
         {line(
           'Stepdown',
           kHints.stepdown,
-          <CuttingValue edit={edit} field="stepdown">
-            {stepdownText(op.stepdown, maxStepdown)}
-          </CuttingValue>
+          maxStepdown !== undefined ? (
+            // The setting is a field right here; beside it, how deep the passes really are.
+            <span className="flex flex-wrap items-center gap-x-2">
+              <InlineCuttingValue {...edit} field="stepdown" />
+              <span className="text-muted-foreground">max · passes {+op.stepdown.toFixed(2)} mm</span>
+            </span>
+          ) : (
+            <CuttingValue edit={edit} field="stepdown">
+              {stepdownText(op.stepdown, maxStepdown)}
+            </CuttingValue>
+          )
         )}
         {line(
           'Stepover',
@@ -232,14 +240,26 @@ function OpNumbers({
           )
         )}
         {line(
-          op.feeds.length > 1 ? 'Feed / final feed' : 'Feed',
+          'Feed',
           kHints.feed,
-          <CuttingValue edit={edit} field="feed">
-            {op.feeds.join(' / ')} mm/min
-          </CuttingValue>
+          maxStepdown !== undefined ? (
+            <span className="flex flex-wrap items-center gap-x-2">
+              <InlineCuttingValue {...edit} field="feed" />
+              {op.feeds.length > 1 && <span className="text-muted-foreground">slower: {op.feeds.slice(1).join(' / ')}</span>}
+            </span>
+          ) : (
+            <CuttingValue edit={edit} field="feed">
+              {op.feeds.join(' / ')} mm/min
+            </CuttingValue>
+          )
         )}
         {line('Time (sim)', null, formatDuration(seconds))}
       </dl>
+      {maxStepdown !== undefined && (
+        <p className="text-[11px] text-muted-foreground">
+          Stepdown and feed apply on Enter, to every ⌀{op.tool.diameter} operation of this job.
+        </p>
+      )}
     </>
   );
 }
