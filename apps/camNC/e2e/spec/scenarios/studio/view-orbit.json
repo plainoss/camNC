@@ -86,6 +86,60 @@
       }
      }
     }
+   },
+   "key Shift+1",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "view": "front"
+      }
+     }
+    }
+   },
+   {
+    "spec": "C3 one drag past the pole"
+   },
+   "rdrag 30,350 0,-300",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "direction": [
+        0,
+        -1,
+        0
+       ]
+      }
+     }
+    }
+   },
+   "key Shift+1",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "view": "front"
+      }
+     }
+    }
+   },
+   {
+    "spec": "C3 drag past the top of the window"
+   },
+   "rdrag 30,30 0,-300",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "direction": [
+        0,
+        -1,
+        0
+       ]
+      }
+     }
+    }
    }
   ]
  }

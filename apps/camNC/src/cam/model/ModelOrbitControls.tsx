@@ -86,6 +86,12 @@ export function ModelOrbitControls({ box, enabled = true }: { box: Box3; enabled
       raycaster.setFromCamera(pointer, camera);
       const pivot = pickOrbitPivot(raycaster, scene, bounds.current) ?? controls.target.clone();
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pivot };
+      // Held, the drag goes on outside the window too.
+      try {
+        element.setPointerCapture(event.pointerId);
+      } catch {
+        // A pointer the browser no longer tracks has nothing to capture.
+      }
       anchor = pivot;
       remember();
     };

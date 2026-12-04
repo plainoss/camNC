@@ -256,3 +256,15 @@ it('tilts the full amount from a front view', async () => {
   await finishMotion();
   expect(camera.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(1, 3);
 });
+
+it('tilts past the pole within one drag from a front view', async () => {
+  render(<View request={{ name: 'front', seq: 1 }} />);
+  await waitFor(() => expect(camera?.getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(1), { timeout: 20000 });
+  const rect = controls.domElement!.getBoundingClientRect();
+  // 300 px up is 180 degrees: from the front, under the model and round to look at its back, upside down.
+  dragBy({ x: rect.left + 10, y: rect.top + 350 }, 0, -300);
+  await finishMotion();
+  const direction = camera.getWorldDirection(new THREE.Vector3());
+  expect(direction.y).toBeCloseTo(-1, 3);
+  expect(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).z).toBeCloseTo(-1, 3);
+});
