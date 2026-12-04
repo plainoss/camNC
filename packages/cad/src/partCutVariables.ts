@@ -1,30 +1,34 @@
-import { cadPartReferenceName, cadPartReferenceOwner } from './partReferences';
+import { cadPartReferenceOwner } from './partReferences';
 import type { CadDocument, CadPartCut } from './types';
 import {
   kPartCutClearance,
   kPartCutCornerRelief,
-  kPartCutFingers,
+  kJointCount,
+  kJointFingers,
   usesVariables,
   workOutTypedValue,
   type TypedValueKind,
 } from './typedValues';
 import type { CadValueScope } from './valueExpressions';
 
-const names = (document: CadDocument, ids: string[]) => ids.map(id => cadPartReferenceName(document, id) ?? 'a removed part').join(', ');
-
 /** What the feature list says a Joint step makes. */
-export const kJointStyleNames = { tabs: 'tabs and slots', tenon: 'tenon', flush: 'flush tenon', housed: 'housed tenon' } as const;
+export const kJointStyleNames = {
+  tabs: 'tabs and slots',
+  tenon: 'tenon',
+  flush: 'flush tenon',
+  housed: 'housed tenon',
+  half: 'half lap',
+  fingers: 'finger joint',
+} as const;
 
-/** The feature list's name for a Cut parts step, or a Boolean step by its number among them. */
+/** The feature list's name for a Joint or Boolean step, by its number among them. */
 export const partCutLabel = (document: CadDocument, step: CadPartCut) =>
   step.joint
     ? `Joint ${(document.partCuts ?? []).filter(other => other.joint).indexOf(step) + 1}`
-    : step.operation
-      ? `Boolean ${(document.partCuts ?? []).filter(other => other.operation).indexOf(step) + 1}`
-      : `Cut ${names(document, step.targets)} with ${names(document, step.tools)}`;
+    : `Boolean ${(document.partCuts ?? []).filter(other => !other.joint).indexOf(step) + 1}`;
 
 /**
- * Why each Cut parts step that's switched on can't follow its variables, and the parts it joins that say so. A step
+ * Why each Boolean or Joint step that's switched on can't follow its variables, and the parts it joins that say so. A step
  * keeps its last good values meanwhile. `covered` leaves out an expression whose variable is itself in error.
  */
 export function partCutVariableErrors(
@@ -46,8 +50,8 @@ export function partCutVariableErrors(
     };
     const messages = [
       ...typed(step.clearanceExpression, kPartCutClearance, ' mm'),
-      ...(typeof step.split === 'object' ? typed(step.split.fingersExpression, kPartCutFingers) : []),
       ...typed(step.cornerRelief?.diameterExpression, kPartCutCornerRelief, ' mm'),
+      ...typed(step.joint?.countExpression, step.joint?.style === 'fingers' ? kJointFingers : kJointCount),
     ];
     // Said on each part the step joins, tools first; copy IDs can hold colons, so each reference is matched to its part.
     const partIds = [

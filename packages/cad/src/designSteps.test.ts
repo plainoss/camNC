@@ -95,7 +95,7 @@ describe('the design’s steps', () => {
       ['extrude', 'Extrude · Side', '18 mm'],
       ['sketch', 'Sketch · Back', undefined],
       ['extrude', 'Extrude · Back', '6 mm'],
-      ['partCut', 'Cut Side with Back', 'clearance fit = 0.2 mm'],
+      ['partCut', 'Boolean 1', 'subtract, clearance fit = 0.2 mm'],
       ['sketch', 'Sketch · Shelf', undefined],
       ['extrude', 'Extrude · Shelf', '18 mm'],
     ]);

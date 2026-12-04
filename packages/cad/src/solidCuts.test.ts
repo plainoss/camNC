@@ -5,7 +5,7 @@ import { evaluateCadPart } from './geometry';
 import type { CadDocument, CadPart } from './types';
 
 /** Two 60 × 40 boards 20 thick; the second turned `degrees` about the vertical through (70, 40). */
-function boards(degrees: number, boolean = true): CadDocument {
+function boards(degrees: number, clearance = 0): CadDocument {
   const plate = createPlateDocument({ width: 60, height: 40, thickness: 20 });
   const half = (degrees * Math.PI) / 360;
   const a: CadPart = { ...plate.parts[0]!, id: 'a', name: 'Part 1', placement: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } };
@@ -22,7 +22,7 @@ function boards(degrees: number, boolean = true): CadDocument {
   return {
     ...plate,
     parts: [a, b],
-    partCuts: [{ id: 'cut', tools: ['b'], targets: ['a'], clearance: 0, ...(boolean && { operation: 'subtract' as const }) }],
+    partCuts: [{ id: 'cut', operation: 'subtract', tools: ['b'], targets: ['a'], clearance }],
   };
 }
 
@@ -41,8 +41,8 @@ describe('a tool turned out of square with its target', () => {
     expect(placement.rotation[2]).toBeCloseTo(Math.sin(Math.PI / 12), 9);
   });
 
-  it('is still refused by Cut parts, which makes cuts to machine', () => {
-    const document = boards(30, false);
+  it('is refused by a Subtract with clearance, which only widens square openings', () => {
+    const document = boards(30, 0.2);
     const { parts, diagnostics } = applyPartCuts(
       document,
       document.parts.map(part => evaluateCadPart(part).part!)

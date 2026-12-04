@@ -115,7 +115,7 @@ it('says on the joined parts when a step diameter variable gives no usable cutte
   if ('error' in changed) throw new Error(changed.error);
   const problems = cadVariableProblems(changed.document).filter(problem => problem.message.startsWith('Cutter diameter cutter'));
   expect(problems.length).toBeGreaterThan(0);
-  expect(problems[0]!.message).toMatch(/= 0 mm in Cut .*: a cutter diameter must be greater than zero\./);
+  expect(problems[0]!.message).toMatch(/= 0 mm in Boolean 1: a cutter diameter must be greater than zero\./);
 });
 
 it('takes the smallest relief from the part and its active steps only', () => {

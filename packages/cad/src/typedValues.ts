@@ -1,5 +1,5 @@
 import { dimensionValueError } from './dimensionValues';
-import type { CadConstraint, CadDimension, CadDocument, CadLinearPattern, CadPlacement, CadSketch, CadTurn } from './types';
+import type { CadConstraint, CadDimension, CadDocument, CadLinearPattern, CadPartJoint, CadPlacement, CadSketch, CadTurn } from './types';
 import { cadExpressionNames, parseCadValue, type CadValueScope, type CadValueUnit } from './valueExpressions';
 
 export const CAD_MIN_THICKNESS = 0.1;
@@ -126,13 +126,19 @@ export const kPartCutCornerRelief: TypedValueKind = {
   check: value => (value > 0 ? null : 'a cutter diameter must be greater than zero.'),
   quiet: true,
 };
-export const kPartCutFingers: TypedValueKind = {
+/** A Joint's count: its tabs, or a finger joint's fingers, which alternate in at least two. */
+export const kJointCount: TypedValueKind = {
+  label: 'Tab count',
+  unit: 'scalar',
+  check: value => (Number.isInteger(value) && value >= 1 && value <= 50 ? null : 'a joint needs a whole number of tabs, at least 1.'),
+  quiet: true,
+};
+export const kJointFingers: TypedValueKind = {
   label: 'Finger count',
   unit: 'scalar',
   check: value => (Number.isInteger(value) && value >= 2 ? null : 'a finger joint needs a whole number of fingers, at least 2.'),
   quiet: true,
 };
-
 function dimensionKind(dimension: CadDimension): TypedValueKind {
   const unit = dimension.type === 'angle' ? 'deg' : 'mm';
   if (dimension.driven) return { unit, driven: true };
@@ -287,11 +293,16 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
     document.partCuts &&
     each(document.partCuts, step =>
       within(
-        within(typed(step, 'clearance', kPartCutClearance), 'split', split =>
-          typeof split === 'object' ? typed(split, 'fingers', kPartCutFingers) : split
-        ),
-        'cornerRelief',
-        relief => typed(relief, 'diameter', kPartCutCornerRelief)
+        within(typed(step, 'clearance', kPartCutClearance), 'cornerRelief', relief => typed(relief, 'diameter', kPartCutCornerRelief)),
+        'joint',
+        joint =>
+          joint.count === undefined
+            ? joint
+            : (typed(
+                joint as CadPartJoint & { count: number },
+                'count',
+                joint.style === 'fingers' ? kJointFingers : kJointCount
+              ) as CadPartJoint)
       )
     );
   const copyTransforms =

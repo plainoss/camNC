@@ -163,8 +163,15 @@ describe('designs saved in another unit before plain numbers took it', () => {
     const document = legacy('in');
     document.parts[0]!.cornerRelief = { diameter: 7, diameterExpression: 'u - 13.05' };
     document.partCuts = [
-      { id: 'cut', tools: ['a'], targets: ['b'], clearance: 0, cornerRelief: { diameter: 8, diameterExpression: 't - 11.05' } },
-      { id: 'plain', tools: ['a'], targets: ['b'], clearance: 0, cornerRelief: null },
+      {
+        id: 'cut',
+        operation: 'subtract',
+        tools: ['a'],
+        targets: ['b'],
+        clearance: 0,
+        cornerRelief: { diameter: 8, diameterExpression: 't - 11.05' },
+      },
+      { id: 'plain', operation: 'subtract', tools: ['a'], targets: ['b'], clearance: 0, cornerRelief: null },
     ];
     const migrated = migrateDesignUnitNumbers(document);
     expect(migrated.parts[0]!.cornerRelief).toEqual({ diameter: 7, diameterExpression: 'u - 13.05 mm' });

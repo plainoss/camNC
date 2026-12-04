@@ -827,7 +827,9 @@
         "6bbe4872-73a5-4267-81d4-09b2b51796e8"
       ],
       "clearance": 0,
-      "split": "half",
+      "joint": {
+        "style": "half"
+      },
       "clearanceExpression": "fit"
     },
     {
@@ -839,9 +841,10 @@
         "323018fc-8059-43c1-8f1e-6ddf56f2fad4"
       ],
       "clearance": 0,
-      "split": {
-        "fingers": 5,
-        "fingersExpression": "fingers"
+      "joint": {
+        "style": "fingers",
+        "count": 5,
+        "countExpression": "fingers"
       },
       "clearanceExpression": "fit"
     }

@@ -81,7 +81,7 @@ export function evaluateCopyOperations(source: CadDocument, initial: EvaluatedCa
     const cut = applyPartCuts({ ...source, partCuts: steps }, parts);
     parts = cut.parts;
     diagnostics.push(...cut.diagnostics);
-    for (const step of steps) if (step.consumeTools && !step.split) consume(step.tools);
+    for (const step of steps) if (step.consumeTools && !step.joint) consume(step.tools);
   }
   for (const id of order.slice(legacy.length, end)) {
     const saved = moveById.get(id);
@@ -151,7 +151,7 @@ export function evaluateCopyOperations(source: CadDocument, initial: EvaluatedCa
     const cut = applyPartCuts({ ...document, partCuts: [activeStep] }, parts, { occupiedTools: true });
     parts = cut.parts;
     diagnostics.push(...cut.diagnostics);
-    if (step.consumeTools && !step.split) consume(activeStep.tools);
+    if (step.consumeTools && !step.joint) consume(activeStep.tools);
   }
   return {
     parts,

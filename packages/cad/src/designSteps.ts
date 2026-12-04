@@ -318,7 +318,9 @@ function listedSteps(document: CadDocument): DesignStep[] {
         label: partCutLabel(document, step),
         detail: step.joint
           ? `${kJointStyleNames[step.joint.style]}, fit ${typed(step.clearanceExpression, step.clearance, document.lengthUnit)}`
-          : (step.operation ?? `clearance ${typed(step.clearanceExpression, step.clearance, document.lengthUnit)}`),
+          : step.operation === 'subtract' && (step.clearance || step.clearanceExpression)
+            ? `subtract, clearance ${typed(step.clearanceExpression, step.clearance, document.lengthUnit)}`
+            : step.operation!,
         partId: owner?.id ?? reference,
         ...(owner && reference !== owner.id && { copyId: reference.slice(owner.id.length + 1) }),
         partCutId: step.id,

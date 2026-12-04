@@ -4,7 +4,7 @@ import { activeDesign } from './suppression';
 import type { CadDiagnostic, CadDocument } from './types';
 
 /**
- * Why each Cut parts step that's switched on can't use one of its tools or targets: the part or copy is deleted,
+ * Why each Boolean or Joint step that's switched on can't use one of its tools or targets: the part or copy is deleted,
  * suppressed (by itself, its pattern, its folder or its plane's folder) or only a sketch, so the built design
  * (`activeDesign`) leaves it out and the step cuts less than it says, or nothing. Said on the step's feature row.
  * `copies: false` leaves out single copies that aren't built while their part is: the cut already warns about those

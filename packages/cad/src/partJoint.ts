@@ -343,17 +343,33 @@ export function jointMortiseBoxes(layout: JointLayout, tenonThickness: number): 
 
 export const jointContactKey = contactKey;
 
-const kStyles = ['tabs', 'tenon', 'flush', 'housed'];
+const kStyles = ['tabs', 'tenon', 'flush', 'housed', 'half', 'fingers'];
 
 /** Why a saved joint setting is invalid, or null. */
 export function partJointIssue(value: unknown): string | null {
   if (value === undefined) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'Invalid joint.';
   const joint = value as Record<string, unknown>;
-  if (Object.keys(joint).some(key => !['style', 'count', 'width', 'depth', 'shoulder', 'housing'].includes(key))) return 'Invalid joint.';
+  if (Object.keys(joint).some(key => !['style', 'count', 'countExpression', 'width', 'depth', 'shoulder', 'housing'].includes(key)))
+    return 'Invalid joint.';
+  if (joint.countExpression !== undefined && (typeof joint.countExpression !== 'string' || joint.count === undefined))
+    return 'Invalid joint.';
   if (!kStyles.includes(joint.style as string)) return 'Invalid joint style.';
-  if (joint.count !== undefined && !(Number.isInteger(joint.count) && (joint.count as number) >= 1 && (joint.count as number) <= 50))
+  if (joint.style === 'fingers' && joint.count !== undefined && !(Number.isInteger(joint.count) && (joint.count as number) >= 2))
+    return 'A finger joint needs a whole number of fingers, at least 2.';
+  if (
+    joint.style !== 'fingers' &&
+    joint.count !== undefined &&
+    !(Number.isInteger(joint.count) && (joint.count as number) >= 1 && (joint.count as number) <= 50)
+  )
     return 'A joint needs a whole number of tabs, at least 1.';
+  // A half lap and a finger joint are sized by the overlap alone: only a finger joint's count says anything more.
+  if (
+    (joint.style === 'half' || joint.style === 'fingers') &&
+    Object.keys(joint).some(key => !['style', 'count', 'countExpression'].includes(key))
+  )
+    return `A ${joint.style === 'half' ? 'half lap' : 'finger joint'} has no ${Object.keys(joint).find(key => !['style', 'count', 'countExpression'].includes(key))}.`;
+  if (joint.style === 'half' && joint.count !== undefined) return 'A half lap has no count.';
   for (const key of ['width', 'depth', 'housing'] as const)
     if (joint[key] !== undefined && !(typeof joint[key] === 'number' && Number.isFinite(joint[key]) && joint[key] > 0))
       return `A joint's ${key} must be greater than zero.`;
@@ -361,3 +377,14 @@ export function partJointIssue(value: unknown): string | null {
     return "A joint's shoulder can't be less than nothing.";
   return null;
 }
+
+/** The styles that cut alternate segments out of both parts where they overlap, rather than a tenon into a mortise. */
+export const isSplitJoint = (joint: CadPartJoint | undefined): joint is CadPartJoint & { style: 'half' | 'fingers' } =>
+  joint?.style === 'half' || joint?.style === 'fingers';
+
+/** Fingers a finger joint has when its count is left out. */
+export const kDefaultFingers = 5;
+
+/** How many segments a half lap or finger joint alternates along the overlap. */
+export const splitJointSegments = (joint: CadPartJoint & { style: 'half' | 'fingers' }) =>
+  joint.style === 'half' ? 2 : (joint.count ?? kDefaultFingers);

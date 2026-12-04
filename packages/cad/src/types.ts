@@ -508,27 +508,33 @@ export interface CadPartCut {
   clearanceExpression?: string;
   /** Omitted inherits the receiving part; null disables relief for only this step's openings. */
   cornerRelief?: { diameter: number; diameterExpression?: string } | null;
-  /** Alternate cuts along the shared in-plane overlap (its longer axis for parallel extrusions), from its positive world end. */
-  split?: 'half' | { fingers: number; fingersExpression?: string };
-  /** The tools are used up by a cut-out. Split joints always keep both parts, even when this is saved as true. */
+  /** The tools are used up by a Boolean. A Joint always keeps both parts, even when this is saved as true. */
   consumeTools?: true;
   /**
-   * Set when it's a Boolean step: `union` joins the tools into the first target, `subtract` cuts as "cut parts" does,
-   * and `intersect` keeps only what they share. Absent, it's a "cut parts" step.
+   * A Boolean step: `union` joins the tools into the first target, `subtract` cuts the tools out of the targets with the
+   * clearance and corner relief, and `intersect` keeps only what they share. Every step is a Boolean or a Joint.
    */
   operation?: CadBooleanOperation;
-  /** A Joint step: the tools are the tenon parts, shaped where they meet the targets, the mortise parts cut to fit. */
+  /**
+   * A Joint step, with no operation: the tools are the tenon parts, shaped where they meet the targets, the mortise
+   * parts cut to fit. A half lap or finger joint instead cuts alternate segments from both where they overlap.
+   */
   joint?: CadPartJoint;
 }
 /**
  * How a Joint step shapes its parts. Each style keeps every part cuttable from one face: tabs and tenons are drawn into
- * the tenon part's outline, and mortises and housings are cut from the face it meets.
+ * the tenon part's outline, and mortises and housings are cut from the face it meets. A half lap and a finger joint cut
+ * alternate segments out of both parts along the stretch where they overlap, from its positive world end.
  */
-export type CadJointStyle = 'tabs' | 'tenon' | 'flush' | 'housed';
+export type CadJointStyle = 'tabs' | 'tenon' | 'flush' | 'housed' | 'half' | 'fingers';
 export interface CadPartJoint {
   style: CadJointStyle;
-  /** Tabs along each edge that meets; omitted: 1, or 2 or 3 for tabs and slots along a long edge. */
+  /**
+   * Tabs along each edge that meets; omitted: 1, or 2 or 3 for tabs and slots along a long edge. For a finger joint,
+   * the fingers along the overlap, at least 2; omitted: 5.
+   */
   count?: number;
+  countExpression?: string;
   /** mm across each tab; omitted fills the edge less its shoulders, or shares it evenly between tabs and gaps. */
   width?: number;
   /** mm the tenon reaches into the mortise part from its face; omitted: through for tabs, two thirds of it otherwise. */

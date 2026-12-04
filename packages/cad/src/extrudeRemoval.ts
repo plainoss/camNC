@@ -149,12 +149,7 @@ export function applyExtrudeRemovals(
         diagnostics.push({ ...problem, partId: step.id });
         continue;
       }
-      error(
-        problem.message.replace(
-          'A "cut parts" step cuts nothing: none of its tools reach into its targets.',
-          'This extrusion cuts nothing: its profile does not reach the selected parts.'
-        )
-      );
+      error(problem.message);
     }
     const byId = new Map(cut.parts.map(part => [part.partId, part]));
     parts = parts.map(part => (part.partId === step.id ? part : (byId.get(part.partId) ?? part)));

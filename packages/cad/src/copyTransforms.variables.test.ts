@@ -95,7 +95,7 @@ it('says a move’s problems where the move is, before those of Cut parts steps'
   const document = moved();
   const broken: CadDocument = {
     ...withMove(document, { byExpressions: ['missing', null, null] }),
-    partCuts: [{ id: 'cut', targets: [], tools: [], clearance: 0, clearanceExpression: 'absent' }],
+    partCuts: [{ id: 'cut', operation: 'subtract', targets: [], tools: [], clearance: 0, clearanceExpression: 'absent' }],
   };
   expect(moveProblems(broken)).toEqual([expect.stringMatching(/^Translation missing: /), expect.stringMatching(/absent/)]);
 });

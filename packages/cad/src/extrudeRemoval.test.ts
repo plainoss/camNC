@@ -116,7 +116,7 @@ describe('positioned Extrude Remove', () => {
     if (earlier === 'cutParts') {
       delete document.parts[1]!.remove;
       document.parts[1]!.thickness = 6;
-      document.partCuts = [{ id: 'earlier-cut', tools: ['tool'], targets: ['board'], clearance: 0 }];
+      document.partCuts = [{ id: 'earlier-cut', operation: 'subtract', tools: ['tool'], targets: ['board'], clearance: 0 }];
     }
     const placed = resolveDrawnPlacements(document).document;
     const result = evaluateCadDocument(placed);
@@ -185,7 +185,7 @@ describe('positioned Extrude Remove', () => {
       drawnOn: { on: { plane: 'top' as const }, offset: 0 },
     };
     document.parts.push(receiver);
-    document.partCuts = [{ id: 'later-cut', tools: ['board'], targets: ['receiver'], clearance: 0 }];
+    document.partCuts = [{ id: 'later-cut', operation: 'subtract', tools: ['board'], targets: ['receiver'], clearance: 0 }];
     const solved = await solveCadDocument(document);
     expect(solved.status).toBe('solved');
     expect(solved.diagnostics.some(problem => problem.message.includes('has a cut of its own'))).toBe(true);

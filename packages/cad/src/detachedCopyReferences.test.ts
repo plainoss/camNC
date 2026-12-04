@@ -71,7 +71,7 @@ function supportedShelving() {
   document.parts.find(part => part.id === move.id)!.copies![0]!.along = { along: edge, distance: 20, distanceExpression: 'gap * 2' };
   const mirror = addPartMirror(document, cap.id, { across: on });
   document = resolvePartPatterns(mirror.document);
-  document.partCuts = [{ id: 'copy-tool', tools: [`${shelf.id}:${copyId}`], targets: [used.id], clearance: 0 }];
+  document.partCuts = [{ id: 'copy-tool', operation: 'subtract', tools: [`${shelf.id}:${copyId}`], targets: [used.id], clearance: 0 }];
   return { document, sourceId: shelf.id, copyId, rightId: right.id, pointId: right.startId, mirrorId: mirror.id };
 }
 

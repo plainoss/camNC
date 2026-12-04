@@ -1,7 +1,6 @@
 export * from './types';
 export * from './holeName';
 export * from './document';
-export * from './partCutSplit';
 export * from './partReferences';
 export * from './partCutTargetSelection';
 export * from './partCutInputs';
@@ -49,7 +48,7 @@ export * from './drawnOn';
 export * from './faceEdges';
 export * from './cutParts';
 export { addPartJoint } from './addPartJoint';
-export { jointTabs, jointDepths, partJointIssue, kJointShoulder, kJointHousing } from './partJoint';
+export { jointTabs, jointDepths, partJointIssue, kJointShoulder, kJointHousing, isSplitJoint, kDefaultFingers } from './partJoint';
 export { kNoIntersection, mergedWithAll, unionOf } from './unionParts';
 export { meetingParts, overlappedParts } from './partOverlap';
 export * from './partPatterns';

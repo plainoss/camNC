@@ -126,7 +126,7 @@ export function compareCadProposal(proposal: CadProposal): CadProposalComparison
       parts.flatMap(part => (part.cuts ?? []).filter(cut => cut.id.startsWith(prefix)).map(cut => `${part.partId}/${cut.id}`));
     const next = new Set(openings(newGeometry.parts));
     const lost = openings(oldGeometry.parts).filter(key => !next.has(key)).length;
-    if (lost) result.costs.push(`Cut parts ${step.stepId}: ${lost} housing or joint opening(s) lost.`);
+    if (lost) result.costs.push(`Step ${step.stepId}: ${lost} housing or joint opening(s) lost.`);
   }
   for (const part of oldGeometry.parts) {
     const next = newGeometry.parts.find(candidate => candidate.partId === part.partId);

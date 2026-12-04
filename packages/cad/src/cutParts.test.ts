@@ -9,6 +9,7 @@ import {
   addLine,
   createCadPart,
   addPartCut,
+  addPartJoint,
   assemblyReport,
   createCadDocument,
   createPlateDocument,
@@ -23,6 +24,8 @@ import {
   type CadDimension,
   type CadDocument,
   type CadPart,
+  type CadPartCut,
+  type CadPartJoint,
   type EvaluatedCadCut,
 } from './index';
 
@@ -190,7 +193,7 @@ describe('a shelf housed in two sides', () => {
     expect(cadPartsToCut(solved.document, [side]).map(entry => entry.names)).toEqual([['Left', 'Left 3'], ['Left 2']]);
   });
 
-  it('cuts nothing where the shelf doesn’t reach, and says so when it reaches nowhere', async () => {
+  it('cuts nothing where the shelf doesn’t reach, without a warning when it reaches nowhere', async () => {
     let document = carcass();
     // A shelf narrower than the gap, set 1 mm in from the left side, reaches neither side.
     document.parts[2]!.placement!.positionExpressions = ['board + 1mm', null, 'height/2'];
@@ -205,7 +208,8 @@ describe('a shelf housed in two sides', () => {
       fit: '0.2mm',
     });
     expect(solved.parts.find(part => part.partId === solved.document.parts[0]!.id)!.cuts).toBeUndefined();
-    expect(solved.diagnostics.map(d => d.message)).toContain('A "cut parts" step cuts nothing: none of its tools reach into its targets.');
+    // A Subtract whose tools miss its targets is still made: they're only used up.
+    expect(solved.diagnostics.filter(d => d.code === 'part-cut-unresolved')).toEqual([]);
     document = removePartCut(solved.document, solved.document.partCuts![0]!.id);
     expect(document.partCuts).toBeUndefined();
   });
@@ -524,23 +528,27 @@ function joint(split: 'half' | { fingers: number }, corner = false): CadDocument
   );
   a.placement = { position: [0, corner ? 18 : 59, 0], rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] };
   b.placement = { position: [corner ? 82 : 41, 0, 0], rotation: [0.5, 0.5, 0.5, 0.5] };
-  const document = addPartCut({ ...createCadDocument(), parts: [a, b] }, [b.id], [a.id], { value: 0.2 }).document;
-  Object.assign(document.partCuts![0]!, { split });
-  return document;
+  const style: CadPartJoint = split === 'half' ? { style: 'half' } : { style: 'fingers', count: split.fingers };
+  // Built as saved, so tests can hand it counts the dialog and addPartJoint refuse.
+  return {
+    ...createCadDocument(),
+    parts: [a, b],
+    partCuts: [{ id: 'joint', tools: [b.id], targets: [a.id], clearance: 0.2, joint: style }],
+  };
 }
 
 describe('half-lap and finger joints', () => {
   it('follows a finger count variable, preserves invalid counts, and tracks renamed expressions', async () => {
     let document = joint({ fingers: 5 }, true);
-    Object.assign(document.partCuts![0]!.split!, { fingersExpression: '#n' });
+    Object.assign(document.partCuts![0]!.joint!, { countExpression: '#n' });
     document = (await variables(document, { n: '5' })).document;
     expect((await solveCadDocument(document)).parts.map(part => part.cuts?.length)).toEqual([3, 2]);
     document = (await variables(document, { n: '7' })).document;
-    expect(document.partCuts![0]!.split).toEqual({ fingers: 7, fingersExpression: '#n' });
+    expect(document.partCuts![0]!.joint).toEqual({ style: 'fingers', count: 7, countExpression: '#n' });
     expect((await solveCadDocument(document)).parts.map(part => part.cuts?.length)).toEqual([4, 3]);
     for (const expression of ['2.5', '1', '3mm']) {
       document = (await variables(document, { n: expression })).document;
-      expect(document.partCuts![0]!.split).toEqual({ fingers: 7, fingersExpression: '#n' });
+      expect(document.partCuts![0]!.joint).toEqual({ style: 'fingers', count: 7, countExpression: '#n' });
       // Said on both joined parts, so each part's row shows why the joint kept its last good count.
       expect(cadVariableProblems(document)).toEqual(
         [document.parts[1]!.id, document.parts[0]!.id].map(partId =>
@@ -548,7 +556,7 @@ describe('half-lap and finger joints', () => {
             code: 'variable-value',
             severity: 'error',
             partId,
-            message: expect.stringMatching(/^Finger count #n( = [\d.]+)? in Cut Across with Along: /),
+            message: expect.stringMatching(/^Finger count #n( = [\d.]+)? in Joint 1: /),
           })
         )
       );
@@ -557,24 +565,22 @@ describe('half-lap and finger joints', () => {
     const renamed = setCadVariable(document, { id, name: 'count', expression: '5' });
     if ('error' in renamed) throw new Error(renamed.error);
     document = renamed.document;
-    expect(document.partCuts![0]!.split).toEqual({ fingers: 5, fingersExpression: '#count' });
+    expect(document.partCuts![0]!.joint).toEqual({ style: 'fingers', count: 5, countExpression: '#count' });
     expect('document' in removeCadVariable(document, id)).toBe(true);
     expect(parseCadDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
   });
 
   it('validates and replaces finger expressions on creation and update', () => {
     const document = joint('half');
-    const created = addPartCut(document, [], [], { value: 0 }, { fingers: 5, fingersExpression: 'n' });
-    expect(created.document.partCuts!.at(-1)!.split).toEqual({ fingers: 5, fingersExpression: 'n' });
-    const updated = updatePartCut(created.document, created.id, { split: { fingers: 3 } });
-    expect(updated.partCuts!.at(-1)!.split).toEqual({ fingers: 3 });
+    const created = addPartJoint(document, [], [], { style: 'fingers', count: 5, countExpression: 'n' }, { value: 0 });
+    expect(created.document.partCuts!.at(-1)!.joint).toEqual({ style: 'fingers', count: 5, countExpression: 'n' });
+    const updated = updatePartCut(created.document, created.id, { joint: { style: 'fingers', count: 3 } });
+    expect(updated.partCuts!.at(-1)!.joint).toEqual({ style: 'fingers', count: 3 });
     const invalid = JSON.parse(JSON.stringify(created.document));
-    invalid.partCuts.at(-1).split.fingersExpression = 5;
-    expect(() => parseCadDocument(invalid)).toThrow('Invalid CAD part cut');
-    expect(() => addPartCut(document, [], [], { value: 0 }, invalid.partCuts.at(-1).split)).toThrow('Invalid CAD part cut');
-    expect(() => updatePartCut(document, document.partCuts![0]!.id, { split: invalid.partCuts.at(-1).split })).toThrow(
-      'Invalid CAD part cut'
-    );
+    invalid.partCuts.at(-1).joint.countExpression = 5;
+    expect(() => parseCadDocument(invalid)).toThrow('Invalid joint.');
+    expect(() => addPartJoint(document, [], [], invalid.partCuts.at(-1).joint, { value: 0 })).toThrow('Invalid joint.');
+    expect(() => updatePartCut(document, document.partCuts![0]!.id, { joint: invalid.partCuts.at(-1).joint })).toThrow('Invalid joint.');
   });
 
   it.each(['half', { fingers: 2 }] as const)('cuts opposite halves with clearance for %j and follows the overlap height', async split => {
@@ -694,26 +700,36 @@ describe('half-lap and finger joints', () => {
     expect(assemblyReport(solved.document, solved.parts)!.collisions).toEqual([]);
   });
 
-  it('preserves an omitted split and removes an explicitly cleared split', () => {
+  it('keeps the joint when only the fit changes', () => {
     const document = joint('half');
     const id = document.partCuts![0]!.id;
-    expect(updatePartCut(document, id, { clearance: 0.5 }).partCuts![0]!.split).toBe('half');
-    const cleared = updatePartCut(document, id, { split: undefined });
-    expect(cleared.partCuts![0]).not.toHaveProperty('split');
-    expect(document.partCuts![0]!.split).toBe('half');
+    expect(updatePartCut(document, id, { clearance: 0.5 }).partCuts![0]!.joint).toEqual({ style: 'half' });
+    expect(document.partCuts![0]!.joint).toEqual({ style: 'half' });
   });
 
-  it('accepts a split when creating or editing a step and rejects unknown split forms', () => {
+  it('accepts half laps and finger joints, and refuses the old split field and sizes these joints have not', () => {
     const document = joint('half');
-    const created = addPartCut(document, [], [], { value: 0.2 }, { fingers: 5 });
-    expect(created.document.partCuts!.at(-1)!.split).toEqual({ fingers: 5 });
-    expect(updatePartCut(document, document.partCuts![0]!.id, { split: { fingers: 3 } }).partCuts![0]!.split).toEqual({ fingers: 3 });
-    for (const split of ['unknown', null, {}, { fingers: '5' }]) {
+    const created = addPartJoint(document, [], [], { style: 'fingers', count: 5 }, { value: 0.2 });
+    expect(created.document.partCuts!.at(-1)!.joint).toEqual({ style: 'fingers', count: 5 });
+    expect(updatePartCut(document, document.partCuts![0]!.id, { joint: { style: 'fingers', count: 3 } }).partCuts![0]!.joint).toEqual({
+      style: 'fingers',
+      count: 3,
+    });
+    expect(parseCadDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
+    for (const split of ['half', { fingers: 5 }]) {
       const invalid = JSON.parse(JSON.stringify(document));
       invalid.partCuts[0].split = split;
       expect(() => parseCadDocument(invalid)).toThrow('Invalid CAD part cut');
     }
-    expect(() => updatePartCut(document, document.partCuts![0]!.id, { split: { fingers: 1 } })).toThrow('Invalid CAD part cut');
+    expect(() => updatePartCut(document, document.partCuts![0]!.id, { joint: { style: 'fingers', count: 1 } })).toThrow(
+      'A finger joint needs a whole number of fingers, at least 2.'
+    );
+    expect(() => updatePartCut(document, document.partCuts![0]!.id, { joint: { style: 'half', count: 3 } })).toThrow(
+      'A half lap has no count.'
+    );
+    expect(() => updatePartCut(document, document.partCuts![0]!.id, { joint: { style: 'half', width: 3 } })).toThrow(
+      'A half lap has no width.'
+    );
   });
 
   it.each([false, true])('splits the actual rectangular reach of a stepped board with relief %s', async relief => {
@@ -784,7 +800,8 @@ describe('half-lap and finger joints', () => {
   it('uses the shapes from before all steps for both sides of the joint', async () => {
     const document = joint('half');
     const expected = await solveCadDocument(document);
-    const normal = { ...document.partCuts![0]!, id: 'earlier-cut', split: undefined };
+    const { joint: _joint, ...plain } = document.partCuts![0]!;
+    const normal: CadPartCut = { ...plain, id: 'earlier-cut', operation: 'subtract' };
     document.partCuts!.unshift(normal);
     const solved = await solveCadDocument(document);
     for (const [index, part] of solved.parts.entries())
@@ -829,13 +846,10 @@ describe('half-lap and finger joints', () => {
     );
   });
 
-  it.each([1, 0, -2, 2.5, NaN])('rejects invalid fingers %s in parsing, creation and evaluation', async fingers => {
+  it.each([1, 0, -2, 2.5])('rejects invalid fingers %s in parsing and creation', fingers => {
     const document = joint({ fingers });
-    expect(() => parseCadDocument(JSON.parse(JSON.stringify(document)))).toThrow('Invalid CAD part cut');
-    expect(() => addPartCut(document, [], [], { value: 0.2 }, { fingers })).toThrow('Invalid CAD part cut');
-    const solved = await solveCadDocument(document);
-    expect(solved.parts.every(part => !part.cuts?.length)).toBe(true);
-    expect(solved.diagnostics).toContainEqual(expect.objectContaining({ code: 'part-cut-unresolved' }));
+    expect(() => parseCadDocument(JSON.parse(JSON.stringify(document)))).toThrow(/finger|tabs/);
+    expect(() => addPartJoint(document, [], [], { style: 'fingers', count: fingers }, { value: 0.2 })).toThrow(/finger|tabs/);
   });
 });
 

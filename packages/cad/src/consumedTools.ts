@@ -2,19 +2,14 @@ import type { CadDocument } from './types';
 import { isJoinedBody } from './extrudeSteps';
 import { mergedWithAll, unionOf } from './unionParts';
 
-/** The parts used up as tools by "cut parts" steps that don't keep them: they cut, but aren't parts of their own. */
+/** The parts used up as tools by Boolean steps that don't keep them: they cut, but aren't parts of their own. */
 export function consumedTools(document: CadDocument): Set<string> {
   const consumed = new Set(
     (document.partCuts ?? [])
-      // Split joints cut both boards; consuming either one would discard half of the joint.
+      // A joint shapes both boards; consuming either one would discard half of it.
       // A union that can't join its parts leaves them as they are.
       .filter(
-        step =>
-          step.consumeTools &&
-          !step.split &&
-          !step.joint &&
-          !step.suppressed &&
-          (step.operation === 'subtract' || !step.operation || 'part' in unionOf(document, step))
+        step => step.consumeTools && !step.joint && !step.suppressed && (step.operation === 'subtract' || 'part' in unionOf(document, step))
       )
       .flatMap(step => step.tools.filter(tool => !tool.includes(':')))
   );

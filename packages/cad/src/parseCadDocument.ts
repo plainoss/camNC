@@ -1,7 +1,6 @@
 import { validateExtrudeSettings } from './validateExtrudeSettings';
 import { cadVariableNameError } from './valueExpressions';
 import { nestedDeeperThan } from './nestingDepth';
-import { validPartCutSplit } from './partCutSplit';
 import { CAD_DOCUMENT_VERSION, type CadDocument, type CadSketch } from './types';
 import { withSplineHandleSegments } from './splineHandles';
 import { cadFolderIssue, cadFolderStepIssue } from './folderModel';
@@ -109,7 +108,8 @@ export function parseCadDocument(input: unknown): CadDocument {
       addId(step.id);
       [...step.tools, ...step.targets].forEach(reference);
       number(step.clearance);
-      if (!validPartCutSplit(step.split)) throw new Error('Invalid CAD part cut');
+      // Every step is a Boolean or a Joint: a half lap or finger joint is a Joint style, and a plain cut a Subtract.
+      if ('split' in step || (step.operation === undefined) === (step.joint === undefined)) throw new Error('Invalid CAD part cut');
       if (step.clearanceExpression !== undefined && typeof step.clearanceExpression !== 'string') throw new Error('Invalid CAD part cut');
       if (step.consumeTools !== undefined && step.consumeTools !== true) throw new Error('Invalid CAD part cut');
       if (step.operation !== undefined && !['union', 'subtract', 'intersect'].includes(step.operation))
@@ -117,8 +117,7 @@ export function parseCadDocument(input: unknown): CadDocument {
       const reliefIssue = partCutReliefIssue(step.cornerRelief);
       if (reliefIssue) throw new Error(reliefIssue);
       const jointIssue = partJointIssue(step.joint);
-      if (jointIssue || (step.joint && (step.split !== undefined || step.operation !== undefined)))
-        throw new Error(jointIssue ?? 'Invalid CAD part cut');
+      if (jointIssue) throw new Error(jointIssue);
     }
   }
   const operationIssue = copyOperationSourceIssue(d);
