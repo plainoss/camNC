@@ -369,11 +369,21 @@ export function applyPartCuts(
           warn(`${name} sits inside ${intoSource.name} without reaching either face, so it can't be cut.`);
           return;
         }
-        // The clearance widens each side inside the part. A side that runs off its edge stays there, open.
+        // The clearance widens each side inside the part. A side that runs off its edge stays there, open: at its
+        // box's edge, or where the outline steps back, as beside a tenon, so it doesn't nick the shoulder there.
+        const open = (axis: 0 | 1, side: 'lo' | 'hi', at: number) => {
+          if (!c) return false;
+          const low: Vec3 = [...lo],
+            high: Vec3 = [...hi];
+          low[axis] = side === 'lo' ? at - c : at;
+          high[axis] = side === 'lo' ? at : at + c;
+          const material = areaWithin(into.outline, low, high) - into.holes.reduce((sum, hole) => sum + areaWithin(hole, low, high), 0);
+          return material <= Math.max((high[0] - low[0]) * (high[1] - low[1]) * 1e-6, kSquare);
+        };
         const widen = (axis: 0 | 1, side: 'lo' | 'hi') => {
           const at = side === 'lo' ? lo[axis] : hi[axis];
           const inside = side === 'lo' ? at > ilo[axis] + kSquare : at < ihi[axis] - kSquare;
-          return inside && !meets(index, axis, at) ? (side === 'lo' ? at - c : at + c) : at;
+          return inside && !meets(index, axis, at) && !open(axis, side, at) ? (side === 'lo' ? at - c : at + c) : at;
         };
         const x0 = widen(0, 'lo'),
           x1 = widen(0, 'hi'),
@@ -610,10 +620,23 @@ export function applyPartCuts(
             const world = rotateVector(intoAt.rotation, unit);
             // Orient the shared line towards its positive world end, independent of either sketch's direction.
             const sign = world.find(value => Math.abs(value) > kSquare)! < 0 ? -1 : 1;
-            const lo = Math.min(...overlap.map(bounds => bounds[0][axis])),
-              hi = Math.max(...overlap.map(bounds => bounds[1][axis]));
+            // Each separate stretch of the overlap along the joint is its own joint: a board with two tenons through
+            // another halves each tenon, rather than one half of the whole span taking a tenon away entirely.
+            const runs: { lo: number; hi: number }[] = [];
+            for (const [bottom, top] of [...overlap].sort((a, b) => a[0][axis] - b[0][axis])) {
+              const last = runs.at(-1);
+              if (last && bottom[axis] <= last.hi + kSquare) last.hi = Math.max(last.hi, top[axis]);
+              else runs.push({ lo: bottom[axis], hi: top[axis] });
+            }
             const count = step.split === 'half' ? 2 : step.split.fingers;
-            const segments = (boxes: [Vec3, Vec3][], placement: CadPlacement, parity: number): [Vec3, Vec3][] => {
+            const segments = (boxes: [Vec3, Vec3][], placement: CadPlacement, parity: number): [Vec3, Vec3][] =>
+              runs.flatMap(run => runSegments(run, boxes, placement, parity));
+            const runSegments = (
+              { lo, hi }: { lo: number; hi: number },
+              boxes: [Vec3, Vec3][],
+              placement: CadPlacement,
+              parity: number
+            ): [Vec3, Vec3][] => {
               const a = localAxis(placement);
               return Array.from({ length: count }, (_, i) => i).flatMap(i => {
                 if (i % 2 !== parity) return [];

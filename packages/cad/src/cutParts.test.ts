@@ -318,6 +318,7 @@ function outlined(name: string, outline: [number, number][], z: number): CadPart
   });
   return part;
 }
+const kEps = 1e-6;
 const boxes = (cuts: EvaluatedCadCut[] | undefined) =>
   (cuts ?? []).map(cut => {
     const xs = cut.outline.map(p => p.x),
@@ -740,6 +741,43 @@ describe('half-lap and finger joints', () => {
     if (relief) expect(solved.parts[0]!.outline.length).toBeGreaterThan(6);
     expect(solved.parts[0]!.cuts![0]!.opening!.y0).toBeCloseTo(29.8);
     expect(solved.parts[1]!.cuts![0]!.opening!.y1).toBeCloseTo(30.2);
+    expect(assemblyReport(solved.document, solved.parts)!.collisions).toEqual([]);
+  });
+
+  it('halves each tenon of a board that reaches through another in two places', async () => {
+    const document = joint('half');
+    const tool = document.parts[1]!;
+    // Two arms along the shared line, z 0–30 and 60–100, joined by a backbone beyond the crossing board.
+    document.parts[1] = {
+      ...outlined(
+        tool.name,
+        [
+          [0, 0],
+          [100, 0],
+          [100, 100],
+          [0, 100],
+          [0, 60],
+          [80, 60],
+          [80, 30],
+          [0, 30],
+        ],
+        0
+      ),
+      id: tool.id,
+      placement: tool.placement,
+    };
+    const solved = await solveCadDocument(document);
+    expect(solved.diagnostics.filter(d => d.code === 'part-cut-unresolved')).toEqual([]);
+    for (const part of solved.parts) {
+      const spans = boxes(part.cuts).map(cut => cut.y);
+      // One half of each arm in each board: neither arm is cut away whole, nor left unjoined.
+      expect(spans).toHaveLength(2);
+      expect(spans.some(([y0, y1]) => y0! >= -kEps && y1! <= 30 + 0.2 + kEps && y1! - y0! < 20)).toBe(true);
+      expect(spans.some(([y0, y1]) => y0! >= 60 - 0.2 - kEps && y1! <= 100 + kEps && y1! - y0! < 25)).toBe(true);
+    }
+    // A side that ends where the arm does stays open rather than nicking the backbone beyond it.
+    const along = boxes(solved.parts[1]!.cuts).map(cut => cut.y);
+    expect(along.flat().every(y => y < 30 + kEps || y > 60 - kEps)).toBe(true);
     expect(assemblyReport(solved.document, solved.parts)!.collisions).toEqual([]);
   });
 
