@@ -187,6 +187,8 @@ export interface BoardRequest {
   thickness: number;
   /** Stock top Z (thickness + allowance, or measured). */
   stockTop: number;
+  /** Of that, the allowance assumed above the parts while the board is unmeasured (may be air: adds no depth pass). */
+  assumedAllowance?: number;
   /** Board lying askew on the bed: the program is turned about the XY zero (degrees, counterclockwise). */
   rotationDeg?: number;
   /** The board turned over can lie at another angle than side A (camera registration); unset: as side A. */

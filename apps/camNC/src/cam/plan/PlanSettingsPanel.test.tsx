@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 // Tailwind: the wrapping test measures real boxes.
 import '@/style.css';
+import { userEvent } from '@vitest/browser/context';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { kDefaultPlan, type PlanSettingsV1 } from '../planSettings';
 import { useToolLibrary } from '../toolLibrary';
@@ -68,17 +69,22 @@ describe('Plan settings', () => {
     expect(cut.hasAttribute('aria-invalid')).toBe(false);
   });
 
-  it('cutting data fields show dots and flag a value that is no number', () => {
-    render(<Panel onChange={() => {}} />);
+  it('cutting data fields show dots, flag a value that is no number, and apply to this job on Enter', async () => {
+    const onChange = vi.fn();
+    render(<Panel onChange={onChange} />);
     const panel = within(screen.getByRole('region', { name: 'Cutting data' }));
     const stepdown = panel.getByRole('textbox', { name: /^Stepdown/ }) as HTMLInputElement;
     expect(stepdown.value).not.toContain(',');
-    fireEvent.change(stepdown, { target: { value: '0' } });
+    await userEvent.fill(stepdown, '0');
     expect(description(stepdown)).toMatch(/^0 is out of range: more than 0 mm\./);
-    expect(panel.queryByRole('button', { name: /^Save for/ })).toBeNull();
-    fireEvent.change(stepdown, { target: { value: '1,2' } });
+    await userEvent.keyboard('{Enter}');
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.fill(stepdown, '1,2');
     expect(stepdown.hasAttribute('aria-invalid')).toBe(false);
-    expect(panel.getByRole('button', { name: /^Save for/ })).toBeTruthy();
+    // Enter applies it to this job at once: no button to find below the list.
+    await userEvent.keyboard('{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ cutting: { stepdown: 1.2 } }));
+    expect(panel.queryByRole('button', { name: /^Save for/ })).toBeNull();
   });
 
   it('long bit names wrap in the bit list, with flutes and flute length on a second line', async () => {
