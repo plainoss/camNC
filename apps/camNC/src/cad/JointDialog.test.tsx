@@ -27,6 +27,8 @@ describe('the joint dialog', () => {
     view.rerender(dialog({ partId: 'side', seq: 1 }));
     expect(within(screen.getByRole('group', { name: 'Mortise parts' })).getByText('Side')).toBeDefined();
     expect((screen.getByRole('combobox', { name: 'Joint style' }) as HTMLSelectElement).value).toBe('tabs');
+    // Left blank, the shoulder follows the edge: 10 mm, or a quarter of a short edge.
+    expect(screen.getByRole('textbox', { name: 'Shoulder' })).toHaveAttribute('placeholder', 'Auto');
     fireEvent.click(screen.getByRole('button', { name: 'Join' }));
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(

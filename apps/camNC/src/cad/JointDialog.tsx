@@ -1,6 +1,7 @@
 import {
   cadPartReferenceName,
   cadPartReferenceOwner,
+  kJointHousing,
   newCadId,
   updatePartCut,
   type CadDocument,
@@ -281,12 +282,12 @@ export function JointDialog({
         {field('Tabs', countText, setCountText, style === 'tabs' ? 'Auto' : '1', null)}
         {field('Width', widthText, setWidthText, 'Auto')}
         {field('Length', depthText, setDepthText, style === 'tabs' ? 'Through' : '⅔ of the part')}
-        {field('Shoulder', shoulderText, setShoulderText, '10')}
-        {style === 'housed' && field('Housing', housingText, setHousingText, '3')}
+        {field('Shoulder', shoulderText, setShoulderText, 'Auto')}
+        {style === 'housed' && field('Housing', housingText, setHousingText, lengthText(kJointHousing))}
       </fieldset>
       <fieldset>
         <legend>Fit and CNC</legend>
-        {field('Fit', fitText, setFitText, kDefaultFit)}
+        {field('Fit', fitText, setFitText, lengthText(Number(kDefaultFit)))}
         <label>
           <input type="checkbox" checked={bones} onChange={event => setBones(event.target.checked)} />
           Bone corners
