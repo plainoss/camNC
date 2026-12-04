@@ -43,7 +43,7 @@ export function Composer({
         event.preventDefault();
         onSend();
       }}>
-      <span className="cad-assistant-context" title="Sent with your message">
+      <span className="cad-assistant-context" title="Sent with your message. Select a part in the studio to focus the assistant on it.">
         {context}
       </span>
       <label>

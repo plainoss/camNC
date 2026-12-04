@@ -3,6 +3,7 @@ import { inspectCadDocument, type CadEditResult } from '@wbcnc/cad-script';
 import runtime from 'virtual:cad-script-sandbox';
 import { sandboxFrameHtml } from './sandboxFrame';
 import { structuralWarnings } from './structuralWarnings';
+import { fixedSizeWarnings } from './variableWarnings';
 
 const failed = (document: CadDocument, message: string): CadEditResult => ({
   ok: false,
@@ -73,7 +74,7 @@ export function checkScriptInBrowser(
           // A script can modify globals in its disposable worker. Recheck source with the app's trusted runtime.
           const trusted = await inspectCadDocument(candidate, new Map(), { toolpaths: options.toolpaths, bit: options.bit });
           trusted.report.warnings.push(...(result.report.warnings ?? []).filter(warning => warning.code === 'close-straight'));
-          trusted.report.warnings.push(...structuralWarnings(trusted.report));
+          trusted.report.warnings.push(...structuralWarnings(trusted.report), ...fixedSizeWarnings(start, candidate));
           finish({ ...trusted, ok: trusted.report.ok });
         } catch (error) {
           finish(failed(start, error instanceof Error ? error.message : 'Invalid design result.'));

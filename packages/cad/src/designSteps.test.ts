@@ -113,7 +113,7 @@ describe('the design’s steps', () => {
       ['sketch', 'Sketch · Divider', undefined],
       ['extrude', 'Extrude · Divider', '12 mm'],
       ['copy', 'Copy · Divider 2', undefined],
-      ['pattern', 'Pattern · Divider × 4 along y', 'spacing 80 mm'],
+      ['pattern', 'Linear pattern 1', 'spacing 80 mm'],
     ]);
   });
 

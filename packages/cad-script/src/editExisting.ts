@@ -11,12 +11,35 @@ import {
   setCutDepth,
   setCutSuppressed,
   updatePartCut,
+  partJointIssue,
   trimCadFolders,
+  type CadPartJoint,
   type CadDocument,
   type CadPart,
   type DesignStep,
 } from '@wbcnc/cad';
 import type { DesignEdit, ExistingCutEdit, Len, PartCopy, PartEdit, ScriptStepEdit, ScriptStepSettings } from './editTypes';
+
+/** What a Joint step's `set` changes besides the Cut parts settings; giving a Cut parts step a style makes it a Joint. */
+const kJointSettings = ['style', 'count', 'width', 'depth', 'shoulder', 'housing'] as const;
+const kJointStyles: readonly string[] = ['tabs', 'tenon', 'flush', 'housed'];
+
+/** A Joint step's settings with these changes: a number sets one, `null` goes back to the default that follows the parts. */
+function jointSettings(current: CadPartJoint | undefined, settings: ScriptStepSettings): CadPartJoint {
+  const style = settings.style ?? current?.style;
+  if (!style || !kJointStyles.includes(style)) return fail("A joint's style must be 'tabs', 'tenon', 'flush' or 'housed'.");
+  const next: CadPartJoint = { ...current, style };
+  for (const key of ['count', 'width', 'depth', 'shoulder', 'housing'] as const) {
+    const value = settings[key];
+    if (value === undefined) continue;
+    if (value === null) delete next[key];
+    else if (typeof value === 'number' && Number.isFinite(value)) next[key] = value;
+    else fail(`A joint's ${key} is a number of ${key === 'count' ? 'tabs' : 'mm'}, or null for its default: not ${JSON.stringify(value)}.`);
+  }
+  const issue = partJointIssue(next);
+  if (issue) fail(issue);
+  return next;
+}
 
 export class CadScriptError extends Error {}
 export const fail = (message: string): never => {
@@ -142,9 +165,10 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
       cut: ['depth', 'suppressed'],
       copy: ['suppressed'],
       pattern: ['count', 'spacing', 'axis', 'suppressed'],
-      partCut: ['tools', 'targets', 'clearance', 'suppressed'],
+      partCut: ['tools', 'targets', 'clearance', 'cornerRelief', 'suppressed', ...kJointSettings],
       mirror: ['suppressed'],
       fillet: ['radius', 'suppressed'],
+      draft: ['suppressed'],
       split: ['suppressed'],
     };
     const circularPattern = step.kind === 'pattern' && !!getPart(step.partId).pattern?.circular;
@@ -155,7 +179,22 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
         `${circularPattern ? 'Circular pattern' : step.kind} has no setting ${unknown}. Available settings: ${allowed.join(', ') || '(none)'}.`
       );
     if (settings.suppressed !== undefined && typeof settings.suppressed !== 'boolean') fail('suppressed must be true or false.');
+    if ((settings.count === null || settings.depth === null) && step.kind !== 'partCut')
+      fail("Only a Joint's count or depth goes back to its default with null.");
     if (step.kind === 'partCut') {
+      const partCut = ctx.get().partCuts?.find(candidate => candidate.id === step.id);
+      if (!partCut) return fail('This step no longer exists.');
+      const jointKeys = kJointSettings.filter(key => settings[key] !== undefined);
+      if (jointKeys.length && !partCut.joint && settings.style === undefined)
+        fail(`A Cut parts step has no ${jointKeys[0]}. Give it a style ('tabs', 'tenon', 'flush' or 'housed') to make it a Joint.`);
+      if (jointKeys.length && (partCut.split || partCut.operation))
+        fail(
+          `${partCut.split ? 'A half-lap or finger joint' : 'A Boolean step'} can't become a Joint. Remove it and add d.joint(...) instead.`
+        );
+      const joint = jointKeys.length ? jointSettings(partCut.joint, settings) : undefined;
+      const relief = settings.cornerRelief;
+      if (relief !== undefined && relief !== 'off' && (typeof relief !== 'object' || relief === null || !('dogbone' in relief)))
+        fail("cornerRelief must be 'off' or { dogbone: diameter }.");
       const ids = (items: readonly (PartEdit | PartCopy)[], what: string) => {
         if (!Array.isArray(items) || !items.length) return fail(`${what} needs at least one part or copy.`);
         const all = new Set([...ctx.get().parts.map(part => part.id), ...copies().map(copy => copy.id)]);
@@ -170,6 +209,16 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
             clearanceExpression: typeof settings.clearance === 'string' ? settings.clearance : undefined,
           }),
           ...(settings.suppressed !== undefined && { suppressed: settings.suppressed ? (true as const) : undefined }),
+          ...(joint && { joint }),
+          ...(relief !== undefined && {
+            cornerRelief:
+              relief === 'off'
+                ? null
+                : {
+                    diameter: checked(relief.dogbone, 'Cutter diameter', true),
+                    ...(typeof relief.dogbone === 'string' && { diameterExpression: relief.dogbone }),
+                  },
+          }),
         })
       );
       return;
@@ -177,7 +226,7 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
     if (step.kind === 'cut') {
       const feature = getPart(step.partId).features?.find(feature => feature.id === step.id);
       if (feature?.type !== 'cut') return fail('This cut no longer exists.');
-      if (settings.depth !== undefined) {
+      if (settings.depth !== undefined && settings.depth !== null) {
         const depth = settings.depth === 'through' ? 'through' : checked(settings.depth, 'Depth', true);
         const expression = typeof settings.depth === 'string' && settings.depth !== 'through' ? settings.depth : undefined;
         const document = feature.copyId
@@ -195,7 +244,7 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
     }
     if (step.kind === 'pattern') {
       const current = getPart(step.partId).pattern!;
-      const count = settings.count === undefined ? current.count : Math.floor(checked(settings.count, 'Count', true, 'scalar') + 1e-9);
+      const count = settings.count == null ? current.count : Math.floor(checked(settings.count, 'Count', true, 'scalar') + 1e-9);
       const spacing = settings.spacing === undefined ? current.spacing : ctx.measure(settings.spacing, 'Spacing');
       const axis = settings.axis ?? current.axis;
       if (!['x', 'y', 'z'].includes(axis)) fail('Pattern axis must be x, y or z.');

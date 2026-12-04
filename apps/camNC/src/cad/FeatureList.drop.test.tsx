@@ -54,8 +54,9 @@ describe('dragging a step in the feature list', () => {
     expect(row('Extrude · B').classList).not.toContain('cad-feature-drop-before');
     expect(document.querySelectorAll('.cad-feature-drop-before')).toHaveLength(1);
     expect(screen.queryByRole('status')).toBeNull();
-    // Over its own part nothing moves, so nothing is marked and the drop isn't taken.
-    expect(drag(row('Sketch · C'), 'dragover').defaultPrevented).toBe(false);
+    // Over its own Extrude nothing moves, so nothing is marked and the drop isn't taken. (Over its own sketch it goes
+    // above it, left missing its selection.)
+    expect(drag(row('Extrude · C'), 'dragover').defaultPrevented).toBe(false);
     expect(document.querySelector('.cad-feature-drop-before')).toBeNull();
     drag(row('Extrude · B'), 'dragover');
     drag(row('Extrude · B'), 'drop');

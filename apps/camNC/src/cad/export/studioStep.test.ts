@@ -1,15 +1,21 @@
 import {
   addCircle,
+  addLine,
   addRectangle,
+  cadEdgeAt,
+  cadSideFaces,
   createCadDocument,
+  evaluateCadPart,
   createCadPart,
   evaluateCadDocument,
   parseCadDocument,
+  sketchRegions,
   solveCadDocument,
   type CadDocument,
   type CadPart,
 } from '@wbcnc/cad';
-import { loadStep } from '@wbcnc/cam';
+import { loadSolidKernel, loadStep } from '@wbcnc/cam';
+import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import { describe, expect, it } from 'vitest';
 import { assemblyModel, instanceKey } from '../assemblyModel';
@@ -105,6 +111,159 @@ describe('studio STEP export', () => {
       [-80, 0],
       [0, 18],
     ]);
+  });
+
+  it('writes a leg added under a table top as one solid with it', async () => {
+    const top: CadPart = { ...createCadPart('Part 1', 18), id: 'top', drawnOn: { on: { plane: 'top' }, offset: 432 } };
+    top.sketch = addRectangle(top.sketch, { x: -337.5, y: -225, width: 675, height: 450 });
+    const leg: CadPart = { ...createCadPart('Part 2', 432), id: 'leg', drawnOn: { on: { plane: 'top' }, offset: 0 }, addTo: 'top' };
+    leg.sketch = addRectangle(leg.sketch, { x: -317.5, y: -205, width: 40, height: 40 });
+    const result = studioStep({ ...createCadDocument(), parts: [top, leg] });
+    expect(result.problems).toEqual([]);
+    expect(result.text.match(/MANIFOLD_SOLID_BREP/g)).toHaveLength(1);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    expect(bodies).toHaveLength(1);
+    expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices)).toBeCloseTo(675 * 450 * 18 + 40 * 40 * 432, 0);
+  });
+
+  it('writes a leg extruded along a tilted mate connector as the slanted solid the 3D view shows', async () => {
+    await loadSolidKernel(manifoldWasm);
+    const seat: CadPart = { ...createCadPart('Part 1', 22), id: 'seat', drawnOn: { on: { plane: 'top' }, offset: 0 } };
+    seat.sketch = addRectangle(seat.sketch, { x: -211, y: -200, width: 422, height: 400 });
+    const leg: CadPart = {
+      ...createCadPart('Part 2', 488),
+      id: 'leg',
+      drawnOn: { on: { plane: 'top' }, offset: 0 },
+      direction: { along: { plane: 'top' }, connector: 'mc' },
+    };
+    leg.sketch = addRectangle(leg.sketch, { x: -200, y: -22, width: 44, height: 44 });
+    const plain = { ...createCadDocument(), parts: [seat, leg] };
+    const at = cadEdgeAt(plain, 'seat', [-211, -200, 22], [-211, 200, 22])!;
+    const document: CadDocument = {
+      ...plain,
+      mateConnectors: [
+        {
+          id: 'mc',
+          name: 'Mate connector 1',
+          at: { partId: 'seat', ...at },
+          realign: { plane: 'top' },
+          move: { rotate: { axis: 'y', degrees: -9 } },
+        },
+      ],
+    };
+    const model = assemblyModel(document);
+    const legMesh = model.meshes.find(mesh => mesh.partId === 'leg')!;
+    const height = 488 * Math.cos((9 * Math.PI) / 180);
+    expect(volume(legMesh.positions, legMesh.indices) / (44 * 44 * height)).toBeCloseTo(1, 4);
+    const result = studioStep(document, { only: { partId: 'leg' } });
+    expect(result.problems).toEqual([]);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    expect(bodies).toHaveLength(1);
+    const { positions, indices } = bodies[0]!.mesh;
+    expect(volume(positions, indices) / (44 * 44 * height)).toBeCloseTo(1, 4);
+    // Its top is 76 mm further out to the left than its foot: tilted 9° away from the seat.
+    const xs = Array.from(positions).filter((_, i) => i % 3 === 0);
+    expect(Math.min(...xs)).toBeCloseTo(-200 - 488 * Math.sin((9 * Math.PI) / 180), 2);
+    expect(Math.max(...xs)).toBeCloseTo(-156, 2);
+  });
+
+  it('writes a drafted leg, and a seat it was subtracted from with Keep tools, as the solids the 3D view shows', async () => {
+    await loadSolidKernel(manifoldWasm);
+    const seat: CadPart = { ...createCadPart('Part 1', 22), id: 'seat', drawnOn: { on: { plane: 'top' }, offset: 0 } };
+    seat.sketch = addRectangle(seat.sketch, { x: -211, y: -200, width: 422, height: 400 });
+    const leg: CadPart = { ...createCadPart('Part 2', 488), id: 'leg', drawnOn: { on: { plane: 'top' }, offset: 0 } };
+    leg.sketch = addRectangle(leg.sketch, { x: -200, y: -22, width: 44, height: 44 });
+    const plain = { ...createCadDocument(), parts: [seat, leg] };
+    const at = cadEdgeAt(plain, 'seat', [-211, -200, 22], [-211, 200, 22])!;
+    const sides = cadSideFaces(leg, evaluateCadPart(leg).part!).filter(face => face.normal[0] > 0.9 || face.normal[1] < -0.9);
+    const drafted: CadPart = {
+      ...leg,
+      direction: { along: { plane: 'top' }, connector: 'mc' },
+      drafts: [{ id: 'd1', neutral: { connector: 'mc' }, faces: sides.map(face => face.edge!), degrees: 3 }],
+    };
+    const document: CadDocument = {
+      ...plain,
+      parts: [seat, drafted],
+      mateConnectors: [
+        {
+          id: 'mc',
+          name: 'Mate connector 1',
+          at: { partId: 'seat', ...at },
+          realign: { plane: 'top' },
+          move: { rotate: { axis: 'y', degrees: -9 } },
+        },
+      ],
+      partCuts: [{ id: 'b1', tools: ['leg'], targets: ['seat'], clearance: 0, operation: 'subtract' }],
+    };
+    const model = assemblyModel(document);
+    expect(model.problems).toEqual([]);
+    const meshVolume = (id: string) => {
+      const mesh = model.meshes.find(candidate => candidate.partId === id)!;
+      return volume(mesh.positions, mesh.indices);
+    };
+    const height = 488 * Math.cos((9 * Math.PI) / 180);
+    // Two faces lean in by 3°, so it's well under the straight leg, and the seat loses where the leg passes through it.
+    expect(meshVolume('leg') / (44 * 44 * height)).toBeLessThan(0.62);
+    expect(422 * 400 * 22 - meshVolume('seat')).toBeGreaterThan(44 * 44 * 22 * 0.95);
+    const result = studioStep(document);
+    expect(result.problems).toEqual([]);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const read = bodies.map(body => volume(body.mesh.positions, body.mesh.indices)).sort((a, b) => a - b);
+    expect(read[0]! / meshVolume('leg')).toBeCloseTo(1, 4);
+    expect(read[1]! / meshVolume('seat')).toBeCloseTo(1, 4);
+  });
+
+  it('writes a revolved tube as the closed solid the 3D view shows', async () => {
+    await loadSolidKernel(manifoldWasm);
+    const part: CadPart = { ...createCadPart('Part 1', 18), id: 'tube', drawnOn: { on: { plane: 'front' }, offset: 0 } };
+    part.sketch = addRectangle(addLine(part.sketch, { x1: 0, y1: 0, x2: 0, y2: 80 }), { x: 20, y: 10, width: 20, height: 60 });
+    const axis = part.sketch.entities.find(entity => entity.type === 'line')!.id;
+    const region = sketchRegions(part.sketch).find(candidate => candidate.points.length >= 4)!;
+    const document: CadDocument = {
+      ...createCadDocument(),
+      parts: [{ ...part, regions: [region.id], revolve: { type: 'full', degrees: 360, axis } }],
+    };
+    const model = assemblyModel(document);
+    expect(model.problems).toEqual([]);
+    const mesh = model.meshes[0]!;
+    const tube = Math.PI * (40 * 40 - 20 * 20) * 60;
+    expect(volume(mesh.positions, mesh.indices) / tube).toBeCloseTo(1, 1);
+    const result = studioStep(document);
+    expect(result.problems).toEqual([]);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices) / volume(mesh.positions, mesh.indices)).toBeCloseTo(1, 4);
+  });
+
+  it('writes a block a revolved tube was removed from, the tube used up, as the solid the 3D view shows', async () => {
+    await loadSolidKernel(manifoldWasm);
+    const block: CadPart = {
+      ...createCadPart('Part 1', 80),
+      id: 'block',
+      drawnOn: { on: { plane: 'front' }, offset: 0 },
+      symmetric: true,
+    };
+    block.sketch = addRectangle(block.sketch, { x: -50, y: 0, width: 100, height: 100 });
+    const tube: CadPart = { ...createCadPart('Part 2', 18), id: 'tube', drawnOn: { on: { plane: 'front' }, offset: 0 } };
+    tube.sketch = addRectangle(addLine(tube.sketch, { x1: 0, y1: 0, x2: 0, y2: 80 }), { x: 20, y: 10, width: 20, height: 60 });
+    const axis = tube.sketch.entities.find(entity => entity.type === 'line')!.id;
+    const region = sketchRegions(tube.sketch).find(candidate => candidate.points.length >= 4)!;
+    const document: CadDocument = {
+      ...createCadDocument(),
+      parts: [block, { ...tube, regions: [region.id], revolve: { type: 'full', degrees: 30, axis, operation: 'remove' } }],
+    };
+    const model = assemblyModel(document);
+    expect(model.problems).toEqual([]);
+    expect(model.meshes.map(mesh => mesh.partId)).toEqual(['block']);
+    const mesh = model.meshes[0]!;
+    const left = 100 * 100 * 80 - Math.PI * (40 * 40 - 20 * 20) * 60;
+    expect(volume(mesh.positions, mesh.indices) / left).toBeCloseTo(1, 3);
+    const result = studioStep(document);
+    expect(result.problems).toEqual([]);
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    // One solid, its sealed hollow a void of it, read back as one body facing out of the hollow too.
+    expect(result.text.match(/BREP_WITH_VOIDS/g)).toHaveLength(1);
+    expect(bodies).toHaveLength(1);
+    expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices) / left).toBeCloseTo(1, 3);
   });
 
   it('writes a block with one top edge chamfered as the flat 45° face the chamfer cuts', async () => {

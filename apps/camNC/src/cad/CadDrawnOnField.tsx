@@ -26,7 +26,13 @@ export function CadDrawnOnField({
 }) {
   const { parseCadValue, lengthText, lengthUnit } = useDesignUnits();
   const id = useId();
-  const typed = part.drawnOn.offsetExpression ?? lengthText(part.drawnOn.offset);
+  // An extrude of another part's sketch starts from that sketch's plane: its offset is the sketch's plus its own.
+  const owner = part.sketchOf ? document.parts.find(candidate => candidate.id === part.sketchOf) : undefined;
+  const base = owner?.drawnOn?.offset ?? 0;
+  const shared = !!owner?.drawnOn;
+  const typed = shared
+    ? (part.drawnOn.startExpression ?? lengthText(part.drawnOn.start ?? part.drawnOn.offset - base))
+    : (part.drawnOn.offsetExpression ?? lengthText(part.drawnOn.offset));
   const [text, setText] = useState(typed);
   const [error, setError] = useState<string | null>(null);
   const dirty = useRef(false);
@@ -44,6 +50,14 @@ export function CadDrawnOnField({
     }
     if (!preview) dirty.current = false;
     setError(null);
+    if (shared) {
+      if (parsed.value === (part.drawnOn.start ?? 0) && parsed.expression === part.drawnOn.startExpression) return;
+      const next: CadDrawnOn = { ...part.drawnOn, offset: base + parsed.value, start: parsed.value, startExpression: parsed.expression };
+      if (!parsed.expression) delete next.startExpression;
+      delete next.offsetExpression;
+      onChange(next);
+      return;
+    }
     if (parsed.value !== part.drawnOn.offset || parsed.expression !== part.drawnOn.offsetExpression) {
       const next: CadDrawnOn = { ...part.drawnOn, offset: parsed.value, offsetExpression: parsed.expression };
       if (!parsed.expression) delete next.offsetExpression;

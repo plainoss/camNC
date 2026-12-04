@@ -372,9 +372,13 @@ export async function createAdapter(page, url) {
     const args = rest.split(' ');
     switch (verb) {
       // The step before has settled, so a value field it opened (after the solver checked a dimension) has focus.
-      case 'key':
+      case 'key': {
+        // Playwright's names for the arrows are ArrowLeft and so on; a bare Right would press nothing and pass.
+        const wrong = rest.split('+').find(part => /^(Up|Down|Left|Right)$/.test(part));
+        if (wrong) throw new Error(`Unknown key ${wrong}: use Arrow${wrong}`);
         await page.keyboard.press(rest);
         return;
+      }
       case 'type':
         await page.keyboard.type(rest);
         return;
@@ -674,7 +678,16 @@ export async function createAdapter(page, url) {
           await page.getByRole('dialog', { name: /^Sketch( ·| \d)/ }).getByRole('button', { name: 'Cancel', exact: true }).click();
           await studioToolbar.waitFor();
         }
-        await studioToolbar.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await studioToolbar.getByRole('button', { name: 'Close design', exact: true }).click();
+        {
+          // Closing asks first when it would discard changes; an unchanged design leaves straight away.
+          const asked = page.getByRole('alertdialog', { name: 'Close this design?' });
+          await Promise.race([
+            asked.waitFor({ timeout: 8000 }),
+            page.waitForURL(u => !u.pathname.endsWith('/design'), { timeout: 8000 }),
+          ]).catch(() => {});
+          if (await asked.isVisible()) await asked.getByRole('button', { name: 'Discard changes' }).click();
+        }
         return;
       case 'open': {
         // A saved design file (Save to file in the design's top bar), opened as a new project the way a person opens it.

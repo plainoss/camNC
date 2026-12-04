@@ -34,3 +34,25 @@ it('picks transformed geometry behind unmarked highlights and hidden parts, givi
   geometry.dispose();
   material.dispose();
 });
+
+it('never takes the pivot from a reference plane: alone under the pointer, the model middle is the pivot', () => {
+  const scene = new Scene();
+  const geometry = new BoxGeometry(20, 20, 20);
+  const material = new MeshBasicMaterial();
+  const plane = new Mesh(geometry, material);
+  plane.position.set(400, 300, 0);
+  plane.userData = { ...kOrbitSurface, plane: true };
+  scene.add(plane);
+  scene.updateMatrixWorld(true);
+  const camera = new PerspectiveCamera();
+  camera.position.set(400, 300, 1000);
+  camera.lookAt(400, 300, 0);
+  camera.updateMatrixWorld();
+  const ray = new Raycaster();
+  ray.setFromCamera(new Vector2(), camera);
+  const model = new Box3(new Vector3(0, 0, 0), new Vector3(40, 20, 60));
+  expect(pickOrbitPivot(ray, scene, model)!.toArray()).toEqual([20, 10, 30]);
+  expect(pickOrbitPivot(ray, scene, new Box3())).toBeNull();
+  geometry.dispose();
+  material.dispose();
+});

@@ -250,7 +250,14 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
         ? within(counted, 'circular', circular => typed(circular, 'angle', kPartPatternAngle))
         : typed(counted, 'spacing', kPartPatternSpacing);
     });
-    next = within(next, 'drawnOn', drawnOn => typed(drawnOn, 'offset', kDrawnOnOffset));
+    next = within(next, 'drawnOn', drawnOn =>
+      drawnOn.start === undefined
+        ? typed(drawnOn, 'offset', kDrawnOnOffset)
+        : // An extrude of another's sketch types its own Starting offset; its offset follows from it.
+          (typed(drawnOn as typeof drawnOn & { start: number }, 'start', kDrawnOnOffset) as typeof drawnOn)
+    );
+    next = within(next, 'drafts', drafts => each(drafts, draft => typed(draft, 'degrees', kTurn)));
+    next = within(next, 'revolve', revolve => typed(revolve, 'degrees', kTurn));
     next = within(next, 'placement', placed);
     next = within(next, 'moved', move => ('by' in move ? moved(move, kMoveBy, kTurn) : move));
     next = within(next, 'copies', copies =>
@@ -271,6 +278,11 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
   });
   owner = {};
   const planes = document.planes && each(document.planes, plane => typed(plane, 'offset', kPlaneOffset));
+  const mateConnectors =
+    document.mateConnectors &&
+    each(document.mateConnectors, connector =>
+      within(connector, 'move', move => within(move, 'rotate', rotate => typed(rotate, 'degrees', kTurn)))
+    );
   const partCuts =
     document.partCuts &&
     each(document.partCuts, step =>
@@ -291,11 +303,19 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
   if (
     parts === document.parts &&
     planes === document.planes &&
+    mateConnectors === document.mateConnectors &&
     partCuts === document.partCuts &&
     copyTransforms === document.copyTransforms
   )
     return document;
-  return { ...document, parts, ...(planes && { planes }), ...(partCuts && { partCuts }), ...(copyTransforms && { copyTransforms }) };
+  return {
+    ...document,
+    parts,
+    ...(planes && { planes }),
+    ...(mateConnectors && { mateConnectors }),
+    ...(partCuts && { partCuts }),
+    ...(copyTransforms && { copyTransforms }),
+  };
 }
 
 /** Looks at every typed value without changing any. */

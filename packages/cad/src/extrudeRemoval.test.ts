@@ -62,7 +62,9 @@ describe('positioned Extrude Remove', () => {
     tool.drawnOn!.offset = 21;
     expect(cut(document).to).toBeCloseTo(9);
     tool.drawnOn!.inward = false;
-    expect(errors(document)[0]!.message).toMatch(/cuts nothing/);
+    // A Remove that reaches nothing still makes the step: the dialog warns, the design does not fail.
+    expect(errors(document)).toEqual([]);
+    expect(evaluateCadDocument(document).parts[0]!.cuts ?? []).toEqual([]);
   });
 
   it('cuts through all in the chosen direction and can limit its scope', () => {

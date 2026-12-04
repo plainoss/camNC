@@ -132,7 +132,7 @@ it('ignores callbacks after unmount and starts a fresh candidate when the same f
       onCancel={onCancel}
       onPreview={onPreview}
       setDirectionPicker={vi.fn()}
-      pickPoint={vi.fn()}
+      pointPicker={{ start: vi.fn(), startLine: vi.fn() }}
     />
   );
   const rendered = render(view());

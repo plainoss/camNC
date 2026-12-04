@@ -1,9 +1,12 @@
 import {
   CAD_CHORD_TOLERANCE,
   cadPartReferenceOwner,
+  designSteps,
+  cadPartSplits,
+  type CadPart,
+  type CadPartSplit,
   evaluateCadPart,
   sketchRegions,
-  splitHalves,
   type CadDocument,
   type CadDrawnOn,
 } from '@wbcnc/cad';
@@ -46,23 +49,43 @@ export function splitPartWith(
     }
   } else if (!owner.split && (owner.copies?.length || owner.pattern))
     return { error: `Split one of ${owner.name}’s copies, or a part without copies.` };
+  const lastStep = designSteps(document)
+    .filter(step => step.id !== id)
+    .at(-1)?.id;
   next = {
     ...next,
     revision: next.revision + 1,
     parts: next.parts.map(part =>
       part.id !== partId
         ? part
-        : {
-            ...part,
-            split: { id, across: plane.across, ...(plane.datum && { datum: plane.datum }), ...(fromCopy && { fromCopy: true as const }) },
-          }
+        : withSplit(part, {
+            id,
+            across: plane.across,
+            ...(plane.datum && { datum: plane.datum }),
+            ...(fromCopy && { fromCopy: true as const }),
+            // Listed after the step that's last as it's made; changed, it keeps its place.
+            ...((existingAfter(part, id) ?? lastStep) && { after: existingAfter(part, id) ?? lastStep }),
+          })
     ),
   };
   // Laid out twice: the first works out where the plane crosses the part, the second splits it there.
   next = prepareStudioPreview(prepareStudioPreview(next));
   const split = next.parts.find(part => part.id === partId);
-  if (!split?.split?.line)
+  if (!split || !cadPartSplits(split).find(each => each.id === id)?.line)
     return { error: 'Pick a plane that stands across the part, as the Front or Right plane does across a board on Top.' };
-  if (!splitHalves(split)) return { error: 'The plane doesn’t cut through the part.' };
+  // A plane that misses the part is taken all the same, and changes nothing.
   return { document: next, partId };
 }
+
+/** A part with a Split set: the one with its id changed, or, new, its first or one more after those it has. */
+function withSplit(part: CadPart, split: CadPartSplit): CadPart {
+  if (!part.split || part.split.id === split.id) return { ...part, split };
+  const more = part.moreSplits ?? [];
+  return {
+    ...part,
+    moreSplits: more.some(each => each.id === split.id) ? more.map(each => (each.id === split.id ? split : each)) : [...more, split],
+  };
+}
+
+/** Where a Split being changed was listed. */
+const existingAfter = (part: CadPart, id: string) => cadPartSplits(part).find(split => split.id === id)?.after;

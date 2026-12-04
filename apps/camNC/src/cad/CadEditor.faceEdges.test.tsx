@@ -67,7 +67,7 @@ it('ties a part drawn on a face to that face’s edges when it is drawn onto the
   await userEvent.keyboard('{Control>}a{/Control}');
   await waitFor(() =>
     expect(canvas.querySelector(`g.cad-entity[data-entity-id="${edges[0]!.id}"] [data-visible-curve]`)!.getAttribute('stroke')).toBe(
-      '#ff9b23'
+      '#d27000'
     )
   );
   for (const face of canvas.querySelectorAll('g.cad-entity[data-entity-id*=":face:"] [data-visible-curve]'))

@@ -4,7 +4,9 @@ import type { ReactNode } from 'react';
 export type StudioCommand =
   | 'sketch'
   | 'extrude'
+  | 'revolve'
   | 'cutParts'
+  | 'joint'
   | 'boolean'
   | 'linearPattern'
   | 'transform'
@@ -13,7 +15,9 @@ export type StudioCommand =
   | 'hole'
   | 'fillet'
   | 'chamfer'
+  | 'draft'
   | 'plane'
+  | 'mateConnector'
   | 'variable'
   | 'split';
 
@@ -35,6 +39,12 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
     label: 'Cut parts',
     hint: 'Cut parts out of the parts they reach into, with a clearance',
     glyph: <path d="M3 9h18v9H3zM9 9V4h6v5M8 9v4h8V9" />,
+  },
+  {
+    id: 'joint',
+    label: 'Joint',
+    hint: 'Tabs and slots or a mortise and tenon where one part’s end meets another part’s face',
+    glyph: <path d="M3 4h7v16H3zM10 9h4v6h-4M14 4h7v16h-7z" />,
   },
   {
     id: 'transform',
@@ -73,10 +83,28 @@ export const kStudioCommands: { id: StudioCommand; label: string; hint: string; 
     glyph: <path d="M5 19V10l5-5h9M5 19h14" />,
   },
   {
+    id: 'revolve',
+    label: 'Revolve',
+    hint: 'Turn a sketch’s regions about one of its lines into a part (Shift W), all the way round or by an angle',
+    glyph: <path d="M12 3v18M8 6a6 3 0 1 0 8 0M8 18a6 3 0 0 0 8 0" />,
+  },
+  {
+    id: 'draft',
+    label: 'Draft',
+    hint: 'Tilt a part’s side faces about a neutral plane, so it tapers',
+    glyph: <path d="M7 20L9 4h6l2 16zM4 12h16" />,
+  },
+  {
     id: 'plane',
     label: 'Plane',
     hint: 'A plane to sketch on, offset from a plane or a part’s face',
     glyph: <path d="M3 17l5-6h13l-5 6zM3 11l5-6h13l-5 6" />,
+  },
+  {
+    id: 'mateConnector',
+    label: 'Mate connector',
+    hint: 'A point with its own axes on a part’s edge, to extrude along or sketch on',
+    glyph: <path d="M12 12V3M12 12l8 5M12 12l-8 5M12 3l-2 3M12 3l2 3" />,
   },
   {
     id: 'variable',

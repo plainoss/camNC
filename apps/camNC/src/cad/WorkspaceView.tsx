@@ -2,6 +2,7 @@ import {
   activeDesign,
   assemblyReport,
   cadPartReferenceMatches,
+  cadConnectorFrame,
   evaluateCadDocument,
   isCadBody,
   partFaceAt,
@@ -23,6 +24,7 @@ import { assemblyModel, instanceKey } from './assemblyModel';
 import { studioGeometry } from './studioGeometry';
 import { physicalFaceFrame as cadFaceFrame } from './studioGeometryReaders';
 import { basePlaneViews, pickedPlane } from './basePlanes';
+import type { ViewLine } from '@/cam/model/ViewPlanes';
 import { sketchLinesInModel } from './sketchLines';
 import { featureShownByDefault } from './sketchShown';
 import { sketchSelectionRegions } from './profileSelection';
@@ -81,6 +83,8 @@ export default function WorkspaceView({
   hoverIds,
   regions,
   onPickRegion,
+  axisLines,
+  onPickLine,
   onPickSketch,
   viewRequest,
   onViewRequest,
@@ -145,6 +149,9 @@ export default function WorkspaceView({
   /** A sketch's regions to pick for its extrude, while its Extrude dialog is open. */
   regions?: ViewRegion[];
   onPickRegion?: (id: string) => void;
+  /** A sketch's lines to pick one of, as a Revolve's axis, and picking it. */
+  axisLines?: ViewLine[];
+  onPickLine?: (id: string) => void;
   onPickSketch?: (id: string, region?: string) => void;
   viewRequest?: ViewRequest;
   onViewRequest?: (request: Omit<ViewRequest, 'seq'>) => void;
@@ -200,6 +207,15 @@ export default function WorkspaceView({
   const choosing = controlled ? choosingProp : ownChoosing;
   const setChoosing = (value: boolean) => (controlled ? onChoosingChange?.(value) : setOwnChoosing(value));
   // Feature pickers must own the first render, before an effect has closed the section's old picker state.
+  // The design's mate connectors show as their axes where they are, as they do in the reference.
+  const documentConnectors = useMemo(
+    () =>
+      (document.mateConnectors ?? []).flatMap(connector => {
+        const frame = cadConnectorFrame(document, connector);
+        return 'error' in frame ? [] : [{ point: frame.origin, normal: frame.z, x: frame.x, label: connector.name }];
+      }),
+    [document]
+  );
   const sectionEnabled = measurementEnabled && !choosing && !pickingMirrorPlane && !onPickPoint && !(onPickRegion && regions?.length);
   // A view setting, not a design change: the view draws in perspective until it's switched back.
   const [perspective, setPerspective] = useState(false);
@@ -315,6 +331,8 @@ export default function WorkspaceView({
     <div
       ref={frame}
       className="cad-part-view cad-assembly-view"
+      // The plane or face picked in the view for the next sketch, for checks that read the selection.
+      data-picked={picked ?? undefined}
       data-testid="workspace-3d"
       tabIndex={-1}
       onKeyDown={event => {
@@ -394,16 +412,20 @@ export default function WorkspaceView({
           perspective={perspective}
           onPerspective={setPerspective}
           section={{ active: section.active, enabled: sectionEnabled, start: section.start, edit: section.edit, turnOff: section.turnOff }}
+          display={{ value: display, options: kDisplays, choose: setDisplay }}
         />
       )}
       <ModelViewport
         cameraState={cameraState}
         extrusionDepth={extrusionDepth}
         pickingConnector={!!onPickPoint}
-        connectors={Object.entries(connectors ?? {}).map(([end, pick]) => ({
-          ...pick,
-          label: end === 'from' ? 'Source mate connector' : 'Destination mate connector',
-        }))}
+        connectors={[
+          ...Object.entries(connectors ?? {}).map(([end, pick]) => ({
+            ...pick,
+            label: end === 'from' ? 'Source mate connector' : 'Destination mate connector',
+          })),
+          ...documentConnectors,
+        ]}
         meshes={model.meshes}
         sourceMeshes={assembly.meshes}
         sectionCaps={model.sectionCaps}
@@ -463,6 +485,8 @@ export default function WorkspaceView({
         display={controlled ? display : 'shaded'}
         showOrigin={!!onNewPart && showPlanes && (featureShown?.('origin') ?? true)}
         regions={[...(regions ?? []), ...(measure.expanded || sectionEditing ? [] : sketchRegions)]}
+        lines={axisLines}
+        onPickLine={onPickLine}
         onPickRegion={id => {
           if (sketchRegions.some(region => region.id === id)) {
             measure.clear();

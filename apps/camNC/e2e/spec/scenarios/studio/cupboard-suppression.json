@@ -55,7 +55,7 @@
           }
         }
       },
-      "featureaction Pattern \u00b7 Shelf = Suppress",
+      "featureaction Linear pattern 1 = Suppress",
       {
         "expect": {
           "studio": {
@@ -152,7 +152,7 @@
           }
         }
       },
-      "featureaction Pattern \u00b7 Shelf = Unsuppress",
+      "featureaction Linear pattern 1 = Unsuppress",
       {
         "expect": {
           "studio": {

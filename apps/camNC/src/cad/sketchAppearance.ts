@@ -17,12 +17,22 @@ export const SKETCH_APPEARANCE = {
   constructionDash: '6 4',
   freeColor: '#0000ff',
   constrainedColor: '#000000',
-  selectedColor: '#ff9b23',
-  constructionColor: '#72909c',
+  /** Selected strokes: ≥3:1 on white, the canvas #f8fafc and the face fill #eef1f3. */
+  selectedColor: '#d27000',
+  /** Selected dimension values: text, so ≥4.5:1 on their white label box. */
+  selectedTextColor: '#b35c00',
+  /** A distinct slate blue, so dashed construction reads apart from the grey face edges and dimmed pattern sources. */
+  constructionColor: '#4f7a8a',
   /** The edges of the face a part is drawn on, as the face outline is drawn. */
   faceEdgeColor: '#7f8c96',
+  /** The source geometry, dimmed while a pattern, transform or corner preview is shown. */
+  dimmedColor: '#858d96',
   fixedPointColor: '#000000',
-  previewColor: '#78b9cb',
+  /** Rubber-band geometry while drawing: ≥3:1 on the canvas and face fill. */
+  previewColor: '#3a8aa5',
+  /** Live length and angle labels while drawing: the preview hue at ≥4.5:1 on the canvas and face fill. */
+  previewTextColor: '#2a7690',
+  gridDotColor: '#b4c0cd',
 } as const;
 
 export function sketchStrokeColor(status: CadSketchSolveStatus | undefined, current: boolean): string {

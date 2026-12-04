@@ -129,7 +129,16 @@ export function applyExtrudeRemovals(
     const cut = applyPartCuts(
       {
         ...prepared,
-        partCuts: [{ id: `remove-${step.id}`, tools: tools.map(tool => tool.id), targets: targets.map(target => target.id), clearance: 0 }],
+        // Made as a Boolean › Subtract is: a profile that reaches none of its parts still makes the step, cutting nothing.
+        partCuts: [
+          {
+            id: `remove-${step.id}`,
+            tools: tools.map(tool => tool.id),
+            targets: targets.map(target => target.id),
+            clearance: 0,
+            operation: 'subtract',
+          },
+        ],
       },
       [...parts.filter(part => part.partId !== step.id), ...profiles],
       { merges: false }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
 import { SketchToolGlyph, ToolHint } from './SketchToolbar';
+import { StudioCloseDesign } from './StudioCloseDesign';
 import { kStudioCommands, type StudioCommand } from './studioCommands';
 import { useToolbarOverflow } from './useToolbarOverflow';
 import './studioToolbar.css';
@@ -24,6 +25,8 @@ export function StudioToolbar({
   onCancel,
   onFinish,
   canFinish,
+  dialogOpen = false,
+  hasChanges = () => false,
   onSearch,
   children,
 }: {
@@ -36,6 +39,10 @@ export function StudioToolbar({
   canUndo: boolean;
   canRedo: boolean;
   canFinish: boolean;
+  /** A step's dialog is open, with its own ✓ and ✕: closing the design waits for it. */
+  dialogOpen?: boolean;
+  /** Whether closing the design would discard changes, so it asks first. */
+  hasChanges?: () => boolean;
   onCommand: (command: StudioCommand) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -50,6 +57,8 @@ export function StudioToolbar({
   const hidden = kStudioCommands.slice(overflow.visible);
   const activeHidden = hidden.find(command => command.id === active);
   const [moreOpen, setMoreOpen] = useState(false);
+  // The command whose dialog is open shows pressed, not greyed, even if starting another one needs something first.
+  const unavailable = (command: StudioCommand) => (active === command ? undefined : disabled[command]);
   const highlighted = (command: StudioCommand) => (searchHighlight === command && !disabled[command]) || undefined;
   // Search shows a command that sits in More by opening the menu, until the highlight moves on. Deriving the open state
   // ignores the menu's own light dismiss while search owns it, and never closes a menu the user opened.
@@ -90,13 +99,13 @@ export function StudioToolbar({
         aria-label="Part Studio features"
         inert={busy}>
         {shown.map(command => (
-          <ToolHint key={command.id} label={disabled[command.id] ?? command.hint}>
+          <ToolHint key={command.id} label={unavailable(command.id) ?? command.hint}>
             <button
               type="button"
               className="cad-studio-command"
               data-command-highlight={highlighted(command.id)}
               aria-pressed={active === command.id}
-              aria-disabled={disabled[command.id] ? true : undefined}
+              aria-disabled={unavailable(command.id) ? true : undefined}
               onClick={() => !disabled[command.id] && onCommand(command.id)}>
               <StudioCommandGlyph command={command} />
               {command.label}
@@ -140,9 +149,9 @@ export function StudioToolbar({
                 chosen.current = false;
               }}>
               {hidden.map(command => (
-                <ToolHint key={command.id} label={disabled[command.id] ?? command.hint} side="left">
+                <ToolHint key={command.id} label={unavailable(command.id) ?? command.hint} side="left">
                   <DropdownMenuItem
-                    aria-disabled={disabled[command.id] ? true : undefined}
+                    aria-disabled={unavailable(command.id) ? true : undefined}
                     aria-current={active === command.id ? 'true' : undefined}
                     data-command-highlight={highlighted(command.id)}
                     // Hovering an item would focus it and take typing and Escape away from search while search shows it.
@@ -195,11 +204,7 @@ export function StudioToolbar({
           </button>
         </ToolHint>
         <span className="cad-toolbar-divider" aria-hidden="true" />
-        <ToolHint label="Leave the design without these changes">
-          <button type="button" className="cad-icon-button cad-cancel" aria-label="Cancel" disabled={busy} onClick={onCancel}>
-            <SketchToolGlyph kind="cancel" />
-          </button>
-        </ToolHint>
+        <StudioCloseDesign busy={busy} dialogOpen={dialogOpen} hasChanges={hasChanges} onClose={onCancel} />
         <ToolHint label="Keep the design and lay its parts out on boards">
           <button type="button" className="cad-studio-done cad-finish" disabled={busy || !canFinish} onClick={onFinish}>
             <SketchToolGlyph kind="finish" />

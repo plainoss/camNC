@@ -1,3 +1,4 @@
+import { userEvent } from '@vitest/browser/context';
 import { createJob, getJob, saveJob } from '@/cam/jobDb';
 import { wrapCamWorker, camWorker, modelKey } from '@/cam/camQueries';
 import { useCuttingData } from '@/cam/cuttingData';
@@ -158,8 +159,8 @@ describe('CAM plan step', () => {
     fireEvent.click(await showOnMachineItem());
     expect(navigate).toHaveBeenLastCalledWith({ to: '/start', search: { for: 'cam', job: job.id, board: expect.any(String) } });
     bed.bounds = {};
-    // The machine view gets the board's setup: stock top 8 + 0.3 allowance, Z0 at the bottom, the 1/8" flat bit.
-    expect(store.setStockHeight).toHaveBeenCalledWith(8.3);
+    // The machine view gets the board's setup: stock top 8 (as thick as the parts until measured), Z0 at the bottom, the 1/8" flat bit.
+    expect(store.setStockHeight).toHaveBeenCalledWith(8);
     expect(store.setToolDiameter).toHaveBeenCalledWith(3.175);
     expect(depth.setZeroAt).toHaveBeenCalledWith('bottom');
     expect(depth.setToolShape).toHaveBeenCalledWith('flat');
@@ -197,8 +198,10 @@ describe('CAM plan step', () => {
     // This job only: 3.5 mm per pass makes fewer, deeper passes: the 7.3 mm of outline roughing in 3 even steps of
     // 2.43 instead of 5 of 1.46.
     const panel = screen.getByRole('region', { name: 'Cutting data' });
-    fireEvent.change(within(panel).getByRole('textbox', { name: /^Stepdown/ }), { target: { value: '3.5' } });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Only this job' }));
+    // Entered, it applies to this job at once.
+    const field = within(panel).getByRole('textbox', { name: /^Stepdown/ });
+    await userEvent.fill(field, '3.5');
+    await userEvent.keyboard('{Enter}');
     // While it's planned again, the last program stays shown, but it can't go to the machine.
     const show = await showOnMachineItem();
     await vi.waitFor(() => expect(disabled(show)).toBe(true));
@@ -224,12 +227,15 @@ describe('CAM plan step', () => {
     expect(within(screen.getByRole('region', { name: 'Cutting data' })).getByText(/mm · this job/)).toBeTruthy();
     fireEvent.click(sidebarTab('Operations'));
 
-    // From the table: 1 mm, saved for the bit + oak (every job); it replaces this job's 3.5.
+    // From the table: 1 mm for this job, then saved for the bit + oak (every job); the job follows it again.
     const firstStepdown = within(screen.getByRole('table', { name: 'Operations for board A' })).getAllByRole('row')[1];
     fireEvent.click(within(firstStepdown).getAllByRole('cell')[5].querySelector('button')!);
     const popover = await screen.findByRole('dialog');
-    fireEvent.change(within(popover).getByRole('textbox', { name: /^Stepdown/ }), { target: { value: '1' } });
-    fireEvent.click(within(popover).getByRole('button', { name: /^Save for ⌀3.175 .* \+ oak$/ }));
+    const inPopover = within(popover).getByRole('textbox', { name: /^Stepdown/ });
+    await userEvent.fill(inPopover, '1');
+    await userEvent.keyboard('{Enter}');
+    // Then kept as the default: the secondary action beside the value.
+    fireEvent.click(await within(popover).findByRole('button', { name: 'Stepdown: save as default' }));
     // Rough and final contour passes both obey the new 1 mm axial limit.
     await vi.waitFor(() => expect(deepest()).toBeLessThanOrEqual(1), { timeout: 30_000 });
     expect(Object.values(useCuttingData.getState().saved)).toEqual([{ stepdown: 1 }]);

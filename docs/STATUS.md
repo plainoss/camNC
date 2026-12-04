@@ -31,7 +31,7 @@ Counted from the scenario files, without running them. PASS counts every scenari
 | Domain | Scenarios | PASS | XFAIL | FLAKY | Floor |
 | ------ | --------: | ---: | ----: | ----: | ----: |
 | sketch |       157 |  157 |     0 |     0 |   157 |
-| studio |        38 |   38 |     0 |     0 |    38 |
+| studio |        76 |   76 |     0 |     0 |    76 |
 
 | Group                            | Scenarios | PASS | XFAIL | FLAKY |
 | -------------------------------- | --------: | ---: | ----: | ----: |
@@ -55,26 +55,37 @@ Counted from the scenario files, without running them. PASS counts every scenari
 | `sketch/spline`                  |         8 |    8 |     0 |     0 |
 | `sketch/view`                    |         3 |    3 |     0 |     0 |
 | `studio/boolean`                 |         2 |    2 |     0 |     0 |
+| `studio/boolean-edges`           |         3 |    3 |     0 |     0 |
 | `studio/chamfer`                 |         1 |    1 |     0 |     0 |
 | `studio/circular-pattern`        |         1 |    1 |     0 |     0 |
 | `studio/cupboard`                |         5 |    5 |     0 |     0 |
 | `studio/dependencies-and-filter` |         1 |    1 |     0 |     0 |
 | `studio/dialog-error-styling`    |         1 |    1 |     0 |     0 |
-| `studio/extrude`                 |         3 |    3 |     0 |     0 |
+| `studio/extrude`                 |         4 |    4 |     0 |     0 |
+| `studio/extrude-edges`           |         7 |    7 |     0 |     0 |
+| `studio/feature-list-regen`      |         5 |    5 |     0 |     0 |
 | `studio/fillet`                  |         1 |    1 |     0 |     0 |
+| `studio/fillet-chamfer-edges`    |         2 |    2 |     0 |     0 |
+| `studio/fillet-two-parts`        |         5 |    5 |     0 |     0 |
+| `studio/harness`                 |         1 |    1 |     0 |     0 |
 | `studio/hole`                    |         2 |    2 |     0 |     0 |
 | `studio/joints`                  |         1 |    1 |     0 |     0 |
+| `studio/linear-pattern-edges`    |         3 |    3 |     0 |     0 |
 | `studio/material`                |         1 |    1 |     0 |     0 |
 | `studio/measure`                 |         2 |    2 |     0 |     0 |
 | `studio/pattern`                 |         2 |    2 |     0 |     0 |
+| `studio/revolve`                 |         5 |    5 |     0 |     0 |
 | `studio/section`                 |         2 |    2 |     0 |     0 |
 | `studio/section-and-perspective` |         1 |    1 |     0 |     0 |
-| `studio/sketch`                  |         4 |    4 |     0 |     0 |
+| `studio/sketch`                  |         5 |    5 |     0 |     0 |
 | `studio/split`                   |         1 |    1 |     0 |     0 |
+| `studio/split-edges`             |         2 |    2 |     0 |     0 |
 | `studio/stool`                   |         1 |    1 |     0 |     0 |
+| `studio/transform-options`       |         2 |    2 |     0 |     0 |
 | `studio/tray`                    |         2 |    2 |     0 |     0 |
 | `studio/variable`                |         2 |    2 |     0 |     0 |
 | `studio/view`                    |         2 |    2 |     0 |     0 |
+| `studio/view-orbit`              |         1 |    1 |     0 |     0 |
 
 ## Checklist
 

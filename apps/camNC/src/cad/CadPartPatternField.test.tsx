@@ -90,4 +90,23 @@ describe('the part pattern field', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Pattern copies in a row' }));
     expect(onChange).toHaveBeenCalledWith(null);
   });
+
+  it('leaves the empty Direction box unmarked while another box of the dialog takes the next click', () => {
+    const document = createPlateDocument({ width: 100, height: 50 });
+    const pattern: CadPartPattern = { id: 'p', axis: 'x', count: 3, spacing: 20 };
+    const field = (otherPickActive: boolean) => (
+      <CadPartPatternField
+        document={document}
+        pattern={pattern}
+        ready
+        otherPickActive={otherPickActive}
+        pickDirection={vi.fn()}
+        onChange={vi.fn()}
+      />
+    );
+    const { rerender } = render(field(true));
+    expect(screen.getByRole('button', { name: 'Direction' })).not.toHaveAttribute('data-active');
+    rerender(field(false));
+    expect(screen.getByRole('button', { name: 'Direction' })).toHaveAttribute('data-active');
+  });
 });

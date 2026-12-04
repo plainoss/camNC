@@ -29,6 +29,7 @@ export function StudioSketchDialog({
   reason,
   showConstraints,
   onShowConstraints,
+  onClearPlane,
   canConfirm = () => true,
   onConfirm,
   onExtrude = onConfirm,
@@ -42,6 +43,8 @@ export function StudioSketchDialog({
   reason: string | null;
   showConstraints: boolean;
   onShowConstraints: (show: boolean) => void;
+  /** Clears the sketch's plane, to pick another; null while it's cleared and waiting for one. */
+  onClearPlane?: (() => void) | null;
   canConfirm?: () => boolean;
   onConfirm: () => void;
   onExtrude?: () => void;
@@ -100,10 +103,25 @@ export function StudioSketchDialog({
       onCancel={onCancel}
       autoFocus={false}
       className="cad-sketch-dialog">
-      <div className="cad-feature-selection">
+      <div className="cad-feature-selection" data-active={onClearPlane === null ? '' : undefined}>
         <small>Sketch plane</small>
-        <span>{plane}</span>
+        <span>{onClearPlane === null ? '' : plane}</span>
+        {onClearPlane && (
+          <button
+            type="button"
+            className="cad-feature-selection-clear"
+            aria-label="Clear sketch plane"
+            title="Pick another plane"
+            onClick={onClearPlane}>
+            ×
+          </button>
+        )}
       </div>
+      {onClearPlane === null && (
+        <p className="cad-muted" role="status">
+          Select a sketch plane
+        </p>
+      )}
       <label>
         <input type="checkbox" checked={showConstraints} onChange={event => onShowConstraints(event.target.checked)} />
         Show constraints

@@ -7,6 +7,8 @@ import {
   setCopyCutDepth,
   addPartCopy,
   addPartCut,
+  addPartJoint,
+  partJointIssue,
   cadFaceFacing,
   evaluateCadDocument,
   resolveDrawnPlacements,
@@ -384,6 +386,36 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
                 diameter: dogbone!,
                 ...(typeof cornerRelief.dogbone === 'string' && { diameterExpression: cornerRelief.dogbone }),
               }
+            : undefined
+      ).document;
+    },
+    joint(tenons, mortises, { style = 'tabs', count, width, depth, shoulder, housing, fit = 0.1, cornerRelief } = {}) {
+      const ids = (parts: PartEdit | PartCopy | readonly (PartEdit | PartCopy)[]) =>
+        'id' in parts ? [parts.id] : parts.map(part => part.id);
+      const value = measure(fit, 'Fit');
+      if (value < 0) fail(`A fit can't be negative: ${value} mm.`);
+      const dogbone = typeof cornerRelief === 'object' ? measure(cornerRelief.dogbone, 'Cutter diameter') : undefined;
+      if (dogbone !== undefined && !(dogbone > 0)) fail(`A dogbone needs a cutter diameter greater than zero, not ${dogbone} mm.`);
+      const joint = {
+        style,
+        ...(count !== undefined && { count }),
+        ...(width !== undefined && { width }),
+        ...(depth !== undefined && { depth }),
+        ...(shoulder !== undefined && { shoulder }),
+        ...(housing !== undefined && { housing }),
+      };
+      const issue = partJointIssue(joint);
+      if (issue) fail(issue);
+      document = addPartJoint(
+        document,
+        ids(tenons),
+        ids(mortises),
+        joint,
+        { value, ...(typeof fit === 'string' && { expression: fit }) },
+        cornerRelief === 'off'
+          ? null
+          : typeof cornerRelief === 'object'
+            ? { diameter: dogbone!, ...(typeof cornerRelief.dogbone === 'string' && { diameterExpression: cornerRelief.dogbone }) }
             : undefined
       ).document;
     },

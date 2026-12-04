@@ -2,13 +2,19 @@ import { addPartCut, removePartCut, updatePartCut, type CadDocument, type CadDra
 import { BooleanDialog, type BooleanChange } from './BooleanDialog';
 import { LinearPatternDialog } from './LinearPatternDialog';
 import { useRef, type ComponentProps } from 'react';
-import { ExtrudeDialog, type CadConnectorPick } from './PartFeatureDialogs';
+import { ExtrudeDialog } from './PartFeatureDialogs';
 import { FilletDialog } from './FilletDialog';
 import { ChamferDialog } from './ChamferDialog';
 import { HoleDialog } from './HoleDialog';
 import { NewHoleDialog } from './NewHoleDialog';
 import { MirrorDialog } from './MirrorDialog';
 import { PartCutDialog } from './PartCutDialog';
+import { JointDialog } from './JointDialog';
+import { withJoint } from './jointChange';
+import { DraftDialog } from './DraftDialog';
+import { MateConnectorDialog } from './MateConnectorDialog';
+import { RevolveDialog } from './RevolveDialog';
+import type { usePointPicker } from './pointPicker';
 import { PlaneDialog } from './PlaneDialog';
 import { SplitDialog } from './SplitDialog';
 import { StudioPatternDialog } from './StudioPatternDialog';
@@ -49,7 +55,7 @@ export function StudioDialogHost({
   onCancel,
   onPreview,
   setDirectionPicker,
-  pickPoint,
+  pointPicker,
   onConnectorsChange,
   partPicks,
   depthDragging,
@@ -71,8 +77,9 @@ export function StudioDialogHost({
   onCancel: () => void;
   onPreview: (document: CadDocument | null) => void;
   /** Hands the view's next plane or face pick to a dialog, or stops it with null. */
-  setDirectionPicker: (picker: ((on: CadDrawnOn['on'], datum?: string) => void) | null) => void;
-  pickPoint: (picked: ((pick: CadConnectorPick) => void) | null) => void;
+  setDirectionPicker: (picker: ((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null) => void;
+  /** Hands the view's next click on a part, or on one of a part's sketch lines, to a dialog, or stops it with null. */
+  pointPicker: Pick<ReturnType<typeof usePointPicker>, 'start' | 'startLine'>;
   onConnectorsChange?: ComponentProps<typeof TransformDialog>['onConnectorsChange'];
   /** Parts clicked while a dialog is open, for the part field of a new step. */
   partPicks?: DialogPartPicks;
@@ -84,6 +91,7 @@ export function StudioDialogHost({
   cutTool?: string;
   onCutPicked?: ComponentProps<typeof PartCutDialog>['onPicked'];
 }) {
+  const { start: pickPoint, startLine: pickLine } = pointPicker;
   const opening = useRef({ dialog, generation: 0 });
   // Starting the same feature again still owns a fresh candidate, even if its source document has not changed.
   if (opening.current.dialog !== dialog) opening.current = { dialog, generation: opening.current.generation + 1 };
@@ -100,6 +108,17 @@ export function StudioDialogHost({
       if (!target) return null;
       const props = { document, part: target, variables, onChange: change, onOk, onCancel };
       if (dialog.kind === 'hole') return <HoleDialog key={dialogKey(dialog)} {...props} />;
+      if (dialog.kind === 'extrude' && target.revolve)
+        return (
+          <RevolveDialog
+            key={dialogKey(dialog)}
+            {...props}
+            profilePicking={!!profilePicking}
+            onPickProfile={() => onPickProfile?.()}
+            pickLine={pickLine}
+            pickPoint={pickPoint}
+          />
+        );
       if (dialog.kind === 'extrude')
         return (
           <ExtrudeDialog
@@ -114,7 +133,16 @@ export function StudioDialogHost({
         );
       // The Linear pattern command, and a pattern of a Remove's cuts, use the Linear pattern dialog.
       if (dialog.initialPatternKind === 'linearPattern' || target.remove)
-        return <LinearPatternDialog key={dialogKey(dialog)} {...props} onPreview={onPreview} pickPoint={pickPoint} partPicks={partPicks} />;
+        return (
+          <LinearPatternDialog
+            key={dialogKey(dialog)}
+            {...props}
+            onPreview={onPreview}
+            pickPoint={pickPoint}
+            pickPlane={setDirectionPicker}
+            partPicks={partPicks}
+          />
+        );
       return (
         <StudioPatternDialog
           key={`${target.id}:${opening.current.generation}`}
@@ -218,6 +246,35 @@ export function StudioDialogHost({
           onCancel={close}
         />
       );
+    case 'draft':
+      return (
+        <DraftDialog
+          key={dialogKey(dialog)}
+          document={document}
+          partId={dialog.partId}
+          draftId={dialog.draftId}
+          variables={variables}
+          pickPoint={pickPoint}
+          pickPlane={setDirectionPicker}
+          onPreview={onPreview}
+          onSave={save}
+          onCancel={close}
+        />
+      );
+    case 'mateConnector':
+      return (
+        <MateConnectorDialog
+          key={dialogKey(dialog)}
+          document={document}
+          connectorId={dialog.id}
+          variables={variables}
+          pickPoint={pickPoint}
+          pickPlane={setDirectionPicker}
+          onPreview={onPreview}
+          onSave={save}
+          onCancel={close}
+        />
+      );
     case 'variable':
       return (
         <VariableDialog
@@ -235,6 +292,7 @@ export function StudioDialogHost({
           key={dialogKey(dialog)}
           document={document}
           partId={dialog.partId}
+          splitId={dialog.splitId}
           pick={partPicks?.pick}
           pickPlane={setDirectionPicker}
           onPreview={onPreview}
@@ -254,6 +312,25 @@ export function StudioDialogHost({
             close();
           }
         : undefined;
+      if (dialog.joint || saved?.joint)
+        return (
+          <JointDialog
+            key={dialogKey(dialog)}
+            document={document}
+            onPreview={onPreview}
+            step={saved}
+            tool={cutTool}
+            variables={variables}
+            pick={partPicks?.pick}
+            onPicked={onCutPicked}
+            onClose={close}
+            onRemove={remove}
+            onSave={made => {
+              change(current => prepareStudioPreview(withJoint(current, id, made)));
+              close();
+            }}
+          />
+        );
       if (dialog.boolean || saved?.operation)
         return (
           <BooleanDialog

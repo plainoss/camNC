@@ -154,6 +154,7 @@ export function PartPatternDialog({
         <CadPartPatternField
           key={`${part.id}:pattern`}
           ready
+          otherPickActive={partPick?.active}
           pattern={part.pattern}
           document={document}
           pickDirection={

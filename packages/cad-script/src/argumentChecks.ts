@@ -39,7 +39,7 @@ const selection = (value: unknown, method: string) => {
 };
 
 function check(method: string, args: unknown[]) {
-  const [first, second] = args;
+  const [first, second, third] = args;
   if (
     method === 'part' ||
     method === 'newPart' ||
@@ -129,6 +129,19 @@ function check(method: string, args: unknown[]) {
     if (value.split !== undefined && value.split !== 'half') {
       const split = options(value.split, 'cutParts.split', ['fingers'], ['fingers']);
       length(split.fingers, 'cutParts.split.fingers');
+    }
+  }
+  if (method === 'joint' && third !== undefined) {
+    const value = options(third, method, ['style', 'count', 'width', 'depth', 'shoulder', 'housing', 'fit', 'cornerRelief']);
+    if (value.style !== undefined && !['tabs', 'tenon', 'flush', 'housed'].includes(value.style as string))
+      fail("joint.style must be 'tabs', 'tenon', 'flush' or 'housed'.");
+    for (const key of ['count', 'width', 'depth', 'shoulder', 'housing'])
+      if (value[key] !== undefined && (typeof value[key] !== 'number' || !Number.isFinite(value[key])))
+        fail(`joint.${key} must be a finite number.`);
+    if (value.fit !== undefined) length(value.fit, 'joint.fit');
+    if (value.cornerRelief !== undefined && value.cornerRelief !== 'off') {
+      const relief = options(value.cornerRelief, 'joint.cornerRelief', ['dogbone'], ['dogbone']);
+      length(relief.dogbone, 'joint.cornerRelief.dogbone');
     }
   }
   if (method === 'expect') {

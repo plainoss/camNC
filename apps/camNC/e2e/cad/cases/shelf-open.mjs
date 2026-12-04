@@ -92,7 +92,7 @@ export default async function run(page, { baseURL, outputDir }) {
     await ui.undo(); const beforeBox = await ui.read(); await ui.select();
     const start = await ui.screen(-10, -10), end = await ui.screen(115, 380);
     await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 6 }); await page.mouse.up();
-    const selected = await ui.canvas.locator('.cad-entity').evaluateAll(groups => groups.filter(group => [...group.querySelectorAll('line,path')].some(shape => shape.getAttribute('stroke') === '#ff9b23')).length);
+    const selected = await ui.canvas.locator('.cad-entity').evaluateAll(groups => groups.filter(group => [...group.querySelectorAll('line,path')].some(shape => shape.getAttribute('stroke') === '#d27000')).length);
     check('Window drag selects both whole lines', selected === 2, { selected });
     await page.keyboard.press('Delete'); await ui.settle(); check('Delete removes just the selected lines', !(await ui.read()).parts[0].sketch.entities.some(entity => entity.type === 'line'));
     await ui.undo(); check('One Undo restores both lines and their dimensions', JSON.stringify((await ui.read()).parts) === JSON.stringify(beforeBox.parts));

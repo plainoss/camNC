@@ -235,6 +235,20 @@ export function cadEditorKeyDown(editor: CadEditorKeyDownInput, event: KeyboardE
     if (!event.repeat && !busy && part && (partHasOutline || part.extrude === false)) studioCommand('extrude');
     return;
   }
+  // Shift+W revolves the selected sketch, as in the reference.
+  if (
+    studioSession &&
+    showWorkspace &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === 'w'
+  ) {
+    event.preventDefault();
+    if (!event.repeat && !busy && part && (partHasOutline || part.extrude === false)) studioCommand('revolve');
+    return;
+  }
   // Shift+F rounds edges with Fillet, as in the reference.
   if (
     studioSession &&
@@ -335,6 +349,14 @@ export function cadEditorKeyDown(editor: CadEditorKeyDownInput, event: KeyboardE
     event.preventDefault();
     setSketchTurn(normalTurn);
     setSketchCameraShift([0, 0]);
+    // A sketch opened from an angled view keeps that picture, which on a plane far above the studio's centre (an
+    // offset plane) leaves the drawing panned away from its origin. Looking straight at it brings the origin back
+    // into view when neither it nor anything drawn is in sight.
+    const { view, setView } = editor;
+    const inView = (x: number, y: number) => x >= view.x && x <= view.x + view.w && -y >= view.y && -y <= view.y + view.h;
+    // Edges brought in from the face it's on count: they're what's drawn on, so the view stays on them.
+    const drawn = sketch?.entities.some(entity => entity.type === 'point' && inView(entity.x, entity.y));
+    if (!inView(0, 0) && !drawn) setView({ ...view, x: -view.w / 2, y: -view.h / 2 });
     return;
   }
   if (key === 'escape' && usingEdges) {

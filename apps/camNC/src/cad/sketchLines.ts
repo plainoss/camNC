@@ -30,3 +30,21 @@ export function sketchLinesInModel(
       });
     });
 }
+
+/** A part's straight sketch lines, construction lines too, where they sit in the model, to pick one as an axis. */
+export function sketchAxisLines(document: CadDocument, partId: string): { id: string; a: Vec3; b: Vec3 }[] {
+  const part = document.parts.find(candidate => candidate.id === partId);
+  if (!part) return [];
+  const frame = cadFaceFrame(document, part.drawnOn?.on ?? { plane: 'top' });
+  if ('error' in frame) return [];
+  const offset = part.drawnOn?.offset ?? 0;
+  const at = ({ x, y }: CadPoint): Vec3 =>
+    [0, 1, 2].map(axis => frame.origin[axis]! + frame.normal[axis]! * offset + frame.x[axis]! * x + frame.y[axis]! * y) as Vec3;
+  const point = (id: string) => part.sketch.entities.find(entity => entity.id === id) as CadPoint | undefined;
+  return part.sketch.entities.flatMap(entity => {
+    if (entity.type !== 'line' || entity.faceEdge) return [];
+    const a = point(entity.startId),
+      b = point(entity.endId);
+    return a && b ? [{ id: entity.id, a: at(a), b: at(b) }] : [];
+  });
+}

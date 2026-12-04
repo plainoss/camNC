@@ -30,9 +30,27 @@ export function folderFeatureEntries(document: CadDocument): ListedFeatureEntry[
       )
       .map(variable => ({ kind: 'variable' as const, id: variable.id })),
     ...(document.planes ?? [])
-      .filter(plane => !document.folders?.some(folder => folder.planeIds?.includes(plane.id)))
+      .filter(
+        plane =>
+          !document.folders?.some(folder => folder.planeIds?.includes(plane.id)) &&
+          !(plane.after && steps.some(entry => entry.kind === 'step' && entry.step.id === plane.after))
+      )
       .map(plane => ({ kind: 'plane' as const, id: plane.id })),
   ];
+  // A mate connector comes after the last step of the part it sits on, where it could first be made.
+  const lastOfPart = new Map(steps.map(entry => [entry.kind === 'step' ? entry.step.partId : '', entry]));
+  const stepIds = new Set(steps.map(entry => (entry.kind === 'step' ? entry.step.id : '')));
+  // One made after a step comes after it; one saved without, or whose step is gone, after its part's last step.
+  const connectorsAfter = (entry: FeatureEntry) =>
+    entry.kind === 'step'
+      ? (document.mateConnectors ?? [])
+          .filter(connector =>
+            connector.after && stepIds.has(connector.after)
+              ? connector.after === entry.step.id
+              : connector.at.partId === entry.step.partId && lastOfPart.get(entry.step.partId) === entry
+          )
+          .map(connector => ({ kind: 'connector' as const, id: connector.id }))
+      : [];
   const emitted = new Set<string>();
   const emitFolder = (id: string) => {
     if (emitted.has(id)) return;
@@ -54,7 +72,17 @@ export function folderFeatureEntries(document: CadDocument): ListedFeatureEntry[
     if (entry.kind === 'step')
       for (const variable of document.variables ?? [])
         if (!variable.folderId && variable.after === entry.step.id) entries.push({ kind: 'variable', id: variable.id });
+    // A plane comes after the step that was last when it was made, where it was made.
+    if (entry.kind === 'step')
+      for (const plane of document.planes ?? [])
+        if (plane.after === entry.step.id && !document.folders?.some(folder => folder.planeIds?.includes(plane.id)))
+          entries.push({ kind: 'plane', id: plane.id });
+    entries.push(...connectorsAfter(entry));
   }
   for (const folder of document.folders ?? []) emitFolder(folder.id);
+  // One whose part is gone stays listed, at the end, to be fixed or deleted.
+  const listed = new Set(entries.map(entry => (entry.kind === 'step' ? entry.step.id : entry.id)));
+  for (const connector of document.mateConnectors ?? [])
+    if (!listed.has(connector.id)) entries.push({ kind: 'connector', id: connector.id });
   return entries;
 }

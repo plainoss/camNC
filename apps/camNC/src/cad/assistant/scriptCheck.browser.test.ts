@@ -60,7 +60,10 @@ describe('isolated browser design checks', () => {
       expect(actual.ok).toBe(expected.ok);
       expect(sizes(actual)).toEqual(sizes(expected));
       expect(actual.report.errors).toEqual(expected.report.errors);
-      expect(actual.report.warnings).toEqual(expected.report.warnings);
+      // The app adds its own advice on top: these examples size their boards with plain numbers, not variables.
+      const scripted = actual.report.warnings.filter(warning => !warning.code.startsWith('fixed-'));
+      expect(scripted).toEqual(expected.report.warnings);
+      expect(actual.report.warnings.map(warning => warning.code)).toContain('fixed-thickness');
     },
     45_000
   );

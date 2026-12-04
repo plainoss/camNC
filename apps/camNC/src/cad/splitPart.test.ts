@@ -57,10 +57,10 @@ it('splits the copy the Front plane runs through into two parts, listed as Split
   expect(halves).toBeCloseTo(6000, 3);
   expect(face(made.document, 'Part 4')).toBeGreaterThan(0);
   expect(face(made.document, 'Part 4')).toBeLessThan(6000);
-  // The copy that only touches the plane at a corner isn't cut.
-  expect(splitPartWith(document, `p:${beside!.id}`, { across: { plane: 'front' } }, 'split')).toEqual({
-    error: 'The plane doesn’t cut through the part.',
-  });
+  // The copy that only touches the plane at a corner isn't cut: the Split is taken, and makes no new part.
+  const missed = splitPartWith(document, `p:${beside!.id}`, { across: { plane: 'front' } }, 'split');
+  if ('error' in missed) throw new Error(missed.error);
+  expect(missed.document.parts.filter(part => part.pieceOf?.by === 'split')).toEqual([]);
 });
 
 it('refuses a plane lying along the board, and a part whose copies would all follow it', () => {

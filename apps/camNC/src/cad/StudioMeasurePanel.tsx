@@ -180,6 +180,17 @@ export function StudioMeasurePanel({
         {rows.length > visibleRows.length && (
           <span className="cad-studio-measure-more">{rows.length - visibleRows.length} more in Measure</span>
         )}
+        {/* On a narrow view the readout is one line: the first value and how many more Measure holds. */}
+        {rows.length > 1 && (
+          <button
+            type="button"
+            className="cad-studio-measure-more-compact"
+            aria-label={`${rows.length - 1} more in Measure`}
+            title="Open Measure"
+            onClick={onExpand}>
+            +{rows.length - 1}
+          </button>
+        )}
         {feedback}
       </section>
     );

@@ -41,7 +41,7 @@
 }
 .cad-material-menu small,
 .cad-material-properties dt {
-  color: #6a7a90;
+  color: var(--cad-muted);
 }
 .cad-material-properties {
   display: grid;

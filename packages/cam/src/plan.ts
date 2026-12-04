@@ -54,7 +54,7 @@ export interface BoardPartSource {
 
 export interface OpSummary {
   name: string;
-  /** For people: "Pocket 4.2 deep", "Outline: rough + final pass". */
+  /** For people: "Pocket 4.2 deep", "Outline + finish lap". */
   label: string;
   kind: Operation['kind'];
   tool: { number: number; diameter: number; shape?: 'flat' | 'v' | 'ball' | 'roundover'; angle?: number; name?: string };
@@ -62,6 +62,10 @@ export interface OpSummary {
   zBottom: number;
   /** Distinct depths the operation cuts at (pocket stepdowns, outline roughing + final). */
   depthSteps: number;
+  /** Those depths, top down (Z of each lap's or pass's floor). */
+  levels?: number[];
+  /** The last depth is a finish lap: roughing before it stayed off the wall. */
+  finishes?: boolean;
   /** The deepest single step down, mm, from where the operation starts cutting. */
   stepdown: number;
   /** Cutting feeds used, fastest first (the final pass may be slower). */
@@ -181,7 +185,7 @@ export interface BoardRequest {
   w: number;
   h: number;
   thickness: number;
-  /** Stock top Z (thickness + allowance, or measured). */
+  /** Stock top Z: the measured board, else the parts' thickness. */
   stockTop: number;
   /** Board lying askew on the bed: the program is turned about the XY zero (degrees, counterclockwise). */
   rotationDeg?: number;
@@ -627,7 +631,7 @@ function undersideOf(source: BoardPartSource, instanceId: string, board: BoardRe
 }
 
 /** "left: Pocket 2 z=3.5" -> "left · Pocket 4.5 deep" (board programs prefix the operation's owner). */
-const label = ({ name, owner, title }: Operation, top: number) => {
+const label = ({ name, owner, title, passes }: Operation, top: number) => {
   const prefix = owner && name.startsWith(`${owner.name}: `) ? owner.name : undefined;
   const op = prefix ? name.slice(prefix.length + 2) : name;
   const z = op.match(/z=([\d.]+)/);
@@ -638,7 +642,9 @@ const label = ({ name, owner, title }: Operation, top: number) => {
       : op.startsWith('Hole')
         ? 'Through hole'
         : op.startsWith('Outline')
-          ? 'Outline: rough + final pass'
+          ? passes.some(p => p.phase === 'finish')
+            ? 'Outline + finish lap'
+            : 'Outline'
           : op;
   return prefix ? `${prefix} · ${text}` : text;
 };
@@ -745,6 +751,8 @@ function opSummaries(cam: PartCam, partTop: number): OpSummary[] {
       zTop,
       zBottom: minOf(zs),
       depthSteps: levels.size,
+      levels: depths.slice(1),
+      ...(op.passes.some(p => p.phase === 'finish') && { finishes: true }),
       stepdown: Math.max(...depths.slice(1).map((z, i) => depths[i] - z)),
       // Whole mm/min, as the feeds are set: a stay-down link between pocket passes is slowed to a fraction, which the
       // G-code keeps but the plan doesn't need to show.

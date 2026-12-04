@@ -38,6 +38,16 @@ export interface CadPart {
   upTo?: CadDrawnOn['on'];
   /** A plane made to sketch on that the extrude goes up to, offset from `upTo`; it follows that plane. */
   upToDatum?: string;
+  /**
+   * Extruded along a picked direction, such as a mate connector's Z, rather than square to its sketch: its thickness is
+   * the distance along it, and its ends stay in the sketch's plane and one parallel to it.
+   */
+  direction?: CadDirection;
+  /**
+   * Where `direction` takes the far end, in the part's own frame: worked out as the design is laid out, so the part
+   * follows the plane, face or connector it goes along. Its z is how high the part rises off its sketch.
+   */
+  slant?: [number, number, number];
   /** Extruded half to each side of the sketch's plane. */
   symmetric?: true;
   /** Its extrude switched off in the feature list: its sketch stays, as a sketch not yet extruded does. */
@@ -92,6 +102,13 @@ export interface CadPart {
    * itself keeps its sharp corners; the part is rounded where it's made.
    */
   fillets?: CadEdgeFillet[];
+  /**
+   * Made by a Revolve rather than an Extrude: its sketch's regions turned about one of its sketch's lines, all the way
+   * round or by an angle, one way, the other (`opposite`) or half each way (`symmetric`). Its thickness isn't used.
+   */
+  revolve?: CadRevolve;
+  /** Draft steps: side faces tilted off their pull direction about where they cross a neutral plane, in order. */
+  drafts?: CadDraft[];
   /** Mirror › Add steps, after its fillets: the part joined with its own mirror image across a plane or a face. */
   mirrorJoins?: CadMirrorJoin[];
   /**
@@ -100,6 +117,16 @@ export interface CadPart {
    * part, taken out of its pattern to be split, so its sketch and extrude are that part's, not steps of its own.
    */
   split?: CadPartSplit;
+  /**
+   * Later Splits of the same part, in order: each cuts the side the part kept so far, and its far side is a part of its
+   * own too. A plane that misses the part leaves it as it is.
+   */
+  moreSplits?: CadPartSplit[];
+  /**
+   * Its Extrude without its sketch before it, as the reference keeps it: `after`, dragged above the sketch, which is
+   * listed below it; `deleted`, the sketch deleted. Either way it has nothing to extrude until regions are picked.
+   */
+  sketchPlace?: 'after' | 'deleted';
   /** What it's made of, from the material library: its weight follows from its density. Not a step of the design. */
   material?: CadPartMaterial;
   /** Regions Extrude → Add steps join to this part. The design writes it from those steps; it's never edited. */
@@ -177,6 +204,12 @@ export interface CadDrawnOn {
   offsetExpression?: string;
   /** Grows into the face rather than out from it. */
   inward?: boolean;
+  /**
+   * For an extrude of another part's sketch (`sketchOf`): mm it starts from that sketch's plane, its Starting offset.
+   * `offset` is the sketch's own plus this, kept in step as the sketch moves.
+   */
+  start?: number;
+  startExpression?: string;
 }
 /** A turn about a line: through `about`, along `axis`, by `degrees` counterclockwise looking against the axis. */
 export interface CadTurn {
@@ -222,6 +255,8 @@ export interface CadPartSplit {
   fromCopy?: true;
   /** Where the plane crosses the sketch plane, in the sketch's coordinates, worked out as the design is laid out. */
   line?: { x: number; y: number; nx: number; ny: number };
+  /** The step that was last when it was made: it's listed after it, wherever its part's other steps are. */
+  after?: string;
 }
 
 export interface CadPartCopy {
@@ -263,6 +298,8 @@ export interface CadPartCopy {
 /** A direction taken from a plane or a part's face, as the reference picks one: out of it, or into it with `flip`. */
 export interface CadDirection {
   along: CadDrawnOn['on'];
+  /** A mate connector's Z, which overrides `along` while the connector is there. */
+  connector?: string;
   flip?: boolean;
 }
 export interface CadPartPattern {
@@ -340,6 +377,8 @@ export interface CadCut {
   suppressed?: boolean;
   /** The Extrude → Remove step that makes this cut, or the Extrude → Add that steps its part down, kept in step with it. */
   removedBy?: string;
+  /** A blind Hole's: the drill tip's angle, in degrees, its cone below the cut's floor. */
+  tipAngle?: number;
 }
 export type CadFeature = CadFaceSketch | CadCut;
 export type CadLengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -367,6 +406,8 @@ export interface CadDocument {
   legacyPartCutIds?: string[];
   /** Planes made to sketch on: a base plane or a part's face, moved out along its normal. */
   planes?: CadDatumPlane[];
+  /** Points with their own axes, placed on parts, that directions and planes can be taken from. */
+  mateConnectors?: CadMateConnector[];
   /** Named groups over neighbouring source steps. They never replace or regenerate their contents. */
   folders?: CadFolder[];
   /** Authored facts/assumptions, never stored geometry acceptance or strength claims. */
@@ -425,6 +466,27 @@ export interface CadDatumPlane {
   /** mm out along the normal of what it's on; negative goes the other way. */
   offset: number;
   offsetExpression?: string;
+  /** The step that was last when it was made: it's listed after it. Without one it's listed first. */
+  after?: string;
+}
+/**
+ * A point with its own X, Y and Z axes, placed at the middle of a part's straight edge: Z runs along the edge, X out of
+ * the part's side face. Its axes can be taken from a plane or a face instead (Realign), and it can be turned about one
+ * of its own axes and moved along them (Move). Extrudes can go along its Z; it follows the part it's on.
+ */
+export interface CadMateConnector {
+  id: string;
+  name: string;
+  at: { partId: string; copyId?: string; edge: string; side: 'top' | 'underside' };
+  /** The step that was last when it was made: it's listed after it. */
+  after?: string;
+  /** Z along this plane's or face's normal, X and Y along its own. */
+  realign?: CadDrawnOn['on'];
+  move?: {
+    /** mm along its X, Y and Z, before it's turned. */
+    by?: [number, number, number];
+    rotate?: { axis: 'x' | 'y' | 'z'; degrees: number; degreesExpression?: string };
+  };
 }
 /**
  * Cuts the tool parts out of the target parts wherever they reach in, as placed, with `clearance` mm of room around
@@ -455,6 +517,26 @@ export interface CadPartCut {
    * and `intersect` keeps only what they share. Absent, it's a "cut parts" step.
    */
   operation?: CadBooleanOperation;
+  /** A Joint step: the tools are the tenon parts, shaped where they meet the targets, the mortise parts cut to fit. */
+  joint?: CadPartJoint;
+}
+/**
+ * How a Joint step shapes its parts. Each style keeps every part cuttable from one face: tabs and tenons are drawn into
+ * the tenon part's outline, and mortises and housings are cut from the face it meets.
+ */
+export type CadJointStyle = 'tabs' | 'tenon' | 'flush' | 'housed';
+export interface CadPartJoint {
+  style: CadJointStyle;
+  /** Tabs along each edge that meets; omitted: 1, or 2 or 3 for tabs and slots along a long edge. */
+  count?: number;
+  /** mm across each tab; omitted fills the edge less its shoulders, or shares it evenly between tabs and gaps. */
+  width?: number;
+  /** mm the tenon reaches into the mortise part from its face; omitted: through for tabs, two thirds of it otherwise. */
+  depth?: number;
+  /** mm of shoulder left at each end of the edge; omitted 10 mm, less on a short edge. */
+  shoulder?: number;
+  /** mm the housed tenon's whole rail section is let into the mortise part; omitted 3 mm. */
+  housing?: number;
 }
 export type CadBooleanOperation = 'union' | 'subtract' | 'intersect';
 /** A named value. Its kind follows from the expression: a length or angle unit, or a plain number. */
@@ -504,6 +586,28 @@ export interface EvaluatedCadPart {
   rounds?: EvaluatedCadRound[];
   /** Complete cut sets for copies that differ, in the original's sketch frame before mirroring. Missing copies use `cuts`. */
   copyCuts?: Record<string, EvaluatedCadCut[]>;
+  /**
+   * Extruded at a slant: the far end is the profile moved by this, in the part's frame, rather than straight up by
+   * `thickness`, which is then this one's z. It's a solid the kernel builds.
+   */
+  slant?: [number, number, number];
+  /**
+   * A drafted part, made by the solid kernel as what lies inside every one of these planes, in the part's frame: points
+   * p with normal·p ≤ offset.
+   */
+  convex?: { normal: [number, number, number]; offset: number }[];
+  /**
+   * Tools made by the solid kernel, slanted or drafted, that a Cut parts or Boolean step takes out of this part as they
+   * are: each tool as evaluated, and where its frame sits in this part's.
+   */
+  solidCuts?: { id: string; tool: EvaluatedCadPart; placement: CadPlacement; operation?: 'subtract' | 'add' | 'intersect' }[];
+  /** Made by a Revolve: its profile turned about this line of its sketch, as `revolvedSolid` takes it. */
+  revolve?: {
+    axis: { origin: { x: number; y: number }; direction: { x: number; y: number } };
+    degrees: number;
+    startDegrees: number;
+    opposite: boolean;
+  };
   /** A copy can fill a profile hole with No cut, or turn it into a pocket. Evaluated material only, never saved source. */
   copyProfiles?: Record<string, Pick<EvaluatedCadPart, 'outline' | 'holes' | 'loops'>>;
 }
@@ -525,6 +629,8 @@ export interface EvaluatedCadCut {
   tool?: { x0: number; y0: number; x1: number; y1: number };
   /** For a cut another part makes: the bit diameter its opening's corners are relieved for, when they are. */
   relief?: number;
+  /** A blind Hole's drill tip, in degrees: a cone below the floor, to its point. CAM drills to the floor. */
+  tipAngle?: number;
 }
 /** An edge along a face of the part, rounded over with a quarter circle: the face and the wall below it meet on the curve. */
 export interface EvaluatedCadRound {
@@ -583,6 +689,41 @@ export interface CadFilletRim {
  * One Fillet step: corners of a part's sketch, rounded to a radius, as the edges through the part there, and edges along
  * its faces, rounded over.
  */
+/**
+ * A Draft step: the part's side faces along these sketch lines, turned about the line where each crosses the neutral
+ * plane, by `degrees`, so the part narrows the way the plane's normal points (its pull direction), or widens with `flip`.
+ */
+export interface CadDraft {
+  id: string;
+  suppressed?: true;
+  /** A mate connector's XY plane, or a plane or part's face. */
+  neutral: { connector: string } | { on: CadDrawnOn['on'] };
+  /** The side faces drafted, by the sketch line each runs along. */
+  faces: string[];
+  degrees: number;
+  degreesExpression?: string;
+  flip?: true;
+  /**
+   * The neutral plane in the part's own frame, worked out as the design is laid out so the draft follows it: a point on
+   * it and its unit normal, the pull direction.
+   */
+  plane?: { origin: [number, number, number]; normal: [number, number, number] };
+}
+export interface CadRevolve {
+  /** The sketch line it turns about. */
+  axis?: string;
+  /** Or a part's straight edge lying in the sketch's plane, which it follows. */
+  axisEdge?: { partId: string; copyId?: string; edge: string; side: 'top' | 'underside' };
+  /** That edge in the sketch's own coordinates, worked out as the design is laid out. */
+  axisLine?: { a: { x: number; y: number }; b: { x: number; y: number } };
+  type: 'full' | 'one' | 'symmetric';
+  degrees: number;
+  degreesExpression?: string;
+  opposite?: true;
+  /** Joined to, cut out of or intersected with other parts rather than a new part; those in `scope`, or every one it meets. */
+  operation?: 'add' | 'remove' | 'intersect';
+  scope?: string[];
+}
 export interface CadEdgeFillet {
   id: string;
   /** Corner points of the part's sketch, each where two straight sides meet. */
@@ -594,6 +735,11 @@ export interface CadEdgeFillet {
   suppressed?: true;
   /** A Chamfer step: its edges cut off flat at 45°, `radius` taken off each face they join (Equal distance). */
   chamfer?: true;
+  /**
+   * The step it's listed after when it was dragged further down the feature list than its parts' own steps. It rounds
+   * the same edges wherever it's listed; a Fillet over edges of several parts is held, with the same id, by each.
+   */
+  after?: string;
 }
 
 /** What a Hole step drills: its diameter, and the drill's tip, which the hole's depth doesn't count. */

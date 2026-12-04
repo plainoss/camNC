@@ -1,3 +1,4 @@
+import { takeSketchPlanePick } from './sketchPlanePick';
 import {
   cadFaceFrame,
   designSteps,
@@ -6,6 +7,8 @@ import {
   removeCadVariable,
   setCadVariableSuppressed,
   removeDatumPlane,
+  removeDraft,
+  removeMateConnector,
   removeEdgeFillet,
   removePartCut,
   setCutSuppressed,
@@ -14,9 +17,10 @@ import {
   type CadDocument,
   type CadDrawnOn,
   type CadPart,
+  type CadPartSplit,
   type DesignStep,
 } from '@wbcnc/cad';
-import { markCadSession, restoreCadSession, type CadHistoryMark, type CadSession } from '@wbcnc/cad-editor/session';
+import { markCadSession, restoreCadSession, squashCadSession, type CadHistoryMark, type CadSession } from '@wbcnc/cad-editor/session';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { ApartPartIds } from './apartExtrudePreview';
 import type { Tool, View } from './cadEditorShared';
@@ -29,7 +33,7 @@ import type { FeatureAction, FeatureEntry } from './FeatureList';
 import { newSketchPart } from './newSketchPart';
 import type { PatternOpening } from './partPatternKind';
 import { pickedPlane, planeOffsetFrom } from './basePlanes';
-import { straightOn, type SketchTurn } from './sketchOrbit';
+import { reframedTurn, straightOn, type SketchTurn } from './sketchOrbit';
 import { focusSketchCanvas } from './sketchViewport';
 import { captureSketchCamera, carriedSketchCamera, type StudioCameraRef } from './studioCamera';
 import type { StudioFeatureDialog, StudioDialog } from './studioDialog';
@@ -53,7 +57,7 @@ export type StudioNavigationInput = {
   closeDialog: () => void;
   commit: (next: CadDocument) => void;
   cutSelection: ReturnType<typeof usePartCutSelection>;
-  directionPicker: ((on: CadDrawnOn['on'], datum?: string) => void) | null;
+  directionPicker: ((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null;
   documentRef: RefObject<CadDocument>;
   faceEditor: ReturnType<typeof faceSketchHost>;
   feature: StudioFeatureDialog | null;
@@ -69,7 +73,7 @@ export type StudioNavigationInput = {
   session: CadSession;
   setCancelledSketch: Dispatch<SetStateAction<{ document: CadDocument; partId: string; before: CadHistoryMark } | null>>;
   setChoosingFace: Dispatch<SetStateAction<boolean>>;
-  setDirectionPicker: Dispatch<SetStateAction<((on: CadDrawnOn['on'], datum?: string) => void) | null>>;
+  setDirectionPicker: Dispatch<SetStateAction<((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null>>;
   setMessage: Dispatch<SetStateAction<string>>;
   setPartId: Dispatch<SetStateAction<string>>;
   setRolledTo: Dispatch<SetStateAction<string | null>>;
@@ -129,6 +133,8 @@ export function closeStudioFeature(editor: StudioNavigationInput, keep: boolean)
     const split = handOverEmptyExtrude(splitApartRegions(documentRef.current, feature.partId, apartIds), feature.partId);
     if (split !== documentRef.current) commit(split);
   }
+  // An Extrude or Revolve kept is one step for Undo, as the reference takes it back whole.
+  if (keep && feature?.kind === 'extrude') squashCadSession(session, feature.before);
   // A Remove is a cut in the board its sketch is drawn on, so that board is the one selected.
   const step = keep && feature && documentRef.current.parts.find(p => p.id === feature.partId);
   const on = step && step.remove && step.drawnOn?.on;
@@ -255,6 +261,7 @@ function openDesignStep(editor: StudioNavigationInput, step: DesignStep) {
     return openDialog({ kind: chamfer ? 'chamfer' : 'fillet', partId: step.partId, filletId: step.id });
   }
   if (step.kind === 'mirror') return openDialog({ kind: 'mirror', partId: step.partId, joinId: step.id });
+  if (step.kind === 'draft') return openDialog({ kind: 'draft', partId: step.partId, draftId: step.id });
   if (step.kind === 'copy') {
     const copy = documentRef.current.parts.find(candidate => candidate.id === step.partId)?.copies?.find(c => c.id === step.copyId);
     if (copy?.offset) return openStudioTransform(editor, step.partId, copy.id);
@@ -271,7 +278,7 @@ function openDesignStep(editor: StudioNavigationInput, step: DesignStep) {
     openDialog({ kind: 'partCut', id: step.partCutId });
   } else if (step.kind === 'split') {
     setShowWorkspace(true);
-    openDialog({ kind: 'split', partId: step.partId });
+    openDialog({ kind: 'split', partId: step.partId, splitId: step.id });
   } else if (step.kind === 'cut') {
     setShowWorkspace(false);
     setShow3D(hasOutline(documentRef.current, step.partId));
@@ -314,6 +321,17 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
     }
     return;
   }
+  if (entry.kind === 'connector') {
+    if (action === 'edit') {
+      if (!showWorkspace) {
+        closeStudioSketch(editor, true);
+        if (sketchBefore.current) return;
+      }
+      return openDialog({ kind: 'mateConnector', id: entry.id });
+    }
+    if (action === 'delete') return commit(removeMateConnector(current, entry.id));
+    return;
+  }
   if (entry.kind === 'variable') {
     if (action === 'edit') {
       // A variable is set in the studio, as any other step: an open sketch is finished first.
@@ -348,6 +366,7 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
   if (feature) closeDialog();
   const commitKept = (next: CadDocument) => commit(keepStepNames(current, next));
   if (step.kind === 'fillet') return commitKept(removeEdgeFillet(current, step.partId, step.id));
+  if (step.kind === 'draft') return commitKept(removeDraft(current, step.partId, step.id));
   if (step.kind === 'mirror')
     return commitKept(
       replacePart(current, step.partId, part => {
@@ -360,6 +379,20 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
   // In the studio a sketch stands on its own, as in the reference: deleting its Extrude leaves the sketch.
   if (step.kind === 'extrude' && studioSession && ownsItsSketch(current, step.partId))
     commitKept(replacePart(withoutPartsMadeWith(current, step.partId), step.partId, withoutExtrude));
+  // A sketch an Extrude uses goes on its own, as in the reference: the Extrude stays, missing its selection.
+  else if (step.kind === 'sketch' && studioSession && keepsExtrudeWithoutSketch(current, step.partId))
+    commitKept(
+      replacePart(current, step.partId, part => ({
+        ...part,
+        sketch: {
+          ...part.sketch,
+          entities: part.sketch.entities.filter(entity => entity.type === 'point' && entity.fixed),
+          constraints: [],
+        },
+        regions: [],
+        sketchPlace: 'deleted',
+      }))
+    );
   else if (step.kind === 'sketch' || step.kind === 'extrude') {
     // A part is its sketch pushed out, so deleting either deletes the part, and the parts its extrude made with it.
     const parts = withoutPartsMadeWith(current, step.partId).parts.filter(candidate => candidate.id !== step.partId);
@@ -368,7 +401,14 @@ export function studioFeatureAction(editor: StudioNavigationInput, entry: Featur
   } else if (step.kind === 'pattern') commitKept(setPartPattern(current, step.partId, null));
   else if (step.kind === 'partCut' && step.partCutId) commitKept(removePartCut(current, step.partCutId));
   // The part is whole again; one taken out of a pattern to be split stays a part of its own.
-  else if (step.kind === 'split') commitKept(replacePart(current, step.partId, ({ split: _split, ...p }) => p));
+  else if (step.kind === 'split')
+    // The part's next Split takes the first one's place when that one goes.
+    commitKept(
+      replacePart(current, step.partId, ({ split, moreSplits, ...p }) => {
+        const rest = [split, ...(moreSplits ?? [])].filter((each): each is CadPartSplit => !!each && each.id !== step.id);
+        return { ...p, ...(rest[0] && { split: rest[0] }), ...(rest.length > 1 && { moreSplits: rest.slice(1) }) };
+      })
+    );
   else if (step.kind === 'cut' && step.cutId) commitKept(removeCadFeature(current, step.partId, step.cutId));
 }
 
@@ -384,7 +424,6 @@ export function newStudioPartOn(editor: StudioNavigationInput, on: CadDrawnOn['o
   const {
     commit,
     documentRef,
-    part,
     rolledTo,
     session,
     setMessage,
@@ -401,7 +440,7 @@ export function newStudioPartOn(editor: StudioNavigationInput, on: CadDrawnOn['o
   const made = newSketchPart(before.document, on, {
     variables: variableScope,
     studio: studioSession,
-    thickness: part?.thickness,
+    // A new sketch's extrude starts at the default thickness: the last one used isn't carried over.
     datum,
     rolledTo,
   });
@@ -434,6 +473,25 @@ export function newStudioSketchOn(editor: StudioNavigationInput, plane: string) 
 
 export function pickStudioPlane(editor: StudioNavigationInput, plane: string) {
   const { choosingFace, directionPicker, documentRef, setChoosingFace, setDirectionPicker, setSelectedFace, setSelectedPlane } = editor;
+  // In an open sketch, a plane picked goes to the sketch waiting for one, and is otherwise only listed.
+  if (!editor.showWorkspace) {
+    const placed = pickedPlane(documentRef.current, plane);
+    const sketchPick = placed && takeSketchPlanePick();
+    if (!placed || !sketchPick) return;
+    // The picture stays as it was, so the drawing is seen moving onto the plane picked.
+    const from = editor.part && cadFaceFrame(documentRef.current, editor.part.drawnOn?.on ?? { plane: 'top' });
+    const to = cadFaceFrame(documentRef.current, placed.on);
+    if (from && !('error' in from) && !('error' in to)) editor.setSketchTurn(turn => reframedTurn(turn, from, to));
+    sketchPick(placed.on, placed.datum);
+    return;
+  }
+  const connector = documentRef.current.mateConnectors?.find(candidate => candidate.id === plane);
+  if (connector) {
+    // A connector's row gives its Z to a field waiting for a direction; otherwise it's only selected.
+    if (!directionPicker) return;
+    directionPicker(connector.realign ?? { partId: connector.at.partId, face: { edge: connector.at.edge } }, undefined, connector.id);
+    return setDirectionPicker(null);
+  }
   const picked = pickedPlane(documentRef.current, plane);
   if (!picked) return;
   if (directionPicker) {
@@ -477,6 +535,14 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
     return on && openFeature('pattern', on.id, undefined, 'linearPattern');
   }
   setStudioRefusal(null);
+  // An Extrude or Revolve started while one's dialog is open accepts that one when it can be made, as its OK would, and
+  // starts empty, whatever was picked into the open one.
+  let fromRow = sketchRowPicked === part?.id;
+  if ((command === 'extrude' || command === 'revolve') && feature?.kind === 'extrude') {
+    const open = documentRef.current.parts.find(candidate => candidate.id === feature.partId);
+    closeStudioFeature(editor, !!open && (!!open.regions?.length || !!open.thin || !!open.faceProfile || !open.regions));
+    fromRow = false;
+  }
   if (command === 'sketch') {
     closeDialog();
     // A plane or face picked first is drawn on straight away, as the reference sketches on what's selected.
@@ -511,17 +577,50 @@ export function runStudioCommand(editor: StudioNavigationInput, command: StudioC
   } else if (command === 'plane') {
     const preselected = planeOffsetFrom(documentRef.current, selectedPlane, selectedFace);
     openDialog({ kind: 'plane', ...(preselected && { preselected }) });
-  } else if (command === 'split') openDialog({ kind: 'split' });
-  else if (command === 'cutParts' || command === 'boolean')
-    openDialog({ kind: 'partCut', ...(command === 'boolean' && { boolean: true as const }) });
-  else if (command === 'extrude' && (selectedFace || part)) {
+  } else if (command === 'mateConnector') openDialog({ kind: 'mateConnector' });
+  else if (command === 'draft') openDialog({ kind: 'draft' });
+  else if (command === 'split') openDialog({ kind: 'split' });
+  else if (command === 'cutParts' || command === 'boolean' || command === 'joint')
+    openDialog({
+      kind: 'partCut',
+      ...(command === 'boolean' && { boolean: true as const }),
+      ...(command === 'joint' && { joint: true as const }),
+    });
+  else if (command === 'revolve' && part) {
+    // A Revolve starts as an Extrude of the sketch does, with nothing picked, turning all the way round about an axis
+    // still to be picked.
+    const mark = markCadSession(session);
+    const started = startExtrude(mark.document, { part }, false, profiles.pickedProfile);
+    if ('refusal' in started) return setStudioRefusal(started.refusal.replace('extrude', 'revolve'));
+    commit(
+      replacePart(started.document, started.partId, p => {
+        const { thin: _thin, ...solid } = p;
+        return { ...solid, regions: p.regions ?? [], revolve: { type: 'full', degrees: 30 } };
+      })
+    );
+    openFeature('extrude', started.partId, mark);
+  } else if (command === 'extrude' && (selectedFace || part)) {
     const mark = markCadSession(session);
     const from = selectedFace ? { face: selectedFace } : { part: part! };
     // From its row, a sketch starts with all of it; otherwise with nothing picked.
-    const started = startExtrude(mark.document, from, sketchRowPicked === part?.id, profiles.pickedProfile);
+    const started = startExtrude(mark.document, from, fromRow, profiles.pickedProfile);
     if ('refusal' in started) return setStudioRefusal(started.refusal);
     commit(started.document);
     openFeature('extrude', started.partId, mark);
-  } else if (part)
+  } else if (part && command !== 'revolve')
     cutSelection.featurePart(command, (kind, partId) => openFeature(kind, partId, undefined, initialPatternKind), setStudioRefusal);
+}
+
+/** Whether a sketch can go while its part's Extrude stays: the part extrudes it, and no other part uses it. */
+function keepsExtrudeWithoutSketch(document: CadDocument, partId: string): boolean {
+  const part = document.parts.find(candidate => candidate.id === partId);
+  return (
+    !!part &&
+    part.extrude !== false &&
+    !part.sketchOf &&
+    !part.faceProfile &&
+    !part.hole &&
+    !part.revolve &&
+    !document.parts.some(other => other.sketchOf === partId || other.extrudedWith === partId)
+  );
 }

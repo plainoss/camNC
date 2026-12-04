@@ -36,8 +36,11 @@ function LinearPartPatternField({
   onDone,
   ready,
   onValidityChange,
+  otherPickActive,
 }: {
   pattern: CadPartPattern | undefined;
+  /** Another box of the dialog takes the next click in the view, so the direction box doesn't also show as waiting. */
+  otherPickActive?: boolean;
   document?: CadDocument;
   pickDirection?: (picked: (on: CadDrawnOn['on']) => void) => void;
   /** Starts picking a part's edge in the view for the direction; the edge comes back once, or null for a click off an edge. */
@@ -172,7 +175,7 @@ function LinearPartPatternField({
             <button
               type="button"
               className="cad-feature-selection"
-              data-active={picking || !pattern.direction ? '' : undefined}
+              data-active={picking || (!pattern.direction && !pattern.vector && !otherPickActive) ? '' : undefined}
               aria-label="Direction"
               onClick={() => {
                 const generation = ++pickGeneration.current;

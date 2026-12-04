@@ -1,6 +1,8 @@
 import {
   cadSketchFrame,
   CAD_CHORD_TOLERANCE,
+  designStepLabel,
+  sketchStepLabel,
   newCadId,
   newExtrudeOnFace,
   sketchOwnerId,
@@ -89,7 +91,8 @@ export function replaceExtrudeProfile(
     const kept: CadPart = {
       id: newCadId(),
       name: `${target.name} sketch`,
-      ...(target.sketchName && { sketchName: target.sketchName }),
+      // It keeps the name it has in the feature list, as Sketch 2, rather than being named for the part.
+      sketchName: target.sketchName ?? designStepLabel(document, `${target.id}:sketch`) ?? sketchStepLabel(target),
       sketch: target.sketch,
       thickness: target.thickness,
       extrude: false,

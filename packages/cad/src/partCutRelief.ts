@@ -32,7 +32,7 @@ export function smallestCornerRelief(document: CadDocument, partId: string): num
   const diameters = [
     active.parts.find(part => part.id === partId)?.cornerRelief?.diameter,
     ...(active.partCuts ?? [])
-      .filter(step => step.targets.some(ofPart) || (step.split !== undefined && step.tools.some(ofPart)))
+      .filter(step => step.targets.some(ofPart) || ((step.split !== undefined || step.joint !== undefined) && step.tools.some(ofPart)))
       .map(step => step.cornerRelief?.diameter),
   ].filter((diameter): diameter is number => diameter !== undefined);
   return diameters.length ? Math.min(...diameters) : undefined;

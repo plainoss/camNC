@@ -131,6 +131,8 @@ export function validateCamSettings(settings: CamSettings): void {
   if (settings.openWallAllowance !== undefined) nonnegative('openWallAllowance', settings.openWallAllowance);
   if (settings.profileEntry !== undefined && !['plunge', 'ramp'].includes(settings.profileEntry))
     fail('profileEntry', 'must be plunge or ramp');
+  if (settings.pocketEntry !== undefined && !['plunge', 'ramp'].includes(settings.pocketEntry))
+    fail('pocketEntry', 'must be plunge or ramp');
   if (settings.cornerFeed) {
     for (const key of ['factor', 'minAngleDeg', 'maxRadius', 'distance'] as const)
       positiveValue(`cornerFeed.${key}`, settings.cornerFeed[key]);

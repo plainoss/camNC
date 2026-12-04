@@ -31,3 +31,18 @@ export function resolveUpTo(document: CadDocument): CadDocument {
   });
   return changed ? { ...document, parts } : document;
 }
+
+/**
+ * Why an extrude up to a face can't reach it: a face standing along the extrusion, square to its sketch's plane, is
+ * never met. The pick is kept and the step fails, as the reference marks it. Null when it can, or isn't up to a face.
+ */
+export function upToProblem(document: CadDocument, partId: string): string | null {
+  const part = document.parts.find(candidate => candidate.id === partId);
+  if (!part?.upTo || part.thin || !part.drawnOn) return null;
+  const placed = resolveDrawnPlacements(document).document;
+  const from = cadSketchFrame(placed, placed.parts.find(candidate => candidate.id === part.id)!);
+  const to = (part.upToDatum && cadDatumFrame(placed, part.upToDatum)) || cadFaceFrame(placed, part.upTo);
+  if (!from || 'error' in to) return null;
+  const facing = Math.abs([0, 1, 2].reduce((sum, axis) => sum + to.normal[axis]! * from.normal[axis]!, 0));
+  return facing < 1e-6 ? 'Failed to extrude selections, check input.' : null;
+}

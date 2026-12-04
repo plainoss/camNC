@@ -125,6 +125,9 @@ describe('screen-pixel sketch appearance', () => {
       expect(hit.getAttribute('stroke')).toBe('transparent');
       expect(hit.getAttribute('stroke-width')).toBe('12');
       expect(hit.getAttribute('stroke-dasharray')).toBeNull();
+      // cad.css paints the hover halo on this band, so hover never borrows the selection colour.
+      expect(hit.hasAttribute('data-curve-hit')).toBe(true);
+      expect(curve.hasAttribute('data-curve-hit')).toBe(false);
     }
     expect(visibleCurve(container, 'circle').getAttribute('stroke-dasharray')).toBe('6 4');
     expect(visibleCurve(container, 'arc').getAttribute('stroke')).toBe(SKETCH_APPEARANCE.selectedColor);

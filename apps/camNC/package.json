@@ -84,6 +84,7 @@
     "konva": "catalog:",
     "loglevel": "catalog:",
     "lucide-react": "catalog:",
+    "manifold-3d": "3.5.5",
     "mathjs": "catalog:",
     "next-qrcode": "catalog:",
     "occt-import-js": "0.0.23",

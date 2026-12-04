@@ -14,8 +14,8 @@ describe('bit reach', () => {
     expect(bitReach({ stickout: 25 })).toBeUndefined();
   });
 
-  it('is needed through the thickest board, its allowance and the cut below', () => {
-    expect(deepestCut([board(18), board(40)], 0.3)).toBe(40.6);
+  it('is needed through the thickest board and the cut below', () => {
+    expect(deepestCut([board(18), board(40)], 0.3)).toBe(40.3);
     expect(deepestCut([board(18, { measuredThickness: 19 })], 0.3)).toBe(19.3);
   });
 });
@@ -26,7 +26,7 @@ describe('picking a bit for the depth', () => {
   });
 
   it('takes the thinnest bit that reaches through thicker stock', () => {
-    expect(pickBitForDepth(kBuiltInBits, 18.6)?.name).toBe('1/8″ compression');
+    expect(pickBitForDepth(kBuiltInBits, 18.3)?.name).toBe('1/8″ compression');
     expect(pickBitForDepth(kBuiltInBits, 28)?.diameter).toBe(6);
   });
 
@@ -49,16 +49,16 @@ describe('the job’s automatic bit', () => {
   it('switches a default job on thick stock and says why', () => {
     const plan = autoBitPlan(undefined, [board(40)], kBuiltInBits, fresh)!;
     expect(plan.bit.diameter).toBe(8);
-    expect(plan.autoBit).toEqual({ depth: 40.6 });
-    expect(autoBitNote(plan)).toMatch(/No bit reaches the 40.6 mm deep cut.*32 mm/);
+    expect(plan.autoBit).toEqual({ depth: 40.3 });
+    expect(autoBitNote(plan)).toMatch(/No bit reaches the 40.3 mm deep cut.*32 mm/);
     const reaches = autoBitPlan(undefined, [board(18)], kBuiltInBits, fresh)!;
-    expect(autoBitNote(reaches)).toMatch(/Picked for the 18.6 mm deep cut.*25 mm/);
+    expect(autoBitNote(reaches)).toMatch(/Picked for the 18.3 mm deep cut.*25 mm/);
   });
 
   it('keeps the default bit on thin stock, and picks again when the stock gets thicker', () => {
     const thin = autoBitPlan(undefined, [board(6)], kBuiltInBits, fresh)!;
     expect(thin.bit).toBe(kDefaultBit);
-    expect(autoBitNote(thin)).toMatch(/Picked for the 6.6 mm deep cut.*12.7 mm/);
+    expect(autoBitNote(thin)).toMatch(/Picked for the 6.3 mm deep cut.*12.7 mm/);
     expect(autoBitPlan(thin, [board(40)], kBuiltInBits)?.bit.diameter).toBe(8);
   });
 
@@ -71,7 +71,7 @@ describe('the job’s automatic bit', () => {
     expect(autoBitPlan(first, [board(40)], kBuiltInBits)).toBeUndefined();
     const thinner = autoBitPlan(first, [board(6)], kBuiltInBits)!;
     expect(thinner.bit).toBe(kDefaultBit);
-    expect(thinner.autoBit).toEqual({ depth: 6.6 });
+    expect(thinner.autoBit).toEqual({ depth: 6.3 });
   });
 
   it('drops job cutting overrides made for the old bit', () => {

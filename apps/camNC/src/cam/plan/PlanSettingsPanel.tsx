@@ -58,7 +58,8 @@ export function PlanSettingsPanel({
       </section>
 
       <p className="rounded-lg bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
-        Defaults: Z0 at the bottom of the board, ramped entry, depth-limited roughing and finishing, 0.1 mm outline allowance, climb cut.
+        Defaults: Z0 at the bottom of the board, plunge entry, no finish lap (one lap per stepdown, straight to size), climb cut. Switch the
+        finish lap and the way in on an outline’s or pocket’s wall section, on the Operations tab.
       </p>
     </div>
   );

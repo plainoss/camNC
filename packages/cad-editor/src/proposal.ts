@@ -45,6 +45,8 @@ export interface CadProposalComparison {
   removed: { id: string; label: string }[];
   costs: string[];
   newWarnings: string[];
+  /** The same new warnings with their codes, so a review can group them by kind. */
+  newIssues: { code: string; message: string; partId?: string }[];
   errors: string[];
 }
 
@@ -88,7 +90,7 @@ export function compareCadProposal(proposal: CadProposal): CadProposalComparison
   };
   const before = new Map(visibleSteps(base).map(step => [step.id, step]));
   const after = new Map(visibleSteps(document).map(step => [step.id, step]));
-  const result: CadProposalComparison = { added: [], changed: [], removed: [], costs: [], newWarnings: [], errors: [] };
+  const result: CadProposalComparison = { added: [], changed: [], removed: [], costs: [], newWarnings: [], newIssues: [], errors: [] };
   for (const [id, step] of before) {
     const next = after.get(id);
     if (!next) result.removed.push({ id, label: step.label });
@@ -112,7 +114,10 @@ export function compareCadProposal(proposal: CadProposal): CadProposalComparison
   const warningsBefore = new Set(oldGeometry.diagnostics.map(issue => `${issue.code}:${issue.partId ?? ''}:${issue.message}`));
   for (const issue of newGeometry.diagnostics) {
     if (issue.severity === 'error') result.errors.push(issue.message);
-    else if (!warningsBefore.has(`${issue.code}:${issue.partId ?? ''}:${issue.message}`)) result.newWarnings.push(issue.message);
+    else if (!warningsBefore.has(`${issue.code}:${issue.partId ?? ''}:${issue.message}`)) {
+      result.newWarnings.push(issue.message);
+      result.newIssues.push({ code: issue.code, message: issue.message, ...(issue.partId && { partId: issue.partId }) });
+    }
   }
   const oldJoints = cadStepReport(base, oldGeometry.parts).filter(step => step.kind === 'partCut');
   for (const step of oldJoints) {

@@ -27,12 +27,16 @@ export type StudioDialog =
   /** A Chamfer step being added, or the one being changed: a fillet step that cuts its edges off flat. */
   | { kind: 'chamfer'; partId?: string; filletId?: string }
   | { kind: 'plane'; id?: string; preselected?: CadDrawnOn['on'] }
+  /** A Draft step being added, or the one being changed. */
+  | { kind: 'draft'; partId?: string; draftId?: string }
+  /** A mate connector being added, or the one being changed. */
+  | { kind: 'mateConnector'; id?: string }
   /** A variable being added, or the one being changed. */
   | { kind: 'variable'; id?: string }
   /** A "cut parts" or Boolean step being added, or the one being changed. */
-  | { kind: 'partCut'; id?: string; boolean?: true }
+  | { kind: 'partCut'; id?: string; boolean?: true; joint?: true }
   /** A part being split with a plane, or the Split of `partId` being changed. */
-  | { kind: 'split'; partId?: string };
+  | { kind: 'split'; partId?: string; splitId?: string };
 
 /** The toolbar command each dialog belongs to, which shows as active while it is open. */
 export const dialogCommand: Record<StudioDialog['kind'], StudioCommand> = {
@@ -43,8 +47,10 @@ export const dialogCommand: Record<StudioDialog['kind'], StudioCommand> = {
   mirror: 'mirror',
   fillet: 'fillet',
   chamfer: 'chamfer',
+  draft: 'draft',
   newHole: 'hole',
   plane: 'plane',
+  mateConnector: 'mateConnector',
   variable: 'variable',
   partCut: 'cutParts',
   split: 'split',
@@ -68,12 +74,16 @@ export function dialogKey(dialog: StudioDialog): string | null {
     case 'fillet':
     case 'chamfer':
       return dialog.filletId ?? 'new';
+    case 'draft':
+      return dialog.draftId ?? 'new';
     case 'newHole':
       return 'new';
     case 'plane':
+    case 'mateConnector':
     case 'variable':
-    case 'partCut':
       return dialog.id ?? 'new';
+    case 'partCut':
+      return dialog.joint ? `joint:${dialog.id ?? 'new'}` : (dialog.id ?? 'new');
     case 'split':
       return dialog.partId ?? 'new';
   }
@@ -127,7 +137,7 @@ export function editedStepId(document: CadDocument, dialog: StudioDialog | null)
     case 'chamfer':
       return dialog.filletId ?? null;
     case 'split':
-      return (dialog.partId && document.parts.find(part => part.id === dialog.partId)?.split?.id) || null;
+      return dialog.splitId ?? ((dialog.partId && document.parts.find(part => part.id === dialog.partId)?.split?.id) || null);
     default:
       return null;
   }
