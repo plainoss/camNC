@@ -142,17 +142,19 @@ export function ModelOrbitControls({ box, enabled = true }: { box: Box3; enabled
     element.ownerDocument.addEventListener('keydown', key, true);
     element.addEventListener('wheel', clear, true);
     element.addEventListener('pointerdown', press, true);
-    element.addEventListener('pointermove', move, true);
-    element.addEventListener('pointerup', release, true);
-    element.addEventListener('pointercancel', release, true);
+    // A drag that leaves the view, over the toolbar or out of the window, keeps turning it until it's released.
+    const doc = element.ownerDocument;
+    doc.addEventListener('pointermove', move, true);
+    doc.addEventListener('pointerup', release, true);
+    doc.addEventListener('pointercancel', release, true);
     return () => {
       controls.update = update;
       element.ownerDocument.removeEventListener('keydown', key, true);
       element.removeEventListener('wheel', clear, true);
       element.removeEventListener('pointerdown', press, true);
-      element.removeEventListener('pointermove', move, true);
-      element.removeEventListener('pointerup', release, true);
-      element.removeEventListener('pointercancel', release, true);
+      doc.removeEventListener('pointermove', move, true);
+      doc.removeEventListener('pointerup', release, true);
+      doc.removeEventListener('pointercancel', release, true);
     };
   }, [scene, controls, invalidate]);
   return <OrbitControls makeDefault enabled={enabled} enableRotate={false} dampingFactor={kOrbitDamping} mouseButtons={kCadMouseButtons} />;

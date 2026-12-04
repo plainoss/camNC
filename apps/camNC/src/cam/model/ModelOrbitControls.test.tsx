@@ -247,3 +247,12 @@ it('turns 15 degrees about the vertical per arrow key, a quarter turn with Shift
   for (let i = 0; i < 8; i++) press('ArrowDown');
   expect(camera.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(-Math.cos((8 * Math.PI) / 12));
 });
+
+it('tilts the full amount from a front view', async () => {
+  render(<View request={{ name: 'front', seq: 1 }} />);
+  await waitFor(() => expect(camera?.getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(1), { timeout: 20000 });
+  const rect = controls.domElement!.getBoundingClientRect();
+  dragBy({ x: rect.left + 10, y: rect.top + 10 }, 0, -150);
+  await finishMotion();
+  expect(camera.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(1, 3);
+});

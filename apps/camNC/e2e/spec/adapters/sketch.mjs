@@ -372,9 +372,13 @@ export async function createAdapter(page, url) {
     const args = rest.split(' ');
     switch (verb) {
       // The step before has settled, so a value field it opened (after the solver checked a dimension) has focus.
-      case 'key':
+      case 'key': {
+        // Playwright's names for the arrows are ArrowLeft and so on; a bare Right would press nothing and pass.
+        const wrong = rest.split('+').find(part => /^(Up|Down|Left|Right)$/.test(part));
+        if (wrong) throw new Error(`Unknown key ${wrong}: use Arrow${wrong}`);
         await page.keyboard.press(rest);
         return;
+      }
       case 'type':
         await page.keyboard.type(rest);
         return;

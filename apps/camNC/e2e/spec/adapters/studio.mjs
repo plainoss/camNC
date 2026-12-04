@@ -61,7 +61,7 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
   };
   const step = async text => {
     const [verb] = text.split(' '), rest = text.slice(verb.length).trim();
-    if (!['feature', 'dialogfill', 'dialogconfirm', 'dialogcancel', 'checkpoint', 'studiotool', 'selectpart', 'dialogselect', 'dialogcheck', 'featureaction', 'dialogfocus', 'dialogremove', 'pickviewcenter', 'viewpick', 'selectfeature', 'featureeye', 'dialogtab', 'featuremenu', 'partmenu', 'menuitem', 'exportstep', 'savedesign', 'featurefilter', 'panelclose', 'viewmenu', 'searchtool', 'dialogoption', 'dragfeature'].includes(verb)) return base.step(text);
+    if (!['feature', 'dialogfill', 'dialogconfirm', 'dialogcancel', 'checkpoint', 'studiotool', 'selectpart', 'dialogselect', 'dialogcheck', 'featureaction', 'dialogfocus', 'dialogremove', 'pickviewcenter', 'viewpick', 'selectfeature', 'featureeye', 'dialogtab', 'featuremenu', 'partmenu', 'menuitem', 'exportstep', 'savedesign', 'featurefilter', 'panelclose', 'viewmenu', 'searchtool', 'dialogoption', 'dragfeature', 'rdrag'].includes(verb)) return base.step(text);
     if (!(await base.inDemo())) throw new Error('Studio workflow input requires demo mode');
     const since = await settledSnapshot(page);
     if (verb === 'viewpick') {
@@ -184,6 +184,25 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
         if (pressed === null) await field.setChecked(value === 'true');
         else if ((pressed === 'true') !== (value === 'true')) await field.click();
       }
+    } else if (verb === 'rdrag') {
+      // A real right-button drag on the 3D view, as a person turns it: pressed at x,y px from the canvas's top left
+      // (pick empty canvas, away from the parts and the view cube), moved by dx,dy px in 40 small steps over about
+      // 0.65 s, then released.
+      const match = rest.match(/^(-?[\d.]+),(-?[\d.]+) (-?[\d.]+),(-?[\d.]+)$/);
+      if (!match) throw new Error('rdrag takes x,y dx,dy in pixels');
+      const [x, y, dx, dy] = match.slice(1).map(Number);
+      const canvas = page.getByTestId('workspace-3d').locator('canvas').first();
+      await canvas.waitFor();
+      const box = await canvas.boundingBox();
+      if (!box) throw new Error('The workspace canvas has no visible bounds');
+      const from = { x: box.x + x, y: box.y + y };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down({ button: 'right' });
+      for (let i = 1; i <= 40; i++) {
+        await page.mouse.move(from.x + (dx * i) / 40, from.y + (dy * i) / 40);
+        await page.waitForTimeout(16);
+      }
+      await page.mouse.up({ button: 'right' });
     } else if (verb === 'dragfeature') {
       // A row dragged onto another, landing just before it, or onto the free space under the last row with "end".
       const at = rest.indexOf(' > ');
