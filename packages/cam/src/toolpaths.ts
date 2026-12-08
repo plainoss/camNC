@@ -256,10 +256,16 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
     const contained = context.containedPockets?.has(i);
     // Open to the edge: run the bit 1mm past the edge into the waste, whatever its size. A bit only has to fit
     // that extended region (a 6mm bit cuts a 3.5mm rabbet).
-    const openFor = (t: Tool) =>
-      contained
-        ? p.strictRegion
-        : openPocketRegion(features.outlines, p, t.diameter / 2 + 1, geometryTolerances(s.geometryTolerance, s.sourceTolerance));
+    const openCache = new Map<number, PathsD>();
+    const openFor = (t: Tool) => {
+      if (contained) return p.strictRegion;
+      let cached = openCache.get(t.diameter);
+      if (!cached) {
+        cached = openPocketRegion(features.outlines, p, t.diameter / 2 + 1, geometryTolerances(s.geometryTolerance, s.sourceTolerance));
+        openCache.set(t.diameter, cached);
+      }
+      return cached;
+    };
     const tool = tools.find(t => fits(openFor(t), true)(t));
     if (!tool) {
       if (contained)

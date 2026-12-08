@@ -4,8 +4,8 @@ import {
   coverageDifference as difference,
   coverageIntersection as intersect,
   coverageOffset as offset,
+  coveragePolylineSweep,
   coverageUnionMany as unionMany,
-  coverageCapsule,
   pocketQueryGuard,
 } from './pocketCoverageQuery';
 import type { CamSettings } from './toolpathTypes';
@@ -66,6 +66,6 @@ export function pocketRowsCoverFloor(
 ): boolean {
   const { radius, target, tolerance } = scope ?? pocketCoverageScope(region, diameter, settings, material);
   if (radius <= 0) return false;
-  const capsules = lines.flatMap(line => line.slice(1).map((point, index) => coverageCapsule(line[index]!, point, radius, tolerance)));
-  return difference(target, unionMany(capsules)).length === 0;
+  const swept = coveragePolylineSweep(lines, radius, tolerance);
+  return difference(target, swept).length === 0;
 }

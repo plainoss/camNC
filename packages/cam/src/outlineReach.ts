@@ -40,16 +40,31 @@ const largest = (paths: PathsD) => paths.sort((a, b) => Math.abs(areaD(b)) - Mat
 
 /** How far a point is from a closed path. */
 function distanceToLoop(p: { x: number; y: number }, loop: PathD): number {
-  let best = Infinity;
-  for (let i = 0; i < loop.length; i++) {
+  let best2 = Infinity;
+  const px = p.x;
+  const py = p.y;
+  const n = loop.length;
+  for (let i = 0; i < n; i++) {
     const a = loop[i]!,
-      b = loop[(i + 1) % loop.length]!;
-    const [dx, dy] = [b.x - a.x, b.y - a.y];
+      b = loop[i + 1 < n ? i + 1 : 0]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
     const l2 = dx * dx + dy * dy;
-    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-    best = Math.min(best, Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y));
+    let ex: number, ey: number;
+    if (l2 > 0) {
+      let t = ((px - a.x) * dx + (py - a.y) * dy) / l2;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      ex = a.x + t * dx - px;
+      ey = a.y + t * dy - py;
+    } else {
+      ex = a.x - px;
+      ey = a.y - py;
+    }
+    const d2 = ex * ex + ey * ey;
+    if (d2 < best2) best2 = d2;
   }
-  return best;
+  return Math.sqrt(best2);
 }
 
 /**

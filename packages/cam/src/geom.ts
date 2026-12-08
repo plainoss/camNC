@@ -13,6 +13,7 @@ import {
   type PathD,
   type PathsD,
 } from 'clipper2-ts';
+import { roundOffsetPaths } from './roundOffset';
 
 export type Vec3 = [number, number, number];
 export type Pt = { x: number; y: number };
@@ -114,6 +115,12 @@ export function offset(paths: PathsD, delta: number, arcTol = 0.005): PathsD {
   }
   return output;
 }
+
+/**
+ * Concave-arc-optimized round offset for morphological opening/closing analysis queries (not emitted toolpaths),
+ * avoiding Clipper2's O(N^2) spoke stars without altering byte-for-byte emitted G-code.
+ */
+export const fastOffset = (paths: PathsD, delta: number, arcTol = 0.005): PathsD => roundOffsetPaths(paths, delta, arcTol, PRECISION);
 
 /** Points the remembered offsets may hold (inputs and outputs), ~100 MB: a few boards' worth. */
 const kOffsetCachePoints = 1_500_000;

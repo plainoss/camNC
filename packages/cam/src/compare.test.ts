@@ -189,8 +189,10 @@ async function compareWithFusion({ label, part, settings = {}, fusionFile }: Com
         return { xf: { rot, mirror: false, dx: fx - ox, dy: fy - oy }, mean: 0 };
       });
     }
-    const scored = candidates.map(c => ({ ...c, iou: cutIou(fusion, transformMoves(oursRaw, c.xf), top) }));
-    const { xf } = scored.sort((a, b) => b.iou - a.iou)[0];
+    const { xf } =
+      candidates.length === 1
+        ? candidates[0]!
+        : candidates.map(c => ({ ...c, iou: cutIou(fusion, transformMoves(oursRaw, c.xf), top) })).sort((a, b) => b.iou - a.iou)[0]!;
     oursMoves = transformMoves(oursRaw, xf);
     if (settings.cutThrough !== false) {
       const ref = finalPassPoints(fusion);

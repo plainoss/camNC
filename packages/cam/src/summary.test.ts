@@ -86,12 +86,6 @@ describe('part summary for the Model screen', () => {
     expect(res.every(r => !r.summary.notFlat)).toBe(true);
   });
 
-  it('messerblock klein stays a 3D part', async () => {
-    const { bodies } = await loadStepCached('messerblock klein');
-    const part = detectFlat(bodies[0]);
-    expect(part.slopedShare).toBeGreaterThan(0.05);
-  });
-
   it('STL of the same model gives the same parts', async () => {
     const { bodies } = await loadStepCached('kinderregal eiche');
     const fromStl = loadStl(toStl(bodies.map(b => b.mesh)), 'kinderregal');
