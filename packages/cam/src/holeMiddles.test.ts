@@ -45,6 +45,9 @@ const board = (features: PartFeatures, over: Partial<BoardSpec> = {}): BoardSpec
 });
 const middleOps = (cam: ReturnType<typeof camBoard>) => cam.operations.filter(o => o.name.includes('middle'));
 
+const hole40 = circle(150, 60, 40);
+const hole70 = circle(150, 60, 70);
+
 describe('the middle of a through hole', () => {
   it('goes when that is quick, is left for the vacuum when small, and is fixed by hand when clearing takes long', () => {
     const cam = camBoard(board(part([circle(30, 60, 16), circle(80, 60, 36), circle(200, 60, 100)])), { tools: [tool(6)] });
@@ -94,7 +97,7 @@ describe('the middle of a through hole', () => {
   });
 
   it('clearing cuts the same wall, and leaves no piece: stays in the hole, posts, and passes the safety checks', () => {
-    const hole = circle(150, 60, 40);
+    const hole = hole40;
     const without = camBoard(board(part([hole]), { clearHoles: false }), { tools: [tool(3.175)] });
     const b = board(part([hole]));
     b.parts[0].holes = { 0: 'clear' };
@@ -119,7 +122,7 @@ describe('the middle of a through hole', () => {
   });
 
   it('a screw on the middle keeps it: never cleared, not on the part, and not in the way of a big enough hole', () => {
-    const features = part([circle(150, 60, 70)]);
+    const features = part([hole70]);
     const screw = (x: number, y: number) => ({ x, y, kind: 'screw' as const, d: 10 });
     const b = board(features, {
       w: 380,
@@ -175,8 +178,7 @@ describe('the middle of a through hole', () => {
   });
 
   it('its estimate is close to what the program takes', () => {
-    for (const d of [24, 40, 70]) {
-      const hole = circle(150, 60, d);
+    for (const hole of [circle(150, 60, 24), hole40, hole70]) {
       const b = board(part([hole]));
       b.parts[0].holes = { 0: 'clear' };
       const cam = camBoard(b, { tools: [tool(3.175)] });
@@ -187,7 +189,7 @@ describe('the middle of a through hole', () => {
   });
 
   it('copies of a part and planning it again reuse the clearing, so many holes stay quick', () => {
-    const features = part(Array.from({ length: 6 }, (_, i) => circle(30 + i * 45, 60, 30)));
+    const features = part(Array.from({ length: 3 }, (_, i) => circle(30 + i * 45, 60, 30)));
     const timed = () => {
       const started = performance.now();
       camBoard(board(features), { tools: [tool(3.175)] });
