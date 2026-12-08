@@ -45,7 +45,6 @@ import { DesignUnitContext, useDesignUnits } from './designUnits';
 import { useSketchCommandPreviews } from './useSketchCommandPreviews';
 import { SketchCommandControls } from './SketchCommandControls';
 import {
-  visibleSketchPointIds,
   type CadDimension,
   type CadDocument,
   type CadDrawnOn,
@@ -55,7 +54,6 @@ import {
   resolveExtrudeSteps,
 } from '@wbcnc/cad';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { acquireCadKeyboard } from '@wbcnc/cad-editor/keyboardOwnership';
 import {
   cadSession,
   commitCadSession,
@@ -64,19 +62,17 @@ import {
   undoCadSession,
   type CadHistoryMark,
 } from '@wbcnc/cad-editor/session';
-import { transitionDimensionWorkflow, type DimensionWorkflowEvent } from '@wbcnc/cad-editor/dimensionWorkflow';
-import { idleDrawingGesture } from '@wbcnc/cad-editor/drawingGesture';
+import { type DimensionWorkflowEvent } from '@wbcnc/cad-editor/dimensionWorkflow';
 import { SketchDrawing } from './SketchDrawing';
 import { SketchContextMenu } from './SketchContextMenu';
 import { type SketchContext, type SketchContextAction, type SketchContextTarget } from '@wbcnc/cad-editor/sketchContext';
 import { type CadDrawingInference } from '@wbcnc/cad-editor/drawingInference';
 import { addDrawingRelations } from '@wbcnc/cad-editor/drawingCommit';
-import { cadViewState, saveCadViewState } from '@wbcnc/cad-editor/viewState';
+import { cadViewState } from '@wbcnc/cad-editor/viewState';
 import { type DragGesture, type HandleDrag } from './editorGestures';
 import { isEmptyDesign } from '@wbcnc/cad-editor/sketchFeedback';
 import { isDemoMode } from '@/lib/demo/demo-mode';
 import { useSvgPixelScale } from './sketchAppearance';
-import { associatedEntityIds } from '@wbcnc/cad-editor/inlineConstraintLayout';
 import { type StudioCommand } from './StudioToolbar';
 import {
   closeStudioFeature,
@@ -113,7 +109,7 @@ import { sketchBackdropView } from './sketchBackdropView';
 import { initialFaceSketchView } from './faceSketchScene';
 import { useFaceSketchCamera } from './useFaceSketchCamera';
 import { fitSketchView } from './fitSketchView';
-import { projectSketchPoint, focusSketchCanvas } from './sketchViewport';
+import { projectSketchPoint } from './sketchViewport';
 import { faceSketchHost } from './faceSketchHost';
 import { useExtrudeDepth } from './useExtrudeDepth';
 import { bindPartCorners } from './partCornerInference';
@@ -123,9 +119,11 @@ import { featureDialog, picksParts, previewOwner } from './studioDialog';
 import { useStudioViewState } from './useStudioViewState';
 import { usePatternVariableCommit } from './studioPatternVariableSource';
 import { useStudioPreview } from './useStudioPreview';
-import { useEditorDocumentKeys } from './useEditorDocumentKeys';
 import { useEditorKeyboardFocus } from './useEditorKeyboardFocus';
-import { useSketchCanvasBox, useSketchWheelZoom } from './useSketchCanvasViewport';
+import { useSketchCanvasBox } from './useSketchCanvasViewport';
+import { useSketchCanvasSession } from './useSketchCanvasSession';
+import { useSketchValueInputFocus } from './useSketchValueInputFocus';
+import { useCancelledSketch } from './useCancelledSketch';
 import { useSketchCheck } from './useSketchCheck';
 import { useSketchCommandState } from './useSketchCommandState';
 import { useSketchEditorState } from './useSketchEditorState';
@@ -175,7 +173,6 @@ export function CadEditor({
     selected,
     setSelected,
     selectedConstraints,
-    setSelectedConstraints,
     showConstraints,
     setShowConstraints,
     setHoveredConstraintEntities,
@@ -196,7 +193,6 @@ export function CadEditor({
     view,
     setView,
     dimension,
-    setDimensionFlow,
     drawingGesture,
     creationValues,
     dimensionMode,
@@ -211,7 +207,6 @@ export function CadEditor({
     setRegionField,
     contextMenu,
     setContextMenu,
-    contextPress,
     drag,
     annotationDrag,
     boxGesture,
@@ -295,16 +290,7 @@ export function CadEditor({
   // A sketch open from the start, such as a new design's first, goes back to the design as it opened.
   // A mark rather than a document: Cancel puts undo history back too, so the cancelled sketch isn't left for Undo.
   const sketchBefore = useRef(useState(() => (studioSession && !showWorkspace ? markCadSession(session) : null))[0]);
-  const [cancelledSketch, setCancelledSketch] = useState<{ document: CadDocument; partId: string; before: CadHistoryMark } | null>(null);
-  useEffect(() => {
-    if (!cancelledSketch) return;
-    const timer = setTimeout(() => setCancelledSketch(null), 12_000);
-    return () => clearTimeout(timer);
-  }, [cancelledSketch]);
-  useEffect(() => {
-    // Accepting the design, or anything else that makes the editor busy, saves what's there: a restore can't race it.
-    if (busy || !showWorkspace || choosingFace || dialog) setCancelledSketch(null);
-  }, [busy, showWorkspace, choosingFace, dialog]);
+  const [cancelledSketch, setCancelledSketch] = useCancelledSketch(busy, showWorkspace, choosingFace, dialog);
   // Its region belongs to one part at one revision: applying it after either changed would write a stale cut.
   useEffect(() => setRegionField(null), [part?.id, doc.revision, setRegionField]);
   // Picking a drawing tool, by button or key, means going back to the drawing.
@@ -323,9 +309,6 @@ export function CadEditor({
   const root = useRef<HTMLDivElement>(null);
   // Where the drawing sits in its pane, for the parts shown behind a sketch to line up with it.
   const canvasBox = useSketchCanvasBox(svg, showWorkspace, show3D);
-  const dimensionInput = useRef<HTMLInputElement>(null);
-  const filletInput = useRef<HTMLInputElement>(null);
-  const rhoInput = useRef<HTMLInputElement>(null);
   const lastCheckedRevision = useRef('');
   const documentRef = useRef(doc);
   const { commit: variableCommit, normalized: normalizePatternVariableSource } = usePatternVariableCommit(dialog, documentRef, next =>
@@ -410,40 +393,7 @@ export function CadEditor({
     pending,
     cursor,
   });
-  useEffect(() => {
-    focusSketchCanvas(svg.current);
-    const release = acquireCadKeyboard();
-    return () => {
-      drag.current = null;
-      annotationDrag.current = null;
-      boxGesture.current = null;
-      drawingGesture.current = idleDrawingGesture();
-      contextPress.current = { phase: 'idle' };
-      release();
-    };
-    // The refs are useSketchEditorState's, the same on every render, so this still runs only on mount and unmount.
-  }, [drag, annotationDrag, boxGesture, drawingGesture, contextPress]);
-  useEditorDocumentKeys(root);
-  useSketchWheelZoom(svg, drawingGroup, setView);
-  useEffect(() => {
-    const visible = sketch && visibleSketchPointIds(sketch, selected);
-    const validSelected = selected.filter(id =>
-      sketch?.entities.some(entity => entity.id === id && (entity.type !== 'point' || visible?.has(id)))
-    );
-    if (validSelected.length !== selected.length) setSelected(validSelected);
-    const validConstraints = selectedConstraints.filter(
-      id => id === dimensionDraft?.id || (!!sketch && associatedEntityIds(sketch, id).length > 0)
-    );
-    if (validConstraints.length !== selectedConstraints.length) setSelectedConstraints(validConstraints);
-    if (partId !== (part?.id ?? '')) setPartId(part?.id ?? '');
-    saveCadViewState(doc.id, { selectedPartId: part?.id ?? '', view, selectedEntityIds: validSelected });
-  }, [doc.id, part, partId, selected, selectedConstraints, dimensionDraft, sketch, view, setSelected, setSelectedConstraints]);
-  useEffect(() => {
-    if (!sketch) return;
-    setDimensionFlow(previous =>
-      previous.phase === 'idle' ? previous : transitionDimensionWorkflow(sketch, previous, { type: 'refresh' }).state
-    );
-  }, [sketch, setDimensionFlow]);
+  useSketchCanvasSession({ sketchState, sketch, doc, part, partId, setPartId, root, svg, drawingGroup });
   const publish = (next: CadDocument) => {
     setCancelledSketch(null);
     setFinishError(null);
@@ -474,23 +424,7 @@ export function CadEditor({
       solveFeedback,
     });
 
-  useEffect(() => {
-    if (!dimension) return;
-    dimensionInput.current?.focus();
-    dimensionInput.current?.select();
-  }, [dimension]);
-  useEffect(() => {
-    if (filletEditing) {
-      filletInput.current?.focus();
-      filletInput.current?.select();
-    }
-  }, [filletEditing]);
-  useEffect(() => {
-    if (conicEditing) {
-      rhoInput.current?.focus();
-      rhoInput.current?.select();
-    }
-  }, [conicEditing]);
+  const { dimensionInput, filletInput, rhoInput } = useSketchValueInputFocus(dimension, filletEditing, conicEditing);
 
   const cancelDimensionEdit = () => cancelSketchDimensionEdit(sketchEditorInput());
   const selectDimension = (id: string, additive = false) => selectSketchDimension(sketchEditorInput(), id, additive);
