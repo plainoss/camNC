@@ -150,11 +150,11 @@ test('CI covers every runtime task and every browser shard, without duplicating 
       .map(task => task.taskId);
   };
   // Headless resolves non-camNC `test` tasks into explicit pkg#test ids and runs them alongside camNC's headless tasks
-  // in one Turbo invocation so all headless suites share one concurrency pool without pulling in `@wbcnc/camNC#test`.
+  // in one Turbo invocation at --concurrency=1 so each Vitest pool gets all 4 vCPUs without pulling in `@wbcnc/camNC#test`.
   const headlessRun = jobs.test.steps.find(step => step.name === 'Run tests').run;
   assert.match(headlessRun, /run \$\{\{ matrix\.tasks \}\} \$\{\{ matrix\.filter \}\} --dry=json/);
   assert.match(headlessRun, /@wbcnc\/camNC#\$\{app_task\}/);
-  assert.match(headlessRun, /run "\$\{tasks\[@\]\}" --log-order=stream --concurrency=2/);
+  assert.match(headlessRun, /run "\$\{tasks\[@\]\}" --log-order=stream --concurrency=1/);
   assert.doesNotMatch(headlessRun, /--parallel(?:\s|$)/);
   const headless = suites.filter(suite => suite.tasks !== 'test:browser');
   assert.deepEqual(headless.map(suite => suite.suite), ['headless']);

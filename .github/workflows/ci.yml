@@ -107,8 +107,9 @@ jobs:
       contents: read
       id-token: write
     # Headless suites (Node/WASM packages, camNC domain/worker/license tests, and Node performance gates) run natively
-    # on ubuntu-24.04 without pulling the Playwright container, getting fast zstd pnpm-store caching and bounded
-    # concurrency across independent packages. They need no `vitest run`: Vitest never watches in CI.
+    # on ubuntu-24.04 without pulling the Playwright container, getting fast zstd pnpm-store caching and running one
+    # package at a time (--concurrency=1) so each Vitest worker pool gets all 4 vCPUs without oversubscription.
+    # They need no `vitest run`: Vitest never watches in CI.
     strategy:
       fail-fast: false
       matrix:
@@ -167,8 +168,9 @@ jobs:
           MERGIFY_TEST_JOB_NAME: Tests (${{ matrix.suite }})
           NODE_OPTIONS: --test-reporter=tap --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit/node-test.xml
         run: |
-          # Resolve every non-camNC `test` task into an explicit pkg#test id so camNC's headless tasks share the same
-          # Turbo concurrency pool without bringing `@wbcnc/camNC#test` (browser tests) into scope (Turborepo 2.8.18+).
+          # Resolve every non-camNC `test` task into an explicit pkg#test id so camNC's headless tasks run in the same
+          # Turbo invocation without bringing `@wbcnc/camNC#test` (browser tests) into scope (Turborepo 2.8.18+).
+          # `--concurrency=1` gives each package's Vitest worker pool all 4 vCPUs without oversubscription on slow nodes.
           plan=$(node scripts/turbo-shared-cache.mjs run ${{ matrix.tasks }} ${{ matrix.filter }} --dry=json)
           mapfile -t tasks < <(
             node -e '
@@ -183,7 +185,7 @@ jobs:
           done
           test "${#tasks[@]}" -gt 0
           printf 'Scheduled headless tasks (%d): %s\n' "${#tasks[@]}" "${tasks[*]}"
-          node scripts/turbo-shared-cache.mjs run "${tasks[@]}" --log-order=stream --concurrency=2
+          node scripts/turbo-shared-cache.mjs run "${tasks[@]}" --log-order=stream --concurrency=1
       # Ordinary PRs skip the browser shards, so a browser test file the PR adds or edits ran only in the queue, where a
       # failure ejects the whole batch. Detect changed non-Node browser test files and install cached Chromium on demand
       # only when needed; batches and `full-ci` PRs run every shard anyway.
