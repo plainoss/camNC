@@ -31,7 +31,8 @@ function translated(value: unknown, names: ReadonlyMap<string, string>): unknown
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        ['id', 'name', 'sketchId', 'regionId', 'partId', 'axis', 'x', 'y'].includes(key) || (key === 'depth' && item === 'through')
+        // A joint's style is a keyword, never an expression: a folder variable named `fingers` mustn't rename it.
+        ['id', 'name', 'sketchId', 'regionId', 'partId', 'axis', 'x', 'y', 'style'].includes(key) || (key === 'depth' && item === 'through')
           ? item
           : translated(item, names),
       ])
@@ -152,9 +153,16 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
       });
       return actual;
     },
-    cutParts(targets, options) {
+    subtract(targets, options) {
       const before = new Set(ctx.get().partCuts?.map(cut => cut.id));
-      root.cutParts(targets, translated(options, names) as typeof options);
+      root.subtract(targets, translated(options, names) as typeof options);
+      update({
+        partCutIds: [...(current().partCutIds ?? []), ...(ctx.get().partCuts ?? []).filter(cut => !before.has(cut.id)).map(cut => cut.id)],
+      });
+    },
+    joint(tenons, mortises, options) {
+      const before = new Set(ctx.get().partCuts?.map(cut => cut.id));
+      root.joint(tenons, mortises, translated(options, names) as typeof options);
       update({
         partCutIds: [...(current().partCutIds ?? []), ...(ctx.get().partCuts ?? []).filter(cut => !before.has(cut.id)).map(cut => cut.id)],
       });

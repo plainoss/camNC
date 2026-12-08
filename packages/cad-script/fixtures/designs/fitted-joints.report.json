@@ -10,37 +10,37 @@
  "warnings": [
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Leg B cuts in Leg A, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Leg B cuts in Leg A, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Leg A"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Leg A cuts in Leg B, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Leg A cuts in Leg B, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Leg B"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Side cuts in Front, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Side cuts in Front, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Front"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Side#1 cuts in Front, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Side#1 cuts in Front, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Front"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Front cuts in Side, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Front cuts in Side, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Side"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Front#1 cuts in Side, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Front#1 cuts in Side, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Side"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Front#2 cuts in Side, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Front#2 cuts in Side, missing by up to 0.66 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Side"
   }
  ],
@@ -256,7 +256,7 @@
   {
    "id": "1b931672-c43c-4ac9-8633-764012ff2cdc",
    "kind": "partCut",
-   "label": "Cut Leg A with Leg B",
+   "label": "Joint 1",
    "part": "Leg A",
    "settings": {
     "tools": [
@@ -269,7 +269,9 @@
      "value": 0,
      "expression": "fit"
     },
-    "split": "half"
+    "joint": {
+     "style": "half"
+    }
    },
    "result": {
     "openings": [
@@ -406,7 +408,7 @@
   {
    "id": "2dea9750-9078-4395-8b19-da257942cb55",
    "kind": "partCut",
-   "label": "Cut Side with Front",
+   "label": "Joint 2",
    "part": "Side",
    "settings": {
     "tools": [
@@ -419,8 +421,9 @@
      "value": 0,
      "expression": "fit"
     },
-    "split": {
-     "fingers": {
+    "joint": {
+     "style": "fingers",
+     "count": {
       "value": 5,
       "expression": "fingers"
      }
@@ -934,7 +937,7 @@
     "minutes": 14.1,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -1049,7 +1052,7 @@
     "minutes": 14.1,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -1179,7 +1182,7 @@
     "minutes": 7.4,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -1330,7 +1333,7 @@
     "minutes": 5.7,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -1566,22 +1569,22 @@
    "minutes": 41.4,
    "operations": [
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     }

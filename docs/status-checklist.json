@@ -99,7 +99,7 @@
         {
           "item": "Part cut: house one part in another with clearance",
           "status": "done",
-          "evidence": ["packages/cad/src/cutParts.test.ts", "apps/camNC/src/cad/PartCutDialog.test.tsx"]
+          "evidence": ["packages/cad/src/cutParts.test.ts", "apps/camNC/src/cad/BooleanDialog.subtract.test.tsx"]
         },
         {
           "item": "Select one physical copy as a cut tool or target",

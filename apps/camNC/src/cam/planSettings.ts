@@ -27,7 +27,20 @@ export interface PlanSettingsV1 {
   autoBit?: { depth: number };
   /** The user picked the main bit: it stays, whatever the cut depth. */
   bitChosen?: boolean;
+  /**
+   * Outlines and through holes get a finish lap: roughing stays the outline wall finish off the wall, then a lap cuts
+   * it to size. Off (default): one lap per stepdown straight to size.
+   */
+  finishLap?: boolean;
+  /** How the bit gets down into pockets and outlines: straight down (default, a center-cutting bit) or on a ramp. */
+  entry?: 'plunge' | 'ramp';
 }
+
+/** Whether the job's outlines get a finish lap (off unless switched on). */
+export const finishLapOn = (p: Pick<PlanSettingsV1, 'finishLap'>) => p.finishLap === true;
+
+/** How the job's bits get down into pockets and outlines (plunge unless set to ramp). */
+export const entryOf = (p: Pick<PlanSettingsV1, 'entry'>) => p.entry ?? 'plunge';
 
 /** The plan with this hole's choice set, for every copy of the part; no choice: its size and time decide again. */
 export function withHoleChoice(p: PlanSettingsV1, partId: string, hole: string | number, choice: HoleChoice | undefined): PlanSettingsV1 {
@@ -172,9 +185,12 @@ export function toCamSettings(
     stepoverFactor: main.stepover / p.bit.diameter,
     finalFeedFactor: main.finalFeedFactor,
     pocketWallAllowance: main.wallFinish,
-    leaveStock: main.outlineFinish,
+    // The finish lap is a switch: off, outlines are cut straight to size, whatever wall finish the cutting data holds.
+    leaveStock: finishLapOn(p) ? main.outlineFinish : 0,
     // More than a skim is too much for one full-depth lap.
-    ...(main.outlineFinish > kMaxOutlineSkim && { profileFinishStepdown: main.stepdown }),
+    ...(finishLapOn(p) && main.outlineFinish > kMaxOutlineSkim && { profileFinishStepdown: main.stepdown }),
+    profileEntry: entryOf(p),
+    pocketEntry: entryOf(p),
     spindleRpm: main.rpm,
     finalZ: -p.cutBelow,
   };

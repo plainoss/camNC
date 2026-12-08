@@ -67,7 +67,7 @@ export function cupboard(options: CupboardOptions = {}): CadScript {
       const back = d.newPart('Back', { thickness: 'back' });
       back.profile.rect({ at: ['originX + board - housing', 'originZ'], w: 'width - 2*board + 2*housing', h: 'height' });
       back.drawOn('front', { offset: '-(originY + depth - back)', inward: true });
-      d.cutParts(side, { with: [top, bottom, back] });
+      d.subtract(side, { with: [top, bottom, back] });
 
       const shelf = d.newPart('Shelf', { thickness: 'board' });
       shelf.profile.rect({ at: ['originX + board + 1mm', 'originY'], w: 'width - 2*board - 2mm', h: 'depth - back - 10mm' });

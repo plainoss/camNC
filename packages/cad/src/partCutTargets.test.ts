@@ -52,7 +52,7 @@ describe('Cut parts targets one physical copy', () => {
       ['Cable chase'],
     ]);
     const step = designSteps(solved.document).find(step => step.partCutId)!;
-    expect(step).toMatchObject({ label: 'Cut Shelf 2 with Cable chase', partId: sourceId, copyId });
+    expect(step).toMatchObject({ label: 'Boolean 1', partId: sourceId, copyId });
     const report = cadStepReport(solved.document, solved.parts).find(step => step.kind === 'partCut');
     expect(report).toMatchObject({ targets: ['Shelf 2'], cuts: [{ target: 'Shelf 2', width: 20, length: 30, depth: 18 }] });
     expect(parseCadDocument(JSON.parse(JSON.stringify(solved.document))).partCuts).toEqual(document.partCuts);
@@ -85,7 +85,13 @@ describe('Cut parts targets one physical copy', () => {
       source = document.parts[0]!,
       copyId = source.copies![0]!.id;
     document.partCuts = [
-      { id: 'notch', tools: [document.parts[1]!.id], targets: [cadPartReference(source.id, copyId), source.id, source.id], clearance: 0 },
+      {
+        id: 'notch',
+        operation: 'subtract',
+        tools: [document.parts[1]!.id],
+        targets: [cadPartReference(source.id, copyId), source.id, source.id],
+        clearance: 0,
+      },
     ];
     const solved = await solveCadDocument(document);
     expect(solved.diagnostics).toEqual([]);
@@ -96,11 +102,19 @@ describe('Cut parts targets one physical copy', () => {
   it('does not bypass the established same-family self-cut guard with an exact target string', async () => {
     const document = shelves(),
       source = document.parts[0]!;
-    document.partCuts = [{ id: 'self', tools: [source.id], targets: [cadPartReference(source.id, source.copies![0]!.id)], clearance: 0 }];
+    document.partCuts = [
+      {
+        id: 'self',
+        operation: 'subtract',
+        tools: [source.id],
+        targets: [cadPartReference(source.id, source.copies![0]!.id)],
+        clearance: 0,
+      },
+    ];
     const solved = await solveCadDocument(document);
     expect(solved.parts[0]!.cuts ?? []).toEqual([]);
     expect(solved.parts[0]!.copyCuts).toBeUndefined();
-    expect(solved.diagnostics).toHaveLength(1);
+    expect(solved.diagnostics).toEqual([]);
   });
 
   it('keeps mirrored target cuts in source coordinates and leaves the source uncut', async () => {
@@ -119,16 +133,19 @@ describe('Cut parts targets one physical copy', () => {
     expect(withPartCuts(solved.document, evaluateCadPart(solved.document.parts[0]!).part!)).toEqual(solved.parts[0]);
   });
 
-  it.each(['half', { fingers: 3 }] as const)('explicitly refuses the unsupported exact-target split mode %j', async split => {
-    const document = shelves(),
-      source = document.parts[0]!;
-    document.partCuts = [
-      { id: 'split', tools: [document.parts[1]!.id], targets: [cadPartReference(source.id, source.copies![0]!.id)], clearance: 0, split },
-    ];
-    const solved = await solveCadDocument(document);
-    expect(solved.diagnostics).toMatchObject([{ code: 'part-cut-copy-target-split', severity: 'warning' }]);
-    expect(solved.parts.every(part => !part.cuts?.length && !part.copyCuts)).toBe(true);
-  });
+  it.each([{ style: 'half' }, { style: 'fingers', count: 3 }] as const)(
+    'explicitly refuses the unsupported exact-target joint %j',
+    async joint => {
+      const document = shelves(),
+        source = document.parts[0]!;
+      document.partCuts = [
+        { id: 'split', tools: [document.parts[1]!.id], targets: [cadPartReference(source.id, source.copies![0]!.id)], clearance: 0, joint },
+      ];
+      const solved = await solveCadDocument(document);
+      expect(solved.diagnostics).toMatchObject([{ code: 'part-cut-copy-target-split', severity: 'warning' }]);
+      expect(solved.parts.every(part => !part.cuts?.length && !part.copyCuts)).toBe(true);
+    }
+  );
 
   it('reports a suppressed target copy as missing without using its family', async () => {
     let document = shelves();

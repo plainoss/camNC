@@ -17,6 +17,7 @@ import {
   type CadDocument,
   type CadDrawnOn,
   type CadPart,
+  type CadPartJoint,
   type CadPlacement,
   type CadSketch,
   type CadSketchRegion,
@@ -94,6 +95,7 @@ export interface CadFullFeature {
     | 'faceSketch'
     | 'cut'
     | 'fillet'
+    | 'draft'
     | 'mirror'
     | 'copy'
     | 'pattern'
@@ -171,6 +173,9 @@ const placement = (value: CadPlacement | undefined) =>
     ...(value.positionExpressions && { positionExpressions: value.positionExpressions }),
   };
 const typed = (value: number | 'through', expression?: string) => ({ value: value === 'through' ? value : round(value), expression });
+/** A Joint's settings as reported: a count that follows a variable is given with its expression, as other values are. */
+const reportedJoint = ({ countExpression, ...joint }: CadPartJoint) =>
+  countExpression === undefined ? joint : { ...joint, count: typed(joint.count!, countExpression) };
 
 function regionsOf(part: CadPart, sketch: CadSketch): { regions: CadFullRegion[]; refs: Map<string, string> } {
   const area = (region: CadSketchRegion) =>
@@ -636,7 +641,7 @@ export async function fullCadReport(
           result: step.broken ? { error: step.broken } : { joined: true },
         };
       }
-      // Cut parts.
+      // Boolean and Joint steps.
       const partCut = document.partCuts!.find(candidate => candidate.id === step.partCutId)!;
       const made = stepFor('partCut', entry => entry.stepId === partCut.id);
       return {
@@ -645,9 +650,8 @@ export async function fullCadReport(
           tools: made?.tools ?? partCut.tools,
           targets: made?.targets ?? partCut.targets.map(partName),
           clearance: typed(partCut.clearance, partCut.clearanceExpression),
-          ...(partCut.split && {
-            split: partCut.split === 'half' ? 'half' : { fingers: typed(partCut.split.fingers, partCut.split.fingersExpression) },
-          }),
+          ...(partCut.operation && { operation: partCut.operation }),
+          ...(partCut.joint && { joint: reportedJoint(partCut.joint) }),
         },
         result: made ? { openings: made.cuts } : { error: 'Nothing was cut.' },
       };

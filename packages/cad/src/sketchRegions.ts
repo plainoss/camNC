@@ -156,7 +156,9 @@ export function sketchRegions(sketch: CadSketch, tolerance = 0.01, options: CadS
         b = path[i]!;
       if (![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) continue;
       const length = distance(a, b);
-      if (length <= epsilon) continue;
+      // Points so far out that their node grid cell overflows (a radius near the largest number) would all share one
+      // cell and make finding nodes quadratic: such a curve has no usable segments.
+      if (length <= epsilon || ![a.x, a.y, b.x, b.y, length].every(value => Number.isFinite(value / epsilon))) continue;
       segments.push({
         a,
         b,

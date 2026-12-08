@@ -68,9 +68,12 @@ export function Region({ region, model, onPick }: { region: ViewRegion; model: T
   );
 }
 
-// Planes are a pale blue, and turn orange when hovered or picked.
-export const kPlane = '#7aa6d8';
-const kPlaneHighlight = '#f0a020';
+// Planes are blue, and turn orange when hovered or picked. Outlines are ≥3:1 and names ≥4.5:1 on the light view.
+export const kPlane = '#5b8cc4';
+const kPlaneHighlight = '#c97800';
+const kPlaneLabel = { plain: '#3d6fa8', highlighted: '#a85600' };
+// A white halo keeps the name readable where it crosses a part or another plane's outline.
+const kLabelHalo = '0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff';
 
 export function Plane({ plane, size, model, onPick }: { plane: ViewPlane; size: number; model: THREE.Matrix4; onPick?: () => void }) {
   const [hovered, setHovered] = useState(false);
@@ -121,9 +124,63 @@ export function Plane({ plane, size, model, onPick }: { plane: ViewPlane; size: 
         // Under the dialogs and panels over the view, not on top of everything.
         zIndexRange={[5, 0]}
         position={[-size / 2, size / 2, 0]}
-        style={{ pointerEvents: 'none', color, font: '11px system-ui, sans-serif', whiteSpace: 'nowrap', userSelect: 'none' }}>
+        style={{
+          pointerEvents: 'none',
+          color: plane.highlighted ? kPlaneLabel.highlighted : kPlaneLabel.plain,
+          textShadow: kLabelHalo,
+          font: '11px system-ui, sans-serif',
+          whiteSpace: 'nowrap',
+          userSelect: 'none',
+        }}>
         {plane.label}
       </Html>
+    </mesh>
+  );
+}
+
+/** A sketch line offered to pick, as a Revolve's axis: a thin rod along it that lights up under the pointer. */
+export interface ViewLine {
+  id: string;
+  a: [number, number, number];
+  b: [number, number, number];
+  picked?: boolean;
+}
+
+export function PickLine({ line, model, onPick }: { line: ViewLine; model: THREE.Matrix4; onPick: () => void }) {
+  const [hovered, setHovered] = useState(false);
+  const { matrix, length } = useMemo(() => {
+    const a = new THREE.Vector3(...line.a),
+      b = new THREE.Vector3(...line.b);
+    const along = b.clone().sub(a);
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize());
+    const placed = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), turn, new THREE.Vector3(1, 1, 1));
+    return { matrix: model.clone().multiply(placed), length: along.length() };
+  }, [line, model]);
+  // Thick enough to hit, as a line is clicked near, not exactly on.
+  const radius = Math.max(1, length * 0.025);
+  return (
+    <mesh
+      name={`Sketch line ${line.id}`}
+      userData={kOrbitSurface}
+      matrixAutoUpdate={false}
+      matrix={matrix}
+      renderOrder={3}
+      onPointerOver={event => {
+        event.stopPropagation();
+        setHovered(true);
+      }}
+      onPointerOut={() => setHovered(false)}
+      onClick={event => {
+        event.stopPropagation();
+        if (event.delta <= 4) onPick();
+      }}>
+      <cylinderGeometry args={[radius, radius, length, 8]} />
+      <meshBasicMaterial
+        color={line.picked ? '#e8862a' : '#2f80ed'}
+        transparent
+        opacity={hovered || line.picked ? 0.6 : 0.2}
+        depthWrite={false}
+      />
     </mesh>
   );
 }

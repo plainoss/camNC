@@ -17,17 +17,17 @@ function joined(front: Partial<CadPart> = {}): CadDocument {
   return {
     ...createPlateDocument({ width: 100, height: 100, thickness: 18 }),
     parts: [side, tool],
-    partCuts: [{ id: 'joint', tools: [tool.id], targets: [side.id], clearance: 0 }],
+    partCuts: [{ id: 'joint', operation: 'subtract', tools: [tool.id], targets: [side.id], clearance: 0 }],
   };
 }
 
 const row = (document: CadDocument) => designSteps(document).find(step => step.kind === 'partCut')?.broken;
 
-describe('A Cut parts step whose tool or target isn’t built', () => {
+describe('A Boolean step whose tool or target isn’t built', () => {
   it('names the tool on its feature row and on the parts it joins once the tool’s Extrude is deleted', () => {
     const document = joined({ extrude: false });
     const [side, front] = document.parts.map(part => part.id);
-    const message = 'Cut Side with Front can’t use its tool Front, which isn’t extruded.';
+    const message = 'Boolean 1 can’t use its tool Front, which isn’t extruded.';
     expect(row(document)).toBe(message);
     expect(partCutInputProblems(document)).toEqual([
       { code: 'part-cut-input', severity: 'error', partId: front, message },
@@ -36,14 +36,14 @@ describe('A Cut parts step whose tool or target isn’t built', () => {
   });
 
   it('says so for a suppressed or deleted part too, but not while the step itself is off', () => {
-    expect(row(joined({ suppressed: true }))).toBe('Cut Side with Front can’t use its tool Front, which is suppressed.');
+    expect(row(joined({ suppressed: true }))).toBe('Boolean 1 can’t use its tool Front, which is suppressed.');
     const document = joined();
     const front = document.parts[1]!.id;
     expect(row({ ...document, folders: [{ id: 'f', name: 'Off', partIds: [front], suppressed: true }] })).toBe(
-      'Cut Side with Front can’t use its tool Front, which is suppressed.'
+      'Boolean 1 can’t use its tool Front, which is suppressed.'
     );
     const gone = { ...document, parts: document.parts.slice(0, 1) };
-    expect(row(gone)).toBe('Cut Side with a removed part can’t use a deleted tool.');
+    expect(row(gone)).toBe('Boolean 1 can’t use a deleted tool.');
     expect(partCutInputProblems(gone).map(problem => problem.partId)).toEqual([document.parts[0]!.id]);
     const unextruded = joined({ extrude: false });
     expect(row({ ...unextruded, partCuts: [{ ...unextruded.partCuts![0]!, suppressed: true }] })).toBeUndefined();
@@ -74,7 +74,7 @@ describe('A Cut parts step whose tool or target isn’t built', () => {
       const document = patterned();
       const fewer = setPartPattern(document, document.parts[1]!.id, { axis: 'x', spacing: 150, count: 2 });
       expect(fewer.parts[1]!.copies).toHaveLength(1);
-      expect(row(fewer)).toBe('Cut Side with a removed part can’t use its tool, a deleted copy of Front.');
+      expect(row(fewer)).toBe('Boolean 1 can’t use its tool, a deleted copy of Front.');
     });
 
     it('says a copy of a suppressed pattern is suppressed', () => {
@@ -109,8 +109,6 @@ describe('A Cut parts step whose tool or target isn’t built', () => {
     const [side, front] = document.parts;
     const drawn: CadPart = { ...front!, drawnOn: { on: { plane: 'top' }, offset: 0, datum: 'plane' } };
     const folder = { id: 'f', name: 'Planes', partIds: [], planeIds: ['plane'], suppressed: true as const };
-    expect(row({ ...document, parts: [side!, drawn], folders: [folder] })).toBe(
-      'Cut Side with Front can’t use its tool Front, which is suppressed.'
-    );
+    expect(row({ ...document, parts: [side!, drawn], folders: [folder] })).toBe('Boolean 1 can’t use its tool Front, which is suppressed.');
   });
 });

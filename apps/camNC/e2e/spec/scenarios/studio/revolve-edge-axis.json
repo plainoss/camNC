@@ -1,0 +1,74 @@
+[
+ {
+  "id": "studio/revolve/axis-on-a-part-edge",
+  "title": "Revolve about a board's front bottom edge lying in the sketch's plane",
+  "evidence": "revolve-basics C7 (setup changed so the region and the edge can both be clicked)",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 60,30",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 30,15,0",
+   "dialogtab New",
+   "dialogfill Thickness = 10",
+   "key Enter",
+   "key Enter",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1"
+      ]
+     }
+    }
+   },
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,15 40,45",
+   "closesketch",
+   "view iso",
+   "selectfeature Sketch 2",
+   "key Shift+w",
+   "viewpick 30,0,30",
+   "dialogfocus Revolve axis",
+   "viewpick 50,0,0",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Full revolve": true
+      }
+     }
+    }
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ],
+      "features": [
+       "Sketch 1",
+       "Extrude 1",
+       "Sketch 2",
+       {
+        "name": "Revolve 1",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

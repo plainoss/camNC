@@ -37,8 +37,8 @@ const bench = `d => {
   const shelf = d.newPart('Shoe shelf', { thickness: 'board' });
   shelf.profile.rect({ at: ['board-housing',0], w: 'width-2*board+2*housing', h: 'depth' });
   shelf.drawOn('top', { offset: 'shelfHeight' });
-  d.cutParts(left, { with: shelf }); d.cutParts(right, { with: shelf });
-  d.cutParts(seat, { with: [left,right] });
+  d.subtract(left, { with: shelf }); d.subtract(right, { with: shelf });
+  d.subtract(seat, { with: [left,right] });
  });
 }`;
 

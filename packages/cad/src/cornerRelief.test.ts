@@ -163,6 +163,26 @@ describe('inside corners relieved for a round bit', () => {
     expect(new Set(diagnostics[0]!.points!.map(p => `${p.x},${p.y}`))).toEqual(new Set(['30,20', '35,20', '35,25', '30,25']));
   });
 
+  it('runs a slot about as wide as the bit round past its ends, where two bones won’t fit', () => {
+    const document = createPlateDocument({ width: 100, height: 60 });
+    // 3.2 wide for a ⌀3.175 bit: each end is too short for a bone in both corners.
+    document.parts[0]!.sketch = addRectangle(document.parts[0]!.sketch, { x: 30, y: 20, width: 3.2, height: 20 });
+    const { parts, diagnostics } = relieved(document, 3.175);
+    expect(diagnostics).toEqual([]);
+    const hole = parts[0]!.holes[0]!;
+    const [xs, ys] = [hole.map(p => p.x), hole.map(p => p.y)];
+    // The sides stay where they are; each end gets the bit's radius more, so the bit reaches its corners.
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([expect.closeTo(30, 9), expect.closeTo(33.2, 9)]);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([expect.closeTo(20 - 1.5875, 6), expect.closeTo(40 + 1.5875, 6)]);
+    for (const corner of [
+      { x: 30, y: 20 },
+      { x: 33.2, y: 20 },
+      { x: 33.2, y: 40 },
+      { x: 30, y: 40 },
+    ])
+      expect(bit(corner, { x: corner.x === 30 ? 1 : -1, y: 0 }, 3.175).every(p => pointInPolygon(p, hole))).toBe(true);
+  });
+
   it('follows a bit variable', () => {
     let document = createPlateDocument({ width: 100, height: 60 });
     document.parts[0]!.cornerRelief = { diameter: 6, diameterExpression: 'bit' };

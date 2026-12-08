@@ -1,0 +1,233 @@
+[
+ {
+  "id": "studio/transform-options/c1-c3-translate-by-distance",
+  "title": "Transform: defaults, full type list; Translate by distance 25 mm along Top, Copy part adds a part",
+  "evidence": "specs/edge-cases/transform-options",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   "dialogconfirm",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 1 command"
+   },
+   "searchtool Transform",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Transform 1",
+      "dialogFields": {
+       "Transform type": "Translate by line",
+       "Copy part": false
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 2 select"
+   },
+   {
+    "expect": {
+     "pageText": "Copy in place"
+    }
+   },
+   {
+    "spec": "C2 1 pick"
+   },
+   "viewpick 70,30,30",
+   {
+    "spec": "C3 1 field"
+   },
+   "dialogselect Transform type = Translate by distance",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Distance": {
+        "text": "25"
+       }
+      }
+     }
+    }
+   },
+   {
+    "spec": "C3 2 pick"
+   },
+   "dialogfocus Direction",
+   "selectfeature Top",
+   {
+    "spec": "C3 3 field"
+   },
+   "dialogcheck Copy part = true",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       {
+        "name": "Transform 1",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/transform-options/c5-copy-in-place",
+  "title": "Transform › Copy in place makes a coincident copy",
+  "evidence": "specs/edge-cases/transform-options",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   "dialogconfirm",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 1 command"
+   },
+   "searchtool Transform",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Transform 1",
+      "dialogFields": {
+       "Transform type": "Translate by line",
+       "Copy part": false
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 2 select"
+   },
+   {
+    "expect": {
+     "pageText": "Copy in place"
+    }
+   },
+   "viewpick 70,30,30",
+   {
+    "spec": "C5 1 field"
+   },
+   "dialogselect Transform type = Copy in place",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       {
+        "name": "Transform 1",
+        "state": []
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

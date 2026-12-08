@@ -60,14 +60,15 @@ async function mount(document = source()) {
 }
 async function open() {
   const result = await mount();
-  await userEvent.dblClick(within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Cut Base with / }));
-  const dialog = await screen.findByRole('dialog', { name: 'Cut parts' });
+  await userEvent.dblClick(within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Boolean 1/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Boolean 1' });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Take Divider out of tools' }));
   await userEvent.click(within(dialog).getByRole('group', { name: 'Tools' }));
   return { ...result, dialog };
 }
 
-it('prefills a new Cut parts step with the exact copy selected before opening the toolbar tool', async () => {
+// A new Joint, the one tool that starts from the selection, takes the exact copy selected as its first part.
+it('prefills a new Joint with the exact copy selected before opening the toolbar tool', async () => {
   const document = source();
   delete document.partCuts;
   const { latest } = await mount(document);
@@ -76,12 +77,12 @@ it('prefills a new Cut parts step with the exact copy selected before opening th
   const row = within(screen.getByRole('list', { name: 'Parts' })).getByRole('button', { name: 'Divider 3' });
   await userEvent.click(row);
   expect(row.getAttribute('aria-pressed')).toBe('true');
-  await userEvent.click(within(screen.getByRole('toolbar', { name: 'Part Studio toolbar' })).getByRole('button', { name: /Cut parts/ }));
-  const dialog = await screen.findByRole('dialog', { name: 'Cut parts' });
-  expect(within(within(dialog).getByRole('group', { name: 'Tools' })).getByText('Divider 3')).toBeDefined();
+  await userEvent.click(within(screen.getByRole('toolbar', { name: 'Part Studio toolbar' })).getByRole('button', { name: /^Joint/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Joint' });
+  expect(within(within(dialog).getByRole('group', { name: 'Tenon parts' })).getByText('Divider 3')).toBeDefined();
   await userEvent.click(within(screen.getByRole('list', { name: 'Parts' })).getByRole('button', { name: 'Base' }));
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Cut' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cut parts' })).toBeNull());
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Join' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Joint' })).toBeNull());
   await settled();
   expect(latest().partCuts![0]!.tools).toEqual([`${divider.id}:${copy.id}`]);
 });
@@ -101,9 +102,9 @@ it('does not rebind a disappeared preselected copy to its source family', async 
   await settled();
   // Worker readiness can precede the evaluated Parts list; wait for the removed copy before using the selection.
   await waitFor(() => expect(within(screen.getByRole('list', { name: 'Parts' })).queryByRole('button', { name: 'Divider 3' })).toBeNull());
-  await userEvent.click(within(screen.getByRole('toolbar', { name: 'Part Studio toolbar' })).getByRole('button', { name: /Cut parts/ }));
-  const dialog = await screen.findByRole('dialog', { name: 'Cut parts' });
-  expect(within(within(dialog).getByRole('group', { name: 'Tools' })).queryByRole('listitem')).toBeNull();
+  await userEvent.click(within(screen.getByRole('toolbar', { name: 'Part Studio toolbar' })).getByRole('button', { name: /^Joint/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Joint' });
+  expect(within(within(dialog).getByRole('group', { name: 'Tenon parts' })).queryByRole('listitem')).toBeNull();
 });
 
 it('cuts with only the third physical divider selected in the Parts list and reopens its saved identity', async () => {
@@ -112,8 +113,8 @@ it('cuts with only the third physical divider selected in the Parts list and reo
     copy = divider.copies![1]!;
   await userEvent.click(within(screen.getByRole('list', { name: 'Parts' })).getByRole('button', { name: 'Divider 3' }));
   expect(within(within(dialog).getByRole('group', { name: 'Tools' })).getByText('Divider 3')).toBeDefined();
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cut parts' })).toBeNull());
+  await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Boolean 1' })).toBeNull());
   await settled();
   expect(latest().partCuts![0]!.tools).toEqual([`${divider.id}:${copy.id}`]);
   const base = evaluateCadDocument(latest()).parts.find(p => p.name === 'Base')!;
@@ -121,7 +122,7 @@ it('cuts with only the third physical divider selected in the Parts list and reo
   // This independently known X interval belongs only to slot3; selecting its
   // source family would also cut at70 and150, despite an unchanged part count.
   expect(base.cuts![0]!.opening).toEqual({ x0: 230, y0: 20, x1: 242, y1: 180 });
-  await userEvent.dblClick(within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Cut Base with / }));
+  await userEvent.dblClick(within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Boolean 1/ }));
   expect(within(screen.getByRole('group', { name: 'Tools' })).getByText('Divider 3')).toBeDefined();
 });
 
@@ -136,7 +137,7 @@ it('keeps the viewport copy ID and highlights only that tool instance alongside 
   act(() => props().onSelect?.(divider.id, index));
   expect(within(within(dialog).getByRole('group', { name: 'Tools' })).getByText('Divider 3')).toBeDefined();
   await waitFor(() => expect(props().selectedIndexes).toEqual([0, index]));
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
   await settled();
   expect(latest().partCuts![0]!.tools).toEqual([`${divider.id}:${copy.id}`]);
 });

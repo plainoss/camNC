@@ -39,7 +39,7 @@ it('widens the exposed upper pocket wall even when an adjacent lower tool layer 
       islands: [],
     },
   ];
-  document.partCuts = [{ id: 'cut-with-current-material', tools: [tool.id], targets: [receiver.id], clearance: 2 }];
+  document.partCuts = [{ id: 'cut-with-current-material', operation: 'subtract', tools: [tool.id], targets: [receiver.id], clearance: 2 }];
   const result = applyPartCuts(document, generated.parts, { occupiedTools: true }),
     shape = result.parts[1]!;
   const material = (x: number, y: number, z: number) =>

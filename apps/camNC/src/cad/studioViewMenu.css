@@ -5,20 +5,24 @@
   top: 150px;
   right: 54px;
 }
-.cad-view-menu > button {
-  width: 20px;
-  height: 16px;
+.cad-editor .cad-view-menu > button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
   padding: 0;
-  border: 1px solid #c3cedb;
+  border: 1px solid var(--cad-control-border);
   border-radius: 3px;
   background: #fff;
-  font-size: 11px;
+  color: #34445d;
+  font-size: 14px;
   line-height: 1;
 }
 .cad-view-menu [role='menu'] {
   position: absolute;
   right: 0;
-  top: 20px;
+  top: 28px;
   display: flex;
   flex-direction: column;
   min-width: 220px;
@@ -40,7 +44,7 @@
   width: 12px;
 }
 .cad-view-menu [role='menu'] button:disabled {
-  color: #a0aec0;
+  color: var(--cad-disabled);
 }
 .cad-view-menu [role='menu'] button:not(:disabled):hover {
   background: #eef5fd;
@@ -75,5 +79,5 @@
 }
 .cad-named-views p {
   margin: 0;
-  color: #62758f;
+  color: var(--cad-muted);
 }

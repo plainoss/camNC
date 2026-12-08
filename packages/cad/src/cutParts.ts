@@ -2,7 +2,8 @@ import { applyExtrudeRemovals } from './extrudeRemoval';
 import { relieveStepOpenings } from './stepReliefFit';
 import { effectivePartCutRelief, partCutReliefIssue } from './partCutRelief';
 import { newCadId } from './document';
-import { validPartCutSplit } from './partCutSplit';
+import { applyPartJoint } from './partJointStep';
+import { isSplitJoint, partJointIssue, splitJointSegments } from './partJoint';
 import { joinedCutReferences } from './joinedCutReferences';
 import { physicalJoinedCopies } from './physicalJoinedCopies';
 import { activeDesign } from './suppression';
@@ -13,7 +14,7 @@ import { cadDrawnOnSupports, effectivePlacement } from './drawnOn';
 import { cadCopyName } from './partPatterns';
 import { evaluateCadPartFamily } from './features';
 import { evaluateCadPart, polygonArea } from './geometry';
-import { rotateVector, type Vec3 } from './placement';
+import { multiplyQuat, rotateVector, type Vec3 } from './placement';
 import { occupiedToolBoxes } from './occupiedToolBoxes';
 import { certifiedToolProfile } from './certifiedToolProfile';
 import { mergedWithAll, unionOf } from './unionParts';
@@ -248,7 +249,7 @@ function toolOutlineCut(
 }
 
 /**
- * The cuts each "cut parts" step makes, added to the parts it cuts. Wherever a tool part reaches into a target part, as
+ * The cuts each Subtract and Joint step makes, added to the parts it cuts; a Union or Intersect joins its parts. Wherever a tool part reaches into a target part, as
  * placed, that much of the target is cut away, widened by the step's clearance on every side inside the target, and as
  * deep as the tool reaches in plus the clearance, from whichever face it enters. It follows the parts as they move and change size. The
  * target's corner relief gives it bones. A tool that doesn't reach a target leaves it alone, and one with a hole, notch or
@@ -367,11 +368,21 @@ export function applyPartCuts(
           warn(`${name} sits inside ${intoSource.name} without reaching either face, so it can't be cut.`);
           return;
         }
-        // The clearance widens each side inside the part. A side that runs off its edge stays there, open.
+        // The clearance widens each side inside the part. A side that runs off its edge stays there, open: at its
+        // box's edge, or where the outline steps back, as beside a tenon, so it doesn't nick the shoulder there.
+        const open = (axis: 0 | 1, side: 'lo' | 'hi', at: number) => {
+          if (!c) return false;
+          const low: Vec3 = [...lo],
+            high: Vec3 = [...hi];
+          low[axis] = side === 'lo' ? at - c : at;
+          high[axis] = side === 'lo' ? at : at + c;
+          const material = areaWithin(into.outline, low, high) - into.holes.reduce((sum, hole) => sum + areaWithin(hole, low, high), 0);
+          return material <= Math.max((high[0] - low[0]) * (high[1] - low[1]) * 1e-6, kSquare);
+        };
         const widen = (axis: 0 | 1, side: 'lo' | 'hi') => {
           const at = side === 'lo' ? lo[axis] : hi[axis];
           const inside = side === 'lo' ? at > ilo[axis] + kSquare : at < ihi[axis] - kSquare;
-          return inside && !meets(index, axis, at) ? (side === 'lo' ? at - c : at + c) : at;
+          return inside && !meets(index, axis, at) && !open(axis, side, at) ? (side === 'lo' ? at - c : at + c) : at;
         };
         const x0 = widen(0, 'lo'),
           x1 = widen(0, 'hi'),
@@ -408,8 +419,11 @@ export function applyPartCuts(
         made++;
       });
     };
-    if (!validPartCutSplit(step.split)) {
-      warn('Invalid split in a "cut parts" step: fingers must be an integer of at least 2.');
+    // A half lap or finger joint cuts alternate segments out of both parts where they overlap, below.
+    const split = isSplitJoint(step.joint) ? splitJointSegments(step.joint) : 0;
+    if (step.joint && !split) {
+      // A joint shapes its tenon parts too, and says itself when it joins nothing.
+      applyPartJoint({ document, step: { ...step, joint: step.joint }, sources, instances: targets, before, warn, cutBoxes });
       continue;
     }
     const targetReferences = joinedCutReferences(document, step.targets);
@@ -429,9 +443,9 @@ export function applyPartCuts(
     }
     // Exact-copy split joints need their own reciprocal-cut semantics; accepting them would promise an unsupported mode.
     // The authored scope decides support: a derived child family must not hide an explicit copy restriction.
-    if (step.split && resolvePartCutTargets(document, step.targets).targets.some(target => target.copyId !== undefined)) {
+    if (split && resolvePartCutTargets(document, step.targets).targets.some(target => target.copyId !== undefined)) {
       warn(
-        'Split joints on a single target copy are not supported. Choose Cut out or target the source family.',
+        'A half lap or finger joint can’t join a single copy. Pick the whole part, or use Boolean › Subtract.',
         'part-cut-copy-target-split'
       );
       continue;
@@ -486,6 +500,25 @@ export function applyPartCuts(
             ),
           ];
           for (const { key, at, shape, name } of instances) {
+            // A slanted or drafted tool is taken out as the solid it is, by the solid kernel; so is one a Subtract
+            // without clearance turns out of square with the target. A clearance can only widen square openings.
+            if (shape.slant || shape.convex || (!square(intoAt, at) && !split && !step.clearance)) {
+              if (target.mirrored) {
+                refused = true;
+                warn(`${name} can’t be cut from a mirrored copy of ${intoSource.name} yet.`);
+                continue;
+              }
+              const back = conjugate(intoAt.rotation);
+              const placement = {
+                position: rotateVector(back, [0, 1, 2].map(a => at.position[a]! - intoAt.position[a]!) as Vec3),
+                rotation: multiplyQuat(back as [number, number, number, number], at.rotation),
+              };
+              const { solidCuts: _cuts, ...tool } = shape;
+              const solidCut = { id: `cut-parts:${step.id}:${partId}${key}`, tool, placement };
+              target.shape = { ...target.shape, solidCuts: [...(target.shape.solidCuts ?? []), solidCut] };
+              made++;
+              continue;
+            }
             if (!square(intoAt, at)) {
               refused = true;
               warn(`${name} isn't square to ${intoSource.name}, so it can't be cut from it yet.`);
@@ -494,8 +527,7 @@ export function applyPartCuts(
             const found = toolBoxes(shape, at, into, intoAt, options.occupiedTools, toolSource);
             // A round or slanted tool entering a face cuts its own outline in.
             // Only a shape boxes can't follow: a tool with a cut of its own there stays refused.
-            const outlined =
-              'refused' in found && found.refused === kNotSquare && !step.split ? toolOutlineCut(shape, at, into, intoAt) : null;
+            const outlined = 'refused' in found && found.refused === kNotSquare && !split ? toolOutlineCut(shape, at, into, intoAt) : null;
             if (outlined) {
               const t = into.thickness,
                 fromTop = outlined.hi >= t - kSquare,
@@ -530,7 +562,7 @@ export function applyPartCuts(
               warn(`${name} ${found.refused} where it reaches into ${intoSource.name}, so it can't be cut from it yet.`);
               continue;
             }
-            if (!step.split) {
+            if (!split) {
               cutBoxes(target, intoSource, name, found.boxes, `cut-parts:${step.id}:${partId}${key}`);
               continue;
             }
@@ -584,10 +616,23 @@ export function applyPartCuts(
             const world = rotateVector(intoAt.rotation, unit);
             // Orient the shared line towards its positive world end, independent of either sketch's direction.
             const sign = world.find(value => Math.abs(value) > kSquare)! < 0 ? -1 : 1;
-            const lo = Math.min(...overlap.map(bounds => bounds[0][axis])),
-              hi = Math.max(...overlap.map(bounds => bounds[1][axis]));
-            const count = step.split === 'half' ? 2 : step.split.fingers;
-            const segments = (boxes: [Vec3, Vec3][], placement: CadPlacement, parity: number): [Vec3, Vec3][] => {
+            // Each separate stretch of the overlap along the joint is its own joint: a board with two tenons through
+            // another halves each tenon, rather than one half of the whole span taking a tenon away entirely.
+            const runs: { lo: number; hi: number }[] = [];
+            for (const [bottom, top] of [...overlap].sort((a, b) => a[0][axis] - b[0][axis])) {
+              const last = runs.at(-1);
+              if (last && bottom[axis] <= last.hi + kSquare) last.hi = Math.max(last.hi, top[axis]);
+              else runs.push({ lo: bottom[axis], hi: top[axis] });
+            }
+            const count = split;
+            const segments = (boxes: [Vec3, Vec3][], placement: CadPlacement, parity: number): [Vec3, Vec3][] =>
+              runs.flatMap(run => runSegments(run, boxes, placement, parity));
+            const runSegments = (
+              { lo, hi }: { lo: number; hi: number },
+              boxes: [Vec3, Vec3][],
+              placement: CadPlacement,
+              parity: number
+            ): [Vec3, Vec3][] => {
               const a = localAxis(placement);
               return Array.from({ length: count }, (_, i) => i).flatMap(i => {
                 if (i % 2 !== parity) return [];
@@ -630,8 +675,9 @@ export function applyPartCuts(
         }
       }
     // A tool that was refused reaches in; it says why itself.
-    if (!made && !refused && step.tools.length && step.targets.length)
-      warn('A "cut parts" step cuts nothing: none of its tools reach into its targets.');
+    // A Subtract whose tools miss its targets is still made: they're only used up.
+    if (split && !made && !refused && step.tools.length && step.targets.length)
+      warn('The joint joins nothing: its parts don’t overlap.', 'joint-unresolved');
   }
   // Copies of one target are cut alike, so their corners are said once, at the first one's.
   const reliefSaid = new Set<string>();
@@ -644,6 +690,26 @@ export function applyPartCuts(
       const message = `${points.length} of the corners ${tool} cuts in ${partName} stay square: a bone there would cut into another edge or opening.`;
       if (!reliefSaid.has(message)) diagnostics.push({ code: 'corner-relief-skipped', severity: 'warning', message, points });
       reliefSaid.add(message);
+    }
+  }
+  // A Revolve's Add, Remove or Intersect is made by the solid kernel, in each part it works on, after the steps above.
+  for (const source of document.parts) {
+    const revolve = source.revolve;
+    const tool = revolve?.operation && !source.suppressed ? before.get(source.id) : undefined;
+    const toolAt = tool && effectivePlacement(source, supports);
+    if (!revolve?.operation || !tool?.revolve || !toolAt) continue;
+    const operation = revolve.operation === 'remove' ? 'subtract' : revolve.operation;
+    for (const [targetId, instances] of targets) {
+      if (targetId === source.id || (revolve.scope ? !revolve.scope.includes(targetId) : !sources.get(targetId))) continue;
+      const target = instances[0]!;
+      if (!target.at) continue;
+      const back = conjugate(target.at.rotation);
+      const placement = {
+        position: rotateVector(back, [0, 1, 2].map(a => toolAt.position[a]! - target.at!.position[a]!) as Vec3),
+        rotation: multiplyQuat(back as [number, number, number, number], toolAt.rotation),
+      };
+      const cut = { id: `revolve:${source.id}`, tool, placement, operation } as const;
+      target.shape = { ...target.shape, solidCuts: [...(target.shape.solidCuts ?? []), cut] };
     }
   }
   for (const [id, instances] of targets) {
@@ -668,7 +734,7 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
   const steps = (document.partCuts ?? []).filter(
     step =>
       joinedCutReferences(document, step.targets).some(({ reference }) => cadPartReferenceOwner(document, reference)?.id === part.partId) ||
-      (step.split &&
+      (step.joint &&
         joinedCutReferences(document, step.tools).some(({ reference }) => cadPartReferenceOwner(document, reference)?.id === part.partId))
   );
   // The parts an Add with Merge with all joins into this one are its material too.
@@ -676,7 +742,14 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
     const merge = mergedWithAll(document, candidate);
     return merge?.hostId === part.partId && 'part' in merge.made ? merge.joined : [];
   });
-  if (!steps.length && !merged.length && !document.parts.some(candidate => candidate.remove)) return part;
+  // A Revolve that works on this part is a tool of it too.
+  const revolves = document.parts.filter(
+    candidate =>
+      candidate.revolve?.operation &&
+      candidate.id !== part.partId &&
+      (!candidate.revolve.scope || candidate.revolve.scope.includes(part.partId))
+  );
+  if (!steps.length && !merged.length && !revolves.length && !document.parts.some(candidate => candidate.remove)) return part;
   const toolIds = [
     ...new Set([
       ...steps.flatMap(step =>
@@ -685,6 +758,7 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
         )
       ),
       ...merged,
+      ...revolves.map(candidate => candidate.id),
     ]),
   ].filter(id => id !== part.partId);
   const tools = toolIds.flatMap(id => {
@@ -695,24 +769,26 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
   return applyPartCuts(document, applyExtrudeRemovals(document, [part, ...tools]).parts).parts[0]!;
 }
 
-/** Adds a step that cuts the tool parts out of the target parts, with this much room around them. */
+/**
+ * Adds a Boolean › Subtract step that cuts the tool parts out of the target parts, with this much room around them. The
+ * tools are kept unless `consumeTools` is set afterwards.
+ */
 export function addPartCut(
   document: CadDocument,
   tools: string[],
   targets: string[],
   clearance: { value: number; expression?: string },
-  split?: CadPartCut['split'],
   cornerRelief?: CadPartCut['cornerRelief']
 ): { document: CadDocument; id: string } {
-  if (!validPartCutSplit(split)) throw new Error('Invalid CAD part cut');
   const reliefIssue = partCutReliefIssue(cornerRelief);
   if (reliefIssue) throw new Error(reliefIssue);
+  if (!(clearance.value >= 0)) throw new Error('A clearance can’t be less than nothing.');
   const step: CadPartCut = {
     id: newCadId(),
+    operation: 'subtract',
     tools,
     targets,
     clearance: clearance.value,
-    ...(split !== undefined && { split }),
     ...(clearance.expression && { clearanceExpression: clearance.expression }),
     ...(cornerRelief !== undefined && { cornerRelief }),
   };
@@ -727,8 +803,7 @@ export function addPartCut(
 
 /** Changes a step's parts or clearance. A clearance given without an expression drops the step's old one. */
 export function updatePartCut(document: CadDocument, id: string, change: Partial<Omit<CadPartCut, 'id'>>): CadDocument {
-  if (!validPartCutSplit(change.split)) throw new Error('Invalid CAD part cut');
-  const reliefIssue = partCutReliefIssue(change.cornerRelief);
+  const reliefIssue = partCutReliefIssue(change.cornerRelief) ?? partJointIssue(change.joint);
   if (reliefIssue) throw new Error(reliefIssue);
   return {
     ...document,
@@ -737,7 +812,8 @@ export function updatePartCut(document: CadDocument, id: string, change: Partial
       if (step.id !== id) return step;
       const next = { ...step, ...change };
       if (change.clearance !== undefined && !change.clearanceExpression) delete next.clearanceExpression;
-      if (Object.hasOwn(change, 'split') && change.split === undefined) delete next.split;
+      // A Subtract that becomes a Joint has no operation any more.
+      if (Object.hasOwn(change, 'operation') && change.operation === undefined) delete next.operation;
       // Kept is the default, so it's only stored when the tools are used up.
       if (Object.hasOwn(change, 'consumeTools') && !change.consumeTools) delete next.consumeTools;
       if (Object.hasOwn(change, 'cornerRelief') && change.cornerRelief === undefined) delete next.cornerRelief;

@@ -1,5 +1,6 @@
 import { useDesignUnits } from './designUnits';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { autoAddTarget } from './extrudeAutoAdd';
 import { addChangesNothing } from './addChangesNothing';
 import { ViewInfoBanner } from './ViewInfoBanner';
 import {
@@ -7,6 +8,7 @@ import {
   evaluateCadPart,
   extrudeStepProblem,
   isCadBody,
+  overlappedParts,
   partIsBuiltOn,
   removeSupport,
   isSpatialRemoval,
@@ -21,6 +23,7 @@ import {
   type CadDocument,
   type CadPart,
   type CadValueScope,
+  upToProblem,
 } from '@wbcnc/cad';
 import { CadDrawnOnField } from './CadDrawnOnField';
 import { CadReliefField } from './CadReliefField';
@@ -84,7 +87,7 @@ export function ExtrudeDialog({
   profilePicking?: boolean;
   onPickProfile?: () => void;
   /** Starts picking a plane or a face, for Up to face; the pick comes back once. Null stops a pick under way. */
-  pickFace?: (picked: ((on: CadDrawnOn['on'], datum?: string) => void) | null) => void;
+  pickFace?: (picked: ((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null) => void;
 }) {
   const { parseCadValue, lengthText, formatLength, lengthUnit } = useDesignUnits();
   const [pickingFace, setPickingFace] = useState(false);
@@ -105,6 +108,27 @@ export function ExtrudeDialog({
       setUpTo(on, datum);
     });
   };
+  // Along a picked direction, as a mate connector's Z, rather than square to the sketch.
+  const [pickingDirection, setPickingDirection] = useState(false);
+  const setDirection = (direction: CadPart['direction'] | null) =>
+    onChange(document =>
+      changePart(document, part.id, p => {
+        const { direction: _direction, slant: _slant, ...square } = p;
+        return direction ? { ...square, direction } : square;
+      })
+    );
+  const startPickingDirection = () => {
+    if (!pickFace) return;
+    stopPickingFace();
+    setPickingDirection(true);
+    pickFace((on, _datum, connector) => {
+      setPickingDirection(false);
+      setDirection({ along: on, ...(connector && { connector }) });
+    });
+  };
+  const directionName = (direction: NonNullable<CadPart['direction']>) =>
+    (direction.connector && document.mateConnectors?.find(connector => connector.id === direction.connector)?.name) ||
+    drawnOnName(document, direction.along);
   const operation: ExtrudeOperation = extrudeOperation(part);
   const owner = document.parts.find(candidate => candidate.id === sketchOwnerId(part)) ?? part;
   const candidates = extrudeMergeCandidates(document, part);
@@ -118,7 +142,31 @@ export function ExtrudeDialog({
         : lengthText(6)
   );
   const [removeError, setRemoveError] = useState<string | null>(null);
+  // Until an operation is picked here, a New extrude that comes to meet one part, as its depth is typed, goes to Add with
+  // it, and back to New when it no longer does, as the reference's dialog does. A picked operation stays as picked.
+  const operationPicked = useRef(false);
+  const autoAdded = useRef(false);
+  // Opened as a New extrude, an Add it's in now came about by itself, as a region picked against a part does.
+  const startedNew = useRef(part.addTo === undefined && !part.remove && !part.intersect);
+  const withAutoAdd = (current: CadDocument): CadDocument => {
+    if (operationPicked.current) return current;
+    const now = current.parts.find(candidate => candidate.id === part.id);
+    if (!now) return current;
+    if ((autoAdded.current || startedNew.current) && now.addTo !== undefined) {
+      const fresh = { ...now };
+      delete fresh.addTo;
+      const placed = { ...current, parts: current.parts.map(p => (p.id === part.id ? fresh : p)) };
+      if (autoAddTarget(placed, part.id, true) === now.addTo) return current;
+      autoAdded.current = false;
+      return placed;
+    }
+    const into = autoAddTarget(current, part.id, true);
+    if (!into) return current;
+    autoAdded.current = true;
+    return { ...current, parts: current.parts.map(p => (p.id === part.id ? { ...p, addTo: into } : p)) };
+  };
   const switchTo = (next: ExtrudeOperation) => {
+    operationPicked.current = true;
     setOperationError(null);
     if (next === operation) return;
     if (next !== 'new') {
@@ -216,9 +264,12 @@ export function ExtrudeDialog({
   };
   return (
     <FeatureDialog
+      // The keyboard stays with the view, so a shortcut such as Shift+E goes on to the next feature.
+      autoFocus={false}
       title={designStepLabel(document, `${part.id}:extrude`) ?? part.extrudeName ?? `Extrude · ${part.name}`}
       okDisabled={!thicknessValid || !!depthError || !!profileError || !!stepProblem || !!removeError}
-      failing={operation === 'add' ? stepProblem : null}
+      // An end face it can't reach is kept, and the step fails as it's previewed.
+      failing={(operation === 'add' ? stepProblem : null) ?? upToProblem(document, part.id)}
       onOk={onOk}
       onCancel={onCancel}>
       {/* New makes the sketch a part of its own; Add joins it to one; Remove cuts it out of the board it's drawn on. */}
@@ -359,8 +410,17 @@ export function ExtrudeDialog({
                 remove(event.target.value === 'through');
               }}>
               <option value="blind">Blind</option>
-              <option value="through">Through all</option>
+              <option value="next" disabled>
+                Up to next
+              </option>
               <option value="upTo">Up to face</option>
+              <option value="part" disabled>
+                Up to part
+              </option>
+              <option value="vertex" disabled>
+                Up to vertex
+              </option>
+              <option value="through">Through all</option>
             </select>
           </label>
           {!part.upTo && !pickingFace && part.remove!.depth !== 'through' && (
@@ -392,6 +452,12 @@ export function ExtrudeDialog({
           {(removeError || stepProblem) && (
             <p role="alert" className="cad-thickness-error">
               {removeError || stepProblem}
+            </p>
+          )}
+          {/* A cut that reaches none of its parts is still made, cutting nothing: said, as the reference says it. */}
+          {spatialRemove && !removeError && !stepProblem && removesNothing(document, part) && (
+            <p role="status" className="cad-feature-banner">
+              Selected tools and targets do not intersect.
             </p>
           )}
         </>
@@ -500,7 +566,8 @@ export function ExtrudeDialog({
             </span>
           </button>
         )}
-        {!part.upTo && !pickingFace && !part.thin && part.drawnOn && part.remove?.depth !== 'through' && (
+        {/* Through all cuts both ways from the sketch with Symmetric. */}
+        {!part.upTo && !pickingFace && !part.thin && part.drawnOn && (
           <label>
             <input
               type="checkbox"
@@ -509,6 +576,34 @@ export function ExtrudeDialog({
             />
             Symmetric
           </label>
+        )}
+        {solidControls && !part.thin && !part.remove && !part.upTo && !pickingFace && !part.symmetric && part.drawnOn && (
+          <label>
+            <input
+              type="checkbox"
+              checked={!!part.direction || pickingDirection}
+              onChange={event => {
+                if (event.target.checked) return startPickingDirection();
+                if (pickingDirection) {
+                  setPickingDirection(false);
+                  pickFace?.(null);
+                }
+                setDirection(null);
+              }}
+            />
+            Direction
+          </label>
+        )}
+        {(part.direction || pickingDirection) && (
+          <button
+            type="button"
+            className="cad-feature-selection"
+            aria-label="Direction"
+            data-active={pickingDirection ? '' : undefined}
+            onClick={startPickingDirection}>
+            <small>Direction</small>
+            <span>{part.direction ? directionName(part.direction) : 'Pick a mate connector, a plane or a face'}</span>
+          </button>
         )}
         {solidControls && !part.thin && part.drawnOn && (
           <>
@@ -548,8 +643,19 @@ export function ExtrudeDialog({
             expression={part.thicknessExpression}
             variables={variables}
             onValidityChange={setThicknessValid}
+            // A negative depth extrudes the other way, as far: into the plane or face rather than out of it. Typing it
+            // commits each keystroke, so the sign sets the way rather than toggling it.
+            allowNegative={!!part.drawnOn && !part.remove && !part.intersect && !part.symmetric && !part.thin?.midPlane}
             onCommit={(thickness, thicknessExpression) =>
-              onChange(document => changePart(document, part.id, p => withExtrudeThickness(p, thickness, thicknessExpression)))
+              onChange(document =>
+                withAutoAdd(
+                  changePart(document, part.id, p =>
+                    thickness < 0
+                      ? withExtrudeThickness({ ...p, drawnOn: { ...p.drawnOn!, inward: true } }, -thickness, undefined)
+                      : withExtrudeThickness(p, thickness, thicknessExpression)
+                  )
+                )
+              )
             }
           />
         )}
@@ -617,5 +723,17 @@ export function ExtrudeDialog({
         )}
       </>
     </FeatureDialog>
+  );
+}
+
+/** Whether a Remove's profile reaches none of the parts it cuts. */
+function removesNothing(document: CadDocument, part: CadPart): boolean {
+  const targets = removalTargets(document, part);
+  return (
+    !!part.regions?.length &&
+    targets.length > 0 &&
+    !targets.some(
+      target => overlappedParts(document, part.id).includes(target.id) || overlappedParts(document, target.id).includes(part.id)
+    )
   );
 }

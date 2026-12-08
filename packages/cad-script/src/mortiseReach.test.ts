@@ -24,7 +24,6 @@ async function cornerReach(through: boolean, relief: CadPartCut['cornerRelief'],
     [tenon.id],
     [seat.id],
     { value: clearance },
-    undefined,
     relief
   );
   made.document.partCuts![0]!.consumeTools = true;

@@ -1351,7 +1351,7 @@
   {
    "id": "43e9ed08-6247-40e5-8de8-5f9902167b60",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 1",
    "part": "Side",
    "settings": {
     "tools": [
@@ -1364,7 +1364,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": []
@@ -1423,7 +1424,7 @@
   {
    "id": "891a88da-9832-4e88-8a7b-5acb4ba0552f",
    "kind": "pattern",
-   "label": "Pattern · Shelf × 4 along z",
+   "label": "Linear pattern 1",
    "part": "Shelf",
    "settings": {
     "axis": "z",
@@ -2197,7 +2198,7 @@
   {
    "id": "72407651-73e7-4ea6-937d-1500b373fff1",
    "kind": "partCut",
-   "label": "Cut Side with Top, Bottom, Back",
+   "label": "Boolean 2",
    "part": "Side",
    "settings": {
     "tools": [
@@ -2210,7 +2211,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -2309,7 +2311,7 @@
   {
    "id": "d89a10ac-fe25-43c0-9943-c3d7406a0c78",
    "kind": "pattern",
-   "label": "Pattern · Shelf × 2 along z",
+   "label": "Linear pattern 2",
    "part": "Shelf",
    "settings": {
     "axis": "z",
@@ -5997,7 +5999,7 @@
       "steps": 8
      },
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 24.3,
       "steps": 16
      }
@@ -6091,7 +6093,7 @@
     "minutes": 24.3,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 24.3,
       "steps": 16
      }
@@ -6184,7 +6186,7 @@
     "minutes": 24.3,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 24.3,
       "steps": 16
      }
@@ -6277,7 +6279,7 @@
     "minutes": 13,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 6.3,
       "steps": 5
      }
@@ -6372,7 +6374,7 @@
     "minutes": 23.8,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 24.3,
       "steps": 16
      }
@@ -7009,7 +7011,7 @@
       "steps": 3
      },
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -7114,7 +7116,7 @@
     "minutes": 11.6,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -7205,7 +7207,7 @@
     "minutes": 11.6,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -7296,7 +7298,7 @@
     "minutes": 8,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 6.3,
       "steps": 5
      }
@@ -7394,7 +7396,7 @@
     "minutes": 11.1,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -7592,7 +7594,7 @@
    "minutes": 8,
    "operations": [
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 6.3,
      "steps": 5
     }
@@ -7750,32 +7752,32 @@
      "steps": 3
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     }

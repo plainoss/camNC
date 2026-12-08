@@ -12,7 +12,7 @@ const design = (targets: string[]): CadDocument => ({
 const cut = (copyId?: string): Step => ({
   id: 'notch',
   kind: 'partCut',
-  label: 'Cut Shelf with Chase',
+  label: 'Boolean 1',
   partId: 'shelf',
   partCutId: 'notch',
   ...(copyId && { copyId }),

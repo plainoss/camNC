@@ -2,7 +2,7 @@ import { cleanup, render, waitFor } from '@testing-library/react';
 import { createCadPart, addRectangle, evaluateCadDocument, type CadDocument } from '@wbcnc/cad';
 import { afterEach, expect, it, vi } from 'vitest';
 import { orderedCopyFixture } from '@/test/orderedCopyFixture';
-import { PartCutDialog } from './PartCutDialog';
+import { BooleanDialog } from './BooleanDialog';
 import { partSolid } from './partSolid';
 
 afterEach(cleanup);
@@ -31,15 +31,16 @@ it('shows an ordered document’s part that is not saved yet', () => {
   expect(height(solid)).toBeCloseTo(9, 6);
 });
 
-it('previews a new Cut parts step of an ordered document as a valid ordered operation', async () => {
+it('previews a new Subtract of an ordered document as a valid ordered operation', async () => {
   const { document, partId } = orderedCopyFixture();
   const knife = document.parts.find(part => part.name === 'Knife A')!;
   const onPreview = vi.fn();
   const dialog = (pick: { partId: string; seq: number } | null) => (
-    <PartCutDialog document={document} tool={knife.id} pick={pick} onPreview={onPreview} onSave={() => {}} onClose={() => {}} />
+    <BooleanDialog document={document} operation="subtract" pick={pick} onPreview={onPreview} onSave={() => {}} onClose={() => {}} />
   );
   const view = render(dialog(null));
-  view.rerender(dialog({ partId, seq: 1 }));
+  view.rerender(dialog({ partId: knife.id, seq: 1 }));
+  view.rerender(dialog({ partId, seq: 2 }));
   await waitFor(() => expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ partCuts: expect.any(Array) })));
   const candidate = onPreview.mock.lastCall![0] as CadDocument;
   const added = candidate.partCuts!.at(-1)!;

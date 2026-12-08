@@ -20,6 +20,7 @@ import {
   solveCadDocument,
   type CadDocument,
   type CadPartPattern,
+  updatePartCut,
 } from './index';
 
 type Circular = NonNullable<CadPartPattern['circular']>;
@@ -172,7 +173,7 @@ describe('circular part patterns', () => {
     document = renamePartCopy(document, part.id, second, 'Back leg');
     document.parts[0]!.copies![1]!.suppressed = true;
     const tool = cadPartReference(part.id, second);
-    document.partCuts = [{ id: 'joint', tools: [tool], targets: [part.id], clearance: 0 }];
+    document.partCuts = [{ id: 'joint', operation: 'subtract', tools: [tool], targets: [part.id], clearance: 0 }];
     document = pattern(document, 4);
     expect(document.parts[0]!.copies!.map(copy => copy.id)).toEqual(['manual', first, second, `${part.pattern!.id}:3`]);
     expect(document.parts[0]!.copies![1]).toMatchObject({ id: first, suppressed: true });
@@ -194,7 +195,7 @@ describe('circular part patterns', () => {
     base.placement = { position: [-150, -150, 0], rotation: [0, 0, 0, 1] };
     const tool = cadPartReference(sourceId, selectedCopyId);
     document.parts.push(base);
-    document.partCuts = [{ id: 'housing', tools: [tool], targets: [base.id], clearance: 0 }];
+    document.partCuts = [{ id: 'housing', operation: 'subtract', tools: [tool], targets: [base.id], clearance: 0 }];
     const first = await solveCadDocument(document);
     const firstCut = first.parts.find(part => part.partId === base.id)!.cuts!;
     expect(firstCut).toHaveLength(1);
@@ -216,8 +217,13 @@ describe('circular part patterns', () => {
     const pieces = cadPartsToCut(grown.document, grown.parts);
     expect(pieces.find(piece => piece.part.partId === sourceId)!.names).toHaveLength(8);
     expect(pieces.find(piece => piece.part.partId === base.id)!.part.cuts).toHaveLength(1);
-    // Cut parts still refuses relative angles it cannot machine; a circular tool must not silently cut the family instead.
-    const angled = await solveCadDocument(pattern(grown.document, 5));
+    // A Subtract with clearance refuses relative angles it cannot machine; a circular tool must not silently cut the
+    // family instead. Without clearance, the turned copy is taken out as the solid it is.
+    const angledSource = pattern(grown.document, 5);
+    const solid = await solveCadDocument(angledSource);
+    expect(solid.parts.find(part => part.partId === base.id)!.cuts).toBeUndefined();
+    expect(solid.parts.find(part => part.partId === base.id)!.solidCuts).toHaveLength(1);
+    const angled = await solveCadDocument(updatePartCut(angledSource, 'housing', { clearance: 0.1 }));
     expect(angled.parts.find(part => part.partId === base.id)!.cuts).toBeUndefined();
     expect(angled.diagnostics).toContainEqual(
       expect.objectContaining({

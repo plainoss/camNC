@@ -286,14 +286,14 @@ describe('corner relief', () => {
   it('a sharp V beside such bones is still a cut left unmachined', async () => {
     const { report } = await editCad(null, d => {
       const seat = d.newPart('Seat', { thickness: 18, relief: 2.5 });
-      // A 45° V into the top edge, 3.7 mm deep: too small for a bone, so it stays sharp.
+      // A 45° V into the top edge, 1.85 mm deep: its sides are shorter than a bone needs, so it stays sharp.
       seat.profile
         .path([0, 0])
         .lineTo([200, 0])
         .lineTo([200, 200])
-        .lineTo([101.53, 200])
-        .lineTo([100, 196.3])
-        .lineTo([98.47, 200])
+        .lineTo([100.765, 200])
+        .lineTo([100, 198.15])
+        .lineTo([99.235, 200])
         .lineTo([0, 200])
         .close();
       seat.profile.rect({ at: [80, 91], w: 40, h: 18 });
@@ -555,7 +555,7 @@ describe('part studio', () => {
       const rail = d.newPart('Rail', { thickness: 18 });
       rail.profile.rect({ at: [-50, -40], w: 300, h: 40 });
       rail.drawOn('top', { offset: '400mm - 9mm' });
-      d.cutParts(leg, { with: rail, clearance: 'fit' });
+      d.subtract(leg, { with: rail, clearance: 'fit' });
     });
     expect(report.errors).toEqual([]);
     const [opening] = report.steps!.flatMap(step => (step.kind === 'partCut' ? step.cuts : []));
@@ -575,7 +575,7 @@ describe('part studio', () => {
       const b = d.newPart('Leg B', { thickness: 'board' });
       b.profile.rect({ at: [-150, 0], w: 300, h: 400 });
       b.drawOn('right', { offset: '-board/2' });
-      d.cutParts(a, { with: b, split: 'half', clearance: '0.2mm' });
+      d.joint(b, a, { style: 'half', fit: '0.2mm' });
       // A frame's corner.
       const front = d.newPart('Front', { thickness: 'board' });
       front.profile.rect({ at: [0, 0], w: 300, h: 100 });
@@ -583,7 +583,7 @@ describe('part studio', () => {
       const side = d.newPart('Side', { thickness: 'board' });
       side.profile.rect({ at: [500, 0], w: 200, h: 100 });
       side.drawOn('right', { offset: '300mm - board' });
-      d.cutParts(side, { with: front, split: { fingers } });
+      d.joint(front, side, { style: 'fingers', count: fingers });
     };
     const { report } = await edit(null, script(5));
     expect(report.errors).toEqual([]);
@@ -595,7 +595,7 @@ describe('part studio', () => {
     // Five fingers: three slots in the side, two in the front.
     expect(cuts('Side')).toHaveLength(3);
     expect(cuts('Front')).toHaveLength(2);
-    expect((await edit(null, script(1.5))).scriptError).toBe('A finger joint needs a whole number of fingers, at least 2, not 1.5.');
+    expect((await edit(null, script(1.5))).scriptError).toBe('A finger joint needs a whole number of fingers, at least 2.');
   });
 
   it('cuts with one copy of a part, from a pattern or placed by hand', async () => {
@@ -610,7 +610,7 @@ describe('part studio', () => {
       rail.drawOn('top', { offset: '100mm' });
       const [, middle] = rail.pattern({ axis: 'z', count: 3, spacing: '100mm' });
       const spare = rail.copy({ at: [0, 1000, 0], name: 'Spare rail' });
-      d.cutParts(leg, { with: [middle!, spare] });
+      d.subtract(leg, { with: [middle!, spare] });
       // A copy placed after the pattern doesn't renumber it, so the middle rail stays Rail 3.
       names = [middle!.name, spare.name];
     });
@@ -848,11 +848,7 @@ describe('toolpath summary', () => {
     expect(toolpaths.bit).toBe(3.175);
     expect(toolpaths.blocked).toEqual([]);
     expect(toolpaths.minutes).toBeGreaterThan(0);
-    expect(toolpaths.operations.map(op => op.label)).toEqual([
-      '1 pocket 8 deep',
-      '1 pocket 14 deep, from 8',
-      'Outline: rough + final pass',
-    ]);
+    expect(toolpaths.operations.map(op => op.label)).toEqual(['1 pocket 8 deep', '1 pocket 14 deep, from 8', 'Outline + finish lap']);
     expect(JSON.stringify(report)).not.toMatch(/gcode|G0 |G1 /i);
   });
 

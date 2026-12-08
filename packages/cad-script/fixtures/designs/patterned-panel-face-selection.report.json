@@ -112,7 +112,7 @@
   {
    "id": "ac994d48-094a-49cd-8d9b-3512a1ede6ba",
    "kind": "pattern",
-   "label": "Pattern · Part 1 × 3 along z",
+   "label": "Linear pattern 1",
    "part": "Part 1",
    "settings": {
     "axis": "z",
@@ -315,7 +315,7 @@
     "minutes": 15.2,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 19.3,
       "steps": 13
      }
@@ -499,17 +499,17 @@
    "minutes": 45.5,
    "operations": [
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 19.3,
      "steps": 13
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 19.3,
      "steps": 13
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 19.3,
      "steps": 13
     }

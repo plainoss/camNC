@@ -1,10 +1,21 @@
 import { useDesignUnits } from './designUnits';
-import { newCadId, nextDatumName, resolveDatumPlanes, type CadDocument, type CadDrawnOn, type CadValueScope } from '@wbcnc/cad';
+import {
+  designSteps,
+  newCadId,
+  nextDatumName,
+  resolveDatumPlanes,
+  type CadDatumPlane,
+  type CadDocument,
+  type CadDrawnOn,
+  type CadValueScope,
+} from '@wbcnc/cad';
 import { useEffect, useMemo, useState } from 'react';
 import { CadValueInput } from './CadValueInput';
 import { sketchPlaneName } from './drawnOnName';
 import { FeatureDialog } from './FeatureDialog';
 import { useDialogPreview } from './useDialogPreview';
+
+const kPickPlane = 'Pick a plane or a face to offset from.';
 
 /**
  * A plane to sketch on, as a step of its own: a base plane or a part's face, moved out along its normal by an offset.
@@ -61,13 +72,16 @@ export function PlaneDialog({
   }, []);
   const [featureId] = useState(() => plane?.id ?? newCadId());
   const [name] = useState(() => plane?.name ?? nextDatumName(document));
+  const [lastStep] = useState(() => designSteps(document).at(-1)?.id);
   const candidate = useMemo(() => {
     if (!on) return null;
     const offset = parseCadValue(offsetText, { unit: 'mm', variables });
     if ('error' in offset) return null;
-    const next = {
+    const next: CadDatumPlane = {
       id: featureId,
       name,
+      // Listed where it's made: after the step that's last as it's made, or the one an edited plane was after.
+      ...((plane ? plane.after : lastStep) && { after: plane ? plane.after : lastStep }),
       on,
       offset: flipped ? -offset.value : offset.value,
       ...(offset.expression && { offsetExpression: flipped ? `-(${offset.expression})` : offset.expression }),
@@ -76,16 +90,16 @@ export function PlaneDialog({
       ? (document.planes ?? []).map(candidate => (candidate.id === plane.id ? next : candidate))
       : [...(document.planes ?? []), next];
     return resolveDatumPlanes({ ...document, revision: document.revision + 1, planes });
-  }, [document, plane, featureId, on, offsetText, flipped, name, variables, parseCadValue]);
+  }, [document, plane, featureId, on, offsetText, flipped, name, variables, parseCadValue, lastStep]);
   useDialogPreview(candidate, onPreview);
   const save = () => {
-    if (!on) return setError('Pick a plane or a face to offset from.');
+    if (!on) return setError(kPickPlane);
     const offset = parseCadValue(offsetText, { unit: 'mm', variables });
     if ('error' in offset) return setError(offset.error);
     if (candidate) onSave(candidate);
   };
   return (
-    <FeatureDialog title={name} onOk={save} onCancel={onCancel}>
+    <FeatureDialog title={name} okDisabled={!on} okReason={on ? null : kPickPlane} onOk={save} onCancel={onCancel}>
       <label className="cad-number-field">
         Plane type
         <select value="offset" disabled title="Not available yet">
@@ -103,7 +117,7 @@ export function PlaneDialog({
         data-active={picking || !on ? '' : undefined}
         onClick={pick}>
         <small>Entities</small>
-        <span>{on ? sketchPlaneName(document, { on, offset: 0 }) : ''}</span>
+        {on ? <span>{sketchPlaneName(document, { on, offset: 0 })}</span> : <span className="cad-feature-hint">Click a plane or face</span>}
       </button>
       {/* The distance asks for something to measure it from first. */}
       {on && (

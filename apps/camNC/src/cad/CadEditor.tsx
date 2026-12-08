@@ -830,7 +830,7 @@ export function CadEditor({
       onCancel={() => closeFeature(false)}
       {...{ onPreview: studioPreview.update, onConnectorsChange: setMateConnectors, partPicks: cutSelection.dialogPicks }}
       setDirectionPicker={picker => setDirectionPicker(() => picker)}
-      pickPoint={pointPicker.start}
+      pointPicker={pointPicker}
       depthDragging={extrusionDepth.control(shownDocument)?.dragging}
       profilePicking={profiles.enabled}
       onPickProfile={() => profiles.setEnabled(!profiles.enabled)}

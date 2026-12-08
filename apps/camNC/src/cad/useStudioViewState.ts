@@ -31,7 +31,7 @@ export function useStudioViewState({
   // A base plane, or one of the design's planes, by its id.
   const [selectedPlane, setSelectedPlane] = useState<string | null>(null);
   // A dialog waiting for a plane or face to be picked for a direction, as the Transform dialog's Direction box.
-  const [directionPicker, setDirectionPicker] = useState<((on: CadDrawnOn['on'], datum?: string) => void) | null>(null);
+  const [directionPicker, setDirectionPicker] = useState<((on: CadDrawnOn['on'], datum?: string, connector?: string) => void) | null>(null);
   /**
    * Opens a step's dialog in place of any other. The one it replaces is dropped, not cancelled: what an Extrude or Hole
    * dialog committed stays, as the step opened next may be made from it. The same one opened again keeps its pick.

@@ -7,11 +7,11 @@ const part = (issue: Issue) => String(issue.part ?? 'A part');
 /** Repairs for the report errors models hit most; any other code falls back to its own message. */
 const hints: Record<string, (issue: Issue) => string> = {
   'parts-collide': issue =>
-    `${String(issue.message ?? 'Two parts overlap.')} If one board should sit in the other, keep the overlap and join them with d.cutParts(receivingPart, { with: [boardThatSitsInIt] }) so the overlap becomes the housing; otherwise move or resize one so they only touch.`,
+    `${String(issue.message ?? 'Two parts overlap.')} If one board should sit in the other, keep the overlap and join them with d.subtract(receivingPart, { with: [boardThatSitsInIt] }) so the overlap becomes the housing; otherwise move or resize one so they only touch.`,
   'cut-too-deep': issue =>
-    `${part(issue)}: a pocket is as deep as the board. Make it shallower than the thickness or use depth 'through'. For a joint, overlap the boards and use d.cutParts rather than a hand-drawn pocket.`,
+    `${part(issue)}: a pocket is as deep as the board. Make it shallower than the thickness or use depth 'through'. For a joint, overlap the boards and use d.joint (or d.subtract for a plain housing) rather than a hand-drawn pocket.`,
   'cut-through-edge': issue =>
-    `${part(issue)}: a through cut reaches the edge. Change that part's profile for an open notch, or overlap the boards and use d.cutParts for a joint.`,
+    `${part(issue)}: a through cut reaches the edge. Change that part's profile for an open notch, or overlap the boards and use d.joint for a joint.`,
   'expect-failed': issue =>
     `${part(issue)}: ${String(issue.message ?? 'an expectation failed')}. Fix the geometry to match the request; change the expectation only if the request did.`,
   'ambiguous-profile': issue =>

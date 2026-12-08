@@ -157,6 +157,7 @@ describe('durable construction source and compatibility', () => {
       partCuts: [
         {
           id: 'relief-cut',
+          operation: 'subtract' as const,
           tools: ['relief-tool'],
           targets: [planned.parts[0]!.id],
           clearance: 0,

@@ -29,7 +29,7 @@ export function parseFeatureFilter(text: string): { keyword: string | null; term
 /** One feature list row, as the filter reads it. */
 export interface FilterRow {
   key: string;
-  kind: 'step' | 'variable' | 'plane' | 'folder';
+  kind: 'step' | 'variable' | 'plane' | 'connector' | 'folder';
   label: string;
   step?: DesignStep;
   /** The variable's own name, without its `#`. */
@@ -45,15 +45,27 @@ const kStepTypes: Record<DesignStep['kind'], string> = {
   faceSketch: 'Sketch',
   cut: 'Extrude',
   fillet: 'Fillet',
+  draft: 'Draft',
   mirror: 'Mirror',
   copy: 'Transform',
   pattern: 'Linear pattern',
-  partCut: 'Cut parts',
+  partCut: 'Boolean',
   split: 'Split',
 };
 
 const typeOf = (row: FilterRow) =>
-  row.kind === 'step' ? kStepTypes[row.step!.kind] : row.kind === 'variable' ? 'Variable' : row.kind === 'plane' ? 'Plane' : 'Folder';
+  row.kind === 'step'
+    ? // A Joint is listed with the Booleans, but is a feature of its own.
+      row.step!.kind === 'partCut' && row.step!.label.startsWith('Joint')
+      ? 'Joint'
+      : kStepTypes[row.step!.kind]
+    : row.kind === 'variable'
+      ? 'Variable'
+      : row.kind === 'plane'
+        ? 'Plane'
+        : row.kind === 'connector'
+          ? 'Mate connector'
+          : 'Folder';
 
 /**
  * The rows the filter keeps, by key; null when nothing is typed or the filter keeps everything, as a keyword alone does

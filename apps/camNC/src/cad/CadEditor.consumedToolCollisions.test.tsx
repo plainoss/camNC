@@ -37,10 +37,9 @@ it('keeps the complete cabinet collision footer consistent with consumed members
   expect(parts().getAllByRole('listitem')).toHaveLength(8);
   expect(parts().queryByRole('button', { name: 'Cable chase' })).toBeNull();
   expect(screen.queryByText(/take up the same space/)).toBeNull();
-  const feature = () =>
-    within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Cut Shelf 3 with Cable chase/ });
+  const feature = () => within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Boolean 2/ });
   await userEvent.dblClick(feature());
-  let dialog = await screen.findByRole('dialog', { name: 'Cut parts' });
+  let dialog = await screen.findByRole('dialog', { name: 'Boolean 2' });
   expect(within(dialog).getByRole('checkbox', { name: 'Keep tools' })).not.toBeChecked();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   await ready();
@@ -48,10 +47,10 @@ it('keeps the complete cabinet collision footer consistent with consumed members
   expect(screen.queryByText(/take up the same space/)).toBeNull();
 
   await userEvent.dblClick(feature());
-  dialog = await screen.findByRole('dialog', { name: 'Cut parts' });
+  dialog = await screen.findByRole('dialog', { name: 'Boolean 2' });
   await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Keep tools' }));
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cut parts' })).toBeNull());
+  await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Boolean 2' })).toBeNull());
   await ready();
   await waitFor(() => expect(parts().getAllByRole('listitem')).toHaveLength(9));
   expect(parts().getByRole('button', { name: 'Cable chase' })).toBeTruthy();

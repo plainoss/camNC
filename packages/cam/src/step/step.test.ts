@@ -183,7 +183,9 @@ describe('part STEP walls through a pocket depth', () => {
     expect(count(step, 'PLANE')).toBe(11);
     expect(count(step, 'CYLINDRICAL_SURFACE')).toBe(8);
     expect(count(step, 'ADVANCED_FACE')).toBe(19);
-    const sides = brep.faces.filter(face => face.surface.kind === 'cylinder' || face.surface.normal[2] === 0);
+    const sides = brep.faces.filter(
+      face => face.surface.kind === 'cylinder' || (face.surface.kind === 'plane' && face.surface.normal[2] === 0)
+    );
     const heights = (face: (typeof brep.faces)[number]) =>
       face.loops.flat().flatMap(({ edge }) => [brep.edges[edge]!.start, brep.edges[edge]!.end].map(v => brep.points[v]![2]));
     // Outer walls, fillets and holes run from the bottom to the top; the pocket's walls stop at its floor.

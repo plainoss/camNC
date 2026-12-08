@@ -84,6 +84,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -186,6 +187,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -275,6 +277,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -289,7 +292,7 @@
           }
         }
       },
-      "feature Cut Base with Divider",
+      "feature Boolean 1",
       "dialogremove Tools = Divider",
       "dialogfocus Tools",
       "selectpart Divider 3",
@@ -361,6 +364,7 @@
             "dialog": null,
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -375,7 +379,7 @@
           }
         }
       },
-      "feature Cut Base with Divider 3",
+      "feature Boolean 1",
       "dialogremove Tools = Divider 3",
       "dialogfocus Tools",
       "selectpart Divider",
@@ -445,6 +449,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -518,6 +523,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0.2,
                 "suppressed": false,
                 "keepTools": true,
@@ -532,7 +538,7 @@
           }
         }
       },
-      "featureaction Cut Base with Divider = Suppress",
+      "featureaction Boolean 1 = Suppress",
       "checkpoint suppress-housings",
       {
         "expect": {
@@ -586,6 +592,7 @@
             "dialog": null,
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0.2,
                 "suppressed": true,
                 "keepTools": true,
@@ -600,7 +607,7 @@
           }
         }
       },
-      "featureaction Cut Base with Divider = Unsuppress",
+      "featureaction Boolean 1 = Unsuppress",
       "checkpoint before-reload",
       "reload",
       "checkpoint restore-and-reload",
@@ -665,6 +672,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0.2,
                 "suppressed": false,
                 "keepTools": true,

@@ -410,7 +410,7 @@ describe('integrated sketch editor', () => {
     );
     expect((screen.getByLabelText('Part name') as HTMLInputElement).value).toBe('Second panel');
     expect(screen.getByTestId('cad-canvas').getAttribute('viewBox')).toBe(previousView);
-    expect(screen.getByTestId('cad-canvas').querySelector(`[data-entity-id="${edge.id}"] [stroke="#ff9b23"]`)).toBeTruthy();
+    expect(screen.getByTestId('cad-canvas').querySelector(`[data-entity-id="${edge.id}"] [stroke="#d27000"]`)).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('button', { name: /Finish sketch/ }).hasAttribute('disabled')).toBe(false), {
       timeout: 20_000,
     });

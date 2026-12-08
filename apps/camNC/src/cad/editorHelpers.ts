@@ -5,7 +5,9 @@ import {
   extrudeLeadId,
   isCadPart,
   meetingParts,
+  sketchRegions,
   solidSketchRegionIds,
+  CAD_CHORD_TOLERANCE,
   type CadDocument,
   type CadEntity,
   type CadPart,
@@ -90,6 +92,13 @@ export function extrudedSketch(document: CadDocument, sketch: CadPart, pickAll: 
   };
   if (pickAll && onto && isCadPart(onto) && !(on && 'partId' in on && on.copyId) && alone())
     made.addTo = extrudeMergeTarget(document, made, onto.id);
+  if (pickAll && !made.regions) {
+    // Edges projected with Use only trace what's there: a region they bound alone, such as a board's outline around a leg
+    // drawn inside it, isn't preselected. One with edges of its own is, and a projected region can still be picked.
+    const regions = sketchRegions(made.sketch, CAD_CHORD_TOLERANCE);
+    const own = regions.filter(region => !projectedOnly(made.sketch, region.curveIds));
+    if (own.length && own.length < regions.length) made.regions = own.map(region => region.id);
+  }
   if (pickAll && !made.regions && evaluateCadPart(made).diagnostics.some(d => d.severity === 'error')) {
     const solid = solidSketchRegionIds(made.sketch);
     if (solid.length > 1) made.regions = solid;
@@ -116,4 +125,13 @@ export function wholeSketch(extrude: CadPart): CadPart {
   if (whole.remove || whole.addTo || whole.thin || evaluateCadPart(whole).part) return whole;
   const solid = solidSketchRegionIds(whole.sketch);
   return solid.length ? { ...whole, regions: solid } : whole;
+}
+
+/** Whether every curve of a region is a line projected with Use: both its ends tied to a model corner. */
+function projectedOnly(sketch: CadPart['sketch'], curveIds: readonly string[]): boolean {
+  const points = new Map(sketch.entities.flatMap(e => (e.type === 'point' ? [[e.id, e] as const] : [])));
+  return curveIds.every(id => {
+    const curve = sketch.entities.find(entity => entity.id === id);
+    return curve?.type === 'line' && !!points.get(curve.startId)?.used && !!points.get(curve.endId)?.used;
+  });
 }

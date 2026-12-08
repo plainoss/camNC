@@ -146,6 +146,16 @@ export function restoreCadSession(session: CadSession, mark: CadHistoryMark): Ca
   return session.document;
 }
 
+/** What a dialog changed since `mark`, kept as one undo step: Undo goes back to the design as the dialog found it. */
+export function squashCadSession(session: CadSession, mark: CadHistoryMark): CadDocument {
+  if (mark.document.id !== session.document.id) throw new Error('Cannot squash a different CAD document into this session.');
+  if (sameContent(mark.document, session.document)) return session.document;
+  session.past = [...mark.past, copy(mark.document)];
+  if (session.past.length > 100) session.past.shift();
+  session.future = [];
+  return session.document;
+}
+
 export function undoCadSession(session: CadSession): CadDocument {
   const previous = session.past.pop();
   if (!previous) return session.document;

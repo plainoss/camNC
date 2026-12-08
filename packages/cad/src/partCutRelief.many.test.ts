@@ -16,7 +16,7 @@ it('relieves every one of 48 mortises cut by separate steps, and reports none sq
     return tool;
   });
   let document = { ...createCadDocument('Many mortises'), parts: [seat, ...tools] };
-  for (const tool of tools) document = addPartCut(document, [tool.id], [seat.id], { value: 0.2 }, undefined, { diameter: 6 }).document;
+  for (const tool of tools) document = addPartCut(document, [tool.id], [seat.id], { value: 0.2 }, { diameter: 6 }).document;
   const evaluated = evaluateCadDocument(document);
   const cuts = evaluated.parts[0]!.cuts!;
   expect(cuts).toHaveLength(48);

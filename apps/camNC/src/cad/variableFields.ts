@@ -1,8 +1,11 @@
+import type { CadValueScope } from '@wbcnc/cad';
 import { useEffect, useSyncExternalStore } from 'react';
 
 /** The design's variables, as a value field offers them after `#`, and a way to make or change one from a field. */
 export interface CadVariableFields {
   variables: { name: string; shown: string }[];
+  /** What each variable comes to, for working out what a field's text means. */
+  scope?: CadValueScope;
   /**
    * Sets `#name = expression` as typed in a field of `unit`: the variable is made, or changed if it's there. Returns why
    * not.

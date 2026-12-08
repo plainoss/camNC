@@ -111,9 +111,13 @@ function partsMet(document: CadDocument, partId: string, how: 'volume' | 'sides'
     const shared = Math.min(own.hi, theirs.hi) - Math.max(own.lo, theirs.lo);
     const over = overlaps(own.outline, theirs);
     return (shared > EPS && (over || (how !== 'volume' && sharesEdge(own.outline, theirs.outline)))) ||
-      // Face to face where it's sketched on a part's face and so stands on every part level with that face; one drawn on a
-      // plane that only touches a part isn't standing on it.
-      (how === 'faces' && onFace && shared > -EPS && Math.abs(own.lo - theirs.hi) <= EPS && over)
+      // Face to face: sketched on a part's face, it stands on every part level with that face; drawn on a plane, it meets a
+      // part its far end reaches, as a leg run up to a table top's underside does, and goes to Add with it.
+      (how === 'faces' &&
+        shared > -EPS &&
+        over &&
+        ((onFace && Math.abs(own.lo - theirs.hi) <= EPS) ||
+          (!onFace && (Math.abs(own.hi - theirs.lo) <= EPS || Math.abs(own.lo - theirs.hi) <= EPS))))
       ? [other.id]
       : [];
   });

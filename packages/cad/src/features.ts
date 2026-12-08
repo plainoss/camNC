@@ -397,6 +397,7 @@ function cutFeatures(part: CadPart, profile: EvaluatedCadPart): { part: Evaluate
       through: feature.depth === 'through',
       outline,
       islands: region.holes.map(flip),
+      ...(feature.tipAngle && feature.depth !== 'through' && { tipAngle: feature.tipAngle }),
     });
   }
   // Holes whose loop gained a depth aren't holes any more; every other inner loop keeps its place and order.

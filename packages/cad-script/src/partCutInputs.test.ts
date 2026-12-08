@@ -6,7 +6,7 @@ import { inspectCadDocument } from './inspect';
 
 const design = fileURLToPath(new URL('../fixtures/designs/fitted-joints.json', import.meta.url));
 
-describe('a Cut parts step whose tool’s Extrude is deleted', () => {
+describe('a Joint whose tool’s Extrude is deleted', () => {
   it('fails the check on the parts it joins, naming the tool', async () => {
     const document = parseCadDocument(JSON.parse(await readFile(design, 'utf8')));
     if (!document) throw new Error('fitted-joints.json no longer parses');
@@ -20,7 +20,7 @@ describe('a Cut parts step whose tool’s Extrude is deleted', () => {
     expect(report.errors).toEqual(
       ['Front', 'Side'].map(part => ({
         code: 'part-cut-input',
-        message: 'Cut Side with Front can’t use its tool Front, which isn’t extruded.',
+        message: 'Joint 2 can’t use its tool Front, which isn’t extruded.',
         part,
       }))
     );

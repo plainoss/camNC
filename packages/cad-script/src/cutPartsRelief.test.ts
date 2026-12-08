@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { editCad, type DesignEdit } from './index';
 
-const mortise = (cornerRelief?: Parameters<DesignEdit['cutParts']>[1]['cornerRelief']) => (d: DesignEdit) => {
+const mortise = (cornerRelief?: Parameters<DesignEdit['subtract']>[1]['cornerRelief']) => (d: DesignEdit) => {
   d.variable('cutter', '6mm');
   const seat = d.newPart('Seat', { thickness: 18 });
   seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
@@ -9,7 +9,7 @@ const mortise = (cornerRelief?: Parameters<DesignEdit['cutParts']>[1]['cornerRel
   const tenon = d.newPart('Tenon', { thickness: 18 });
   tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
   tenon.drawOn('top', { offset: '9mm' });
-  d.cutParts(seat, { with: tenon, clearance: '0.2mm', ...(cornerRelief !== undefined && { cornerRelief }) });
+  d.subtract(seat, { with: tenon, clearance: '0.2mm', ...(cornerRelief !== undefined && { cornerRelief }) });
 };
 
 it('relieves one step’s mortise corners for the named cutter, keeping its variable in the saved step', async () => {

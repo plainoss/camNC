@@ -5,6 +5,7 @@
 import type { PartFeatures } from '../features';
 import { intersect, union, type Pt, type Vec3 } from '../geom';
 import type { Brep, BrepFace } from './brep';
+import { coneOutward } from '../drillTips';
 
 export interface Slab {
   low: number;
@@ -82,6 +83,7 @@ export function wrongPairs(brep: Brep, slabs: readonly Slab[]): string[] {
       const s = face.surface;
       let n: Vec3;
       if (s.kind === 'plane') n = unit(s.normal);
+      else if (s.kind === 'cone') n = coneOutward(s, at);
       else {
         const radial = unit([at[0] - s.circle.x, at[1] - s.circle.y, 0]);
         n = s.outward ? radial : [-radial[0], -radial[1], 0];

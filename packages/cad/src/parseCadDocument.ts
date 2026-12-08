@@ -1,7 +1,6 @@
 import { validateExtrudeSettings } from './validateExtrudeSettings';
 import { cadVariableNameError } from './valueExpressions';
 import { nestedDeeperThan } from './nestingDepth';
-import { validPartCutSplit } from './partCutSplit';
 import { CAD_DOCUMENT_VERSION, type CadDocument, type CadSketch } from './types';
 import { withSplineHandleSegments } from './splineHandles';
 import { cadFolderIssue, cadFolderStepIssue } from './folderModel';
@@ -9,6 +8,7 @@ import { designSteps } from './designSteps';
 import { constructionShapeIssue } from './constructionShape';
 import { migrateDesignUnitNumbers } from './lengthUnits';
 import { partCutReliefIssue } from './partCutRelief';
+import { partJointIssue } from './partJoint';
 import { copyOperationSourceIssue } from './copyOperationSource';
 import { number, reference } from './parseCadChecks';
 import { checkCadPartSetup } from './parseCadPart';
@@ -64,7 +64,40 @@ export function parseCadDocument(input: unknown): CadDocument {
       if (!on || typeof on !== 'object' || ('plane' in on ? !['top', 'front', 'right'].includes(on.plane) : typeof on.partId !== 'string'))
         throw new Error('Invalid CAD plane');
       if (plane.offsetExpression !== undefined && typeof plane.offsetExpression !== 'string') throw new Error('Invalid CAD plane');
+      if (plane.after !== undefined && typeof plane.after !== 'string') throw new Error('Invalid CAD plane');
       number(plane.offset);
+    }
+  }
+  if (d.mateConnectors !== undefined) {
+    if (!Array.isArray(d.mateConnectors)) throw new Error('Invalid CAD mate connectors');
+    for (const connector of d.mateConnectors) {
+      const bad = () => new Error('Invalid CAD mate connector');
+      if (!connector || typeof connector !== 'object' || typeof connector.name !== 'string') throw bad();
+      addId(connector.id);
+      const at = connector.at;
+      if (!at || typeof at.partId !== 'string' || typeof at.edge !== 'string' || !['top', 'underside'].includes(at.side)) throw bad();
+      if (at.copyId !== undefined && typeof at.copyId !== 'string') throw bad();
+      if (connector.after !== undefined && typeof connector.after !== 'string') throw bad();
+      const on = connector.realign;
+      if (
+        on !== undefined &&
+        (!on || typeof on !== 'object' || ('plane' in on ? !['top', 'front', 'right'].includes(on.plane) : typeof on.partId !== 'string'))
+      )
+        throw bad();
+      const move = connector.move;
+      if (move !== undefined) {
+        if (!move || typeof move !== 'object') throw bad();
+        if (move.by !== undefined) {
+          if (!Array.isArray(move.by) || move.by.length !== 3) throw bad();
+          move.by.forEach(number);
+        }
+        const rotate = move.rotate;
+        if (rotate !== undefined) {
+          if (!rotate || !['x', 'y', 'z'].includes(rotate.axis)) throw bad();
+          number(rotate.degrees);
+          if (rotate.degreesExpression !== undefined && typeof rotate.degreesExpression !== 'string') throw bad();
+        }
+      }
     }
   }
   if (d.partCuts !== undefined) {
@@ -75,13 +108,16 @@ export function parseCadDocument(input: unknown): CadDocument {
       addId(step.id);
       [...step.tools, ...step.targets].forEach(reference);
       number(step.clearance);
-      if (!validPartCutSplit(step.split)) throw new Error('Invalid CAD part cut');
+      // Every step is a Boolean or a Joint: a half lap or finger joint is a Joint style, and a plain cut a Subtract.
+      if ('split' in step || (step.operation === undefined) === (step.joint === undefined)) throw new Error('Invalid CAD part cut');
       if (step.clearanceExpression !== undefined && typeof step.clearanceExpression !== 'string') throw new Error('Invalid CAD part cut');
       if (step.consumeTools !== undefined && step.consumeTools !== true) throw new Error('Invalid CAD part cut');
       if (step.operation !== undefined && !['union', 'subtract', 'intersect'].includes(step.operation))
         throw new Error('Invalid CAD part cut');
       const reliefIssue = partCutReliefIssue(step.cornerRelief);
       if (reliefIssue) throw new Error(reliefIssue);
+      const jointIssue = partJointIssue(step.joint);
+      if (jointIssue) throw new Error(jointIssue);
     }
   }
   const operationIssue = copyOperationSourceIssue(d);

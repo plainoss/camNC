@@ -155,21 +155,31 @@ export function namedView(direction, degrees = 1) {
 export async function studioCamera(page) {
   const canvas = page.getByTestId('workspace-3d').locator('canvas').first();
   if (!(await canvas.isVisible())) return null;
-  const direction = await canvas.evaluate(async element => {
-    let root = await window.__camncSpecHooks?.getR3fRoot?.(element);
-    if (!root && !window.__camncSpecHooks?.getR3fRoot) {
-      const moduleUrl = performance
-        .getEntriesByType('resource')
-        .map(entry => entry.name)
-        .filter(name => /@react-three_fiber\.js|@react-three\/fiber/.test(name))
-        .at(-1);
-      root = moduleUrl && (await import(moduleUrl))._roots.get(element);
-    }
-    if (!root) return null;
-    const { camera } = root.store.getState();
-    camera.updateMatrixWorld();
-    return camera.getWorldDirection(camera.position.clone()).toArray();
-  });
+  const read = () =>
+    canvas.evaluate(async element => {
+      let root = await window.__camncSpecHooks?.getR3fRoot?.(element);
+      if (!root && !window.__camncSpecHooks?.getR3fRoot) {
+        const moduleUrl = performance
+          .getEntriesByType('resource')
+          .map(entry => entry.name)
+          .filter(name => /@react-three_fiber\.js|@react-three\/fiber/.test(name))
+          .at(-1);
+        root = moduleUrl && (await import(moduleUrl))._roots.get(element);
+      }
+      if (!root) return null;
+      const { camera } = root.store.getState();
+      camera.updateMatrixWorld();
+      return camera.getWorldDirection(camera.position.clone()).toArray();
+    });
+  // A view change turns the camera over a few frames: read until two readings a frame apart agree.
+  let direction = await read();
+  for (let tries = 0; direction && tries < 60; tries++) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const next = await read();
+    const still = next && next.every((value, axis) => Math.abs(value - direction[axis]) < 1e-5);
+    direction = next;
+    if (still) break;
+  }
   if (!direction) return null;
   return { direction: direction.map(value => Math.round(value * 1e4) / 1e4 || 0), view: namedView(direction) };
 }

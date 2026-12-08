@@ -5,7 +5,7 @@ import type { StudioDialog } from './studioDialog';
 type Step = Extract<FeatureEntry, { kind: 'step' }>['step'];
 
 /**
- * The parts a feature row stands for: every target of a Cut parts step, the one copy a copy's row made or works on,
+ * The parts a feature row stands for: every target of a Boolean or Joint, the one copy a copy's row made or works on,
  * and otherwise the row's whole part family.
  */
 export function featureRowParts(document: CadDocument, step: Step): string[] {

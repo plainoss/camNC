@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import {
-  addPartCut,
+  addPartJoint,
   assemblyReport,
   cadPartsToCut,
   createCadDocument,
@@ -17,7 +17,7 @@ const saved = () =>
 
 it.each([2, 3, 5, 8])('makes %i fingers from the original face sketch without changing either extrusion', async fingers => {
   const document = saved();
-  document.partCuts![0]!.split = { fingers };
+  document.partCuts![0]!.joint = { style: 'fingers', count: fingers };
   const source = structuredClone(document.parts);
   const solved = await solveCadDocument(document);
   expect(solved.status).toBe('solved');
@@ -51,7 +51,13 @@ it.each([
     ...createPlateDocument({ width: 100, height: 50, thickness }).parts[0]!,
     placement: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] },
   }));
-  const document = addPartCut({ ...createCadDocument(), parts }, [parts[1]!.id], [parts[0]!.id], { value: 0.2 }, { fingers: 5 }).document;
+  const document = addPartJoint(
+    { ...createCadDocument(), parts },
+    [parts[1]!.id],
+    [parts[0]!.id],
+    { style: 'fingers', count: 5 },
+    { value: 0.2 }
+  ).document;
   const solved = await solveCadDocument(document);
   expect(solved.parts.every(part => !part.cuts?.length)).toBe(true);
   expect(solved.diagnostics).toContainEqual(

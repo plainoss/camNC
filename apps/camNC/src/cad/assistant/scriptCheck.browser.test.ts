@@ -13,7 +13,7 @@ const source = `d=>{const part=d.newPart('Panel',{thickness:18});part.profile.re
 describe('isolated browser design checks', () => {
   it('checks mortise corners with the cutter the assistant names', async () => {
     const mortise = (relief: string) =>
-      `d=>{const seat=d.newPart('Seat',{thickness:18});seat.profile.rect({at:[0,0],w:200,h:200});seat.drawOn('top');const tenon=d.newPart('Tenon',{thickness:18});tenon.profile.rect({at:[80,91],w:40,h:18});tenon.drawOn('top',{offset:'9mm'});d.cutParts(seat,{with:tenon,clearance:'0.2mm'${relief}});}`;
+      `d=>{const seat=d.newPart('Seat',{thickness:18});seat.profile.rect({at:[0,0],w:200,h:200});seat.drawOn('top');const tenon=d.newPart('Tenon',{thickness:18});tenon.profile.rect({at:[80,91],w:40,h:18});tenon.drawOn('top',{offset:'9mm'});d.subtract(seat,{with:tenon,clearance:'0.2mm'${relief}});}`;
     const unreached = async (relief: string) =>
       (await checkScriptInBrowser(createCadDocument(), mortise(relief), { bit: 6 })).report.warnings.filter(
         warning => warning.code === 'corner-unreachable'
@@ -57,7 +57,10 @@ describe('isolated browser design checks', () => {
       expect(actual.ok).toBe(expected.ok);
       expect(sizes(actual)).toEqual(sizes(expected));
       expect(actual.report.errors).toEqual(expected.report.errors);
-      expect(actual.report.warnings).toEqual(expected.report.warnings);
+      // The app adds its own advice on top: these examples size their boards with plain numbers, not variables.
+      const scripted = actual.report.warnings.filter(warning => !warning.code.startsWith('fixed-'));
+      expect(scripted).toEqual(expected.report.warnings);
+      expect(actual.report.warnings.map(warning => warning.code)).toContain('fixed-thickness');
     },
     45_000
   );

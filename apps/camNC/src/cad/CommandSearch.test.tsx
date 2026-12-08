@@ -17,3 +17,24 @@ it.each(kStudioCommands)('keeps the $label search icon compact and outlined', co
   expect(getComputedStyle(icon).fill).toBe('none');
   expect(getComputedStyle(icon).stroke).toBe(getComputedStyle(option).color);
 });
+
+it('starts a new query on its first tool that can run, so Enter runs it past a greyed one', () => {
+  const [first, second] = kStudioCommands;
+  const onChoose = vi.fn();
+  render(
+    <CommandSearch
+      commands={[
+        { ...first!, label: 'Alpha tool', unavailable: 'Select a part first' },
+        { ...second!, label: 'Alpha other' },
+      ]}
+      onChoose={onChoose}
+      onClose={vi.fn()}
+      onHighlight={vi.fn()}
+    />
+  );
+  const box = screen.getByRole('combobox');
+  fireEvent.change(box, { target: { value: 'alpha' } });
+  expect(screen.getByRole('option', { name: 'Alpha other' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(onChoose).toHaveBeenCalledWith(second!.id);
+});

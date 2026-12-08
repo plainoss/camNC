@@ -519,7 +519,19 @@ export function pocketOperation(
     }
     const entry = (oriented: Loop, nearest: Loop, zFrom: number, zTo: number): Pass => {
       const waste = solid && rotateToWaste(oriented, solid);
-      return waste ? rampOnWasteEdge(waste, zFrom, zTo, s) : rampLoop(nearest, zFrom, zTo, s, tool);
+      if (waste) return rampOnWasteEdge(waste, zFrom, zTo, s);
+      // Straight down from where cutting starts at the start of the ring, then around it.
+      if (s.pocketEntry === 'plunge') {
+        const around = rampLoop(nearest, zTo, zTo, s, tool);
+        const [x, y] = around.pts[0];
+        return {
+          ...around,
+          pts: [[x, y, zFrom], ...around.pts],
+          feeds: [s.plungeFeed, s.plungeFeed, ...around.feeds.slice(1)],
+          entry: 'plunge',
+        };
+      }
+      return rampLoop(nearest, zFrom, zTo, s, tool);
     };
     // Where the bit center may go (the wall ring is its boundary), and where roughing stops.
     const free = offsetPaths(comps[ci], -r);

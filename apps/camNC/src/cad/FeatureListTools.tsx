@@ -2,28 +2,39 @@ import { featureDependencies, type CadDocument } from '@wbcnc/cad';
 import { useState } from 'react';
 import { kFeatureFilterHelp, setFeatureFilter, useFeatureFilter } from './featureFilter';
 
-/** "Filter by name or type" above the Feature list; while it has the keyboard, the syntax it takes. */
+/**
+ * "Filter by name or type" above the Feature list; while it has the keyboard and is still empty, the syntax it takes.
+ * The help gives way to the results once typing starts, and Escape closes it.
+ */
 export function FeatureFilterBox() {
   const text = useFeatureFilter();
   const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const helpShown = focused && !dismissed && text === '';
   return (
     <div className="cad-feature-filter">
       <input
         type="search"
         aria-label="Filter by name or type"
         placeholder="Filter by name or type"
-        aria-describedby={focused ? 'cad-feature-filter-help' : undefined}
+        aria-describedby={helpShown ? 'cad-feature-filter-help' : undefined}
         value={text}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          setFocused(true);
+          setDismissed(false);
+        }}
         onBlur={() => setFocused(false)}
         onChange={event => setFeatureFilter(event.target.value)}
         onKeyDown={event => {
           // Typing stays in the box: the editor's shortcuts don't take its letters.
           event.stopPropagation();
-          if (event.key === 'Escape') setFeatureFilter('');
+          if (event.key === 'Escape') {
+            setFeatureFilter('');
+            setDismissed(true);
+          }
         }}
       />
-      {focused && (
+      {helpShown && (
         <div id="cad-feature-filter-help" role="note" className="cad-feature-filter-help">
           <p>Filter by name or type, or with:</p>
           <dl>

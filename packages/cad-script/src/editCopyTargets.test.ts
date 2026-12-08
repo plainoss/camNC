@@ -13,7 +13,7 @@ it('creates and edits a Cut parts step with exact physical target handles', asyn
       const tool = d.newPart('Cable chase', { thickness: 300 });
       tool.profile.rect({ at: [40, -10], w: 20, h: 40 });
       tool.place({ at: [0, 0, 0] });
-      d.cutParts(copies[0]!, { with: tool });
+      d.subtract(copies[0]!, { with: tool });
     },
     { toolpaths: false }
   );

@@ -11,6 +11,7 @@ import { useMemo } from 'react';
 import { createStorage } from './store-storage';
 import type { FirmwareVariant } from '@wbcnc/fluidnc';
 import { kDefaultMacros, Macro } from '../lib/machine/macros';
+import { kSettingsVersion, migrateSettings } from './settings-migration';
 
 export interface CalibrationData {
   calibration_matrix: Matrix3;
@@ -323,8 +324,10 @@ export const useStore = create(subscribeWithSelector(persist(immer(combine(
   })
 )), {
   name: 'settings',
+  version: kSettingsVersion,
   // skipHydration: true,
   storage: createStorage(),
+  migrate: migrateSettings,
   partialize: state => ({
     toolDiameter: state.toolDiameter,
     camSources: state.camSources,

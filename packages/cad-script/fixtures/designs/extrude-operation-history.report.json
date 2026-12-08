@@ -10,17 +10,17 @@
  "warnings": [
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Part 3 cuts in Part 2, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Part 3 cuts in Part 2, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Part 2"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Part 3#1 cuts in Part 2, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 1 of the 1 corners of the opening Part 3#1 cuts in Part 2, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Part 2"
   },
   {
    "code": "corner-unreachable",
-   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Part 2 cuts in Part 3, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that cut parts step cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
+   "message": "The ⌀3.175 bit doesn't reach 2 of the 2 corners of the opening Part 2 cuts in Part 3, missing by up to 0.38 mm, so a square-cornered part won't seat. Give that Subtract or Joint cornerRelief: { dogbone: <bit diameter> } and a fit clearance, or plan with a smaller bit.",
    "part": "Part 3"
   }
  ],
@@ -126,7 +126,7 @@
   {
    "id": "bca60fbb-62a7-4c38-bd2f-85d040794c02",
    "kind": "partCut",
-   "label": "Cut Part 2 with Part 3",
+   "label": "Joint 1",
    "part": "Part 2",
    "settings": {
     "tools": [
@@ -138,10 +138,9 @@
     "clearance": {
      "value": 0.2
     },
-    "split": {
-     "fingers": {
-      "value": 3
-     }
+    "joint": {
+     "style": "fingers",
+     "count": 3
     }
    },
    "result": {
@@ -478,7 +477,7 @@
     "minutes": 10.3,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -599,7 +598,7 @@
     "minutes": 8.3,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 27.938,
       "steps": 18
      }
@@ -742,7 +741,7 @@
    "minutes": 10.3,
    "operations": [
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     }
@@ -785,7 +784,7 @@
    "minutes": 8.3,
    "operations": [
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 27.938,
      "steps": 18
     }

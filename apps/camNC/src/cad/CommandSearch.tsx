@@ -34,7 +34,15 @@ export function CommandSearch({
     [highlight, setHighlight] = useState(true);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = words.length ? commands.filter(command => words.every(word => command.label.toLowerCase().includes(word))) : [];
-  const active = matches[Math.min(index, matches.length - 1)];
+  // A new query starts on its first tool that can run, so Enter runs it even when a greyed one is listed first.
+  const activeIndex =
+    index < 0
+      ? Math.max(
+          0,
+          matches.findIndex(command => !command.unavailable)
+        )
+      : Math.min(index, matches.length - 1);
+  const active = matches[activeIndex];
   useEffect(() => {
     panel.current?.showPopover();
     input.current?.focus();
@@ -67,7 +75,7 @@ export function CommandSearch({
         ) {
           event.preventDefault();
           if (matches.length) {
-            const next = (Math.min(index, matches.length - 1) + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+            const next = (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
             setIndex(next);
             if (event.target !== input.current) panel.current?.querySelectorAll<HTMLButtonElement>('[role="option"]')[next]?.focus();
           }
@@ -90,7 +98,7 @@ export function CommandSearch({
           aria-activedescendant={active ? `${id}-${active.id}` : undefined}
           onChange={event => {
             setQuery(event.target.value);
-            setIndex(0);
+            setIndex(-1);
           }}
         />
         <button type="button" aria-label="Close search" onClick={() => onClose()}>
@@ -133,7 +141,8 @@ export function CommandSearch({
           </div>
           <div className="cad-command-description">
             <strong>{active?.label}</strong>
-            <p>{active?.description ?? `Activate ${active?.label.toLowerCase()}.`}</p>
+            {/* A greyed command says why it can't be chosen, rather than what it would do. */}
+            <p>{active?.unavailable ?? active?.description ?? `Activate ${active?.label.toLowerCase()}.`}</p>
           </div>
         </>
       )}
