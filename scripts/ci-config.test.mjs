@@ -270,9 +270,25 @@ test('Mergify batches retain the required gate, branch protections and explicit 
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const browserChecks = jobs.browser.strategy.matrix.include.map(({ suite }) => `Tests (${suite})`);
   const specChecks = jobs.specs.strategy.matrix.shard.map(shard => `Behaviour specs (${shard})`);
-  assert.deepEqual(queue.merge_conditions.filter(condition => !queue.queue_conditions.includes(condition)).sort(),
-    [required.name, ...browserChecks, ...specChecks].map(name => `check-success = ${name}`).sort(),
-    'distinct merge conditions must require all browser/spec checks, preventing direct merge after only light PR CI');
+  const targetSpecChecks = ['1/3', '2/3', '3/3'].map(shard => `Behaviour specs (${shard})`);
+  const distinctMerge = queue.merge_conditions.filter(condition => !queue.queue_conditions.includes(condition));
+  assert.deepEqual(
+    distinctMerge.filter(condition => typeof condition === 'string').sort(),
+    [required.name, ...browserChecks].map(name => `check-success = ${name}`).sort(),
+    'distinct merge conditions must require Run tests and all browser checks, preventing direct merge after only light PR CI',
+  );
+  assert.deepEqual(
+    distinctMerge.filter(condition => typeof condition !== 'string'),
+    [
+      {
+        or: [
+          { and: specChecks.map(name => `check-success = ${name}`) },
+          { and: targetSpecChecks.map(name => `check-success = ${name}`) },
+        ],
+      },
+    ],
+    'distinct merge conditions must require either the current 4-shard or upcoming 3-shard behaviour spec set during transition',
+  );
 });
 
 test('only merge-queue browser shards retry a failed test, and the flaky-test reporter reads what they retried', () => {
