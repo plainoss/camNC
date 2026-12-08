@@ -22,10 +22,18 @@ queue_rules:
       - check-success = Tests (app-browser-1)
       - check-success = Tests (app-browser-2)
       - check-success = Tests (app-browser-3)
-      - check-success = Behaviour specs (1/4)
-      - check-success = Behaviour specs (2/4)
-      - check-success = Behaviour specs (3/4)
-      - check-success = Behaviour specs (4/4)
+      # Transition: accept either the current 4-shard set or the upcoming 3-shard set so switching ci.yml does not
+      # block the merge queue (Mergify evaluates main's .mergify.yml until a PR merges).
+      - or:
+          - and:
+              - check-success = Behaviour specs (1/4)
+              - check-success = Behaviour specs (2/4)
+              - check-success = Behaviour specs (3/4)
+              - check-success = Behaviour specs (4/4)
+          - and:
+              - check-success = Behaviour specs (1/3)
+              - check-success = Behaviour specs (2/3)
+              - check-success = Behaviour specs (3/3)
     # Required reviews/checks from GitHub must hold to merge, not to queue, so a fix can queue before its own CI ends.
     branch_protection_injection_mode: merge
     merge_method: squash
