@@ -103,14 +103,13 @@ jobs:
     # The queue validated the combined changes. Squash merges have new SHAs; Turbo caches by task inputs.
     # On main, checks keeps build caches warm.
     if: github.event_name != 'push'
-    permissions: &turbo-permissions
+    permissions:
       contents: read
-      # The test job reads the open flaky-test issues to quarantine their tests in batches.
-      issues: read
       id-token: write
-    # CAD/WASM, the app browser suite, and OpenCV must not compete for one runner's CPUs. Each browser shard gets its
-    # own runner; the headless suites take seconds each, so they share one runner (and one setup) and run one task at a
-    # time. They need no `vitest run`: Vitest never watches in CI.
+    # Headless suites (Node/WASM packages, camNC domain/worker/license tests, and Node performance gates) run natively
+    # on ubuntu-24.04 without pulling the Playwright container, getting fast zstd pnpm-store caching and running one
+    # package at a time (--concurrency=1) so each Vitest worker pool gets all 4 vCPUs without oversubscription.
+    # They need no `vitest run`: Vitest never watches in CI.
     strategy:
       fail-fast: false
       matrix:
@@ -118,32 +117,25 @@ jobs:
           - suite: headless
             tasks: test
             args: ''
-            filter: --filter=!@wbcnc/camNC --concurrency=1
-            # camNC's headless tasks run in a second turbo run. Naming them as camNC#task ids in the first would put
-            # camNC in its scope (Turborepo 2.8.18+), and that run's `test` would then include camNC's whole suite.
+            filter: --filter=!@wbcnc/camNC
+            # Resolved into explicit pkg#test ids plus @wbcnc/camNC#<task> in Run tests so all headless suites share
+            # one Turbo concurrency pool without bringing @wbcnc/camNC#test (browser tests) into scope (Turborepo 2.8.18+).
             app-tasks: test:domain test:worker test:licenses
             performance: pnpm run test:performance
     runs-on: ubuntu-24.04
     timeout-minutes: 50
-    container: &browser-container
-      # Keep this version in sync with the lockfile; test:ci checks both browser workflows.
-      image: mcr.microsoft.com/playwright:v1.54.1-noble
-      options: --ipc=host
     defaults: &bash
       run:
         shell: bash
     env: &mergify-env
       HAS_MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN != '' }}
-    steps: &test-steps
+    steps:
       - uses: actions/checkout@v7
         with:
           # The PR merge commit and its first parent, so a PR run can tell which files the PR changed.
           fetch-depth: 2
       - name: Install dependencies
         uses: ./.github/actions/install-dependencies
-      # Turborepo's local cache, so packages whose inputs did not change replay their result.
-      # Git refuses this container's checkout, so scripts/turbo-shared-cache.mjs can't find the git dir. Name the
-      # directory here, or the cache action saves a path turbo never wrote.
       # Fork PRs keep local snapshots; only trusted repository jobs may exchange an identity token.
       - name: Authenticate remote cache
         if: vars.TURBO_TEAM != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -160,22 +152,11 @@ jobs:
           restore-keys: turbo-test-${{ matrix.suite }}-
       # node --test does not create the directory of its report.
       - name: Create the JUnit report directory
-        if: matrix.suite == 'headless'
         run: mkdir -p apps/camNC/test-results/junit
       # A module that never finishes importing hits no test timeout, so bound the step. Turbo groups logs in CI, which
       # would leave a hung run with no output; stream them to show which files finished.
-      # The Vitest suites report to Mergify themselves; the browser shards report as one suite. In the headless suites,
-      # the Cloudflare Workers suites write JUnit reports instead, and so does node --test (camNC's license check),
-      # keeping its TAP output. Both are uploaded below.
-      # Batch browser shards skip each test with an open `flaky-test` issue (scripts/test-quarantine.mjs), so a test that
-      # flaked once can't eject batches until its fix closes the issue. Other runs still run it.
-      - name: Quarantine flaky tests
-        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'mergify/merge-queue/') && startsWith(matrix.suite, 'app-browser-')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # Without the list the batch runs every test, as before.
-        continue-on-error: true
-        run: node scripts/test-quarantine.mjs >> "$GITHUB_ENV"
+      # The Vitest suites report to Mergify themselves. The Cloudflare Workers suite writes a JUnit report instead, and
+      # so does node --test (camNC's license check), keeping its TAP output. Both are uploaded below.
       - name: Run tests
         id: tests
         timeout-minutes: 20
@@ -184,50 +165,86 @@ jobs:
           # A replayed cache result runs no tests and reports nothing to Mergify, so scheduled runs execute everything.
           TURBO_FORCE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
-          MERGIFY_TEST_JOB_NAME: Tests (${{ startsWith(matrix.suite, 'app-browser-') && 'app-browser' || matrix.suite }})
-          # Batch browser shards retry a failed test once, so one flaky try doesn't eject the batch; the flaky-test
-          # reporter files each test that passed only on its retry. PR, full-ci and scheduled runs retry nothing.
-          VITEST_RETRY: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'mergify/merge-queue/') && startsWith(matrix.suite, 'app-browser-') && '1' || '0' }}
-          NODE_OPTIONS: ${{ matrix.suite == 'headless' && '--test-reporter=tap --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit/node-test.xml' || '' }}
+          MERGIFY_TEST_JOB_NAME: Tests (${{ matrix.suite }})
+          NODE_OPTIONS: --test-reporter=tap --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit/node-test.xml
         run: |
-          node scripts/turbo-shared-cache.mjs run ${{ matrix.tasks }} --log-order=stream ${{ matrix.filter }} -- ${{ matrix.args }}
-          if [ -n "${{ matrix.app-tasks }}" ]; then
-            node scripts/turbo-shared-cache.mjs run ${{ matrix.app-tasks }} --log-order=stream --filter=@wbcnc/camNC --concurrency=1
-          fi
+          # Resolve every non-camNC `test` task into an explicit pkg#test id so camNC's headless tasks run in the same
+          # Turbo invocation without bringing `@wbcnc/camNC#test` (browser tests) into scope (Turborepo 2.8.18+).
+          # `--concurrency=1` gives each package's Vitest worker pool all 4 vCPUs without oversubscription on slow nodes.
+          plan=$(node scripts/turbo-shared-cache.mjs run ${{ matrix.tasks }} ${{ matrix.filter }} --dry=json)
+          mapfile -t tasks < <(
+            node -e '
+              const plan = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              for (const t of plan.tasks) {
+                if (t.task === "test" && t.command !== "<NONEXISTENT>") console.log(t.taskId);
+              }
+            ' <<< "$plan"
+          )
+          for app_task in ${{ matrix.app-tasks }}; do
+            tasks+=("@wbcnc/camNC#${app_task}")
+          done
+          test "${#tasks[@]}" -gt 0
+          printf 'Scheduled headless tasks (%d): %s\n' "${#tasks[@]}" "${tasks[*]}"
+          node scripts/turbo-shared-cache.mjs run "${tasks[@]}" --log-order=stream --concurrency=1
       # Ordinary PRs skip the browser shards, so a browser test file the PR adds or edits ran only in the queue, where a
-      # failure ejects the whole batch. Run those files here; batches and `full-ci` PRs run every shard anyway.
+      # failure ejects the whole batch. Detect changed non-Node browser test files and install cached Chromium on demand
+      # only when needed; batches and `full-ci` PRs run every shard anyway.
+      - name: Detect browser tests changed by the PR
+        id: changed-browser
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/') && !contains(github.event.pull_request.labels.*.name, 'full-ci')
+        working-directory: apps/camNC
+        run: |
+          mapfile -t files < <(
+            git diff --name-only --diff-filter=AM HEAD^1 HEAD -- 'src/*.test.ts' 'src/*.test.tsx' \
+              | sed 's#^apps/camNC/##' \
+              | node -e '
+                  const fs = require("node:fs");
+                  const nodeFiles = new Set(JSON.parse(fs.readFileSync("vitest.node-files.json", "utf8")));
+                  const browser = fs.readFileSync(0, "utf8").split("\n").filter(f => f && !nodeFiles.has(f));
+                  for (const file of browser.slice(0, 20)) console.log(file);
+                '
+          )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo 'No browser test files changed.'
+            echo 'has-files=false' >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "${files[@]}"
+            echo 'has-files=true' >> "$GITHUB_OUTPUT"
+            {
+              echo 'files<<EOF'
+              printf '%s\n' "${files[@]}"
+              echo 'EOF'
+            } >> "$GITHUB_OUTPUT"
+            pw_ver=$(node -p 'require("./node_modules/playwright/package.json").version')
+            echo "playwright-version=$pw_ver" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache Playwright Chromium for changed browser tests
+        id: pw-cache
+        if: steps.changed-browser.outputs.has-files == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.changed-browser.outputs.playwright-version }}
+      - name: Ensure Playwright Chromium is installed
+        if: steps.changed-browser.outputs.has-files == 'true'
+        run: |
+          bin=$(pnpm --filter @wbcnc/camNC exec node -e 'console.log(require("playwright").chromium.executablePath())')
+          if [ ! -x "$bin" ]; then
+            pnpm exec playwright install chromium
+          fi
+          if grep -q 'not found' < <(ldd "$bin"); then
+            sudo env "PATH=$PATH" pnpm exec playwright install-deps chromium
+          fi
       - name: Browser tests the PR changed
-        if: matrix.suite == 'headless' && github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/') && !contains(github.event.pull_request.labels.*.name, 'full-ci')
+        if: steps.changed-browser.outputs.has-files == 'true'
         timeout-minutes: 15
         working-directory: apps/camNC
         env:
           MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
           MERGIFY_TEST_JOB_NAME: Tests (app-browser, changed files)
+          CHANGED_BROWSER_FILES: ${{ steps.changed-browser.outputs.files }}
         run: |
-          # Git refuses this container's checkout without it.
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          mapfile -t files < <(git diff --name-only --diff-filter=AM HEAD^1 HEAD -- 'src/*.test.ts' 'src/*.test.tsx' | sed 's#^apps/camNC/##' | head -n 20)
-          if [ ${#files[@]} -eq 0 ]; then echo 'No browser test files changed.'; exit 0; fi
-          printf '%s\n' "${files[@]}"
-          # The browser config's include and exclude lists drop node and worker files.
-          pnpm vitest run --passWithNoTests "${files[@]}"
-      # Batches skip quarantined tests, so a PR that breaks one would merge unseen. The first batch browser shard runs
-      # them here, without gating the batch, and scripts/flaky-tests.mjs adds each failure (a QUARANTINE FAILED line) to
-      # the test's flaky-test issue with the batch's PRs.
-      - name: Quarantined tests (not gating)
-        if: matrix.suite == 'app-browser-1' && env.VITEST_QUARANTINE != '' && env.VITEST_QUARANTINE != '[]'
-        continue-on-error: true
-        timeout-minutes: 10
-        working-directory: apps/camNC
-        env:
-          MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
-          MERGIFY_TEST_JOB_NAME: Tests (app-browser, quarantined)
-          VITEST_QUARANTINE_ONLY: '1'
-          # Three tries: a flaky test rarely fails them all, a broken one always does (see LIFT_AFTER in
-          # scripts/flaky-tests.mjs).
-          VITEST_RETRY: '2'
-        run: |
-          mapfile -t files < <(node -e 'for (const { test } of JSON.parse(process.env.VITEST_QUARANTINE)) console.log(test.split(" > ")[0])' | sort -u)
+          mapfile -t files < <(printf '%s\n' "$CHANGED_BROWSER_FILES" | grep -v '^$')
           pnpm vitest run --passWithNoTests "${files[@]}"
       - name: Upload Cloudflare Workers test results to Mergify
         if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/*/test-results/junit/worker.xml') != ''
@@ -255,8 +272,22 @@ jobs:
           test_step_outcome: ${{ steps.tests.outcome }}
       # Like the root test script: both gates run one after the other on a runner whose functional tests have finished,
       # directly rather than through turbo, so a cached result never stands in for a measurement.
-      - name: Performance gates
+      # Ordinary PRs run the gates only when they touch CAM, CAD, worker, performance config, lockfile or CI files;
+      # merge-queue batches, `full-ci` PRs and scheduled runs always run them.
+      - name: Check whether performance gates apply
+        id: perf-scope
         if: matrix.performance != ''
+        env:
+          ORDINARY_PR: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/') && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          if [ "$ORDINARY_PR" != true ] || grep -qE '^(packages/(cam|cam-settings|cad|cad-script)/|apps/camNC/src/(cam|workers)/|apps/camNC/vitest\..*performance|apps/camNC/package\.json$|package\.json$|pnpm-lock\.yaml$|\.github/)' < <(git diff --name-only HEAD^1 HEAD); then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo 'No CAM, CAD, worker or performance change: skipping performance gates on ordinary PR.'
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
+      - name: Performance gates
+        if: matrix.performance != '' && steps.perf-scope.outputs.run == 'true'
         env:
           MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
           MERGIFY_TEST_JOB_NAME: Tests (${{ matrix.suite }}, performance gates)
@@ -273,9 +304,13 @@ jobs:
   browser:
     name: Tests (${{ matrix.suite }})
     # Mergify's batch draft PRs run the browser shards once per batch. Ordinary PRs run the headless suites unless
-    # labelled `full-ci`. Same container and steps as test.
+    # labelled `full-ci`.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'mergify/merge-queue/') || contains(github.event.pull_request.labels.*.name, 'full-ci')))
-    permissions: *turbo-permissions
+    permissions:
+      contents: read
+      # The browser job reads open flaky-test issues to quarantine their tests in batches.
+      issues: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -284,23 +319,91 @@ jobs:
             tasks: test:browser
             args: --shard=1/3
             filter: --filter=@wbcnc/camNC
-            performance: ''
           - suite: app-browser-2
             tasks: test:browser
             args: --shard=2/3
             filter: --filter=@wbcnc/camNC
-            performance: ''
           - suite: app-browser-3
             tasks: test:browser
             args: --shard=3/3
             filter: --filter=@wbcnc/camNC
-            performance: ''
     runs-on: ubuntu-24.04
-    container: *browser-container
+    container:
+      # Keep this version in sync with the lockfile; test:ci checks both browser workflows.
+      image: mcr.microsoft.com/playwright:v1.54.1-noble
+      options: --ipc=host
     timeout-minutes: 35
     defaults: *bash
     env: *mergify-env
-    steps: *test-steps
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
+      # Turborepo's local cache, so packages whose inputs did not change replay their result.
+      # Git refuses this container's checkout, so scripts/turbo-shared-cache.mjs can't find the git dir. Name the
+      # directory here, or the cache action saves a path turbo never wrote.
+      # Fork PRs keep local snapshots; only trusted repository jobs may exchange an identity token.
+      - name: Authenticate remote cache
+        if: vars.TURBO_TEAM != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        with:
+          team: ${{ vars.TURBO_TEAM }}
+          audience: https://vercel.com/camnc-ci-cache
+          policy: ${{ vars.TURBO_POLICY_ID }}
+      - name: Cache Turborepo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-test-${{ matrix.suite }}-${{ github.sha }}
+          restore-keys: turbo-test-${{ matrix.suite }}-
+      # Batch browser shards skip each test with an open `flaky-test` issue (scripts/test-quarantine.mjs), so a test that
+      # flaked once can't eject batches until its fix closes the issue. Other runs still run it.
+      - name: Quarantine flaky tests
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'mergify/merge-queue/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Without the list the batch runs every test, as before.
+        continue-on-error: true
+        run: node scripts/test-quarantine.mjs >> "$GITHUB_ENV"
+      - name: Run tests
+        id: tests
+        timeout-minutes: 20
+        env:
+          TURBO_CACHE_DIR: .turbo/cache
+          # A replayed cache result runs no tests and reports nothing to Mergify, so scheduled runs execute everything.
+          TURBO_FORCE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
+          MERGIFY_TEST_JOB_NAME: Tests (app-browser)
+          # Batch browser shards retry a failed test once, so one flaky try doesn't eject the batch; the flaky-test
+          # reporter files each test that passed only on its retry. PR, full-ci and scheduled runs retry nothing.
+          VITEST_RETRY: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'mergify/merge-queue/') && '1' || '0' }}
+        run: node scripts/turbo-shared-cache.mjs run ${{ matrix.tasks }} --log-order=stream ${{ matrix.filter }} -- ${{ matrix.args }}
+      # Batches skip quarantined tests, so a PR that breaks one would merge unseen. The first batch browser shard runs
+      # them here, without gating the batch, and scripts/flaky-tests.mjs adds each failure (a QUARANTINE FAILED line) to
+      # the test's flaky-test issue with the batch's PRs.
+      - name: Quarantined tests (not gating)
+        if: matrix.suite == 'app-browser-1' && env.VITEST_QUARANTINE != '' && env.VITEST_QUARANTINE != '[]'
+        continue-on-error: true
+        timeout-minutes: 10
+        working-directory: apps/camNC
+        env:
+          MERGIFY_TOKEN: ${{ secrets.MERGIFY_TOKEN }}
+          MERGIFY_TEST_JOB_NAME: Tests (app-browser, quarantined)
+          VITEST_QUARANTINE_ONLY: '1'
+          # Three tries: a flaky test rarely fails them all, a broken one always does (see LIFT_AFTER in
+          # scripts/flaky-tests.mjs).
+          VITEST_RETRY: '2'
+        run: |
+          mapfile -t files < <(node -e 'for (const { test } of JSON.parse(process.env.VITEST_QUARANTINE)) console.log(test.split(" > ")[0])' | sort -u)
+          pnpm vitest run --passWithNoTests "${files[@]}"
+      - name: Upload test timings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-timings-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: |
+            apps/camNC/test-results
+            packages/*/test-results
 
   specs:
     name: Behaviour specs (${{ matrix.shard }})
@@ -342,6 +445,42 @@ jobs:
           path: .turbo/cache
           key: turbo-specs-${{ strategy.job-index }}-${{ github.sha }}
           restore-keys: turbo-specs-${{ strategy.job-index }}-
+      # Build prebundled dist/ with spec hooks enabled so shards serve via vite preview instead of Vite dev server.
+      # VITE_SPEC_HOOKS is hashed in turbo.json build.env so this never collides with the production build cache.
+      - name: Build app with spec hooks
+        timeout-minutes: 10
+        env:
+          TURBO_CACHE_DIR: .turbo/cache
+          VITE_SPEC_HOOKS: '1'
+        run: node scripts/turbo-shared-cache.mjs run build --filter=@wbcnc/camNC --log-order=stream
+      # Shard 1/4 runs spec:cad, spec:session and test:render against one shared preview server.
+      - name: Start shared preview server
+        if: matrix.shard == '1/4'
+        timeout-minutes: 2
+        working-directory: apps/camNC
+        run: |
+          setsid ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort </dev/null >/tmp/spec-preview.log 2>&1 &
+          pid=$!
+          echo "SPEC_PREVIEW_PID=$pid" >> "$GITHUB_ENV"
+          echo "SPEC_BASE_URL=http://127.0.0.1:4173" >> "$GITHUB_ENV"
+          node -e '
+            const pid = Number(process.argv[1]);
+            const deadline = Date.now() + 30_000;
+            (async () => {
+              while (Date.now() < deadline) {
+                try { if ((await fetch("http://127.0.0.1:4173")).ok) process.exit(0); } catch {}
+                try { process.kill(pid, 0); } catch { process.exit(2); }
+                await new Promise(r => setTimeout(r, 250));
+              }
+              process.exit(1);
+            })();
+          ' "$pid" || {
+            echo "::error::Preview server failed to start"
+            cat /tmp/spec-preview.log
+            kill -- -"$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+            exit 1
+          }
+          echo "Preview server ready on http://127.0.0.1:4173 (pid $pid)"
       # Writes a JUnit report for Mergify unless turbo replays the shard.
       - name: Run sketch behaviour specs
         id: specs
@@ -350,6 +489,7 @@ jobs:
           TURBO_CACHE_DIR: .turbo/cache
           # A replayed cache result runs no tests and reports nothing to Mergify, so scheduled runs execute everything.
           TURBO_FORCE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          SPEC_USE_PREVIEW: '1'
         run: node scripts/turbo-shared-cache.mjs run spec:cad --filter=@wbcnc/camNC --log-order=stream -- --shard=${{ matrix.shard }}
       - name: Upload behaviour spec results to Mergify
         if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/spec-*.xml') != ''
@@ -392,6 +532,9 @@ jobs:
           report_path: apps/camNC/test-results/junit/node-test.xml
           job_name: Behaviour specs (rendering)
           test_step_outcome: ${{ steps.render.outcome }}
+      - name: Stop shared preview server
+        if: always() && matrix.shard == '1/4' && env.SPEC_PREVIEW_PID != ''
+        run: kill -- -"$SPEC_PREVIEW_PID" 2>/dev/null || kill "$SPEC_PREVIEW_PID" 2>/dev/null || true
       - name: Upload spec results
         if: always()
         uses: actions/upload-artifact@v7
@@ -434,17 +577,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      # The simulator tests cover only @wbcnc/fluidnc. An ordinary PR that doesn't touch it, the lockfile or CI skips
-      # the rest of this job; batches, scheduled runs and `full-ci` PRs always run it.
-      - name: Check whether the PR touches the FluidNC package
+      # The simulator tests cover only @wbcnc/fluidnc (and @wbcnc/cam/pauseMarker, which sim.integration.test.ts
+      # imports). Both ordinary PRs and merge-queue batches skip the simulator when their diff against HEAD^1 touches
+      # none of those paths, the lockfile or CI; scheduled runs and `full-ci` PRs always run it.
+      - name: Check whether the PR touches FluidNC or pauseMarker
         id: scope
         env:
-          ORDINARY_PR: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/') && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          SCOPED_PR: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
-          if [ "$ORDINARY_PR" != true ] || git diff --name-only HEAD^1 HEAD | grep -qE '^(packages/fluidnc/|pnpm-lock\.yaml$|\.github/)'; then
+          if [ "$SCOPED_PR" != true ] || grep -qE '^(packages/fluidnc/|packages/cam/src/pauseMarker|pnpm-lock\.yaml$|\.github/)' < <(git diff --name-only HEAD^1 HEAD); then
             echo run=true >> "$GITHUB_OUTPUT"
           else
-            echo 'No FluidNC, lockfile or CI change: skipping the simulator.'
+            echo 'No FluidNC, pauseMarker, lockfile or CI change: skipping the simulator.'
             echo run=false >> "$GITHUB_OUTPUT"
           fi
       - name: Install dependencies
@@ -484,7 +628,7 @@ jobs:
         run: |
           started=$SECONDS
           node scripts/sim.mjs --v3 > sim.log 2>&1 &
-          for i in $(seq 1 600); do
+          for _ in $(seq 1 600); do
             if (echo > /dev/tcp/127.0.0.1/8848) 2>/dev/null && (echo > /dev/tcp/127.0.0.1/8851) 2>/dev/null; then
               echo "Simulator ready after $((SECONDS - started)) s"
               # Show whether a cache hit reused the binary or rebuilt it, even on successful runs.
@@ -495,7 +639,7 @@ jobs:
           done
           echo "::error::The simulator did not open ports 8848 and 8851 within 600 s"
           tail -n 50 sim.log
-          ps -ef | grep -E 'fluidnc|sim.mjs' | grep -v grep || true
+          pgrep -fa 'fluidnc|sim\.mjs' || true
           exit 1
       - name: Integration tests (FluidNC 4.1.1)
         if: steps.scope.outputs.run == 'true'

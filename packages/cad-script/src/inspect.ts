@@ -701,7 +701,10 @@ export async function inspectCadDocument(
   // A furniture construction is complete only while its measured joints and hardware still hold on this geometry.
   // A plan whose folder is switched off describes material that isn't built, so it has nothing to measure.
   const parked = new Set(solved.document.folders?.filter(folder => folder.suppressed).map(folder => folder.id));
-  for (const plan of (solved.document.constructions ?? []).filter(plan => !parked.has(plan.folderId)))
+  const activePlans = (solved.document.constructions ?? []).filter(plan => !parked.has(plan.folderId));
+  // Yield before running construction sweeps so synchronous assemblyReport + construction checks never starve worker RPCs.
+  if (activePlans.length) await new Promise<void>(resolve => setTimeout(resolve, 0));
+  for (const plan of activePlans)
     for (const check of checkFurnitureConstruction(solved.document, solved.parts, plan))
       if (!check.passed)
         errors.push({

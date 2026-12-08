@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { chromium, type Browser } from 'playwright';
+import type { Browser } from 'playwright';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseGCode } from '../../../apps/camNC/src/visualize/gcodeParsing';
 import { hasProbeOrZeroCommand } from '../../../apps/camNC/src/visualize/gcodeChecks';
@@ -35,6 +35,8 @@ const PARTS: Record<string, string> = {
 };
 
 const rows: string[] = [];
+/** Rendering PNGs and writing comparison artifacts is opt-in (set CAM_OUT_DIR) so CI tests need no Chromium. */
+const writeArtifacts = Boolean(process.env.CAM_OUT_DIR);
 
 // One browser for every render of the file: launching Chromium for each PNG took longer than drawing it.
 let browser: Promise<Browser> | undefined;
@@ -43,8 +45,9 @@ afterAll(async () => {
 });
 
 async function renderPng(svg: string, file: string) {
+  if (!writeArtifacts) return;
   // Mock keychain: otherwise macOS asks for "Chromium Safe Storage" access.
-  browser ??= chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] });
+  browser ??= import('playwright').then(({ chromium }) => chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] }));
   const page = await (await browser).newPage();
   try {
     await page.setContent(`<html><body style="margin:0">${svg}</body></html>`);
@@ -123,7 +126,7 @@ async function compareWithFusion({ label, part, settings = {}, fusionFile }: Com
   const t2 = performance.now();
   const ours = toGcode(cam, { partName: part.name, stockSize: part.size });
   const t3 = performance.now();
-  writeFileSync(`${OUT_DIR}/${label}.camnc.gcode`, ours);
+  if (writeArtifacts) writeFileSync(`${OUT_DIR}/${label}.camnc.gcode`, ours);
   const limits = {
     stockTop: cam.stockTop,
     size: [part.size[0], part.size[1]] as [number, number],
@@ -134,27 +137,31 @@ async function compareWithFusion({ label, part, settings = {}, fusionFile }: Com
   if (settings.cutThrough !== false) {
     const tabs = toGcode(camPart(features, { ...settings, tabs: DEFAULT_TABS }), { partName: part.name, stockSize: part.size });
     safety.push(...checkGcodeSafety(tabs, limits));
-    writeFileSync(`${OUT_DIR}/${label}.camnc-tabs.gcode`, tabs);
-    await renderPng(
-      toSvg([{ title: `camNC POC with tabs: ${part.name}`, moves: readGcode(tabs) }], [-0.3, part.thickness]),
-      `${OUT_DIR}/${label}.tabs.png`
-    );
+    if (writeArtifacts) {
+      writeFileSync(`${OUT_DIR}/${label}.camnc-tabs.gcode`, tabs);
+      await renderPng(
+        toSvg([{ title: `camNC POC with tabs: ${part.name}`, moves: readGcode(tabs) }], [-0.3, part.thickness]),
+        `${OUT_DIR}/${label}.tabs.png`
+      );
+    }
   }
   // Same paths with the Fusion setups' depths and feeds (full-depth pockets, 4 mm outline roughing, full-feed final
   // pass) to compare raw path efficiency; our defaults step down less (see the camNC time column).
-  const fusionLike = toGcode(
-    camPart(features, {
-      ...settings,
-      finalFeedFactor: 1,
-      material: { name: 'fusion-like', stepdownFactor: 100 },
-      maxStepdown: undefined,
-      profileStepdown: 4,
-      // Fusion's setups don't finish rabbet walls separately; ours do by default (see the camNC time column).
-      openWallAllowance: 0,
-    })
-  );
+  const fusionLike = writeArtifacts
+    ? toGcode(
+        camPart(features, {
+          ...settings,
+          finalFeedFactor: 1,
+          material: { name: 'fusion-like', stepdownFactor: 100 },
+          maxStepdown: undefined,
+          profileStepdown: 4,
+          // Fusion's setups don't finish rabbet walls separately; ours do by default (see the camNC time column).
+          openWallAllowance: 0,
+        })
+      )
+    : undefined;
 
-  const oursRaw = readGcode(ours);
+  const oursRaw = fusionFile || writeArtifacts ? readGcode(ours) : [];
   const fusionSrc = fusionFile ? readFileSync(fusionFile, 'utf8') : undefined;
   const fusion = fusionSrc ? readGcode(fusionSrc) : undefined;
   const top = part.thickness;
@@ -182,8 +189,10 @@ async function compareWithFusion({ label, part, settings = {}, fusionFile }: Com
         return { xf: { rot, mirror: false, dx: fx - ox, dy: fy - oy }, mean: 0 };
       });
     }
-    const scored = candidates.map(c => ({ ...c, iou: cutIou(fusion, transformMoves(oursRaw, c.xf), top) }));
-    const { xf } = scored.sort((a, b) => b.iou - a.iou)[0];
+    const { xf } =
+      candidates.length === 1
+        ? candidates[0]!
+        : candidates.map(c => ({ ...c, iou: cutIou(fusion, transformMoves(oursRaw, c.xf), top) })).sort((a, b) => b.iou - a.iou)[0]!;
     oursMoves = transformMoves(oursRaw, xf);
     if (settings.cutThrough !== false) {
       const ref = finalPassPoints(fusion);
@@ -198,50 +207,54 @@ async function compareWithFusion({ label, part, settings = {}, fusionFile }: Com
 
   const tool = cam.operations[0].tool;
   const cov = fusion ? pocketCoverage(fusion, oursMoves, part, tool.diameter / 2) : undefined;
-  const mf = fusion ? metrics(fusion, top) : undefined;
-  const mo = metrics(oursMoves, top);
-  const ml = metrics(readGcode(fusionLike), top);
+  const mf = fusion && writeArtifacts ? metrics(fusion, top) : undefined;
+  const mo = writeArtifacts ? metrics(oursMoves, top) : undefined;
+  const ml = fusionLike ? metrics(readGcode(fusionLike), top) : undefined;
 
-  const svg = toSvg(
-    [
-      ...(fusion ? [{ title: `Fusion: ${fusionFile!.split('/').pop()}`, moves: fusion }] : []),
-      { title: `camNC POC: ${part.name}`, moves: oursMoves },
-    ],
-    [Math.min(settings.finalZ ?? DEFAULT_SETTINGS.finalZ, 0), top],
-    2
-  );
-  await renderPng(svg, `${OUT_DIR}/${label}.png`);
+  if (writeArtifacts) {
+    const svg = toSvg(
+      [
+        ...(fusion ? [{ title: `Fusion: ${fusionFile!.split('/').pop()}`, moves: fusion }] : []),
+        { title: `camNC POC: ${part.name}`, moves: oursMoves },
+      ],
+      [Math.min(settings.finalZ ?? DEFAULT_SETTINGS.finalZ, 0), top],
+      2
+    );
+    await renderPng(svg, `${OUT_DIR}/${label}.png`);
+  }
 
-  // camNC's own parser / checks on our output.
-  const parsed = parseGCode(ours);
-  const bounds = parsed.getBounds();
-  const toolsGuess = parseToolInfo(ours);
+  // camNC's own parser / checks on our output (only needed for Fusion-compared setups or artifact reports).
+  const parsed = fusionFile || writeArtifacts ? parseGCode(ours) : undefined;
+  const bounds = parsed?.getBounds();
+  const toolsGuess = fusionFile || writeArtifacts ? parseToolInfo(ours) : undefined;
 
-  console.log(
-    `${label}: features ${(t1 - t0).toFixed(0)}ms, toolpaths ${(t2 - t1).toFixed(0)}ms, gcode ${(t3 - t2).toFixed(0)}ms; ` +
-      `warnings: ${cam.warnings.join('; ') || '-'}\n` +
-      `  camNC parse: ${parsed.pathPoints.length} pts, bounds z ${bounds.min.z.toFixed(2)}..${bounds.max.z.toFixed(2)}, ` +
-      `tools ${JSON.stringify(toolsGuess)}, probe/zero ${hasProbeOrZeroCommand(ours)}`
-  );
-  const pct = (v?: number) => (v === undefined || Number.isNaN(v) ? '-' : `${(v * 100).toFixed(1)}%`);
-  rows.push(
-    `| ${label} | ${cam.operations.map(o => o.name).join(', ')} | ${dev} | ${devBack} | ` +
-      `${cov ? cov.fusionArea.toFixed(0) : '-'} | ${pct(cov?.coverage)} | ${pct(cov?.sameDepth)} | ${cov ? cov.extraArea.toFixed(0) : '-'} | ` +
-      `${mf ? mf.plunges : '-'}/${mo.plunges} | ${mf ? mf.zLevels.join(',') : '-'} / ${mo.zLevels.join(',')} | ` +
-      `${mf ? mf.timeMin.toFixed(1) : '-'}/${mo.timeMin.toFixed(1)}/${ml.timeMin.toFixed(1)} | ` +
-      `${fusionSrc ? (fusionSrc.length / 1024).toFixed(1) : '-'}/${(ours.length / 1024).toFixed(1)} |`
-  );
-  return { toolsGuess, bounds, p95, maxDev, cov, cam, safety, timeFusion: mf?.timeMin, timeFusionLike: ml.timeMin };
+  if (writeArtifacts && parsed && bounds && mo && ml) {
+    console.log(
+      `${label}: features ${(t1 - t0).toFixed(0)}ms, toolpaths ${(t2 - t1).toFixed(0)}ms, gcode ${(t3 - t2).toFixed(0)}ms; ` +
+        `warnings: ${cam.warnings.join('; ') || '-'}\n` +
+        `  camNC parse: ${parsed.pathPoints.length} pts, bounds z ${bounds.min.z.toFixed(2)}..${bounds.max.z.toFixed(2)}, ` +
+        `tools ${JSON.stringify(toolsGuess)}, probe/zero ${hasProbeOrZeroCommand(ours)}`
+    );
+    const pct = (v?: number) => (v === undefined || Number.isNaN(v) ? '-' : `${(v * 100).toFixed(1)}%`);
+    rows.push(
+      `| ${label} | ${cam.operations.map(o => o.name).join(', ')} | ${dev} | ${devBack} | ` +
+        `${cov ? cov.fusionArea.toFixed(0) : '-'} | ${pct(cov?.coverage)} | ${pct(cov?.sameDepth)} | ${cov ? cov.extraArea.toFixed(0) : '-'} | ` +
+        `${mf ? mf.plunges : '-'}/${mo.plunges} | ${mf ? mf.zLevels.join(',') : '-'} / ${mo.zLevels.join(',')} | ` +
+        `${mf ? mf.timeMin.toFixed(1) : '-'}/${mo.timeMin.toFixed(1)}/${ml.timeMin.toFixed(1)} | ` +
+        `${fusionSrc ? (fusionSrc.length / 1024).toFixed(1) : '-'}/${(ours.length / 1024).toFixed(1)} |`
+    );
+  }
+  return { toolsGuess, bounds, p95, maxDev, cov, cam, safety, timeFusion: mf?.timeMin, timeFusionLike: ml?.timeMin };
 }
 
 describe('spike 5: compare with Fusion', async () => {
-  mkdirSync(OUT_DIR, { recursive: true });
+  if (writeArtifacts) mkdirSync(OUT_DIR, { recursive: true });
   const load = async (name: string) => (await loadStep(readStep(name))).bodies.map(detectFlat);
   const kinder = await load('kinderregal eiche');
   const besteck = await load('besteckkasten');
 
   afterAll(() => {
-    if (!rows.length) return;
+    if (!writeArtifacts || !rows.length) return;
     const table = [
       '| setup | ops | final pass dev ours→F mean/p95/max mm | F→ours p95 | F pocket mm² | coverage | same depth | extra mm² | plunges F/O | cut z levels F / O | time min F/O/O-fusion-like | size KB F/O |',
       '|---|---|---|---|---|---|---|---|---|---|---|---|',
@@ -258,7 +271,7 @@ describe('spike 5: compare with Fusion', async () => {
       fusionFile: fusionGcodePath(`kinderregal eiche ${setup}`),
     });
     expect(r.toolsGuess).toEqual([{ tool: 1, diameter: 3.175, name: 'flat end mill', isFlat: true }]);
-    expect(r.bounds.min.z).toBeCloseTo(-0.3);
+    expect(r.bounds!.min.z).toBeCloseTo(-0.3);
     // Golden: the finished outline lies within 0.05mm of Fusion's everywhere.
     expect(r.maxDev).toBeLessThan(0.05);
     expect(r.safety).toEqual([]);

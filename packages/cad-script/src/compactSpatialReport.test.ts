@@ -41,7 +41,7 @@ it('keeps actual ordered pattern history independent of copy count while full re
   expect(JSON.stringify(large.operations).length).toBe(JSON.stringify(small.operations).length);
   expect(smaller.report.spatial!.operations[0]!.after.physical).toHaveLength(15);
   expect(larger.report.spatial!.operations[0]!.after.physical).toHaveLength(27);
-  const full = await fullCadReport(smaller.document, smaller);
+  const full = await fullCadReport(smaller.document, smaller, { boards: false });
   expect(full.spatial).toEqual(smaller.report.spatial);
   expect(full.spatial!.operations[0]!.after.physical).toHaveLength(15);
   expect(JSON.stringify(smaller.report.spatial)).toBe(raw);

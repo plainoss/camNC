@@ -49,9 +49,19 @@ const nameSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Letters, digits, - and _ only, such as "bookshelf".')
   .describe('The design\'s file name without extension, such as "bookshelf".');
 
-export function createCadScriptServer(dir: string) {
+export type CadCheckRunner = (file: string, out: string, svg: string, viewArgs?: string[]) => Promise<{ report: string; ok: boolean }>;
+
+export interface CadScriptServerOptions {
+  /** Override the default subprocess check runner (e.g. for in-process tests). */
+  runCheck?: CadCheckRunner;
+  /** Passed through to insert_cupboard's editCad call; defaults to true. */
+  toolpaths?: boolean;
+}
+
+export function createCadScriptServer(dir: string, options: CadScriptServerOptions = {}) {
   const server = new McpServer({ name: 'camnc-cad-script', version: '0.0.1' });
-  registerCupboardTool(server, dir);
+  const check = options.runCheck ?? runCheck;
+  registerCupboardTool(server, dir, { toolpaths: options.toolpaths });
   const files = (name: string) => ({
     script: path.join(dir, `${name}.cad.ts`),
     document: path.join(dir, `${name}.json`),
@@ -117,7 +127,7 @@ export function createCadScriptServer(dir: string) {
       }
       // Clear the preceding drawing set even when this revision no longer asks for views.
       await Promise.all(['top', 'front', 'right', 'section'].map(view => rm(path.join(viewDirectory, `${view}.svg`), { force: true })));
-      const { report, ok } = await runCheck(script, document, drawing, viewArgs);
+      const { report, ok } = await check(script, document, drawing, viewArgs);
       const written = ok ? `Wrote ${document} and ${drawing}.` : `${document} was not written.`;
       const drawings =
         ok && (views || section)

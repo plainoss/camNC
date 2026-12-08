@@ -3,11 +3,33 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cadFaceSketches, parseCadDocument, setCadVariable, type CadDocument } from '@wbcnc/cad';
-import { describe, expect, it, onTestFinished } from 'vitest';
-import { design, editCad, inspectCadDocument, renderCadSvg, shortHandles, type CadReport, type CadScript, type DesignEdit } from './index';
-import { typeErrors } from './typecheck';
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import {
+  design,
+  editCad,
+  inspectCadDocument,
+  renderCadSvg,
+  shortHandles,
+  type CadEditResult,
+  type CadReport,
+  type CadScript,
+  type DesignEdit,
+} from './index';
+import { typeErrors, typeErrorsBatch } from './typecheck';
+
+const edit = (start: CadDocument | null, script: CadScript) => editCad(start, script, { toolpaths: false });
 
 const examples = fileURLToPath(new URL('../examples/', import.meta.url));
+const exampleNames = ['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray'] as const;
+const exampleResults = new Map<string, Promise<CadEditResult>>();
+const builtExample = (name: (typeof exampleNames)[number]) => {
+  let pending = exampleResults.get(name);
+  if (!pending) {
+    pending = import(`../examples/${name}.cad.ts`).then(({ default: script }) => edit(null, script));
+    exampleResults.set(name, pending);
+  }
+  return pending;
+};
 const plate: CadScript = d => {
   const part = d.newPart('Plate', { thickness: 18 });
   part.profile.rect({ at: [0, 0], w: 100, h: 80 });
@@ -15,12 +37,16 @@ const plate: CadScript = d => {
 const codes = (issues: { code: string }[]) => issues.map(issue => issue.code);
 
 describe('example parts', () => {
-  it.each(['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray'])('%s meets what it expects of itself', async name => {
-    const { default: script } = await import(`../examples/${name}.cad.ts`);
-    const result = await editCad(null, script);
+  let exampleTypeErrors: Map<string, string[]>;
+  beforeAll(() => {
+    exampleTypeErrors = typeErrorsBatch(exampleNames.map(name => path.join(examples, `${name}.cad.ts`)));
+  });
+
+  it.each(exampleNames)('%s meets what it expects of itself', async name => {
+    const result = await builtExample(name);
     expect(result.report.errors).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(typeErrors(path.join(examples, `${name}.cad.ts`))).toEqual([]);
+    expect(exampleTypeErrors.get(path.resolve(examples, `${name}.cad.ts`))).toEqual([]);
   });
 
   it('covers every example file', async () => {
@@ -35,8 +61,7 @@ describe('example parts', () => {
   });
 
   it('sends a floor cut to CAM below the pocket it sits in', async () => {
-    const { default: tray } = await import('../examples/tray.cad');
-    const { report } = await editCad(null, tray);
+    const { report } = await builtExample('tray');
     expect(report.parts[0]!.cuts.map(({ from, to }) => [from, to])).toEqual([
       [0, 8],
       [8, 14],
@@ -47,7 +72,7 @@ describe('example parts', () => {
 
 describe('expressions', () => {
   it('lets a fillet radius follow a variable', async () => {
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       d.variable('round', '40mm');
       const top = d.newPart('Top').profile.rect({ at: [0, 0], w: 400, h: 300 });
       d.part('Top').profile.fillet(top.corners.slice(2), 'round');
@@ -58,7 +83,7 @@ describe('expressions', () => {
 
   it('works out a count as a plain number', async () => {
     let count = 0;
-    await editCad(null, d => {
+    await edit(null, d => {
       d.variable('height', '720mm');
       d.variable('pitch', '32mm');
       count = d.value('(height - 160)/pitch');
@@ -68,7 +93,7 @@ describe('expressions', () => {
 
   it('works out floor, round, min, max and sqrt', async () => {
     const values: number[] = [];
-    await editCad(null, d => {
+    await edit(null, d => {
       d.variable('height', '720mm');
       d.variable('pitch', '32mm');
       values.push(d.value('floor((height - 160)/pitch)'), d.value('round(17.5)'));
@@ -79,7 +104,7 @@ describe('expressions', () => {
   });
 
   it('refuses a cut whose depth a variable takes to zero', async () => {
-    const { scriptError } = await editCad(null, d => {
+    const { scriptError } = await edit(null, d => {
       d.variable('board', '18mm');
       const plate = d.newPart('Plate', { thickness: 'board' });
       plate.profile.rect({ at: [0, 0], w: 100, h: 100 });
@@ -91,7 +116,7 @@ describe('expressions', () => {
   });
 
   it('patterns a rectangle as its edges', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const side = d.newPart('Side');
       side.profile.rect({ at: [0, 0], w: 300, h: 900 });
       const dados = side.sketchOn('top');
@@ -111,7 +136,7 @@ describe('review cases', () => {
   };
 
   it('keeps a hole that starts on the origin following its expression', async () => {
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       d.variable('offset', '0mm');
       const plate = d.newPart('Plate');
       plate.profile.rect({ at: [-50, -50], w: 100, h: 100 });
@@ -123,7 +148,7 @@ describe('review cases', () => {
   });
 
   it('keeps a path vertex that starts on the origin following its expression', async () => {
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       d.variable('offset', '0mm');
       d.newPart('Plate')
         .profile.path([0, 'offset'])
@@ -138,7 +163,7 @@ describe('review cases', () => {
   });
 
   it('follows a step written backwards', async () => {
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       d.variable('pitch', '32mm');
       const side = d.newPart('Side');
       side.profile.rect({ at: [0, 0], w: 100, h: 400 });
@@ -152,14 +177,14 @@ describe('review cases', () => {
   });
 
   it('splits a half circle into quarters even when asked for the long way round', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       d.newPart('Slot').profile.path([0, 0]).lineTo([40, 0]).arcTo([40, 5], { r: 2.5, large: true }).lineTo([0, 5]).close();
     });
     expect(report.parts[0]!.outline).toEqual({ at: [0, 0], size: [42.5, 5] });
   });
 
   it("measures a cut against its own sketch's curves only", async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const plate = d.newPart('Plate');
       plate.profile.rect({ at: [0, 0], w: 100, h: 100 });
       const pocket = plate.sketchOn('top');
@@ -171,7 +196,7 @@ describe('review cases', () => {
   });
 
   it('measures a pocket made from a profile loop against the profile sketch', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const plate = d.newPart('Plate');
       plate.profile.rect({ at: [0, 0], w: 100, h: 100 });
       // A slot with round ends, which come out short when only their chords are measured.
@@ -208,7 +233,7 @@ describe('corner relief', () => {
   };
 
   it('says where each corner too tight for a bone is, so it can be found', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const seat = d.newPart('Seat', { thickness: 18, relief: 6 });
       seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
       seat.profile.rect({ at: [80, 90], w: 5, h: 5 });
@@ -231,7 +256,7 @@ describe('corner relief', () => {
   });
 
   it('measures a dado as drawn, and says how far its bones reach', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const side = d.newPart('Side', { thickness: 18, relief: 6 });
       side.profile.rect({ at: [0, 0], w: 300, h: 600 });
       const dado = side.sketchOn('top');
@@ -284,7 +309,7 @@ describe('corner relief', () => {
 
 describe('paths', () => {
   it('draws a slot of tangent arcs, fully constrained', async () => {
-    const { ok, report } = await editCad(null, d => {
+    const { ok, report } = await edit(null, d => {
       const part = d.newPart('Slot plate');
       part.profile
         .path([0, 0])
@@ -302,7 +327,7 @@ describe('paths', () => {
   });
 
   it('draws arcs of a given radius either way round, and keeps the radius as an expression', async () => {
-    const { report, document } = await editCad(null, d => {
+    const { report, document } = await edit(null, d => {
       d.variable('round', '30mm');
       const part = d.newPart('Bracket');
       // A quarter-round corner: up the right side, then round to the top.
@@ -323,7 +348,7 @@ describe('paths', () => {
   });
 
   it('draws a wavy edge of arcs that run into each other smoothly', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const path = d.newPart('Coat rack').profile.path([0, 0]).arcTo([150, 0], { r: 300 });
       for (let x = 300; x <= 900; x += 150) path.arcTo([x, 0], { tangent: true });
       path.lineTo([900, 130]).lineTo([0, 130]).close();
@@ -365,7 +390,7 @@ describe('paths', () => {
   });
 
   it('reports sizes from where curves reach, not from the chords they are drawn with', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Rack');
       part.profile.path([0, 0]).arcTo([300, 0], { r: 400 }).lineTo([300, 115]).lineTo([0, 115]).close();
       const top = part.sketchOn('top');
@@ -378,7 +403,7 @@ describe('paths', () => {
   });
 
   it('dimensions a path corner to corner, so one length changes one thing', async () => {
-    const { report, document } = await editCad(null, d => {
+    const { report, document } = await edit(null, d => {
       d.variable('legW', '70mm');
       d.variable('tenonW', '30mm');
       d.variable('legH', '432mm');
@@ -405,20 +430,20 @@ describe('paths', () => {
   });
 
   it('keeps a path following sizes that are only equal for now', async () => {
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       d.variable('a', '50mm');
       d.variable('b', '50mm');
       d.variable('h', '40mm');
       d.newPart('P').profile.path([0, 0]).lineTo(['a', 0]).lineTo(['b', 'h']).lineTo([0, 'h']).close();
       d.variable('b', '80mm');
     });
-    const { parts } = await inspectCadDocument(document);
+    const { parts } = await inspectCadDocument(document, new Map(), { toolpaths: false });
     const xs = (parts[0]!.outline as { x: number }[]).map(p => Math.round(p.x)).sort((p, q) => p - q);
     expect([...new Set(xs)]).toEqual([0, 50, 80]);
   });
 
   it('measures from the fixed origin when a path passes through it', async () => {
-    const { report } = await editCad(null, d => d.newPart('P').profile.path([10, 0]).lineTo([0, 0]).lineTo([0, 10]).close());
+    const { report } = await edit(null, d => d.newPart('P').profile.path([10, 0]).lineTo([0, 0]).lineTo([0, 10]).close());
     expect(report.parts[0]!.sketches[0]!.freedom).toBe(0);
     expect(report.warnings.map(w => w.code)).not.toContain('redundant-constraint');
   });
@@ -447,25 +472,25 @@ describe('paths', () => {
       130,
     ],
   ])('keeps a path following %s', async (_, draw, from, to, width) => {
-    const { report, document } = await editCad(null, d => {
+    const { report, document } = await edit(null, d => {
       d.variable('w', from);
       draw(d.newPart('P').profile);
     });
     expect(report.warnings.map(w => w.code)).not.toContain('redundant-constraint');
     const changed = setCadVariable(document, { id: document.variables![0]!.id, name: 'w', expression: to });
     if ('error' in changed) throw new Error(changed.error);
-    const after = await inspectCadDocument(changed.document);
+    const after = await inspectCadDocument(changed.document, new Map(), { toolpaths: false });
     expect(after.report.parts[0]!.sketches[0]!.freedom).toBe(0);
     expect(after.report.parts[0]!.outline!.size[0]).toBeCloseTo(width, 6);
   });
 
   it('keeps the middle of a half circle between its ends when they move', async () => {
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       d.variable('w', '100mm');
       d.newPart('R').profile.path([0, 0]).lineTo(['w', 0]).arcTo(['w', 60], { r: 30 }).lineTo([0, 60]).close();
       d.variable('w', '150mm');
     });
-    const { report } = await inspectCadDocument(document);
+    const { report } = await inspectCadDocument(document, new Map(), { toolpaths: false });
     // The arc bulges 30 mm past the moved end, as a half circle of radius 30.
     const outline = report.parts[0]!.outline!;
     expect(outline.size).toEqual([180, 60]);
@@ -473,11 +498,11 @@ describe('paths', () => {
   });
 
   it('says what went wrong', async () => {
-    const tooSmall = await editCad(null, d => d.newPart('A').profile.path([0, 0]).arcTo([100, 0], { r: 20 }));
+    const tooSmall = await edit(null, d => d.newPart('A').profile.path([0, 0]).arcTo([100, 0], { r: 20 }));
     expect(tooSmall.scriptError).toBe("A 20 mm radius can't reach 100, 0: it needs at least 50 mm.");
-    const ahead = await editCad(null, d => d.newPart('A').profile.path([0, 0]).lineTo([50, 0]).arcTo([100, 0], { tangent: true }));
+    const ahead = await edit(null, d => d.newPart('A').profile.path([0, 0]).lineTo([50, 0]).arcTo([100, 0], { tangent: true }));
     expect(ahead.scriptError).toBe('100, 0 is straight ahead: use lineTo.');
-    const first = await editCad(null, d => d.newPart('A').profile.path([0, 0]).arcTo([100, 0], { tangent: true }));
+    const first = await edit(null, d => d.newPart('A').profile.path([0, 0]).arcTo([100, 0], { tangent: true }));
     expect(first.scriptError).toBe('A tangent arc needs a segment before it to carry on from.');
   });
 });
@@ -494,15 +519,15 @@ describe('part studio', () => {
       cleat.drawOn(side.face('+x'));
     };
     const box = (report: CadReport) => report.assembly!.parts.find(part => part.name === 'Cleat')!;
-    expect(box((await editCad(null, script('18mm'))).report).at[0]).toBe(18);
-    expect(box((await editCad(null, script('25mm'))).report).at[0]).toBe(25);
-    const { report } = await editCad(null, script('18mm'));
+    const { report } = await edit(null, script('18mm'));
+    expect(box(report).at[0]).toBe(18);
+    expect(box((await edit(null, script('25mm'))).report).at[0]).toBe(25);
     const cleat = report.steps!.find(step => step.kind === 'drawnOn' && step.part === 'Cleat')!;
     expect(cleat.frameInWords).toMatch(/^Side's .*: sketch origin at .*looking \+x\.$/);
   });
 
   it('names the faces a part has when none looks the way asked', async () => {
-    const { scriptError } = await editCad(null, d => {
+    const { scriptError } = await edit(null, d => {
       const gusset = d.newPart('Gusset');
       gusset.profile.polygon([
         [0, 0],
@@ -516,12 +541,12 @@ describe('part studio', () => {
   });
 
   it('asks for a profile before a part is drawn on a face', async () => {
-    const { scriptError } = await editCad(null, d => d.newPart('Block').drawOn('top'));
+    const { scriptError } = await edit(null, d => d.newPart('Block').drawOn('top'));
     expect(scriptError).toBe('Draw Block’s profile before drawing it on a plane or face.');
   });
 
   it('cuts one part with another, with room to spare', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       d.variable('fit', '0.2mm');
       const leg = d.newPart('Leg', { thickness: 18 });
       leg.profile.rect({ at: [0, 0], w: 200, h: 400 });
@@ -560,7 +585,7 @@ describe('part studio', () => {
       side.drawOn('right', { offset: '300mm - board' });
       d.cutParts(side, { with: front, split: { fingers } });
     };
-    const { report } = await editCad(null, script(5));
+    const { report } = await edit(null, script(5));
     expect(report.errors).toEqual([]);
     expect(report.assembly!.collisions).toEqual([]);
     const cuts = (name: string) => report.parts.find(part => part.name === name)!.cuts;
@@ -570,12 +595,12 @@ describe('part studio', () => {
     // Five fingers: three slots in the side, two in the front.
     expect(cuts('Side')).toHaveLength(3);
     expect(cuts('Front')).toHaveLength(2);
-    expect((await editCad(null, script(1.5))).scriptError).toBe('A finger joint needs a whole number of fingers, at least 2, not 1.5.');
+    expect((await edit(null, script(1.5))).scriptError).toBe('A finger joint needs a whole number of fingers, at least 2, not 1.5.');
   });
 
   it('cuts with one copy of a part, from a pattern or placed by hand', async () => {
     let names: string[] = [];
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const leg = d.newPart('Leg', { thickness: 18 });
       leg.profile.rect({ at: [0, 0], w: 200, h: 400 });
       leg.drawOn('front');
@@ -597,7 +622,7 @@ describe('part studio', () => {
 
   it('returns no copies from a pattern of one', async () => {
     let copies: readonly unknown[] = [0];
-    const { ok } = await editCad(null, d => {
+    const { ok } = await edit(null, d => {
       const slat = d.newPart('Slat', { thickness: 12 });
       slat.profile.rect({ at: [0, 0], w: 40, h: 600 });
       slat.drawOn('top');
@@ -608,7 +633,7 @@ describe('part studio', () => {
   });
 
   it('repeats a part in a row that follows a variable', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       d.variable('slats', '5');
       const slat = d.newPart('Slat', { thickness: 12 });
       slat.profile.rect({ at: [0, 0], w: 40, h: 600 });
@@ -619,7 +644,7 @@ describe('part studio', () => {
   });
 
   it('refuses a part pattern too long for the document to reopen', async () => {
-    const result = await editCad(null, d => {
+    const result = await edit(null, d => {
       const slat = d.newPart('Slat', { thickness: 12 });
       slat.profile.rect({ at: [0, 0], w: 10, h: 100 });
       slat.drawOn('top');
@@ -632,10 +657,13 @@ describe('part studio', () => {
 describe('variables and assembly', () => {
   const box = (report: { assembly?: { parts: { name: string; at: number[]; size: number[] }[] } }, name: string) =>
     report.assembly!.parts.find(part => part.name === name)!;
+  let defaultCupboard: CadEditResult;
+  beforeAll(async () => {
+    defaultCupboard = await builtExample('cupboard');
+  });
 
-  it("places the cupboard's parts where a cabinet maker would", async () => {
-    const { cupboard } = await import('../examples/cupboard.cad');
-    const { report } = await editCad(null, cupboard());
+  it("places the cupboard's parts where a cabinet maker would", () => {
+    const { report } = defaultCupboard;
     expect(report.assembly!.collisions).toEqual([]);
     expect(box(report, 'Side')).toEqual({ name: 'Side', at: [0, 0, 0], size: [18, 300, 720] });
     expect(box(report, 'Right side')).toEqual({ name: 'Right side', at: [582, 0, 0], size: [18, 300, 720] });
@@ -646,7 +674,7 @@ describe('variables and assembly', () => {
 
   it('builds the same cupboard wider and from thicker board', async () => {
     const { cupboard } = await import('../examples/cupboard.cad');
-    const { ok, report } = await editCad(null, cupboard({ width: '900mm', board: '19mm' }));
+    const { ok, report } = await edit(null, cupboard({ width: '900mm', board: '19mm' }));
     expect(report.errors).toEqual([]);
     expect(ok).toBe(true);
     expect(box(report, 'Top').size).toEqual([878, 294, 19]);
@@ -660,8 +688,7 @@ describe('variables and assembly', () => {
   });
 
   it('keeps sizes, placements and rebate depths following changed variables, as a person would change them', async () => {
-    const { cupboard } = await import('../examples/cupboard.cad');
-    let { document } = await editCad(null, cupboard());
+    let document = defaultCupboard.document;
     for (const [name, expression] of [
       ['width', '900mm'],
       ['board', '19mm'],
@@ -687,8 +714,7 @@ describe('variables and assembly', () => {
   });
 
   it('grows and cuts the pin rows with the height and keeps the shelf on its pin', async () => {
-    const { cupboard } = await import('../examples/cupboard.cad');
-    const { document } = await editCad(null, cupboard());
+    const { document } = defaultCupboard;
     const height = document.variables!.find(variable => variable.name === 'height')!;
     const changed = setCadVariable(document, { id: height.id, name: 'height', expression: '900mm' });
     if ('error' in changed) throw new Error(changed.error);
@@ -708,8 +734,7 @@ describe('variables and assembly', () => {
   });
 
   it('drops the pins a shorter cupboard loses, cuts and all', async () => {
-    const { cupboard } = await import('../examples/cupboard.cad');
-    const { document } = await editCad(null, cupboard());
+    const { document } = defaultCupboard;
     const height = document.variables!.find(variable => variable.name === 'height')!;
     const changed = setCadVariable(document, { id: height.id, name: 'height', expression: '400mm' });
     if ('error' in changed) throw new Error(changed.error);
@@ -720,8 +745,7 @@ describe('variables and assembly', () => {
   });
 
   it('reports parts whose numeric placement no longer fits after a change', async () => {
-    const { cupboard } = await import('../examples/cupboard.cad');
-    const { document } = await editCad(null, cupboard());
+    const { document } = defaultCupboard;
     // The right side's copy keeps a typed position, so it stays where it was.
     const pinned = {
       ...document,
@@ -741,7 +765,7 @@ describe('variables and assembly', () => {
   });
 
   it('places a mirrored copy as the mirror image of its part', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       // A bracket with a notch near its left end: the other hand needs it at the right.
       const bracket = d.newPart('Bracket', { thickness: 18 });
       bracket.profile.rect({ at: [0, 0], w: 200, h: 100 });
@@ -759,7 +783,7 @@ describe('variables and assembly', () => {
   });
 
   it('finds a shelf that runs into a side', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       d.variable('board', '18mm');
       const side = d.newPart('Side', { thickness: 'board' });
       side.profile.rect({ at: [0, 0], w: 300, h: 600 });
@@ -773,7 +797,7 @@ describe('variables and assembly', () => {
   });
 
   it('saves expressions so the app keeps following them', async () => {
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       d.variable('board', '18mm');
       const part = d.newPart('Panel', { thickness: 'board' });
       part.profile.rect({ center: ['100mm', 50], w: '2*board', h: 40 });
@@ -787,7 +811,7 @@ describe('variables and assembly', () => {
   });
 
   it("refuses an expression it can't work out, naming the value", async () => {
-    const { scriptError } = await editCad(null, d => d.newPart('Panel').profile.rect({ at: [0, 0], w: 'depth + 10', h: 40 }));
+    const { scriptError } = await edit(null, d => d.newPart('Panel').profile.rect({ at: [0, 0], w: 'depth + 10', h: 40 }));
     expect(scriptError).toMatch(/^Width "depth \+ 10": /);
   });
 });
@@ -833,8 +857,7 @@ describe('toolpath summary', () => {
   });
 
   it('can be left out', async () => {
-    const { default: plate } = await import('../examples/plate.cad');
-    const { document } = await editCad(null, plate);
+    const { document } = await builtExample('plate');
     const { report } = await inspectCadDocument(document, new Map(), { toolpaths: false });
     expect(report.parts[0]!.toolpaths).toBeUndefined();
     expect(report.parts[0]!.cam).toEqual({ pockets: 1, throughHoles: 4 });
@@ -843,15 +866,14 @@ describe('toolpath summary', () => {
 
 describe('editing a design', () => {
   it('produces a document the app can load', async () => {
-    const { default: tray } = await import('../examples/tray.cad');
-    const { document } = await editCad(null, tray);
+    const { document } = await builtExample('tray');
     expect(parseCadDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
   });
 
   it('keeps what was already there, so hand edits and IDs survive', async () => {
-    const first = await editCad(null, plate);
+    const first = await edit(null, plate);
     const before = first.document.parts[0]!;
-    const second = await editCad(first.document, d => {
+    const second = await edit(first.document, d => {
       d.part('Plate').profile.circle({ at: [50, 40], d: 10 });
     });
     const after = second.document.parts[0]!;
@@ -864,9 +886,9 @@ describe('editing a design', () => {
   });
 
   it('finds things by the handles in the report', async () => {
-    const first = await editCad(null, plate);
+    const first = await edit(null, plate);
     const edge = first.report.parts[0]!.sketches[0]!.entities[0]!.ref;
-    const result = await editCad(first.document, d => {
+    const result = await edit(first.document, d => {
       const { profile } = d.part('Plate');
       expect(profile.find(edge).id.startsWith(edge)).toBe(true);
     });
@@ -875,19 +897,19 @@ describe('editing a design', () => {
 
   it('removes a cut', async () => {
     let cut: { id: string };
-    const first = await editCad(null, d => {
+    const first = await edit(null, d => {
       const part = d.newPart('Plate');
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       const top = part.sketchOn('top');
       top.rect({ at: [10, 10], w: 20, h: 20 });
       cut = part.cut(top.regionAt(20, 20), { depth: 3 });
     });
-    const second = await editCad(first.document, d => d.part('Plate').remove(cut));
+    const second = await edit(first.document, d => d.part('Plate').remove(cut));
     expect(second.report.parts[0]!.cuts).toEqual([]);
   });
 
   it('adds a depth to an inner loop, which stops it being a through-hole', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Plate');
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       part.profile.circle({ at: [50, 40], d: 20 });
@@ -906,7 +928,7 @@ describe('constraining by hand', () => {
   });
 
   it('holds a line to a set length', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const { profile } = d.newPart('Plate');
       const line = profile.line([0, 0], [10, 0]);
       profile.distance(line.start, line.end, 25);
@@ -918,7 +940,7 @@ describe('constraining by hand', () => {
 
 describe('picking regions', () => {
   it('picks the innermost region, as a click does', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Plate');
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       const top = part.sketchOn('top');
@@ -930,7 +952,7 @@ describe('picking regions', () => {
   });
 
   it('leaves out an island when the pick is outside it', async () => {
-    const { parts } = await editCad(null, d => {
+    const { parts } = await edit(null, d => {
       const part = d.newPart('Plate');
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       const top = part.sketchOn('top');
@@ -942,8 +964,8 @@ describe('picking regions', () => {
   });
 
   it('says so when nothing is there, and leaves the design alone', async () => {
-    const first = await editCad(null, plate);
-    const result = await editCad(first.document, d => {
+    const first = await edit(null, plate);
+    const result = await edit(first.document, d => {
       const part = d.part('Plate');
       part.profile.circle({ at: [50, 40], d: 10 });
       part.cut(part.sketchOn('top').regionAt(500, 500), { depth: 2 });
@@ -957,7 +979,7 @@ describe('picking regions', () => {
 
 describe('reporting problems', () => {
   it('fails a design that is valid but not what was meant', async () => {
-    const result = await editCad(null, d => {
+    const result = await edit(null, d => {
       const part = d.newPart('Plate');
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       part.expect({ size: [100, 90], thickness: 12, holes: 1, pockets: 1, depths: [5] });
@@ -967,7 +989,7 @@ describe('reporting problems', () => {
   });
 
   it('reports a cut deeper than the material, in terms a script can act on', async () => {
-    const { ok, report } = await editCad(null, d => {
+    const { ok, report } = await edit(null, d => {
       const part = d.newPart('Plate', { thickness: 10 });
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       const top = part.sketchOn('top');
@@ -980,7 +1002,7 @@ describe('reporting problems', () => {
   });
 
   it('reports conflicting dimensions', async () => {
-    const { ok, report } = await editCad(null, d => {
+    const { ok, report } = await edit(null, d => {
       const { profile } = d.newPart('Plate');
       const { edges, corners } = profile.rect({ at: [0, 0], w: 100, h: 80 });
       profile.distance(corners[0]!, corners[1]!, 50, 'x');
@@ -991,7 +1013,7 @@ describe('reporting problems', () => {
   });
 
   it('warns about geometry left free, without failing', async () => {
-    const { ok, report } = await editCad(null, d => {
+    const { ok, report } = await edit(null, d => {
       const { profile } = d.newPart('Plate');
       profile.rect({ at: [0, 0], w: 100, h: 80 });
       profile.line([10, 10], [20, 20]);
@@ -1002,7 +1024,7 @@ describe('reporting problems', () => {
   });
 
   it('warns when a floor cut reaches beyond its pocket', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Plate', { thickness: 20 });
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       const top = part.sketchOn('top');
@@ -1037,7 +1059,7 @@ describe('reporting problems', () => {
   });
 
   it('says when cuts from the two faces meet', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Plate', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       const top = part.sketchOn('top');
@@ -1051,7 +1073,7 @@ describe('reporting problems', () => {
   });
 
   it('gives the largest radius when a fillet does not fit', async () => {
-    const result = await editCad(null, d => {
+    const result = await edit(null, d => {
       const { profile } = d.newPart('Plate');
       const { corners } = profile.polygon([
         [0, 0],
@@ -1065,7 +1087,7 @@ describe('reporting problems', () => {
   });
 
   it('applies the editor’s relation rules', async () => {
-    const result = await editCad(null, d => {
+    const result = await edit(null, d => {
       const { profile } = d.newPart('Plate');
       profile.relate('tangent', profile.line([0, 0], [10, 0]), profile.line([0, 5], [10, 5]));
     });
@@ -1085,14 +1107,14 @@ describe('reporting problems', () => {
           ]),
         (d: Parameters<CadScript>[0]) => d.newPart('P').thickness(0),
         (d: Parameters<CadScript>[0]) => d.newPart('P').profile.find('nope'),
-      ].map(script => editCad(null, script).then(result => result.scriptError))
+      ].map(script => edit(null, script).then(result => result.scriptError))
     );
     expect(reasons.every(Boolean)).toBe(true);
   });
 
   it('lets a bug in the script itself surface as a bug', async () => {
     await expect(
-      editCad(null, () => {
+      edit(null, () => {
         throw new TypeError('script bug');
       })
     ).rejects.toThrow('script bug');
@@ -1123,8 +1145,7 @@ describe('shortHandles', () => {
 
 describe('renderCadSvg', () => {
   it('draws each part with its cuts labelled', async () => {
-    const { default: script } = await import('../examples/plate.cad');
-    const { parts } = await editCad(null, script);
+    const { parts } = await builtExample('plate');
     const svg = renderCadSvg(parts);
     expect(svg).toMatch(/^<svg /);
     expect(svg).toContain('Plate, 18 mm');
@@ -1133,7 +1154,7 @@ describe('renderCadSvg', () => {
   });
 
   it('keeps a hole inside a pocket visible and labels a round cut inside itself', async () => {
-    const { parts } = await editCad(null, d => {
+    const { parts } = await edit(null, d => {
       const part = d.newPart('Coaster', { thickness: 10 });
       part.profile.circle({ at: [45, 45], d: 90 });
       part.profile.rect({ at: [35, 35], w: 20, h: 20 });
@@ -1163,7 +1184,7 @@ describe('inspectCadDocument', () => {
 });
 
 it('applies a multi-curve concentric relation through the script API', async () => {
-  const result = await editCad(null, d => {
+  const result = await edit(null, d => {
     const part = d.newPart('Plate');
     part.profile.rect({ at: [0, 0], w: 120, h: 100 });
     const sketch = part.sketchOn('top');
@@ -1177,7 +1198,7 @@ it('applies a multi-curve concentric relation through the script API', async () 
 });
 
 it('applies a general curve symmetry relation through the script API', async () => {
-  const result = await editCad(null, d => {
+  const result = await edit(null, d => {
     const part = d.newPart('Plate');
     part.profile.rect({ at: [0, 0], w: 120, h: 100 });
     const sketch = part.sketchOn('top');

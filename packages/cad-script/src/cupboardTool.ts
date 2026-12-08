@@ -12,7 +12,7 @@ const filename = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Use a saved de
 const dimension = z.number().positive().max(10_000);
 
 /** Uses the same one-shot builder as Insert. It produces design files, never programs or editor applies. */
-export function registerCupboardTool(server: McpServer, directory: string) {
+export function registerCupboardTool(server: McpServer, directory: string, options: { toolpaths?: boolean } = {}) {
   server.registerTool(
     'insert_cupboard',
     {
@@ -48,7 +48,7 @@ export function registerCupboardTool(server: McpServer, directory: string) {
           ...(shelves !== undefined && { shelves }),
           at: at ?? [start?.parts.length ? right + 100 : 0, 0, 0],
         }),
-        { name }
+        { name, ...(options.toolpaths !== undefined && { toolpaths: options.toolpaths }) }
       );
       const report = JSON.stringify({
         ...compactCadReport(result.document, result.report),

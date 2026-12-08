@@ -161,6 +161,41 @@ interface PartPlanningContext {
 }
 
 const kClearings = new WeakMap<PathD, Map<string, { clearing: Operation; addMinutes: number }>>();
+const kPocketOps = new WeakMap<PartFeatures['pockets'][number], Map<string, { outlines: PathsD; openHoles: PathsD; op: Operation }>>();
+
+function sameRefs<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Pocket operations depend only on the pocket geometry, open holes, outlines (unless contained), top/floor Z, tool,
+ * and non-outline cutting settings — identical across hold-down changes, part moves/rotations, and part copies.
+ */
+function cachedPocketOperation(
+  pocket: PartFeatures['pockets'][number],
+  outlines: PathsD,
+  openHoles: PathsD,
+  contained: boolean,
+  name: string,
+  region: PathsD,
+  topZ: number,
+  floorZ: number,
+  tool: Tool,
+  s: CamSettings,
+  solid: PathsD | undefined
+): Operation {
+  const { tabs: _tabs, tools: _tools, blankFootprint: _blank, outlineFloor: _floor, outlineFinishAtRelease: _fin, ...cutting } = s;
+  const key = JSON.stringify([name, topZ, floorZ, contained, tool, cutting]);
+  let known = kPocketOps.get(pocket);
+  if (!known) kPocketOps.set(pocket, (known = new Map()));
+  const hit = known.get(key);
+  if (hit && hit.outlines === outlines && sameRefs(hit.openHoles, openHoles)) return hit.op;
+  const op = pocketOperation(name, region, topZ, floorZ, tool, s, solid);
+  known.set(key, { outlines, openHoles, op });
+  return op;
+}
 
 /**
  * The operation that clears a hole's middle, and how long it takes: the same for each copy of a part and each time its
@@ -249,17 +284,21 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
   let previousRegion: PathsD | undefined;
   features.pockets.forEach((pocket, i) => {
     // A hole whose middle is screwed down keeps that middle: the screw head is in the way.
-    const p = withOpenHoles(
-      pocket,
-      features.throughHoles.filter((_, hole) => !context.holeMiddles?.screwed?.has(hole))
-    );
-    const contained = context.containedPockets?.has(i);
+    const openHoles = features.throughHoles.filter((_, hole) => !context.holeMiddles?.screwed?.has(hole));
+    const p = withOpenHoles(pocket, openHoles);
+    const contained = !!context.containedPockets?.has(i);
     // Open to the edge: run the bit 1mm past the edge into the waste, whatever its size. A bit only has to fit
     // that extended region (a 6mm bit cuts a 3.5mm rabbet).
-    const openFor = (t: Tool) =>
-      contained
-        ? p.strictRegion
-        : openPocketRegion(features.outlines, p, t.diameter / 2 + 1, geometryTolerances(s.geometryTolerance, s.sourceTolerance));
+    const openCache = new Map<number, PathsD>();
+    const openFor = (t: Tool) => {
+      if (contained) return p.strictRegion;
+      let cached = openCache.get(t.diameter);
+      if (!cached) {
+        cached = openPocketRegion(features.outlines, p, t.diameter / 2 + 1, geometryTolerances(s.geometryTolerance, s.sourceTolerance));
+        openCache.set(t.diameter, cached);
+      }
+      return cached;
+    };
     const tool = tools.find(t => fits(openFor(t), true)(t));
     if (!tool) {
       if (contained)
@@ -274,7 +313,11 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
     prevTool = tool;
     const pocketOps: Operation[] = [
       {
-        ...pocketOperation(
+        ...cachedPocketOperation(
+          pocket,
+          features.outlines,
+          openHoles,
+          contained,
           `Pocket ${i + 1} z=${p.floorZ}`,
           region,
           pocketTop,

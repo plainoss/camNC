@@ -5,15 +5,19 @@ type Relief = Parameters<DesignEdit['cutParts']>[1]['cornerRelief'];
 
 /** A 40 × 18 tenon in an 18 mm seat: 9 mm deep, or through. */
 async function mortise(through: boolean, cornerRelief: Relief | undefined, clearance: string, bit?: number) {
-  const { document, report } = await editCad(null, d => {
-    const seat = d.newPart('Seat', { thickness: 18 });
-    seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
-    seat.drawOn('top');
-    const tenon = d.newPart('Tenon', { thickness: 18 });
-    tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
-    tenon.drawOn('top', { offset: through ? 0 : '9mm' });
-    d.cutParts(seat, { with: tenon, clearance, ...(cornerRelief !== undefined && { cornerRelief }) });
-  });
+  const { document, report } = await editCad(
+    null,
+    d => {
+      const seat = d.newPart('Seat', { thickness: 18 });
+      seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
+      seat.drawOn('top');
+      const tenon = d.newPart('Tenon', { thickness: 18 });
+      tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
+      tenon.drawOn('top', { offset: through ? 0 : '9mm' });
+      d.cutParts(seat, { with: tenon, clearance, ...(cornerRelief !== undefined && { cornerRelief }) });
+    },
+    { toolpaths: false }
+  );
   expect(report.errors).toEqual([]);
   const inspected = await inspectCadDocument(document, new Map(), bit === undefined ? {} : { bit });
   const seat = inspected.report.parts.find(part => part.name === 'Seat')!;
@@ -56,61 +60,77 @@ it('checks against the bit the check plans with, so bones for a larger cutter cl
 });
 
 it('leaves corners of an opening that runs off the part edge unchecked', async () => {
-  const { document } = await editCad(null, d => {
-    const seat = d.newPart('Seat', { thickness: 18 });
-    seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
-    seat.drawOn('top');
-    const rail = d.newPart('Rail', { thickness: 18 });
-    rail.profile.rect({ at: [-10, 91], w: 60, h: 18 });
-    rail.drawOn('top', { offset: '9mm' });
-    d.cutParts(seat, { with: rail, clearance: '0mm' });
-  });
+  const { document } = await editCad(
+    null,
+    d => {
+      const seat = d.newPart('Seat', { thickness: 18 });
+      seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
+      seat.drawOn('top');
+      const rail = d.newPart('Rail', { thickness: 18 });
+      rail.profile.rect({ at: [-10, 91], w: 60, h: 18 });
+      rail.drawOn('top', { offset: '9mm' });
+      d.cutParts(seat, { with: rail, clearance: '0mm' });
+    },
+    { toolpaths: false }
+  );
   const seat = (await inspectCadDocument(document, new Map(), { bit: 6 })).report.parts.find(part => part.name === 'Seat')!;
   // Only the two corners inside the seat need the bit.
   expect(seat.toolpaths!.cornerReach).toEqual([{ ref: 'Rail', corners: 2, unreached: 2, short: expect.any(Number) }]);
 });
 
 it('maps a part drawn away from the origin onto its board, and skips corners on a profile hole', async () => {
-  const { document } = await editCad(null, d => {
-    const seat = d.newPart('Seat', { thickness: 18 });
-    seat.profile.rect({ at: [50, 30], w: 200, h: 200 });
-    seat.profile.circle({ at: [130, 121], d: 10 });
-    seat.drawOn('top');
-    const tenon = d.newPart('Tenon', { thickness: 18 });
-    tenon.profile.rect({ at: [130, 121], w: 40, h: 18 });
-    tenon.drawOn('top', { offset: '9mm' });
-    d.cutParts(seat, { with: tenon, clearance: '0.2mm', cornerRelief: { dogbone: 6 } });
-  });
+  const { document } = await editCad(
+    null,
+    d => {
+      const seat = d.newPart('Seat', { thickness: 18 });
+      seat.profile.rect({ at: [50, 30], w: 200, h: 200 });
+      seat.profile.circle({ at: [130, 121], d: 10 });
+      seat.drawOn('top');
+      const tenon = d.newPart('Tenon', { thickness: 18 });
+      tenon.profile.rect({ at: [130, 121], w: 40, h: 18 });
+      tenon.drawOn('top', { offset: '9mm' });
+      d.cutParts(seat, { with: tenon, clearance: '0.2mm', cornerRelief: { dogbone: 6 } });
+    },
+    { toolpaths: false }
+  );
   const seat = (await inspectCadDocument(document, new Map(), { bit: 6 })).report.parts.find(part => part.name === 'Seat')!;
   // The hole is centred on one corner, so three are left, all reached.
   expect(seat.toolpaths!.cornerReach).toEqual([{ ref: 'Tenon', corners: 3, unreached: 0, short: 0 }]);
 });
 
 it('checks a tenon from below that the clearance carries through the top', async () => {
-  const { document } = await editCad(null, d => {
-    const seat = d.newPart('Seat', { thickness: 18 });
-    seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
-    seat.drawOn('top');
-    const tenon = d.newPart('Tenon', { thickness: 18 });
-    tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
-    tenon.drawOn('top', { offset: '-0.1mm' });
-    d.cutParts(seat, { with: tenon, clearance: '0.2mm' });
-  });
+  const { document } = await editCad(
+    null,
+    d => {
+      const seat = d.newPart('Seat', { thickness: 18 });
+      seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
+      seat.drawOn('top');
+      const tenon = d.newPart('Tenon', { thickness: 18 });
+      tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
+      tenon.drawOn('top', { offset: '-0.1mm' });
+      d.cutParts(seat, { with: tenon, clearance: '0.2mm' });
+    },
+    { toolpaths: false }
+  );
   const seat = (await inspectCadDocument(document, new Map(), { bit: 6 })).report.parts.find(part => part.name === 'Seat')!;
   expect(seat.cuts).toEqual([expect.objectContaining({ side: 'underside', through: true })]);
   expect(seat.toolpaths!.cornerReach).toEqual([{ ref: 'Tenon', corners: 4, unreached: 4, short: expect.any(Number) }]);
 });
 
 it('names the opening after the tool as it is now when the planned summary is reused', async () => {
-  const { document } = await editCad(null, d => {
-    const seat = d.newPart('Seat', { thickness: 18 });
-    seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
-    seat.drawOn('top');
-    const tenon = d.newPart('Tenon', { thickness: 18 });
-    tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
-    tenon.drawOn('top', { offset: '9mm' });
-    d.cutParts(seat, { with: tenon, clearance: '0mm' });
-  });
+  const { document } = await editCad(
+    null,
+    d => {
+      const seat = d.newPart('Seat', { thickness: 18 });
+      seat.profile.rect({ at: [0, 0], w: 200, h: 200 });
+      seat.drawOn('top');
+      const tenon = d.newPart('Tenon', { thickness: 18 });
+      tenon.profile.rect({ at: [80, 91], w: 40, h: 18 });
+      tenon.drawOn('top', { offset: '9mm' });
+      d.cutParts(seat, { with: tenon, clearance: '0mm' });
+    },
+    { toolpaths: false }
+  );
   const reach = async (source: typeof document, bit: number) =>
     (await inspectCadDocument(source, new Map(), { bit })).report.parts.find(part => part.name === 'Seat')!.toolpaths!.cornerReach;
   expect((await reach(document, 6))![0]!.ref).toBe('Tenon');
@@ -121,9 +141,17 @@ it('names the opening after the tool as it is now when the planned summary is re
   expect((await reach(document, 3))![0]!.short).not.toBe(1.24);
 });
 
+let simpleSeatPromise: Promise<Awaited<ReturnType<typeof editCad>>['document']> | undefined;
+const simpleSeat = () =>
+  (simpleSeatPromise ??= editCad(
+    null,
+    d => {
+      d.newPart('Seat', { thickness: 18 }).profile.rect({ at: [0, 0], w: 100, h: 100 });
+    },
+    { toolpaths: false }
+  ).then(result => result.document));
+
 it.each([0, -3, Number.NaN, Infinity])('refuses to plan with a %s mm bit', async bit => {
-  const { document } = await editCad(null, d => {
-    d.newPart('Seat', { thickness: 18 }).profile.rect({ at: [0, 0], w: 100, h: 100 });
-  });
+  const document = await simpleSeat();
   await expect(inspectCadDocument(document, new Map(), { bit })).rejects.toThrow(/greater than zero/);
 });

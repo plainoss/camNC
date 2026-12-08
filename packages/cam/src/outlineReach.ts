@@ -40,16 +40,31 @@ const largest = (paths: PathsD) => paths.sort((a, b) => Math.abs(areaD(b)) - Mat
 
 /** How far a point is from a closed path. */
 function distanceToLoop(p: { x: number; y: number }, loop: PathD): number {
-  let best = Infinity;
-  for (let i = 0; i < loop.length; i++) {
+  let best2 = Infinity;
+  const px = p.x;
+  const py = p.y;
+  const n = loop.length;
+  for (let i = 0; i < n; i++) {
     const a = loop[i]!,
-      b = loop[(i + 1) % loop.length]!;
-    const [dx, dy] = [b.x - a.x, b.y - a.y];
+      b = loop[i + 1 < n ? i + 1 : 0]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
     const l2 = dx * dx + dy * dy;
-    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-    best = Math.min(best, Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y));
+    let ex: number, ey: number;
+    if (l2 > 0) {
+      let t = ((px - a.x) * dx + (py - a.y) * dy) / l2;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      ex = a.x + t * dx - px;
+      ey = a.y + t * dy - py;
+    } else {
+      ex = a.x - px;
+      ey = a.y - py;
+    }
+    const d2 = ex * ex + ey * ey;
+    if (d2 < best2) best2 = d2;
   }
-  return best;
+  return Math.sqrt(best2);
 }
 
 /**
@@ -61,58 +76,70 @@ function leftBy(loop: PathD, r: number, inside: boolean, tolerance: number): Pat
   return difference(offset(largest(offset([loop], r, tolerance)), -r, tolerance), [loop]);
 }
 
+const kLoopNotches = new WeakMap<PathD, Map<string, Omit<OutlineNotches, 'outline'>[]>>();
+
 /**
  * What a profile path along `loop` leaves in notches the bit can't enter, such as finger joint slots narrower than
  * the bit, or in sharp inside corners: one entry for the pieces that fill their notch to the mouth (`spans`), one for
  * the others, each with the narrowest piece's width. Ordinary rounded inside corners don't count.
  */
 export function loopNotches(loop: PathD, index: number, diameter: number, tolerance: number, inside = false): OutlineNotches[] {
-  const r = diameter / 2;
-  // Where the bit's middle runs: a piece's points this far past it, less r, are as far past the bit's edge.
-  const path = largest(offset([loop], inside ? -r : r, tolerance))[0];
-  const deep = (piece: PathsD) => !!path && piece.some(ring => ring.some(p => distanceToLoop(p, path) - r >= kNotchDepth * r));
-  const pieces = components(leftBy(loop, r, inside, tolerance)).filter(
-    piece => Math.abs(polyArea(piece)) >= kNotchArea * r * r || offset(piece, -kNotchFit * r, tolerance).length > 0 || deep(piece)
-  );
-  if (!pieces.length) return [];
-  const regions = components(leftBy(loop, kMouthScale * r, inside, tolerance)).map(region => ({
-    region,
-    box: bounds2(region),
-    area: Math.abs(polyArea(region)),
-  }));
-  const measured = pieces.map(piece => {
-    const area = Math.abs(polyArea(piece));
-    const box = bounds2(piece);
-    // The notch's own region: the bigger bit leaves all that the smaller one does, so one of its pieces holds this one.
-    const own = regions.find(
-      ({ region, box: b }) =>
-        b.minX <= box.maxX &&
-        box.minX <= b.maxX &&
-        b.minY <= box.maxY &&
-        box.minY <= b.maxY &&
-        Math.abs(polyArea(difference(piece, region))) < 0.5 * area
+  const key = `${diameter}:${tolerance}:${inside ? 1 : 0}`;
+  let known = kLoopNotches.get(loop);
+  if (!known) kLoopNotches.set(loop, (known = new Map()));
+  let cached = known.get(key);
+  if (!cached) {
+    const r = diameter / 2;
+    // Where the bit's middle runs: a piece's points this far past it, less r, are as far past the bit's edge.
+    const path = largest(offset([loop], inside ? -r : r, tolerance))[0];
+    const deep = (piece: PathsD) => !!path && piece.some(ring => ring.some(p => distanceToLoop(p, path) - r >= kNotchDepth * r));
+    const pieces = components(leftBy(loop, r, inside, tolerance)).filter(
+      piece => Math.abs(polyArea(piece)) >= kNotchArea * r * r || offset(piece, -kNotchFit * r, tolerance).length > 0 || deep(piece)
     );
-    return {
-      area,
-      width: notchWidth(piece, r, tolerance),
-      spans: area >= kSpans * Math.max(area, own?.area ?? area),
-      at: { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 },
-    };
-  });
-  return [true, false].flatMap(spans => {
-    const group = measured.filter(m => m.spans === spans);
-    if (!group.length) return [];
-    return [
-      {
-        outline: index,
-        ...(inside && { inside: true as const }),
-        count: group.length,
-        width: Math.min(...group.map(m => m.width)),
-        diameter,
-        spans,
-        area: group.reduce((sum, m) => sum + m.area, 0),
-        at: group.map(m => m.at),
-      },
-    ];
-  });
+    if (!pieces.length) {
+      cached = [];
+    } else {
+      const regions = components(leftBy(loop, kMouthScale * r, inside, tolerance)).map(region => ({
+        region,
+        box: bounds2(region),
+        area: Math.abs(polyArea(region)),
+      }));
+      const measured = pieces.map(piece => {
+        const area = Math.abs(polyArea(piece));
+        const box = bounds2(piece);
+        // The notch's own region: the bigger bit leaves all that the smaller one does, so one of its pieces holds this one.
+        const own = regions.find(
+          ({ region, box: b }) =>
+            b.minX <= box.maxX &&
+            box.minX <= b.maxX &&
+            b.minY <= box.maxY &&
+            box.minY <= b.maxY &&
+            Math.abs(polyArea(difference(piece, region))) < 0.5 * area
+        );
+        return {
+          area,
+          width: notchWidth(piece, r, tolerance),
+          spans: area >= kSpans * Math.max(area, own?.area ?? area),
+          at: { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 },
+        };
+      });
+      cached = [true, false].flatMap(spans => {
+        const group = measured.filter(m => m.spans === spans);
+        if (!group.length) return [];
+        return [
+          {
+            ...(inside && { inside: true as const }),
+            count: group.length,
+            width: Math.min(...group.map(m => m.width)),
+            diameter,
+            spans,
+            area: group.reduce((sum, m) => sum + m.area, 0),
+            at: group.map(m => m.at),
+          },
+        ];
+      });
+    }
+    known.set(key, cached);
+  }
+  return cached.map(entry => ({ outline: index, ...entry }));
 }

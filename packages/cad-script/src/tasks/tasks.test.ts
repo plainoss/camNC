@@ -50,7 +50,8 @@ describe('saved modelling tasks', () => {
     const input = await loadCadTaskStart(saved);
     const original = JSON.stringify(input);
     const result = await runCadTask(saved, input, await recordedCadTaskModel(saved), {
-      check: async (file, start) => editCad(start, (await import(/* @vite-ignore */ pathToFileURL(file).href)).default),
+      check: async (file, start) =>
+        editCad(start, (await import(/* @vite-ignore */ pathToFileURL(file).href)).default, { toolpaths: false }),
     });
     expect(result.status).toBe('passed');
     expect(result.checks).toBe(1);
@@ -62,7 +63,7 @@ describe('saved modelling tasks', () => {
     const saved = cadSavedTask('B2');
     const start = await loadCadTaskStart(saved);
     const file = new URL('recordings/B2/offer.cad.ts', cadTaskDirectory);
-    const output = await editCad(start, (await import(/* @vite-ignore */ file.href)).default);
+    const output = await editCad(start, (await import(/* @vite-ignore */ file.href)).default, { toolpaths: false });
     expect(output.ok).toBe(true);
     const assessment = assessCadTask(saved, start, output);
     expect(assessment.automaticPass).toBe(false);
@@ -84,7 +85,7 @@ describe('saved modelling tasks', () => {
   it('rejects a second cupboard proposal that changes the first through an external cut-parts step', async () => {
     const saved = cadSavedTask('A3'),
       start = (await loadCadTaskStart(saved))!;
-    const unchanged = await editCad(start, () => {});
+    const unchanged = await editCad(start, () => {}, { toolpaths: false });
     expect(assessCadTask(saved, start, unchanged).checks.find(check => check.description.includes('evaluated geometry'))?.passed).toBe(
       true
     );
@@ -103,20 +104,28 @@ describe('saved modelling tasks', () => {
   it('rejects blind pockets added to untouched siblings even when only the middle shelf has a cable hole', async () => {
     const saved = cadSavedTask('A2'),
       start = (await loadCadTaskStart(saved))!;
-    const correct = await editCad(start, d => {
-      const copy = d.existingCopy('Shelf 2'),
-        sketch = copy.sketchOn('top');
-      sketch.circle({ at: [400, 244], d: 60 });
-      copy.cut(sketch.regionAt(400, 244), { depth: 'through' });
-    });
+    const correct = await editCad(
+      start,
+      d => {
+        const copy = d.existingCopy('Shelf 2'),
+          sketch = copy.sketchOn('top');
+        sketch.circle({ at: [400, 244], d: 60 });
+        copy.cut(sketch.regionAt(400, 244), { depth: 'through' });
+      },
+      { toolpaths: false }
+    );
     expect(correct.ok).toBe(true);
     expect(assessCadTask(saved, start, correct).automaticPass).toBe(true);
-    const damaged = await editCad(correct.document, d => {
-      const shelf = d.part('Shelf'),
-        sketch = shelf.sketchOn('top');
-      sketch.circle({ at: [100, 100], d: 10 });
-      shelf.cut(sketch.regionAt(100, 100), { depth: 3 });
-    });
+    const damaged = await editCad(
+      correct.document,
+      d => {
+        const shelf = d.part('Shelf'),
+          sketch = shelf.sketchOn('top');
+        sketch.circle({ at: [100, 100], d: 10 });
+        shelf.cut(sketch.regionAt(100, 100), { depth: 3 });
+      },
+      { toolpaths: false }
+    );
     expect(damaged.ok).toBe(true);
     const assessment = assessCadTask(saved, start, damaged);
     expect(assessment.checks.find(check => check.description.includes('Only the middle'))?.passed).toBe(true);

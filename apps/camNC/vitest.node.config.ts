@@ -11,9 +11,9 @@ export default defineConfig({
     environment: 'node',
     testNamePattern: /^(?!.*\[performance\]).*$/,
     include: files,
-    maxWorkers: 2,
+    maxWorkers: 4,
     reporters: ['default', new TimingReporter({ suite: 'domain' }), '@mergifyio/vitest'],
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

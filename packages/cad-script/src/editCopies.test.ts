@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { cadPartsToCut, parseCadDocument } from '@wbcnc/cad';
-import { editCad } from './edit';
+import { editCad, type CadEditResult } from './edit';
 
-const shelves = () =>
-  editCad(null, d => {
+const edit = (...[start, script]: [Parameters<typeof editCad>[0], Parameters<typeof editCad>[1]]) =>
+  editCad(start, script, { toolpaths: false });
+
+let shelvesResult: CadEditResult;
+beforeAll(async () => {
+  shelvesResult = await edit(null, d => {
     d.variable('width', '100mm');
     d.variable('shelves', '3');
     const shelf = d.newPart('Shelf');
@@ -11,12 +15,14 @@ const shelves = () =>
     shelf.place({ at: [0, 0, 0] });
     shelf.pattern({ axis: 'z', count: 'shelves', spacing: 100 });
   });
+});
+const shelves = () => shelvesResult;
 
 describe('scripts targeting one copy', () => {
   it('cuts just the named shelf, retains its identity on resize/count changes, and nests siblings together', async () => {
     const start = await shelves();
     const copyId = start.document.parts[0]!.copies![0]!.id;
-    const cut = await editCad(start.document, d => {
+    const cut = await edit(start.document, d => {
       const copy = d.existingCopy('Shelf 2');
       const sketch = copy.sketchOn('top');
       sketch.circle({ at: ['width/2', 40], d: 10 });
@@ -28,7 +34,7 @@ describe('scripts targeting one copy', () => {
     expect(cadPartsToCut(cut.document, cut.parts).map(entry => entry.names)).toEqual([['Shelf', 'Shelf 3'], ['Shelf 2']]);
     let current = cut;
     for (const count of ['2', '3'])
-      current = await editCad(current.document, d => {
+      current = await edit(current.document, d => {
         d.variable('width', '120mm');
         d.variable('shelves', count);
       });
@@ -42,18 +48,18 @@ describe('scripts targeting one copy', () => {
   it('keeps a dropped copy feature dormant, restores it, and can edit its numeric depth', async () => {
     const start = await shelves();
     const copyId = start.document.parts[0]!.copies![1]!.id;
-    const made = await editCad(start.document, d => {
+    const made = await edit(start.document, d => {
       const copy = d.existingCopy('Shelf 3');
       const sketch = copy.sketchOn('top');
       sketch.circle({ at: [50, 40], d: 10 });
       copy.cut(sketch.regionAt(50, 40), { depth: 3 });
     });
     const cut = made.document.parts[0]!.features!.find(feature => feature.type === 'cut')!;
-    const down = await editCad(made.document, d => d.variable('shelves', '2'));
+    const down = await edit(made.document, d => d.variable('shelves', '2'));
     expect(down.ok).toBe(true);
     expect(down.document.parts[0]!.features!.find(feature => feature.id === cut.id)).toMatchObject({ copyId });
     expect(down.report.warnings.some(warning => warning.code === 'copy-feature-inactive')).toBe(true);
-    const back = await editCad(down.document, d => {
+    const back = await edit(down.document, d => {
       d.variable('shelves', '3');
       d.part('Shelf').existingCut(cut.id).depth(6);
     });
@@ -63,13 +69,13 @@ describe('scripts targeting one copy', () => {
   it('detaches a copy with its own features and permanently excludes its pattern position', async () => {
     const start = await shelves();
     const copyId = start.document.parts[0]!.copies![0]!.id;
-    const made = await editCad(start.document, d => {
+    const made = await edit(start.document, d => {
       const copy = d.existingCopy('Shelf 2');
       const sketch = copy.sketchOn('top');
       sketch.circle({ at: [50, 40], d: 10 });
       copy.cut(sketch.regionAt(50, 40), { depth: 'through' });
     });
-    const detached = await editCad(made.document, d => {
+    const detached = await edit(made.document, d => {
       const own = d.detachCopy('Shelf 2', 'Cable shelf');
       own.profile.circle({ at: [20, 20], d: 5 });
     });
@@ -80,7 +86,7 @@ describe('scripts targeting one copy', () => {
     expect(detached.parts.find(part => part.partId === own.id)!.holes).toHaveLength(1);
     expect(detached.parts.find(part => part.partId === own.id)!.cuts).toHaveLength(1);
     let current = detached;
-    for (const count of ['2', '3']) current = await editCad(current.document, d => d.variable('shelves', count));
+    for (const count of ['2', '3']) current = await edit(current.document, d => d.variable('shelves', count));
     expect(current.document.parts[0]!.copies!.some(copy => copy.id === copyId)).toBe(false);
     expect(current.document.parts.find(part => part.id === own.id)!.placement).toEqual(own.placement);
     expect(current.document.parts[0]!.pattern!.excluded).toContain(1);
