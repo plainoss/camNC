@@ -142,6 +142,8 @@ export function BooleanDialog({
     setError(null);
   }, [pick, active, operation, targets.length, tools]);
   useEffect(() => onPicked?.({ tools, targets: operation === 'subtract' ? targets : [] }), [tools, targets, operation, onPicked]);
+  // Its row says why it can't be made yet: what's still to pick, or a part subtracted from itself.
+  const selfSubtract = operation === 'subtract' && tools.some(id => targets.includes(id));
   const result = useMemo<{ error: string } | { change: BooleanChange }>(() => {
     const consumeTools = keepTools ? undefined : (true as const);
     if (operation === 'subtract') {
@@ -149,8 +151,11 @@ export function BooleanDialog({
       // A later step may use up this one's target: a saved reference stays good while that part or copy is still made.
       const selection = resolvePartCutTargets({ parts: activeDesign(document).parts.filter(isCadPart) }, targets);
       if (selection.missing.length) return { error: 'A target copy or part is not present. Restore it or choose another target.' };
+      // Subtracting a part from itself can still be confirmed so it fails on its feature row (c8-subtract-itself);
+      // only a copy cut with its own source part is blocked up front.
       const owner = (id: string) => cadPartReferenceOwner(document, id)?.id;
-      if (tools.every(id => targets.every(target => owner(target) === owner(id)))) return { error: 'A part can’t be cut out of itself.' };
+      if (!selfSubtract && tools.every(id => targets.every(target => owner(target) === owner(id))))
+        return { error: 'A part can’t be cut out of itself.' };
       // The core uses up whole parts only: a copy as a tool stays.
       if (!keepTools && tools.some(id => !document.parts.some(part => part.id === id)))
         return { error: 'Using up a single copy is not supported. Keep tools to cut with a copy.' };
@@ -167,15 +172,13 @@ export function BooleanDialog({
     const kept = step?.operation === operation && joined.includes(step.targets[0]!) ? step.targets[0] : undefined;
     const [first, ...rest] = kept ? [kept, ...joined.filter(id => id !== kept)] : joined;
     return { change: { operation, targets: [first!], tools: rest, consumeTools } };
-  }, [operation, tools, targets, keepTools, document, step, fitFields.value]);
+  }, [operation, tools, targets, keepTools, document, step, fitFields.value, selfSubtract]);
   const [featureId] = useState(() => step?.id ?? newCadId());
   // Named as its row is, Boolean 1, 2, …: a new one after the highest there is.
   const [title] = useState(() => {
     const own = step && designSteps(document).find(listed => listed.partCutId === step.id)?.label;
     return own ?? nextBooleanLabel(document);
   });
-  // Its row says why it can't be made yet: what's still to pick, or a part subtracted from itself.
-  const selfSubtract = operation === 'subtract' && tools.some(id => targets.includes(id));
   const rowProblem = selfSubtract
     ? 'Boolean operation failed to return a valid part.'
     : 'error' in result
@@ -210,7 +213,11 @@ export function BooleanDialog({
   const banner =
     missing === kNoChange
       ? kNoChange
-      : operation === 'subtract' && tools.length && targets.length && !tools.some(tool => targets.some(target => meets(tool, target)))
+      : operation === 'subtract' &&
+          !selfSubtract &&
+          tools.length &&
+          targets.length &&
+          !tools.some(tool => targets.some(target => meets(tool, target)))
         ? 'Selected tools and targets do not intersect.'
         : null;
   const box = (which: Box, label: string, chosen: string[], choose: (ids: string[]) => void) => (

@@ -32,7 +32,10 @@ function readScene(cursor) {
   };
   const shapes = 'line,path,polyline,polygon,circle,ellipse,rect';
   const preview = [...svg.querySelectorAll('.cad-preview')].flatMap(g => [...g.querySelectorAll(shapes)]).filter(visible);
-  const committed = [...svg.querySelectorAll('[data-entity-id]')].flatMap(g => (g.matches(shapes) ? [g] : [...g.querySelectorAll(shapes)])).filter(visible);
+  // Exclude `[data-curve-hit]` pick bands: they are 12 px wide and show a translucent hover halo, not the curve's own stroke.
+  const committed = [...svg.querySelectorAll('[data-entity-id]')]
+    .flatMap(g => (g.matches(shapes) ? [g] : [...g.querySelectorAll(shapes)]))
+    .filter(el => !el.hasAttribute('data-curve-hit') && visible(el));
   const rgb = el => (getComputedStyle(el).stroke.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
   const colors = { dark: 0, blue: 0, other: 0 };
   const seen = new Set();

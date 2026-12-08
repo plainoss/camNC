@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { cadVariableScope, createCadPart, createPlateDocument, type CadDocument, type CadPartCut } from '@wbcnc/cad';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BooleanDialog } from './BooleanDialog';
+import { pendingProblemNow } from './pendingProblem';
 import { ReliefBitContext } from './reliefBit';
 
 afterEach(() => {
@@ -58,7 +59,7 @@ describe('a Boolean › Subtract', () => {
     );
   });
 
-  it('starts at 0.2 mm without a fit variable, and won’t cut with less than no room or a part out of itself', async () => {
+  it('starts at 0.2 mm without a fit variable, refuses negative clearance, and lets a self-subtract commit to fail on its row', async () => {
     const document = design(),
       onSave = vi.fn();
     const pick = picking(document, onSave);
@@ -72,15 +73,14 @@ describe('a Boolean › Subtract', () => {
     expect(ok()).toHaveAttribute('aria-description', expect.stringMatching(/less than nothing/));
     expect(onSave).not.toHaveBeenCalled();
     cleanup();
-    render(
-      <BooleanDialog
-        document={document}
-        step={subtract([document.parts[0]!.id], [document.parts[0]!.id])}
-        onSave={onSave}
-        onClose={() => {}}
-      />
+    const partId = document.parts[0]!.id;
+    render(<BooleanDialog document={document} step={subtract([partId], [partId])} onSave={onSave} onClose={() => {}} />);
+    expect(ok()).toBeEnabled();
+    await waitFor(() => expect(pendingProblemNow()).toBe('Boolean operation failed to return a valid part.'));
+    fireEvent.click(ok());
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ operation: 'subtract', tools: [partId], targets: [partId] }))
     );
-    expect(ok()).toHaveAttribute('aria-description', expect.stringMatching(/itself/));
   });
 
   it('keeps an exact-copy target, and picks one as exactly that copy', async () => {
