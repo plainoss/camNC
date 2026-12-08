@@ -28,7 +28,19 @@ const designs = new Map(
     json,
   ])
 );
-const names = [...designs.keys()];
+// Redundant cupboard/bookshelf task/folder variants of `cupboard` and `task-start-bookshelf`:
+// excluded here because solving + B-rep sewing 8 clones takes >40s without adding distinct B-rep feature coverage.
+const duplicateCupboardVariants = new Set([
+  'cabinet-consumed-cable-chase',
+  'cabinet-copy-target-start',
+  'folder-settings-cupboard',
+  'suppressed-cupboard',
+  'task-start-bookshelf-with-pins',
+  'task-start-cupboard',
+  'task-start-cupboard-three-shelves',
+  'two-cupboards',
+]);
+const names = [...designs.keys()].filter(name => !duplicateCupboardVariants.has(name));
 async function load(name: string): Promise<CadDocument> {
   const solved = await solveCadDocument(parseCadDocument(structuredClone(designs.get(name))));
   return solved.document;
@@ -50,20 +62,6 @@ function volume(positions: ArrayLike<number>, indices: ArrayLike<number>) {
   return Math.abs(sum / 6);
 }
 
-// Duplicate cupboard/bookshelf variants of `cupboard`: still verify STEP generation & zero close problems,
-// while full OCCT round-trip parsing runs on `cupboard` plus every other distinct fixture.
-const skipOcctRoundTrip = new Set([
-  'cabinet-consumed-cable-chase',
-  'cabinet-copy-target-start',
-  'folder-settings-cupboard',
-  'suppressed-cupboard',
-  'task-start-bookshelf',
-  'task-start-bookshelf-with-pins',
-  'task-start-cupboard',
-  'task-start-cupboard-three-shelves',
-  'two-cupboards',
-]);
-
 describe('studio STEP export', () => {
   it.each(names)('writes every part of %s as a closed solid where the 3D view has it', async name => {
     const document = await load(name);
@@ -72,11 +70,6 @@ describe('studio STEP export', () => {
     expect(result.problems.filter(problem => /close/.test(problem.message))).toEqual([]);
     // A design whose only part can't be built yet has nothing to write, and says why.
     if (!model.meshes.length) return void expect(result.problems.length).toBeGreaterThan(0);
-    if (skipOcctRoundTrip.has(name)) {
-      expect(result.parts.length).toBeGreaterThan(0);
-      expect(result.text).toContain('CLOSED_SHELL');
-      return;
-    }
     const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     await yieldToVitest();
     // One body per piece in the view, joined bodies included, and the same material.

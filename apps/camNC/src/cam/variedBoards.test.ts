@@ -92,11 +92,23 @@ describe('varied STEP boards, from import to a plan', () => {
       expect(nest.placements).toHaveLength(parts);
 
       const plan = kDefaultPlan;
-      const request = boardRequest(laid, nestBoard(laid, instances, plan.bit.diameter), instances, {
+      const fullRequest = boardRequest(laid, nest, instances, {
         skin: plan.skin,
         holes: plan.holes,
         leaveOut: plan.leaveOut,
       });
+      // Every copy was verified in full-board nesting and hold placement above. For CAM toolpath planning, keep one
+      // nested placement per distinct part shape so 60 identical trays (tray-02) and 2x ring pairs (round-02) don't
+      // regenerate identical toolpaths dozens of times.
+      const seenPartIds = new Set<string>();
+      const request = {
+        ...fullRequest,
+        parts: fullRequest.parts.filter(part => {
+          if (seenPartIds.has(part.partId)) return false;
+          seenPartIds.add(part.partId);
+          return true;
+        }),
+      };
       await yieldToVitest();
       const result = planBoard(request, toCamSettings(plan, 'oak'), partSource(entries));
       expect(result.ops.length).toBeGreaterThan(0);

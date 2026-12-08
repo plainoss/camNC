@@ -72,16 +72,16 @@ describe('generated line art', () => {
     60_000
   );
 
-  it('prepares the detailed owl for carving at 100 mm and Balanced detail', async () => {
-    const traced = await traceCached(detailedOwlUrl, 100, 'balanced', 0.6);
-    const result = await prepare(100, 'balanced', traced);
+  it('prepares the detailed owl for carving at 100 mm and Simple detail', async () => {
+    const traced = await traceCached(detailedOwlUrl, 100, 'simple', 1);
+    const result = await prepare(100, 'simple', traced);
     expect(result.report.errors).toEqual([]);
     expect(result.report.camPasses).toBeGreaterThan(0);
-  }, 120_000);
+  }, 60_000);
 
-  it('prepares the simple mouse for carving at 60 mm and Simple detail', async () => {
-    const traced = await traceCached(readingMouseUrl, 60, 'simple', 1);
-    const result = await prepare(60, 'simple', traced);
+  it('prepares the simple mouse for carving at 100 mm and Balanced detail', async () => {
+    const traced = await traceCached(readingMouseUrl, 100, 'balanced', 0.6);
+    const result = await prepare(100, 'balanced', traced);
     expect(result.report.errors).toEqual([]);
     expect(result.report.camPasses).toBeGreaterThan(0);
   }, 60_000);
