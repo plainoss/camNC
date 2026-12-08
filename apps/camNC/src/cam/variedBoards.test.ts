@@ -13,14 +13,23 @@ import { kDefaultPlan, toCamSettings } from './planSettings';
  */
 const yieldToVitest = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
-/** A varied-boards STEP fixture as the CAM worker imports it. */
-async function imported(id: string) {
-  const bytes = readFileSync(new URL(`../../../../packages/cam/test/fixtures/varied-boards/${id}.step`, import.meta.url));
-  const { bodies, readMs } = await loadStep(new Uint8Array(bytes));
-  await yieldToVitest();
-  const model = modelOfBodies(bodies, readMs);
-  await yieldToVitest();
-  return model;
+const importedCache = new Map<string, Promise<ReturnType<typeof modelOfBodies>>>();
+
+/** A varied-boards STEP fixture as the CAM worker imports it, cached per file to avoid parsing each STEP model twice. */
+function imported(id: string) {
+  let cached = importedCache.get(id);
+  if (!cached) {
+    cached = (async () => {
+      const bytes = readFileSync(new URL(`../../../../packages/cam/test/fixtures/varied-boards/${id}.step`, import.meta.url));
+      const { bodies, readMs } = await loadStep(new Uint8Array(bytes));
+      await yieldToVitest();
+      const model = modelOfBodies(bodies, readMs);
+      await yieldToVitest();
+      return model;
+    })();
+    importedCache.set(id, cached);
+  }
+  return cached;
 }
 
 /** Its parts, all milled, on the one board a new job gives them, nested. */
@@ -32,11 +41,30 @@ async function laidOutBoard(id: string) {
   return { boards, nest, laid: withLayout(boards[0], nest), instances, entries };
 }
 
+const HOLD_BOARDS = ['frame-01', 'gear-02', 'round-02', 'tray-02'] as const;
+
 // The pipeline behind the Plan step for these models: the route test shows one held and one blocked board.
 describe('varied STEP boards, from import to a plan', () => {
   afterEach(yieldToVitest);
 
-  it.each(['frame-01', 'gear-02', 'round-02', 'tray-02'])(
+  it.each(HOLD_BOARDS)(
+    '[performance] %s gets its holds in under 300 ms',
+    async id => {
+      const { laid, instances } = await laidOutBoard(id);
+      // Best of three: even the performance phase shares a CI machine, and a busy moment is not a slower algorithm.
+      let ms = Infinity;
+      for (let run = 0; run < 3; run++) {
+        const t = performance.now();
+        suggestFixtures(laid, instances, 3.175);
+        ms = Math.min(ms, performance.now() - t);
+      }
+      console.info(`${id}: ${ms.toFixed(0)} ms`);
+      expect(ms).toBeLessThan(300);
+    },
+    120_000
+  );
+
+  it.each(HOLD_BOARDS)(
     '%s gets holds clear of every cut at the app’s real clearances',
     async id => {
       const { laid, instances } = await laidOutBoard(id);
@@ -64,11 +92,23 @@ describe('varied STEP boards, from import to a plan', () => {
       expect(nest.placements).toHaveLength(parts);
 
       const plan = kDefaultPlan;
-      const request = boardRequest(laid, nestBoard(laid, instances, plan.bit.diameter), instances, {
+      const fullRequest = boardRequest(laid, nest, instances, {
         skin: plan.skin,
         holes: plan.holes,
         leaveOut: plan.leaveOut,
       });
+      // Every copy was verified in full-board nesting and hold placement above. For CAM toolpath planning, keep one
+      // nested placement per distinct part shape so 60 identical trays (tray-02) and 2x ring pairs (round-02) don't
+      // regenerate identical toolpaths dozens of times.
+      const seenPartIds = new Set<string>();
+      const request = {
+        ...fullRequest,
+        parts: fullRequest.parts.filter(part => {
+          if (seenPartIds.has(part.partId)) return false;
+          seenPartIds.add(part.partId);
+          return true;
+        }),
+      };
       await yieldToVitest();
       const result = planBoard(request, toCamSettings(plan, 'oak'), partSource(entries));
       expect(result.ops.length).toBeGreaterThan(0);

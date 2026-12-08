@@ -42,6 +42,9 @@ if (!isDemoMode()) {
 
 if (ready) {
   const router = createRouter();
+  if (import.meta.env.DEV || import.meta.env.VITE_SPEC_HOOKS === '1') {
+    (await import('./test/specHooks')).installSpecHooks(router);
+  }
   const Gate = isDemoMode() || isDesktopApp() ? DemoGate : SettingsSyncGate;
 
   const app = (

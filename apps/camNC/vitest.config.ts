@@ -6,12 +6,12 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
-import tsconfigPaths from 'vite-tsconfig-paths';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
 export default defineConfig({
   // Vitest 3 still types plugins against Vite 7. Drop the cast with Vitest 4.
   // Tailwind: layout tests import the app's CSS (src/style.css).
-  plugins: [cadSandboxPlugin(), react(), tailwindcss(), tsconfigPaths(), nodePolyfills()] as unknown as ViteUserConfig['plugins'],
+  // resolve.alias below covers @ and @wbcnc/cad-script, so vite-tsconfig-paths is unnecessary (and avoids scanning unrelated workspace tsconfigs).
+  plugins: [cadSandboxPlugin(), react(), tailwindcss(), nodePolyfills()] as unknown as ViteUserConfig['plugins'],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -20,6 +20,36 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: [
+      // Pre-bundle common route, state, and UI dependencies so parallel browser workers do not stall on cold optimization.
+      'three',
+      'three/addons',
+      'lucide-react',
+      '@tanstack/react-query',
+      '@tanstack/react-router',
+      '@tanstack/zod-adapter',
+      'zod',
+      'comlink',
+      'zustand',
+      'zustand/middleware',
+      'zustand/middleware/immer',
+      'immer',
+      '@testing-library/react',
+      '@heroui/react',
+      '@hookform/resolvers/zod',
+      '@preact/signals-react',
+      '@radix-ui/react-collapsible',
+      '@radix-ui/react-separator',
+      '@radix-ui/react-slot',
+      '@radix-ui/react-tooltip',
+      'class-variance-authority',
+      'clsx',
+      'gcode-toolpath',
+      'loglevel',
+      'react-error-boundary',
+      'react-hook-form',
+      'superjson',
+      'tailwind-merge',
+      'yaml',
       // The curve-tracing worker must not trigger a dependency reload during a browser test.
       'imagetracerjs',
       'vite-plugin-node-polyfills/shims/buffer',

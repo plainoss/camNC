@@ -1,7 +1,8 @@
 name: Install dependencies
 description: >-
-  Installs pnpm, Node.js and the workspace's packages from one pnpm store cache shared by every CI job. Only a job that
-  passes save-cache writes the cache; every other job only restores it, so no post-job save delays its result.
+  Installs pnpm, Node.js and the workspace's packages from a shared pnpm store cache. Native runners use zstd
+  compression; Playwright container jobs (which lack zstd) restore a matching gzip entry. Only a job that passes
+  save-cache writes cache entries; every other job only restores, so no post-job save delays its result.
 inputs:
   save-cache:
     description: Save the pnpm store when no entry matches the lockfile yet. Only the checks job on main passes true.
@@ -21,37 +22,67 @@ runs:
     - name: Keep the pnpm store in the workspace
       shell: bash
       run: echo "PNPM_CONFIG_STORE_DIR=$GITHUB_WORKSPACE/.pnpm-store" >> "$GITHUB_ENV"
-    # The Playwright image has no zstd, so actions/cache archives with gzip there, and the compression is part of an
-    # entry's version: a zstd entry saved on the runner never restores in a container. Hide zstd from the pnpm cache
-    # steps so every job shares one gzip entry; the last step brings it back for later cache steps.
-    - name: Use the container's cache compression
+    # Native ubuntu-24.04 runners have zstd (fast multi-threaded restore/save); the Playwright container has only gzip.
+    # actions/cache includes compression in an entry's version, so native jobs use a zstd-keyed store and container jobs
+    # keep the gzip-keyed store. Only `save-cache` on main maintains both entries when pnpm-lock.yaml changes.
+    - name: Detect cache compression
+      id: compression
+      shell: bash
+      run: |
+        if command -v zstd >/dev/null 2>&1; then
+          echo "method=zstd" >> "$GITHUB_OUTPUT"
+          echo "prefix=pnpm-store-zstd" >> "$GITHUB_OUTPUT"
+        else
+          echo "method=gzip" >> "$GITHUB_OUTPUT"
+          echo "prefix=pnpm-store" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Restore pnpm store
+      id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: .pnpm-store
+        key: ${{ steps.compression.outputs.prefix }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: ${{ steps.compression.outputs.prefix }}-${{ runner.os }}-
+    - name: Install packages
+      shell: bash
+      env:
+        SKIP_SIMPLE_GIT_HOOKS: '1'
+      run: pnpm install --frozen-lockfile --prefer-offline
+    # On main pushes (save-cache), check whether container jobs already have a gzip entry for this lockfile.
+    - name: Hide zstd to check container pnpm store
+      if: inputs.save-cache == 'true' && steps.compression.outputs.method == 'zstd'
       shell: bash
       run: |
         mkdir -p "$RUNNER_TEMP/no-zstd"
         printf '#!/bin/sh\nexit 127\n' > "$RUNNER_TEMP/no-zstd/zstd"
         chmod +x "$RUNNER_TEMP/no-zstd/zstd"
         echo "$RUNNER_TEMP/no-zstd" >> "$GITHUB_PATH"
-    - name: Restore pnpm store
-      id: restore
+    - name: Check container pnpm store
+      id: check-gzip
+      if: inputs.save-cache == 'true' && steps.compression.outputs.method == 'zstd'
       uses: actions/cache/restore@v6
       with:
         path: .pnpm-store
         key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: pnpm-store-${{ runner.os }}-
-    - name: Install packages
-      shell: bash
-      run: pnpm install --frozen-lockfile
+        lookup-only: true
     # A store restored from an older lockfile's entry also holds packages the lockfile no longer uses.
     - name: Prune pnpm store
-      if: inputs.save-cache == 'true' && steps.restore.outputs.cache-hit != 'true'
+      if: inputs.save-cache == 'true' && (steps.restore.outputs.cache-hit != 'true' || (steps.compression.outputs.method == 'zstd' && steps.check-gzip.outputs.cache-hit != 'true'))
       shell: bash
       run: pnpm store prune
+    - name: Save container pnpm store
+      if: inputs.save-cache == 'true' && steps.compression.outputs.method == 'zstd' && steps.check-gzip.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: .pnpm-store
+        key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+    - name: Restore zstd for native cache steps
+      if: always() && inputs.save-cache == 'true' && steps.compression.outputs.method == 'zstd'
+      shell: bash
+      run: rm -f "$RUNNER_TEMP/no-zstd/zstd"
     - name: Save pnpm store
       if: inputs.save-cache == 'true' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: .pnpm-store
         key: ${{ steps.restore.outputs.cache-primary-key }}
-    - name: Restore zstd for later cache steps
-      shell: bash
-      run: rm -f "$RUNNER_TEMP/no-zstd/zstd"

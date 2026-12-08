@@ -1,5 +1,5 @@
 import { setImmediate } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { parseCadDocument, setCadVariable, type CadDocument } from '@wbcnc/cad';
 import { editCad, type CadEditResult } from './edit';
 import type { CadScript } from './editTypes';
@@ -53,17 +53,23 @@ describe.each([
   },
   { id: 'rebuild-frame-stool', pattern: frameStool({ height: '650mm' }), variable: ['footrestZ', '230mm'] },
 ] as const)('$id', ({ id, pattern, variable }) => {
+  let original: CadDocument, rebuilt: CadEditResult;
+  beforeAll(async () => {
+    original = (await loadCadTaskStart(cadSavedTask(id)))!;
+    rebuilt = await editCad(original, rebuild(original, pattern), { toolpaths: false });
+    await setImmediate();
+  }, 180_000);
+
   it('fails the unchanged original and the original with a borrowed plan', async () => {
-    const original = (await loadCadTaskStart(cadSavedTask(id)))!;
-    const as = await inspectCadDocument(original);
+    const as = await inspectCadDocument(original, new Map(), { toolpaths: false });
     const unchanged = { document: original, report: as.report, parts: as.parts, ok: as.report.ok };
     expect(unplannedFurniturePieces(original).length).toBeGreaterThan(0);
     expect(failed(unchanged, id)).toEqual(expect.arrayContaining([expect.stringContaining('construction pattern')]));
     expect(failed(unchanged, id)).toEqual(expect.arrayContaining([expect.stringContaining('no loose or unretained piece')]));
+    await setImmediate();
 
-    const built = await editCad(null, pattern);
-    const dressed = withBorrowedPlan(original, built.document);
-    const checked = await inspectCadDocument(dressed);
+    const dressed = withBorrowedPlan(original, rebuilt.document);
+    const checked = await inspectCadDocument(dressed, new Map(), { toolpaths: false });
     // The plan names every original piece, so nothing is unplanned, but its joints don't measure on the weak geometry.
     expect(unplannedFurniturePieces(dressed)).toEqual([]);
     expect(checked.report.errors.some(error => error.code === 'construction-check')).toBe(true);
@@ -73,21 +79,19 @@ describe.each([
   }, 180_000);
 
   it('passes a rebuild from the pattern, which survives reload and a parameter edit', async () => {
-    const original = (await loadCadTaskStart(cadSavedTask(id)))!;
-    const result = await editCad(original, rebuild(original, pattern));
-    expect(result.scriptError).toBeUndefined();
-    expect(failed(result, id)).toEqual([]);
-    expect(addedUnplannedFurniturePieces(original, result.document)).toEqual([]);
+    expect(rebuilt.scriptError).toBeUndefined();
+    expect(failed(rebuilt, id)).toEqual([]);
+    expect(addedUnplannedFurniturePieces(original, rebuilt.document)).toEqual([]);
     // The rebuild and the check of the edited reload each solve for over half a minute: an event-loop turn between them
     // keeps Vitest's worker RPC inside its 60 s deadline (see testSetup.ts).
     await setImmediate();
 
-    const reloaded = parseCadDocument(JSON.parse(JSON.stringify(result.document)));
+    const reloaded = parseCadDocument(JSON.parse(JSON.stringify(rebuilt.document)));
     const [name, expression] = variable;
     const found = reloaded.variables!.find(v => v.name === name)!;
     const edited = setCadVariable(reloaded, { id: found.id, name, expression });
     if ('error' in edited) throw new Error(edited.error);
-    const checked = await inspectCadDocument(edited.document);
+    const checked = await inspectCadDocument(edited.document, new Map(), { toolpaths: false });
     expect(checked.report.errors).toEqual([]);
     expect(failed({ document: edited.document, report: checked.report, parts: checked.parts, ok: checked.report.ok }, id)).toEqual([]);
   }, 240_000);

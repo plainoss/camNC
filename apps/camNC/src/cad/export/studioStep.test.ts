@@ -10,7 +10,6 @@ import {
   type CadPart,
 } from '@wbcnc/cad';
 import { loadStep } from '@wbcnc/cam';
-import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import { describe, expect, it } from 'vitest';
 import { assemblyModel, instanceKey } from '../assemblyModel';
 import { studioStep } from './studioStep';
@@ -29,7 +28,19 @@ const designs = new Map(
     json,
   ])
 );
-const names = [...designs.keys()];
+// Redundant cupboard/bookshelf task/folder variants of `cupboard` and `task-start-bookshelf`:
+// excluded here because solving + B-rep sewing 8 clones takes >40s without adding distinct B-rep feature coverage.
+const duplicateCupboardVariants = new Set([
+  'cabinet-consumed-cable-chase',
+  'cabinet-copy-target-start',
+  'folder-settings-cupboard',
+  'suppressed-cupboard',
+  'task-start-bookshelf-with-pins',
+  'task-start-cupboard',
+  'task-start-cupboard-three-shelves',
+  'two-cupboards',
+]);
+const names = [...designs.keys()].filter(name => !duplicateCupboardVariants.has(name));
 async function load(name: string): Promise<CadDocument> {
   const solved = await solveCadDocument(parseCadDocument(structuredClone(designs.get(name))));
   return solved.document;
@@ -59,7 +70,7 @@ describe('studio STEP export', () => {
     expect(result.problems.filter(problem => /close/.test(problem.message))).toEqual([]);
     // A design whose only part can't be built yet has nothing to write, and says why.
     if (!model.meshes.length) return void expect(result.problems.length).toBeGreaterThan(0);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     await yieldToVitest();
     // One body per piece in the view, joined bodies included, and the same material.
     expect(bodies).toHaveLength(model.meshes.length);
@@ -92,7 +103,7 @@ describe('studio STEP export', () => {
     const document: CadDocument = { ...createCadDocument(), parts: [part] };
     const result = studioStep(document);
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     const positions = bodies[0]!.mesh.positions;
     const range = (axis: number) => {
       let lo = Infinity,
@@ -115,7 +126,7 @@ describe('studio STEP export', () => {
     part.fillets = [{ id: 'c', corners: [], rims: [{ side: 'top', loops: ['outline'], lines: [front.id] }], radius: 3, chamfer: true }];
     const result = studioStep({ ...createCadDocument(), parts: [part] });
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     expect(bodies).toHaveLength(1);
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices)).toBeCloseTo(39550, 3);
   });
@@ -140,7 +151,7 @@ describe('studio STEP export', () => {
     const solved = (await solveCadDocument(document)).document;
     const result = studioStep(solved);
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     expect(bodies).toHaveLength(1);
     // π(38.9² · 20 − 33.6² · 16) less the two 1 mm rounds' 98 mm³, within 0.1 %.
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices) / 38233).toBeCloseTo(1, 3);

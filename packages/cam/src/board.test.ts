@@ -53,15 +53,21 @@ function nestBoard(
   };
 }
 
-/** The moves of each operation of a board program, split at the `(OP i/n ...)` markers. */
+/** The moves of each operation of a board program, split at the `(OP i/n ...)` markers in a single pass. */
 function movesByOp(gcode: string): Move[][] {
   const lines = gcode.split('\n');
   const markers = lines.flatMap((l, i) => (l.startsWith('(OP ') ? [i] : []));
-  const all = readGcode(gcode);
-  // Moves before line k: readGcode is a pure scan, so a prefix gives the move count up to there.
-  const countBefore = (k: number) => readGcode(lines.slice(0, k).join('\n')).length;
-  const starts = [...markers.map(countBefore), all.length];
-  return markers.map((_, i) => all.slice(starts[i], starts[i + 1]));
+  // Track state linearly across op slices instead of re-parsing the full prefix per operation.
+  const out: Move[][] = [];
+  let initialWorkPosition: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < markers.length; i++) {
+    const start = markers[i]!;
+    const end = markers[i + 1] ?? lines.length;
+    const moves = readGcode(lines.slice(start, end).join('\n'), { initialWorkPosition });
+    if (moves.length) initialWorkPosition = [...moves[moves.length - 1]!.to];
+    out.push(moves);
+  }
+  return out;
 }
 
 /** The placement rectangle of a part (turned parts swap width and height). */

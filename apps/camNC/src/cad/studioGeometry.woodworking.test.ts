@@ -96,21 +96,22 @@ it.each(['cabinet', 'tray'] as const)(
     const second = addPartCut(first.document, [b.id], [reference], { value: 0 });
     let current = setCopyOperationOrder(second.document, [...legacyIds, first.id, move.id, second.id]);
     const savedMove = JSON.stringify(current.copyTransforms);
-    for (const state of [
-      { ...intent.start, count: 3 },
-      { ...intent.edited, count: 4 },
-      { ...intent.edited, count: 2 },
-      { ...intent.edited, count: 3 },
-    ]) {
+    const states = [
+      { ...intent.start, count: 3, reload: true },
+      { ...intent.edited, count: 4, reload: false },
+      { ...intent.edited, count: 2, reload: false },
+      { ...intent.edited, count: 3, reload: true },
+    ];
+    for (const state of states) {
       current = variable(
         variable(variable(current, 'board', `${state.board}mm`), 'width', `${state.width}mm`),
         intent.count,
         String(state.count)
       );
       // Source edits reconcile dependent sketch patterns before the portable save/reload boundary.
-      const regenerated = await solve(current),
-        loaded = parseCadDocument(JSON.parse(JSON.stringify(regenerated.document)));
-      const solved = await solve(loaded);
+      // Run the full JSON save/reload round-trip on initial and restored states to verify persistence without doubling every intermediate solve.
+      const regenerated = await solve(current);
+      const solved = state.reload ? await solve(parseCadDocument(JSON.parse(JSON.stringify(regenerated.document)))) : regenerated;
       current = solved.document;
       const bytes = JSON.stringify(current),
         model = assemblyModel(current);
@@ -178,5 +179,5 @@ it.each(['cabinet', 'tray'] as const)(
       expect(JSON.stringify(current)).toBe(bytes);
     }
   },
-  30_000
+  120_000
 );

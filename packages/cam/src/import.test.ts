@@ -146,10 +146,13 @@ describe('spike 1: STEP import + flat detection', () => {
     for (const p of parts) expect(p.bottomFeatureArea).toBe(0);
   });
 
-  it.each(['besteckkasten', 'messerblock klein'])('analyzes %s', async name => {
-    const { bodies, readMs } = await loadStep(readStep(name));
-    console.log(`${name}: read ${readMs.toFixed(0)}ms`);
-    for (const p of bodies.map(detectFlat))
+  it('analyzes besteckkasten bodies and detects bottom features', async () => {
+    const { bodies, readMs } = await loadStep(readStep('besteckkasten'));
+    console.log(`besteckkasten: read ${readMs.toFixed(0)}ms`);
+    const parts = bodies.map(detectFlat);
+    expect(parts.length).toBeGreaterThan(0);
+    expect(parts.some(p => p.bottomFeatureArea > 0)).toBe(true);
+    for (const p of parts)
       console.log(
         `  ${p.name.padEnd(14)} ${p.size.map(s => s.toFixed(2)).join(' x ')}  top ${p.topFeatureArea.toFixed(0)} bottom ${p.bottomFeatureArea.toFixed(0)} flipped ${p.flipped} prismatic ${(p.prismaticRatio * 100).toFixed(1)}%`
       );

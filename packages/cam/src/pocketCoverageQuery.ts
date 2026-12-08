@@ -1,5 +1,6 @@
-import { differenceD, intersectD, unionD, inflatePathsD, FillRule, JoinType, EndType } from 'clipper2-ts';
+import { differenceD, EndType, FillRule, inflatePathsD, intersectD, JoinType, unionD } from 'clipper2-ts';
 import type { PathsD, Pt } from './geom';
+import { roundOffsetPaths } from './roundOffset';
 
 // Proof arithmetic needs a finer grid than emitted/source polygons: coarse coincident boundaries
 // can produce microscopic reversed contours that no amount of extra machining can remove.
@@ -11,7 +12,8 @@ export const pocketQueryUnit = (Math.SQRT2 / 2) * 10 ** -kQueryPrecision;
 export const pocketQueryGuard = 128 * pocketQueryUnit;
 
 export const coverageOffset = (paths: PathsD, delta: number, tolerance: number): PathsD =>
-  inflatePathsD(paths, delta, JoinType.Round, EndType.Polygon, 2, kQueryPrecision, tolerance);
+  roundOffsetPaths(paths, delta, tolerance, kQueryPrecision);
+
 export const coverageDifference = (a: PathsD, b: PathsD): PathsD => differenceD(a, b, FillRule.NonZero, kQueryPrecision);
 export const coverageIntersection = (a: PathsD, b: PathsD): PathsD => intersectD(a, b, FillRule.NonZero, kQueryPrecision);
 
@@ -28,4 +30,12 @@ export function coverageUnionMany(groups: PathsD[]): PathsD {
 export function coverageCapsule(from: Pt, to: Pt, radius: number, tolerance: number): PathsD {
   const inner = radius - 2 * pocketQueryUnit;
   return inner > 0 ? inflatePathsD([[from, to]], inner, JoinType.Round, EndType.Round, 2, kQueryPrecision, tolerance) : [];
+}
+
+/** Round-ended sweep of open polylines on the proof grid (equivalent to unioning per-segment capsules in one pass). */
+export function coveragePolylineSweep(lines: PathsD, radius: number, tolerance: number): PathsD {
+  const inner = radius - 2 * pocketQueryUnit;
+  if (inner <= 0 || !lines.length) return [];
+  const open = lines.filter(line => line.length >= 2);
+  return open.length ? inflatePathsD(open, inner, JoinType.Round, EndType.Round, 2, kQueryPrecision, tolerance) : [];
 }

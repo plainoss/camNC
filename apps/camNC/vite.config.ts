@@ -95,7 +95,7 @@ export default defineConfig(({ command }) => {
       // ("Class extends value undefined").
       rolldownOptions: { output: { strictExecutionOrder: true } },
     },
-    // Production headers are in public/_headers
+    // Production headers are in public/_headers. Shared by dev and preview so SharedArrayBuffer/WASM workers run under `vite preview`.
     server: {
       // Settings API, run it with `pnpm dev:api`.
       proxy: { '/api': 'http://localhost:8787' },
@@ -105,6 +105,12 @@ export default defineConfig(({ command }) => {
       },
       // A spec run's server doesn't reload its pages for the route tree that another dev server in the checkout rewrites.
       ...(process.env.CAMNC_SPEC_SERVER && { watch: { ignored: ['**/src/routeTree.gen.ts'] } }),
+    },
+    preview: {
+      headers: {
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Embedder-Policy': 'require-corp',
+      },
     },
   };
 });

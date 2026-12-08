@@ -1,8 +1,20 @@
 import { parseCadDocument, type CadDocument } from '@wbcnc/cad';
 import { inspectCadDocument, type CadEditResult } from '@wbcnc/cad-script';
-import runtime from 'virtual:cad-script-sandbox';
 import { sandboxFrameHtml } from './sandboxFrame';
 import { structuralWarnings } from './structuralWarnings';
+
+let sandboxRuntime: Promise<string> | undefined;
+/** Lazy-loaded so CAD views and tests that never run an assistant script do not parse the 2 MB sandbox bundle. */
+function loadSandboxRuntime(): Promise<string> {
+  sandboxRuntime ??= import('virtual:cad-script-sandbox').then(
+    module => module.default,
+    error => {
+      sandboxRuntime = undefined;
+      throw error;
+    }
+  );
+  return sandboxRuntime;
+}
 
 const failed = (document: CadDocument, message: string): CadEditResult => ({
   ok: false,
@@ -20,6 +32,9 @@ export function checkScriptInBrowser(
 ): Promise<CadEditResult> {
   if (options.signal?.aborted) return Promise.resolve(failed(start, 'The script check was stopped.'));
   const timeoutMs = Math.min(60_000, Math.max(100, options.timeoutMs ?? 30_000));
+  const runtimePromise = loadSandboxRuntime();
+  // Prevent unhandled rejections if the check aborts or times out before the chunk resolves.
+  runtimePromise.catch(() => {});
   return new Promise(resolve => {
     const frame = document.createElement('iframe');
     frame.hidden = true;
@@ -54,7 +69,13 @@ export function checkScriptInBrowser(
       }
       if (done) return;
       if (message?.type === 'ready') {
-        channel.port1.postMessage({ type: 'check', document: start, source, runtime, toolpaths: options.toolpaths !== false });
+        try {
+          const runtime = await runtimePromise;
+          if (done) return;
+          channel.port1.postMessage({ type: 'check', document: start, source, runtime, toolpaths: options.toolpaths !== false });
+        } catch (error) {
+          finish(failed(start, error instanceof Error ? error.message : 'Failed to load sandbox runtime.'));
+        }
       } else if (message?.type === 'failed') finish(failed(start, message.message));
       else if (message?.type === 'result') {
         const result = message.result as CadEditResult & { failure?: string };

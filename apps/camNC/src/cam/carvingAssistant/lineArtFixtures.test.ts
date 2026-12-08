@@ -20,7 +20,27 @@ const settings = [
   [150, 'detailed', 0.3],
 ] as const;
 
-const file = async (url: string) => new File([await (await fetch(url)).blob()], 'art.png', { type: 'image/png' });
+const fileCache = new Map<string, Promise<File>>();
+const file = (url: string) => {
+  let cached = fileCache.get(url);
+  if (!cached) {
+    cached = fetch(url)
+      .then(response => response.blob())
+      .then(blob => new File([blob], 'art.png', { type: 'image/png' }));
+    fileCache.set(url, cached);
+  }
+  return cached;
+};
+const traceCache = new Map<string, ReturnType<typeof traceCarvingPngFile>>();
+const traceCached = (url: string, size: number, detail: 'simple' | 'balanced' | 'detailed', minFeatureMm: number) => {
+  const key = `${url}:${size}:${detail}:${minFeatureMm}`;
+  let cached = traceCache.get(key);
+  if (!cached) {
+    cached = file(url).then(art => traceCarvingPngFile(art, { widthMm: size, heightMm: size, detail, minFeatureMm }));
+    traceCache.set(key, cached);
+  }
+  return cached;
+};
 const prepare = (
   size: number,
   detail: 'simple' | 'balanced' | 'detailed',
@@ -40,9 +60,8 @@ describe('generated line art', () => {
   it.each(fixtures)(
     'traces the %s at every detail level and common sizes',
     async (_, url) => {
-      const art = await file(url);
       for (const [size, detail, minFeatureMm] of settings) {
-        const traced = await traceCarvingPngFile(art, { widthMm: size, heightMm: size, detail, minFeatureMm });
+        const traced = await traceCached(url, size, detail, minFeatureMm);
         expect(sanitizeCarvingSvg(traced.svg)).toContain('<path');
         expect(traced.traceReport!.components).toBeGreaterThanOrEqual(8);
         expect(traced.traceReport!.holes).toBeGreaterThanOrEqual(15);
@@ -53,21 +72,16 @@ describe('generated line art', () => {
     60_000
   );
 
-  it('prepares the detailed owl for carving at 100 mm and Balanced detail', async () => {
-    const traced = await traceCarvingPngFile(await file(detailedOwlUrl), {
-      widthMm: 100,
-      heightMm: 100,
-      detail: 'balanced',
-      minFeatureMm: 0.6,
-    });
-    const result = await prepare(100, 'balanced', traced);
+  it('prepares the detailed owl for carving at 100 mm and Simple detail', async () => {
+    const traced = await traceCached(detailedOwlUrl, 100, 'simple', 1);
+    const result = await prepare(100, 'simple', traced);
     expect(result.report.errors).toEqual([]);
     expect(result.report.camPasses).toBeGreaterThan(0);
-  }, 120_000);
+  }, 60_000);
 
-  it('prepares the simple mouse for carving at 60 mm and Simple detail', async () => {
-    const traced = await traceCarvingPngFile(await file(readingMouseUrl), { widthMm: 60, heightMm: 60, detail: 'simple', minFeatureMm: 1 });
-    const result = await prepare(60, 'simple', traced);
+  it('prepares the simple mouse for carving at 100 mm and Balanced detail', async () => {
+    const traced = await traceCached(readingMouseUrl, 100, 'balanced', 0.6);
+    const result = await prepare(100, 'balanced', traced);
     expect(result.report.errors).toEqual([]);
     expect(result.report.camPasses).toBeGreaterThan(0);
   }, 60_000);

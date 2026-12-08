@@ -16,7 +16,8 @@
         ".env*"
       ],
       "env": [
-        "VITE_CLERK_PUBLISHABLE_KEY"
+        "VITE_CLERK_PUBLISHABLE_KEY",
+        "VITE_SPEC_HOOKS"
       ],
       "outputs": [
         "dist/**"
@@ -110,7 +111,9 @@
         "VITE_CLERK_PUBLISHABLE_KEY"
       ],
       "passThroughEnv": [
-        "PLAYWRIGHT_BROWSERS_PATH"
+        "PLAYWRIGHT_BROWSERS_PATH",
+        "SPEC_BASE_URL",
+        "SPEC_USE_PREVIEW"
       ]
     },
     "smoke:setup": {

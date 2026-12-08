@@ -6,6 +6,7 @@ import {
   intersect,
   offset,
   polyArea,
+  PRECISION,
   triangle,
   triangleNormal2A,
   union,
@@ -109,6 +110,80 @@ export function openPocketRegion(
 }
 
 /**
+ * Union projected CCW mesh triangles by first cancelling shared interior half-edges on Clipper's integer grid.
+ * Cancelling opposite directed edges (u->v) + (v->u) preserves the exact NonZero winding number everywhere in R^2
+ * while collapsing thousands of adjacent mesh triangles into a few boundary loops before Clipper2's boolean union.
+ */
+function unionTriangles(tris: PathsD): PathsD {
+  if (tris.length <= 32) return unionMany(tris);
+  const scale = 10 ** PRECISION;
+  const vIds = new Map<string, number>();
+  const vx: number[] = [];
+  const vy: number[] = [];
+  const intern = (x: number, y: number) => {
+    const ix = Math.round(x * scale);
+    const iy = Math.round(y * scale);
+    const key = `${ix},${iy}`;
+    let id = vIds.get(key);
+    if (id === undefined) {
+      id = vx.length;
+      vIds.set(key, id);
+      vx.push(ix);
+      vy.push(iy);
+    }
+    return id;
+  };
+  const edgeCounts = new Map<string, number>();
+  const addEdge = (u: number, v: number) => {
+    if (u === v) return;
+    const forward = u < v;
+    const key = forward ? `${u}:${v}` : `${v}:${u}`;
+    const next = (edgeCounts.get(key) ?? 0) + (forward ? 1 : -1);
+    if (next === 0) edgeCounts.delete(key);
+    else edgeCounts.set(key, next);
+  };
+  for (let i = 0; i < tris.length; i++) {
+    const tri = tris[i]!;
+    const a = intern(tri[0]!.x, tri[0]!.y);
+    const b = intern(tri[1]!.x, tri[1]!.y);
+    const c = intern(tri[2]!.x, tri[2]!.y);
+    if ((vx[b]! - vx[a]!) * (vy[c]! - vy[a]!) - (vy[b]! - vy[a]!) * (vx[c]! - vx[a]!) <= 0) continue;
+    addEdge(a, b);
+    addEdge(b, c);
+    addEdge(c, a);
+  }
+  const adj = new Map<number, number[]>();
+  for (const [key, count] of edgeCounts) {
+    const sep = key.indexOf(':');
+    const u = Number(key.slice(0, sep));
+    const v = Number(key.slice(sep + 1));
+    const from = count > 0 ? u : v;
+    const to = count > 0 ? v : u;
+    const times = Math.abs(count);
+    let list = adj.get(from);
+    if (!list) adj.set(from, (list = []));
+    for (let k = 0; k < times; k++) list.push(to);
+  }
+  const loops: PathsD = [];
+  for (const [start, outs] of adj) {
+    while (outs.length) {
+      const cycle: PathD = [];
+      let cur = start;
+      while (true) {
+        const nexts = adj.get(cur);
+        if (!nexts?.length) break;
+        const next = nexts.pop()!;
+        cycle.push({ x: vx[cur]! / scale, y: vy[cur]! / scale });
+        cur = next;
+        if (cur === start) break;
+      }
+      if (cycle.length >= 3) loops.push(cycle);
+    }
+  }
+  return loops.length ? unionMany(loops) : [];
+}
+
+/**
  * Derive 2.5D features from a flat-oriented mesh (Z up, stock bottom at Z=0).
  *
  * Instead of slicing at z-levels we project the up-facing faces: for a 2.5D prism every top-view point has exactly
@@ -158,8 +233,8 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
   }
 
   // Each height's triangles and the sloped ones merged once; the footprint is the union of those few merged regions.
-  const rawByZ = [...byZ.entries()].map(([z, tris]) => [z, unionMany(tris)] as const);
-  const slopedRegion = sloped.length ? unionMany(sloped) : [];
+  const rawByZ = [...byZ.entries()].map(([z, tris]) => [z, unionTriangles(tris)] as const);
+  const slopedRegion = sloped.length ? unionTriangles(sloped) : [];
   const footprint = cleanRegion(
     union(
       rawByZ.flatMap(([, r]) => r),
@@ -179,20 +254,33 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
 
   const top = levels[0]?.z ?? thickness;
   const pockets: PocketFeature[] = [];
+  // Cache flat-level higher unions by z-band (the set of flat levels above z) so repeated terrace steps
+  // within the same band don't re-union the same levels and re-scan rawByZ holes every time.
+  const flatHigherCache = new Map<number, PathsD>();
+  const flatHigherAt = (z: number) => {
+    const count = levels.filter(l => l.z > z + Z_TOL).length;
+    let cached = flatHigherCache.get(count);
+    if (!cached) {
+      cached = union(levels.slice(0, count).flatMap(l => l.region));
+      flatHigherCache.set(count, cached);
+    }
+    return cached;
+  };
   // The material above `z`: the flat faces higher up, and `slopes`.
   const higherThan = (z: number, slopes: PathsD) => {
-    const cleanedHigher = union(
-      levels.filter(l => l.z > z + Z_TOL).flatMap(l => l.region),
-      slopes
-    );
+    const flatHigher = flatHigherAt(z);
+    const cleanedHigher = slopes.length ? union(flatHigher, slopes) : flatHigher;
     // Restore complete raw components lost to cleanup without reintroducing noisy shared boundaries.
     const droppedMaterial = rawByZ
       .filter(([above]) => above > z + Z_TOL)
       .flatMap(([, region]) => {
-        const holes = region.filter(path => areaD(path) < 0);
+        let holes: PathsD | undefined;
         return region
           .filter(path => areaD(path) > 0)
           .flatMap(outer => {
+            // Almost every raw outer survives cleanup: skip pairing holes unless this outer was actually dropped.
+            if (polyArea(intersect([outer], cleanedHigher)) >= 1e-8) return [];
+            holes ??= region.filter(path => areaD(path) < 0);
             const component = [outer, ...holes.filter(hole => polyArea(difference([[...hole].reverse()], [outer])) < 1e-8)];
             return polyArea(intersect(component, cleanedHigher)) < 1e-8 ? component : [];
           });
@@ -209,14 +297,19 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
     pockets.push({ ...pocket, region: openPocketRegion(outlines, pocket, extendOpen) });
   }
 
-  const terraces = slopeTerraces(
-    slopedTriangles,
-    footprint,
-    top,
-    levels.map(level => level.z),
-    pockets.map(pocket => ({ z: pocket.floorZ, region: pocket.strictRegion })),
-    higherThan
-  );
+  // Every terrace requires >= 0.5 mm² of new area beyond existing floors; microscopic tilted wall slivers on
+  // flat prismatic STEP meshes cannot produce any terrace and would otherwise trigger 15+ full-part cleanRegion passes.
+  const terraces =
+    slopedTriangles.length && polyArea(slopedRegion) >= 0.5
+      ? slopeTerraces(
+          slopedTriangles,
+          footprint,
+          top,
+          levels.map(level => level.z),
+          pockets.map(pocket => ({ z: pocket.floorZ, region: pocket.strictRegion })),
+          higherThan
+        )
+      : [];
 
   return {
     thickness,

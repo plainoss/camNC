@@ -1,10 +1,9 @@
-import { parseCadDocument, type CadDocument } from '@wbcnc/cad';
+import { addRectangle, createCadPart, createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
-import saved from '../../../../packages/cad-script/fixtures/designs/cupboard.json';
 import { settled } from '@/test/settled';
 import { studioCommand } from './studioToolbarTesting';
 
@@ -18,8 +17,18 @@ const parts = () => within(screen.getByRole('list', { name: 'Parts' }));
 const row = (name: string) => parts().getByRole('button', { name });
 const named = (document: CadDocument, name: string) => document.parts.find(part => part.name === name)!;
 
+/** Compact 2-part studio document (Bottom + Shelf) so dialog pick/Escape tests avoid solving a full cupboard 5 times. */
+function twoPartStudioDocument(): CadDocument {
+  const doc = createPlateDocument({ width: 200, height: 100, thickness: 18 });
+  doc.parts[0]!.name = 'Bottom';
+  const shelf = createCadPart('Shelf', 18);
+  shelf.sketch = addRectangle(shelf.sketch, { x: 0, y: 0, width: 160, height: 80, positioned: true, dimensioned: true });
+  doc.parts.push(shelf);
+  return doc;
+}
+
 async function open() {
-  const source = parseCadDocument(structuredClone(saved));
+  const source = twoPartStudioDocument();
   sessions.push(source.id);
   const change = vi.fn<(document: CadDocument) => void>();
   render(
