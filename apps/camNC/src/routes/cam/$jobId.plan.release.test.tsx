@@ -1,16 +1,18 @@
 import { instancesOf, reconcileBoards, type BoardV1 } from '@/cam/boards';
+import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
 import { wrapCamWorker, camWorker, modelKey } from '@/cam/camQueries';
 import type { BoardRequest, PlanResult, ReleaseProgram } from '@/cam/camTypes';
 import { withPartNames } from '@/cam/partNames';
-import { createJob, saveJob } from '@/cam/jobDb';
+import { createDesignJob, createJob, saveJob } from '@/cam/jobDb';
 import { useCamMachine } from '@/cam/machine/camMachine';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
+import { twoSidedTestDocument } from '@/cam/twoSidedTestBoard';
+import { createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as Comlink from 'comlink';
 import type { ComponentType } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import besteckUrl from '../../../../../packages/cam/test/fixtures/besteckkasten.step?url';
 import stepUrl from '../../../../../packages/cam/test/fixtures/kinderregal-eiche.step?url';
 import { Route } from './$jobId.plan';
 import { camWorkerCache } from '@/test/camWorkerCache';
@@ -64,6 +66,24 @@ afterEach(() => {
   localStorage.removeItem('camnc-plan-layout');
   localStorage.removeItem('camnc-cam-machine');
 });
+
+/** A compact native CAD design with the first board changed, on the Plan step (avoids STEP/OCCT parsing where geometry complexity isn't under test). */
+async function openDesign(source: CadDocument, change: (b: BoardV1) => BoardV1) {
+  const empty = await createDesignJob(source.name);
+  const document = { ...structuredClone(source), id: empty.design!.draft.id };
+  const job = await acceptDesign(await saveDesignDraft(empty, document), document);
+  const model = await camWorker().importDesign(document, modelKey(job));
+  const instances = instancesOf(withPartNames(model.parts, []), () => true);
+  const boards = reconcileBoards(undefined, instances, 'oak').map(b => (b.name === 'A' ? change(b) : b));
+  await saveJob({ ...job, boards });
+  params.jobId = job.id;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PlanStep />
+    </QueryClientProvider>
+  );
+  return { boards, instances };
+}
 
 /** The model with the first board changed, on the Plan step. */
 async function open(url: string, fileName: string, change: (b: BoardV1) => BoardV1) {
@@ -199,10 +219,10 @@ describe('CAM plan step, the guided programs after the cutting', () => {
   }, 120_000);
 
   it('a flipped board: on side B, the board turned over, cutting from the new top; checked against that', async () => {
-    await open(besteckUrl, 'besteckkasten.step', b => ({
+    await openDesign(twoSidedTestDocument(), b => ({
       ...b,
       retention: 'skin' as const,
-      size: { fit: false as const, w: 1220, h: 610 },
+      size: { fit: false as const, w: 600, h: 400 },
     }));
     const sides = await screen.findByRole('group', { name: 'Board side' }, { timeout: 90_000 });
     // Side A: not yet.
@@ -223,7 +243,7 @@ describe('CAM plan step, the guided programs after the cutting', () => {
   it('dowel pin holes that can’t be cut block the job', async () => {
     const problem = 'The ⌀6 bit can’t cut a ⌀6 dowel pin hole';
     plans.tamper = p => ({ ...(p as PlanResult), flip: { registration: 'dowels', problem } });
-    await open(stepUrl, 'kinderregal-eiche.step', b => b);
+    await openDesign(createPlateDocument({ width: 160, height: 100, thickness: 12 }), b => b);
     await opList();
     expect(screen.getByText(problem)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Take the job to the machine/ })).toHaveProperty('disabled', true);
@@ -231,7 +251,7 @@ describe('CAM plan step, the guided programs after the cutting', () => {
   }, 150_000);
 
   it('nothing holds the parts, as chosen: the job can start, but the checks don’t say it passed', async () => {
-    await open(stepUrl, 'kinderregal-eiche.step', b => ({ ...b, retention: 'none' as const }));
+    await openDesign(createPlateDocument({ width: 160, height: 100, thickness: 12 }), b => ({ ...b, retention: 'none' as const }));
     await opList();
     expect(screen.getAllByText(/comes loose when its outline is cut through, as you chose/).length).toBeGreaterThan(0);
     expect(screen.getByText(/The moves pass the safety checks, but nothing holds the parts/)).toBeTruthy();
@@ -248,7 +268,7 @@ describe('CAM plan step, the guided programs after the cutting', () => {
       const loose = { step: 0, after: 'x', kind: 'loose' as const, what: 'x', at, block: true, message: 'x would come loose' };
       return plan.sideB ? { ...plan, timeline: [loose] } : plan;
     };
-    await open(besteckUrl, 'besteckkasten.step', b => ({ ...b, size: { fit: false as const, w: 1220, h: 610 } }));
+    await openDesign(twoSidedTestDocument(), b => ({ ...b, size: { fit: false as const, w: 600, h: 400 } }));
     const sides = await screen.findByRole('group', { name: 'Board side' }, { timeout: 90_000 });
     fireEvent.click(within(sides).getByRole('button', { name: 'Side B (turned over)' }));
     expect(await screen.findByText('x would come loose')).toBeTruthy();
@@ -257,11 +277,12 @@ describe('CAM plan step, the guided programs after the cutting', () => {
   }, 150_000);
 
   it('a guided program that breaks a safety rule blocks the job and flags the Operations tab; warnings get an amber mark', async () => {
+    const plate = createPlateDocument({ width: 160, height: 100, thickness: 12 });
     plans.tamper = p => {
       const plan = p as PlanResult;
       return { ...plan, release: plan.release?.map(r => ({ ...r, safety: ['Cut the parts free: move to Z-9 is below -0.3'] })) };
     };
-    await open(stepUrl, 'kinderregal-eiche.step', b => ({ ...b, retention: 'skin' as const }));
+    await openDesign(plate, b => ({ ...b, retention: 'skin' as const }));
     await opList();
     expect(screen.getByText('Cut the parts free: move to Z-9 is below -0.3')).toBeTruthy();
     expect(screen.queryByText(/Safety checks passed/)).toBeNull();
@@ -274,7 +295,7 @@ describe('CAM plan step, the guided programs after the cutting', () => {
 
     // Nothing broken, but warnings: amber. Nothing at all: no mark.
     plans.tamper = p => ({ ...(p as PlanResult), warnings: ['Small sloped faces'], timeline: [], hold: [] });
-    await open(stepUrl, 'kinderregal-eiche.step', b => b);
+    await openDesign(plate, b => b);
     // Still on the Settings tab: remembered.
     await within(await screen.findByRole('tablist', { name: 'Operations and settings' }, { timeout: 60_000 })).findByRole('tab', {
       name: /^Operations/,
@@ -286,7 +307,7 @@ describe('CAM plan step, the guided programs after the cutting', () => {
 
     plans.tamper = p => ({ ...(p as PlanResult), warnings: [], timeline: [], hold: [] });
     usePlanLayout.getState().setTab('operations');
-    await open(stepUrl, 'kinderregal-eiche.step', b => b);
+    await openDesign(plate, b => b);
     await opList();
     expect(operationsTab().querySelector('[data-mark]')).toBeNull();
   }, 150_000);

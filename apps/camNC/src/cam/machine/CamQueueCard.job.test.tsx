@@ -1,15 +1,15 @@
 import { useStore } from '@/store/store';
+import { camWorkerCache } from '@/test/camWorkerCache';
 import { settled } from '@/test/settled';
+import { addRectangle, createCadPart, createPlateDocument } from '@wbcnc/cad';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@wbcnc/ui/components/tooltip';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import * as Comlink from 'comlink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import stepUrl from '../../../../../packages/cam/test/fixtures/kinderregal-eiche.step?url';
 import { instancesOf, reconcileBoards } from '../boards';
-import { camKeys, camWorker, modelKey } from '../camQueries';
-import { createJob, saveJob, type CamJobV1 } from '../jobDb';
-import { getJob } from '../jobDb';
+import { acceptDesign, saveDesignDraft } from '../cadDesign';
+import { camKeys, camWorker, modelKey, wrapCamWorker } from '../camQueries';
+import { createDesignJob, getJob, saveJob, type CamJobV1 } from '../jobDb';
 import { moveHold, useBedEdit } from './bedEdit';
 import { BedToolbar } from './BedToolbar';
 import { CamBedEditor } from './CamBedEditor';
@@ -18,6 +18,8 @@ import { CamQueueCard } from './CamQueueCard';
 
 // The top view's editor opens the CAM job's steps; no router here.
 vi.mock('@tanstack/react-router', async orig => ({ ...(await orig<object>()), useNavigate: () => () => Promise.resolve() }));
+
+wrapCamWorker(camWorkerCache);
 
 afterEach(() => {
   cleanup();
@@ -30,12 +32,16 @@ afterEach(() => {
   useBedEdit.setState({ mode: 'move' });
 });
 
-/** A real job taken to the machine: the worker plans it, the card works on what comes back. */
+/** A real 2-part job taken to the machine: the worker plans it, the card works on what comes back. */
 async function takeJob(edit: (boards: CamJobV1['boards'] & object) => CamJobV1['boards'] = b => b) {
-  const bytes = await (await fetch(stepUrl)).arrayBuffer();
-  const created = await createJob(new File([bytes], 'kinderregal-eiche.step'));
-  const copy = new Uint8Array(bytes.slice(0));
-  const model = await camWorker().importModel(Comlink.transfer(copy, [copy.buffer]), created.fileName, modelKey(created));
+  const empty = await createDesignJob('Queue card test');
+  const document = createPlateDocument({ width: 180, height: 100, thickness: 12 });
+  document.id = empty.design!.draft.id;
+  const second = createCadPart('Part 2', 12);
+  second.sketch = addRectangle(second.sketch, { x: 0, y: 0, width: 140, height: 90, positioned: true, dimensioned: true });
+  document.parts.push(second);
+  const created = await acceptDesign(await saveDesignDraft(empty, document), document);
+  const model = await camWorker().importDesign(document, modelKey(created));
   const instances = instancesOf(model.parts, () => true);
   const boards = reconcileBoards(undefined, instances, 'oak');
   const job = await saveJob({ ...created, boards: edit(boards) });

@@ -1,6 +1,8 @@
 /* eslint-disable react-refresh/only-export-components -- Shared browser test harness. */
 
-import { createJob } from '@/cam/jobDb';
+import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
+import { createDesignJob, createJob } from '@/cam/jobDb';
+import type { CadDocument } from '@wbcnc/cad';
 import { wrapCamWorker } from '@/cam/camQueries';
 import { camWorkerCache } from '@/test/camWorkerCache';
 import { trackQueryClient } from '@/lib/settled';
@@ -110,6 +112,22 @@ export async function openKinderregal(client = new QueryClient()) {
   const job = await createJob(new File([bytes], 'kinderregal-eiche.step'));
   params.jobId = job.id;
   // Its job reads and saves count as pending for `settled()`.
+  trackQueryClient(client);
+  render(
+    <QueryClientProvider client={client}>
+      <BoardsStep />
+    </QueryClientProvider>
+  );
+  await screen.findByRole('region', { name: 'Board A drawing' }, { timeout: 60_000 });
+  return job;
+}
+
+/** Open a compact native CAD design on the Boards step (avoids slow multi-part STEP replans when only board interaction is under test). */
+export async function openDesignBoards(source: CadDocument, client = new QueryClient()) {
+  const empty = await createDesignJob(source.name);
+  const document = { ...structuredClone(source), id: empty.design!.draft.id };
+  const job = await acceptDesign(await saveDesignDraft(empty, document), document);
+  params.jobId = job.id;
   trackQueryClient(client);
   render(
     <QueryClientProvider client={client}>
