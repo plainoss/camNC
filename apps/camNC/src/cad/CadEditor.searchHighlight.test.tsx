@@ -102,13 +102,16 @@ it('moves the toolbar highlight with keyboard and pointer results, clearing it f
   const extrude = studioToolbar().getByRole('button', { name: 'Extrude' });
   const mirror = studioToolbar().getByRole('button', { name: 'Mirror' });
   await userEvent.hover(screen.getByRole('option', { name: 'Mirror' }));
-  expect(mirror).toHaveAttribute('data-command-highlight', 'true');
+  // The highlight follows the hover on the next render, which a loaded runner may not have reached yet.
+  await vi.waitFor(() => expect(mirror).toHaveAttribute('data-command-highlight', 'true'));
   expect(extrude).not.toHaveAttribute('data-command-highlight');
   expect(document.activeElement).toBe(input);
   await userEvent.fill(input, 'pattern');
   await userEvent.keyboard('{ArrowDown}');
   expect(screen.getByRole('option', { name: 'Circular pattern' })).toHaveAttribute('aria-selected', 'true');
-  expect(studioToolbar().getByRole('button', { name: 'Pattern' })).toHaveAttribute('data-command-highlight', 'true');
+  await vi.waitFor(() =>
+    expect(studioToolbar().getByRole('button', { name: 'Pattern' })).toHaveAttribute('data-command-highlight', 'true')
+  );
   expect(highlighted()).toHaveLength(1);
   await userEvent.fill(input, 'no matching tool');
   expect(highlighted()).toHaveLength(0);

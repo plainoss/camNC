@@ -178,7 +178,8 @@ jobs:
         run: node scripts/test-quarantine.mjs >> "$GITHUB_ENV"
       - name: Run tests
         id: tests
-        timeout-minutes: 20
+        # cad-script alone takes about 12 minutes on a slow runner since the solid kernel builds joints and revolves.
+        timeout-minutes: 30
         env:
           TURBO_CACHE_DIR: .turbo/cache
           # A replayed cache result runs no tests and reports nothing to Mergify, so scheduled runs execute everything.
