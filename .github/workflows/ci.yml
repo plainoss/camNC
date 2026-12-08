@@ -415,7 +415,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/3, 2/3, 3/3]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
@@ -453,9 +453,9 @@ jobs:
           TURBO_CACHE_DIR: .turbo/cache
           VITE_SPEC_HOOKS: '1'
         run: node scripts/turbo-shared-cache.mjs run build --filter=@wbcnc/camNC --log-order=stream
-      # Shard 1/4 runs spec:cad, spec:session and test:render against one shared preview server.
+      # Shard 1/3 runs spec:cad, spec:session and test:render against one shared preview server.
       - name: Start shared preview server
-        if: matrix.shard == '1/4'
+        if: matrix.shard == '1/3'
         timeout-minutes: 2
         working-directory: apps/camNC
         run: |
@@ -499,31 +499,31 @@ jobs:
         with:
           token: ${{ secrets.MERGIFY_TOKEN }}
           report_path: apps/camNC/test-results/junit/spec-*.xml
-          # One name for the four shards of the suite.
+          # One name for the three shards of the suite.
           job_name: Behaviour specs
           test_step_outcome: ${{ steps.specs.outcome }}
       - name: Check the interactive spec session
-        if: matrix.shard == '1/4'
+        if: matrix.shard == '1/3'
         timeout-minutes: 5
         run: printf 'rect 10,10 100,60\nexpect {"entityCount":4}\nframe smoke\n' | pnpm --silent --filter @wbcnc/camNC spec:session
       # node --test does not create the directory of its report.
       - name: Create the JUnit report directory
-        if: matrix.shard == '1/4'
+        if: matrix.shard == '1/3'
         run: mkdir -p apps/camNC/test-results/junit
       # Also writes a JUnit report for Mergify, keeping the TAP output node --test prints when not on a terminal.
       - name: Check rendering a saved design
         id: render
-        if: matrix.shard == '1/4'
+        if: matrix.shard == '1/3'
         timeout-minutes: 5
         env:
           NODE_OPTIONS: --test-reporter=tap --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit/node-test.xml
         run: pnpm --filter @wbcnc/camNC test:render
       # Node's junit reporter leaves top-level tests outside any <testsuite>, which Mergify's parser rejects.
       - name: Group node --test results into a suite
-        if: (success() || failure()) && matrix.shard == '1/4' && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
+        if: (success() || failure()) && matrix.shard == '1/3' && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
         run: node scripts/node-test-junit.mjs apps/camNC/test-results/junit/node-test.xml
       - name: Upload rendering test results to Mergify
-        if: (success() || failure()) && matrix.shard == '1/4' && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
+        if: (success() || failure()) && matrix.shard == '1/3' && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
         # Reporting only, like the upload above.
         continue-on-error: true
         uses: mergifyio/gha-mergify-ci@9a7adba0627bb4ff8f170b0e9854171b5b3e6235 # v29
@@ -533,7 +533,7 @@ jobs:
           job_name: Behaviour specs (rendering)
           test_step_outcome: ${{ steps.render.outcome }}
       - name: Stop shared preview server
-        if: always() && matrix.shard == '1/4' && env.SPEC_PREVIEW_PID != ''
+        if: always() && matrix.shard == '1/3' && env.SPEC_PREVIEW_PID != ''
         run: kill -- -"$SPEC_PREVIEW_PID" 2>/dev/null || kill "$SPEC_PREVIEW_PID" 2>/dev/null || true
       - name: Upload spec results
         if: always()

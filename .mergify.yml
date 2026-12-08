@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://docs.mergify.com/mergify-configuration-schema.json
 merge_queue:
   mode: serial
-  # One batch at a time: a batch takes 11 jobs, and two of them plus PR CI overran the 20 runners the plan allows.
+  # One batch at a time: a batch takes 10 jobs, and two of them plus PR CI overrun the 20 runners the plan allows.
   max_parallel_checks: 1
 
 queue_rules:
@@ -22,18 +22,9 @@ queue_rules:
       - check-success = Tests (app-browser-1)
       - check-success = Tests (app-browser-2)
       - check-success = Tests (app-browser-3)
-      # Transition: accept either the current 4-shard set or the upcoming 3-shard set so switching ci.yml does not
-      # block the merge queue (Mergify evaluates main's .mergify.yml until a PR merges).
-      - or:
-          - and:
-              - check-success = Behaviour specs (1/4)
-              - check-success = Behaviour specs (2/4)
-              - check-success = Behaviour specs (3/4)
-              - check-success = Behaviour specs (4/4)
-          - and:
-              - check-success = Behaviour specs (1/3)
-              - check-success = Behaviour specs (2/3)
-              - check-success = Behaviour specs (3/3)
+      - check-success = Behaviour specs (1/3)
+      - check-success = Behaviour specs (2/3)
+      - check-success = Behaviour specs (3/3)
     # Required reviews/checks from GitHub must hold to merge, not to queue, so a fix can queue before its own CI ends.
     branch_protection_injection_mode: merge
     merge_method: squash
