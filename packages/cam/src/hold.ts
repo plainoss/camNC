@@ -1,5 +1,5 @@
 import { EndType, inflatePathsD, JoinType, pointInPolygonD, PointInPolygonResult, type PathsD } from 'clipper2-ts';
-import { difference, maxOf, minOf, offset, polyArea, PRECISION, union } from './geom';
+import { difference, fastOffset, maxOf, minOf, offset, polyArea, PRECISION, union } from './geom';
 import { heldByPoints } from './holdPoints';
 import type { PartCam } from './toolpaths';
 import { ownerOf } from './toolpathTypes';
@@ -209,7 +209,7 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
   ];
   const waste = difference(rect, union(cuts, [...parts.flatMap(p => p.interior), ...bridges]));
   // Strips narrower than minWeb hold nothing: drop them, keep the rest's shape.
-  const sturdy = offset(offset(waste, -minWeb / 2), minWeb / 2);
+  const sturdy = fastOffset(fastOffset(waste, -minWeb / 2), minWeb / 2);
   const edge = difference(rect, offset(rect, -0.5));
   const stock = pieces(sturdy).map(piece => {
     const area = polyArea(piece);

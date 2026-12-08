@@ -1,9 +1,8 @@
-import { createPlateDocument, parseCadDocument } from '@wbcnc/cad';
-import { inspectCadDocument } from '@wbcnc/cad-script';
+import { createCadDocument, createPlateDocument, type CadDocument } from '@wbcnc/cad';
+import { editCad, inspectCadDocument } from '@wbcnc/cad-script';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { cadSavedTask } from '../../../../../packages/cad-script/src/tasks/catalogue';
 import { assessCadTask } from '../../../../../packages/cad-script/src/tasks/assess';
-import startJson from '../../../../../packages/cad-script/fixtures/designs/task-start-cupboard-three-shelves.json?raw';
 import { benchmarkAssistantTask } from './taskBenchmark';
 import { checkScriptInBrowser } from './scriptCheck';
 import { defaultProvider } from './keyStore';
@@ -19,8 +18,34 @@ vi.mock('@wbcnc/cad-script', async importOriginal => {
 vi.mock('./loop', { spy: true });
 beforeEach(() => vi.clearAllMocks());
 
+let cachedA1Start: Promise<CadDocument> | undefined;
+/** Lightweight 5-board stack matching A1's geometry outcomes without heavy dado/pin pocket toolpaths. */
+function a1StartDocument(): Promise<CadDocument> {
+  cachedA1Start ??= editCad(
+    createCadDocument('A1 stack'),
+    d => {
+      d.variable('width', '800mm');
+      for (const [name, z] of [
+        ['Bottom', 0],
+        ['Shelf 1', 220.5],
+        ['Shelf 2', 441],
+        ['Shelf 3', 661.5],
+        ['Top', 882],
+      ] as const) {
+        const part = d.newPart(name, { thickness: 18 });
+        part.profile.rect({ at: [0, 0], w: 'width', h: 300 });
+        part.drawOn('top', { offset: z });
+      }
+    },
+    { toolpaths: false }
+  ).then(result => result.document);
+  return cachedA1Start.then(doc => structuredClone(doc));
+}
+
 it('assesses the offered cached candidate rather than the last executed script', async () => {
-  const source = parseCadDocument(JSON.parse(startJson));
+  const source = await a1StartDocument();
+  const snapshot = structuredClone(source);
+  vi.mocked(inspectCadDocument).mockClear();
   const calls = ['d => {}', 'd => { d.variable("width", "600mm"); }', 'd => {}'];
   let next = 0;
   const benchmark = await benchmarkAssistantTask(cadSavedTask('A1'), source, {
@@ -29,7 +54,7 @@ it('assesses the offered cached candidate rather than the last executed script',
     signal: new AbortController().signal,
     examples: {},
     reuseTrustedCheckResults: true,
-    check: (script, base, signal) => checkScriptInBrowser(base, script, { signal }),
+    check: (script, base, signal) => checkScriptInBrowser(base, script, { signal, toolpaths: false }),
     request: async (): Promise<AssistantMessage> => {
       const script = calls[next++];
       return script === undefined
@@ -44,7 +69,7 @@ it('assesses the offered cached candidate rather than the last executed script',
   expect(benchmark.assessment?.automaticPass).toBe(true);
   expect(benchmark.assessment?.checks.find(check => check.description.startsWith('Width is'))?.passed).toBe(true);
   // The caller's saved design is never mutated, even by the intermediate rejected result.
-  expect(source).toEqual(JSON.parse(startJson));
+  expect(source).toEqual(snapshot);
   // Initial context and two isolated trusted checks suffice; assessment reuses the exact offered candidate.
 }, 120_000);
 
@@ -121,7 +146,7 @@ it('inspects the offered document when it does not match a trusted successful ch
 
 it('independently assesses custom adapter results by default when report and geometry disagree', async () => {
   const start = createPlateDocument();
-  const unrelated = await inspectCadDocument(parseCadDocument(JSON.parse(startJson)));
+  const unrelated = await inspectCadDocument(await a1StartDocument(), new Map(), { toolpaths: false });
   const plate = await inspectCadDocument(start);
   const forged: CadTaskCandidate = {
     ...unrelated,

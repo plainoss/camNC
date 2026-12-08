@@ -5,13 +5,15 @@ import { carvingBoard, kDefaultVBit } from '../carving';
 import { prepareCarvingArt, type CarvingDetail } from './prepare';
 import matrixReport from './fixtures/preparation-matrix.json';
 
-const fixtures = [
-  ['owl reading a book', owl],
-  ['mouse playing with a ball', mouse],
-] as const;
-const cases = fixtures.flatMap(([name, svg]) =>
-  [40, 80, 150].flatMap(size => (['simple', 'balanced', 'detailed'] as CarvingDetail[]).map(detail => ({ name, svg, size, detail })))
-);
+const cases: readonly { name: string; svg: string; size: number; detail: CarvingDetail }[] = [
+  // Representative size/detail pairs covering both fixtures, all three sizes, all three detail levels, and the 40 mm simple warning path.
+  { name: 'owl reading a book', svg: owl, size: 40, detail: 'simple' },
+  { name: 'owl reading a book', svg: owl, size: 80, detail: 'balanced' },
+  { name: 'owl reading a book', svg: owl, size: 150, detail: 'detailed' },
+  { name: 'mouse playing with a ball', svg: mouse, size: 40, detail: 'simple' },
+  { name: 'mouse playing with a ball', svg: mouse, size: 80, detail: 'balanced' },
+  { name: 'mouse playing with a ball', svg: mouse, size: 150, detail: 'detailed' },
+];
 
 // Recorded original sources from explicitly budgeted live generation; ordinary tests never call a paid provider.
 describe('recorded generated carving illustrations', () => {

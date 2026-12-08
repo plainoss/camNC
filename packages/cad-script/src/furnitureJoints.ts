@@ -276,16 +276,21 @@ export interface FurnitureConstructionCheck {
   expected?: number;
 }
 
+/** Resolves the plan's declared cutter parameter from the document's variables, or NaN if absent/invalid. */
+export function planCutterDiameter(document: CadDocument, plan: CadConstruction): number {
+  const cutterVariable = plan.parameters.find(p => p.name === 'cutter');
+  const name = document.variables?.find(v => v.id === cutterVariable?.variableId)?.name;
+  const value = name && cadVariableValues(document).scope[name]?.value;
+  return typeof value === 'number' && Number.isFinite(value) ? value : NaN;
+}
+
 /** Joints and hardware together, with the plan's own cutter parameter. */
 export function checkFurnitureConstruction(
   document: CadDocument,
   parts: readonly EvaluatedCadPart[],
   plan: CadConstruction
 ): FurnitureConstructionCheck[] {
-  const cutterVariable = plan.parameters.find(p => p.name === 'cutter');
-  const name = document.variables?.find(v => v.id === cutterVariable?.variableId)?.name;
-  const value = name && cadVariableValues(document).scope[name]?.value;
-  const cutter = typeof value === 'number' && Number.isFinite(value) ? value : NaN;
+  const cutter = planCutterDiameter(document, plan);
   return [
     ...checkFurnitureJoints(document, parts, plan).map(({ connectionId, ...c }) => ({ id: connectionId, ...c })),
     ...checkFurnitureHardware(document, parts, plan, cutter).map(({ hardwareId, ...c }) => ({ id: hardwareId, ...c })),

@@ -12,12 +12,13 @@ const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * Part Studio steps use visible feature names and labelled controls; source reads never perform edits. Files a step
  * writes (`exportstep`, `savedesign`) are relative to `baseDir`: the scenario file's folder, or where a session started.
  */
-export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD ?? process.cwd() } = {}) {
-  const base = await sketchAdapter(page, url), checkpoints = new Map();
+export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD ?? process.cwd(), skipNewDesign = false } = {}) {
+  const base = await sketchAdapter(page, url, { skipNewDesign }), checkpoints = new Map();
   const readDocument = () => page.evaluate(async () => {
     const jobId = location.pathname.split('/')[2];
+    if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(jobId))?.design?.draft ?? null;
     const moduleUrl = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/cam/jobDb.ts')).at(-1);
-    if (!moduleUrl) throw new Error('Studio specs require the development server');
+    if (!moduleUrl) throw new Error('Studio specs require the dev server or a VITE_SPEC_HOOKS=1 preview build');
     const { getJob } = await import(moduleUrl);
     return (await getJob(jobId))?.design?.draft ?? null;
   });

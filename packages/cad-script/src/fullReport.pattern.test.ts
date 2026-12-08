@@ -17,7 +17,7 @@ describe('part pattern diagnostics', () => {
       countExpression: 'instances',
       circular: { origin: [11, 22, 33], axis: [2, 1, 0], angle: 120, angleExpression: 'arc', equalSpacing: false, opposite: true },
     });
-    const report = await fullCadReport(document),
+    const report = await fullCadReport(document, undefined, { toolpaths: false, boards: false }),
       feature = report.features.find(f => f.kind === 'pattern')!;
     expect(canonicalJson(feature.settings)).toEqual({
       count: { value: 3, expression: 'instances' },
@@ -41,7 +41,7 @@ describe('part pattern diagnostics', () => {
       count: 4,
       circular: { origin: [0, 0, 0], axis: [0, 0, 1], angle: 360 },
     });
-    const report = await fullCadReport(document);
+    const report = await fullCadReport(document, undefined, { toolpaths: false, boards: false });
     expect(canonicalJson(report.features.find(f => f.kind === 'pattern')!.settings)).toEqual({
       count: { value: 4 },
       circular: { origin: [0, 0, 0], axis: [0, 0, 1], angle: { value: 360 }, equalSpacing: true, opposite: false },

@@ -5,13 +5,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it, onTestFinished } from 'vitest';
+import { runIterateCli } from './cliRun';
+
 const packageDir = fileURLToPath(new URL('../../', import.meta.url));
 async function directory() {
   const dir = await mkdtemp(path.join(tmpdir(), 'cad-iteration-cli-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
-function run(args: string[], base: string) {
+async function run(args: string[], base: string) {
+  const { code, stdout } = await runIterateCli(args, { cwd: base });
+  return { code, report: JSON.parse(stdout) as any };
+}
+function spawnCli(args: string[], base: string) {
   return new Promise<{ code: number; report: any }>((resolve, reject) => {
     execFile(
       process.execPath,
@@ -29,7 +35,16 @@ function run(args: string[], base: string) {
     );
   });
 }
-// These cases launch isolated Node processes; allow their startup under parallel package tests.
+
+it('wires the real vite-node iterate CLI entrypoint and exit codes', async () => {
+  const base = await directory();
+  const listed = await spawnCli(['--list'], base);
+  expect(listed.code).toBe(0);
+  expect(listed.report.workflows.map((w: any) => w.key)).toContain('cupboard');
+  const unknown = await spawnCli(['--workflow', 'not-a-workflow'], base);
+  expect(unknown).toMatchObject({ code: 1, report: { status: 'failed', scope: 'incomplete', firstFailure: { layer: 'source' } } });
+}, 20_000);
+
 it('lists all available workflows without solving or writing artifacts, and filters an explicit selection', async () => {
   const base = await directory(),
     all = await run(['--list'], base);

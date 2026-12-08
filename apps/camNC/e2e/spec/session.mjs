@@ -7,7 +7,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { openPage, startDevServer } from './harness.mjs';
+import { openPage, resolveServerUrl, startSpecServer } from './harness.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const IDLE_LIMIT_MS = 30 * 60_000;
@@ -120,14 +120,16 @@ function parseArgs(args) {
   return options;
 }
 
-/** A session on a real browser, starting its own dev server unless given `url`. */
+/** A session on a real browser, starting its own server unless given `url` or `SPEC_BASE_URL`. */
 export async function browserSession(options) {
   let server = null;
   let browser = null;
+  let url = resolveServerUrl(options.url);
+  if (url) assertLocalUrl(url);
   const open = async () => {
-    if (!options.url) {
-      server = await startDevServer();
-      options.url = server.url;
+    if (!url) {
+      server = await startSpecServer({ mode: 'auto' });
+      url = server.url;
     }
     browser ??= await createRequire(import.meta.url)('playwright').chromium.launch({ headless: !options.headed });
     // `studio` adds the Part Studio steps and state; `sketch` is lighter, reading no saved studio state per line.
@@ -135,7 +137,7 @@ export async function browserSession(options) {
     const { createAdapter } = await import(`./adapters/${options.domain ?? 'sketch'}.mjs`);
     const { context, page, runtime } = await openPage(browser, options.viewport);
     try {
-      const adapter = await createAdapter(page, options.url);
+      const adapter = await createAdapter(page, url, options.skipNewDesign ? { skipNewDesign: true } : undefined);
       page.setDefaultTimeout(8000);
       return { adapter, page, runtime, close: () => context.close() };
     } catch (error) {

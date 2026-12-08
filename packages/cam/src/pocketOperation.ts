@@ -6,7 +6,13 @@ import { geometryTolerances, planAccuracy } from './accuracy';
 import { conservativePocketRingSpacing, pocketEndpointDeviation, pocketRingSpacing } from './pocketSpacing';
 import { createPocketRings } from './pocketRings';
 import { forEachRegion, regionLinks } from './pocketRegionOrder';
-import { pocketCoverageRadius, pocketRingsCoverFloor, pocketRowsCoverFloor } from './pocketCoverage';
+import {
+  pocketCoverageRadius,
+  pocketCoverageScope,
+  pocketRingsCoverFloor,
+  pocketRowsCoverFloor,
+  type PocketCoverageScope,
+} from './pocketCoverage';
 import { nextPocketFloorSpacing } from './pocketFloorRefinement';
 import type { CamSettings, Operation, Pass, Tool } from './toolpathTypes';
 import {
@@ -271,7 +277,8 @@ function openPocketPasses(
   s: CamSettings,
   from: { x: number; y: number },
   stepover = pocketRingSpacing(s, tool.diameter),
-  coverageAttempt = 0
+  coverageAttempt = 0,
+  coverageScope?: PocketCoverageScope
 ): Pass[] {
   const r = tool.diameter / 2;
   const offsetPaths = (paths: PathsD, delta: number) => offset(paths, delta, offsetToleranceFor(s));
@@ -357,8 +364,9 @@ function openPocketPasses(
   const rows = Array.from({ length: n + 1 }, (_, k) => along(n ? lo - (k * (lo - near)) / n : near));
   const conservative = conservativePocketRingSpacing(s, tool.diameter);
   const floorLines = [...rows.flat(), ...(allowance > 0 ? along(r) : [])];
+  const scope = coverageScope ?? pocketCoverageScope(comp, tool.diameter, s, solid);
   // Parallel spacing alone misses diagonal gaps. Rebuild only this component until its actual clipped rows prove coverage.
-  if (!pocketRowsCoverFloor(comp, floorLines, tool.diameter, s, solid))
+  if (!pocketRowsCoverFloor(comp, floorLines, tool.diameter, s, solid, scope))
     return openPocketPasses(
       comp,
       walls,
@@ -369,7 +377,8 @@ function openPocketPasses(
       s,
       from,
       nextPocketFloorSpacing(stepover, conservative, coverageAttempt),
-      coverageAttempt + 1
+      coverageAttempt + 1,
+      scope
     );
   // Where the rows split (the arms of an edge groove), each arm is cut through all its depths before the next.
   const links = regionLinks(rows, tool.diameter + stepover, false);
@@ -531,10 +540,11 @@ export function pocketOperation(
     let ringSpacing = stepover;
     let rings = createPocketRings(comps[ci], r, allowance, s, ringSpacing);
     const conservative = conservativePocketRingSpacing(s, tool.diameter);
-    const covered = () => pocketRingsCoverFloor(comps[ci], allowance > 0 ? [...rings, free] : rings, tool.diameter, s, solid);
     const terminalRadius = pocketCoverageRadius(tool.diameter, s);
     if (terminalRadius <= 0)
       throw new CamInputError([{ field: 'geometryTolerance', message: 'leaves no certifiable pocket floor sweep for this cutter' }]);
+    const scope = pocketCoverageScope(comps[ci], tool.diameter, s, solid);
+    const covered = () => pocketRingsCoverFloor(comps[ci], allowance > 0 ? [...rings, free] : rings, tool.diameter, s, solid, scope);
     // Keep an already-proved layout. Otherwise an uncertainty-aware termination fills the last central strip before adding other rings.
     if (!covered()) {
       rings = createPocketRings(comps[ci], r, allowance, s, ringSpacing, terminalRadius);

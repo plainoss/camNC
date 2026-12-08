@@ -35,7 +35,10 @@ it('carries legacy joined material through a complete cabinet, edits, reload, ph
   const shelf = cleat(raw, 'Shelf cleat', 'Shelf', 60, 90, 24, 40);
   const eightPieceSource = { ...sourceVariable(raw, 'shelves', '1'), parts: [...raw.parts, side] };
   const eightPieceInspection = await inspectCadDocument(eightPieceSource, new Map(), { toolpaths: false });
-  const eightPieceReport = await fullCadReport(eightPieceInspection.document, eightPieceInspection);
+  const eightPieceReport = await fullCadReport(eightPieceInspection.document, eightPieceInspection, {
+    toolpaths: false,
+    boards: 'layout',
+  });
   const eightNames = ['Side', 'Right side', 'Bottom', 'Top', 'Back', 'Shelf', 'Side cleat', 'Side cleat · Right side'].sort();
   expect(eightPieceReport.boards.flatMap(board => board.parts.map(part => part.name)).sort()).toEqual(eightNames);
   expect(eightPieceReport.assembly?.parts.map(part => part.name).sort()).toEqual(eightNames);

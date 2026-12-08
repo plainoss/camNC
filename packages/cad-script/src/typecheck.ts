@@ -9,9 +9,17 @@ const tsc = path.join(path.dirname(createRequire(import.meta.url).resolve('types
 
 /** Catches API misuse before anything runs, with the line it's on. Only the design file's own errors are reported. */
 export function typeErrors(file: string): string[] {
-  const index = fileURLToPath(new URL('./index.ts', import.meta.url));
   const target = path.resolve(file);
-  // TypeScript 7 has no in-process compiler API yet, so this runs its tsc on a throwaway project holding just the file.
+  return typeErrorsBatch([target]).get(target) ?? [];
+}
+
+/** Type-checks several design files in one tsc invocation, returning each resolved file's own errors. */
+export function typeErrorsBatch(files: readonly string[]): Map<string, string[]> {
+  const index = fileURLToPath(new URL('./index.ts', import.meta.url));
+  const targets = files.map(file => path.resolve(file));
+  const byFile = new Map<string, string[]>(targets.map(target => [target, []]));
+  if (targets.length === 0) return byFile;
+  // TypeScript 7 has no in-process compiler API yet, so this runs its tsc on a throwaway project holding just the files.
   const dir = mkdtempSync(path.join(tmpdir(), 'cad-script-typecheck-'));
   try {
     const project = path.join(dir, 'tsconfig.json');
@@ -28,7 +36,7 @@ export function typeErrors(file: string): string[] {
           types: [],
           paths: { '@wbcnc/cad-script': [index] },
         },
-        files: [target],
+        files: targets,
       })
     );
     let output: string;
@@ -38,7 +46,8 @@ export function typeErrors(file: string): string[] {
       // tsc exits non-zero when it reports errors; they are on stdout.
       output = String((error as { stdout?: string }).stdout ?? '');
     }
-    return parseDiagnostics(output, target);
+    for (const target of targets) byFile.set(target, parseDiagnostics(output, target));
+    return byFile;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

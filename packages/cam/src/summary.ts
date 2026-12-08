@@ -1,6 +1,6 @@
 import { areaD, type PathD, type PathsD } from 'clipper2-ts';
 import type { PartFeatures } from './features';
-import { difference, offset, polyArea, union } from './geom';
+import { difference, fastOffset, offset, polyArea, union } from './geom';
 import { kMaxSlopedShare, type FlatPart } from './import';
 
 export interface FeatureChip {
@@ -60,22 +60,31 @@ function hasCurvedEdge(loop: PathD, minLength = 15) {
 }
 
 /** Area a bit of radius r can't reach: inside corners of pockets and of the outline (from outside). */
-function unreachable(f: PartFeatures, r: number) {
+function unreachable(f: PartFeatures, r: number, limit = Infinity) {
+  // 0.5% relative chord tolerance keeps arc area error < 0.001 mm² (50x below the 0.05 mm² threshold)
+  // while avoiding 200-vertex arcs at r = 10 mm during the binary search.
+  const arcTol = Math.max(0.005, r * 0.005);
   let a = 0;
-  for (const p of f.pockets) a += polyArea(difference(p.region, offset(offset(p.region, -r), r)));
-  if (f.outlines.length) a += polyArea(difference(offset(offset(f.outlines, r), -r), f.outlines));
-  for (const h of f.throughHoles) a += polyArea(difference([h], offset(offset([h], -r), r)));
+  for (const p of f.pockets) {
+    a += polyArea(difference(p.region, fastOffset(fastOffset(p.region, -r, arcTol), r, arcTol)));
+    if (a >= limit) return a;
+  }
+  for (const h of f.throughHoles) {
+    a += polyArea(difference([h], fastOffset(fastOffset([h], -r, arcTol), r, arcTol)));
+    if (a >= limit) return a;
+  }
+  if (f.outlines.length) a += polyArea(difference(fastOffset(fastOffset(f.outlines, r, arcTol), -r, arcTol), f.outlines));
   return a;
 }
 
 /** Binary search for the largest radius that leaves (almost) nothing behind in inside corners. */
 function smallestInsideRadius(f: PartFeatures, maxR = 10, tol = 0.05): number | null {
-  if (unreachable(f, maxR) < tol) return null;
+  if (unreachable(f, maxR, tol) < tol) return null;
   let lo = 0,
     hi = maxR;
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 10; i++) {
     const mid = (lo + hi) / 2;
-    if (unreachable(f, mid) < tol) lo = mid;
+    if (unreachable(f, mid, tol) < tol) lo = mid;
     else hi = mid;
   }
   return round(lo, 2);

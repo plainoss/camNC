@@ -1,13 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { parseCadDocument } from '@wbcnc/cad';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { designSteps } from '@wbcnc/cad';
-import { editCad } from './edit';
+import { editCad, type CadEditResult } from './edit';
 import { resolveHandle, resolveNamed } from './editExisting';
 import { compactCadReport } from './compactReport';
 
-const panel = () =>
-  editCad(null, d => {
+const edit = (...[start, script]: [Parameters<typeof editCad>[0], Parameters<typeof editCad>[1]]) =>
+  editCad(start, script, { toolpaths: false });
+
+let panelResult: CadEditResult;
+beforeAll(async () => {
+  panelResult = await edit(null, d => {
     d.variable('width', '100mm');
     d.variable('unused', '10mm');
     const part = d.newPart('Panel', { thickness: 18 });
@@ -17,11 +21,13 @@ const panel = () =>
     part.cut(sketch.regionAt(30, 30), { depth: 3 });
     part.copy({ at: [0, 0, 40], name: 'Upper panel' });
   });
+});
+const panel = () => panelResult;
 
 describe('editing existing design entities', () => {
   it('refuses a missing part without adding an empty one', async () => {
     const start = await panel();
-    const result = await editCad(start.document, d => {
+    const result = await edit(start.document, d => {
       d.variable('unused', '20mm');
       d.part('Shelf 2');
     });
@@ -30,7 +36,7 @@ describe('editing existing design entities', () => {
   });
   it('refuses duplicate explicit creation', async () => {
     const start = await panel();
-    const result = await editCad(start.document, d => {
+    const result = await edit(start.document, d => {
       d.newPart('Panel');
     });
     expect(result.scriptError).toMatch(/already a part/);
@@ -39,7 +45,7 @@ describe('editing existing design entities', () => {
   it('changes a numbered cut depth while keeping its ID and accepts a step handle', async () => {
     const start = await panel();
     const cut = start.document.parts[0]!.features!.find(feature => feature.type === 'cut')!;
-    const result = await editCad(start.document, d => {
+    const result = await edit(start.document, d => {
       d.part('Panel').existingCut(cut.id.slice(0, 8)).depth(6);
       d.step(cut.id).set({ suppressed: true });
       d.step(cut.id).set({ suppressed: false });
@@ -50,7 +56,7 @@ describe('editing existing design entities', () => {
   });
   it('finds named copies without creating parts and removes independent copies', async () => {
     const start = await panel();
-    const result = await editCad(start.document, d => {
+    const result = await edit(start.document, d => {
       const copy = d.existingCopy('Upper panel');
       expect(d.existingCopy(start.document.parts[0]!.copies![0]!.id.slice(0, 8)).id).toBe(copy.id);
       expect(copy.id).toBe(`${start.document.parts[0]!.id}:${start.document.parts[0]!.copies![0]!.id}`);
@@ -63,17 +69,17 @@ describe('editing existing design entities', () => {
   });
   it('removes an in-use variable, leaving what names it to fail', async () => {
     const start = await panel();
-    const result = await editCad(start.document, d => d.removeVariable('width'));
+    const result = await edit(start.document, d => d.removeVariable('width'));
     expect(result.scriptError).toBeUndefined();
     expect(result.document.variables?.some(variable => variable.name === 'width')).toBeFalsy();
   });
   it('refuses settings that are not part of the selected step', async () => {
     const start = await panel();
-    const result = await editCad(start.document, d => d.step(`${d.part('Panel').id}:extrude`).set({ depth: 4 }));
+    const result = await edit(start.document, d => d.step(`${d.part('Panel').id}:extrude`).set({ depth: 4 }));
     expect(result.scriptError).toMatch(/no setting depth.*thickness/);
   });
   it('removes a pattern, a cut-parts step and a part explicitly', async () => {
-    const start = await editCad(null, d => {
+    const start = await edit(null, d => {
       const a = d.newPart('A');
       a.profile.rect({ at: [0, 0], w: 100, h: 80 });
       a.place({ at: [0, 0, 0] });
@@ -84,7 +90,7 @@ describe('editing existing design entities', () => {
       d.subtract(a, { with: b });
     });
     const cut = start.document.partCuts![0]!;
-    const result = await editCad(start.document, d => {
+    const result = await edit(start.document, d => {
       d.removeStep(cut.id);
       d.removePattern('A');
       d.removePart('B');
@@ -95,7 +101,7 @@ describe('editing existing design entities', () => {
     expect(result.document.parts[0]!.pattern).toBeUndefined();
   });
   it('limits a cut-parts step to one shelf and reports the remaining interference', async () => {
-    const start = await editCad(null, d => {
+    const start = await edit(null, d => {
       const side = d.newPart('Side');
       side.profile.rect({ at: [0, 0], w: 100, h: 400 });
       side.drawOn('right');
@@ -106,7 +112,7 @@ describe('editing existing design entities', () => {
       d.subtract(side, { with: shelf });
     });
     const step = start.document.partCuts![0]!;
-    const result = await editCad(start.document, d => d.step(step.id).set({ tools: [d.existingCopy('Shelf 2')] }));
+    const result = await edit(start.document, d => d.step(step.id).set({ tools: [d.existingCopy('Shelf 2')] }));
     expect(result.scriptError).toBeUndefined();
     expect(result.report.errors.every(error => error.code === 'parts-collide')).toBe(true);
     expect(result.document.partCuts![0]!.tools).toEqual([`${start.document.parts[1]!.id}:${start.document.parts[1]!.copies![0]!.id}`]);
@@ -119,7 +125,7 @@ describe('geometric queries after variable edits', () => {
     const start = parseCadDocument(
       JSON.parse(await readFile(new URL('../fixtures/designs/task-start-shoe-bench.json', import.meta.url), 'utf8'))
     );
-    const result = await editCad(start, d => {
+    const result = await edit(start, d => {
       d.variable('width', '1100mm');
       d.variable('seatCorner', '30mm');
       const seat = d.part('Seat');
@@ -140,7 +146,7 @@ describe('geometric queries after variable edits', () => {
   it('picks the new profile extent in the same script without replaying it', async () => {
     const start = await panel();
     let calls = 0;
-    const result = await editCad(start.document, d => {
+    const result = await edit(start.document, d => {
       calls++;
       d.variable('width', '160mm');
       const part = d.part('Panel');
@@ -157,7 +163,7 @@ describe('geometric queries after variable edits', () => {
 
 describe('compact model reports', () => {
   it('lists a sketch pattern once and retains the evaluated count', async () => {
-    const result = await editCad(null, d => {
+    const result = await edit(null, d => {
       const part = d.newPart('Pins');
       part.profile.rect({ at: [0, 0], w: 400, h: 100 });
       const sketch = part.sketchOn('top');
@@ -220,7 +226,7 @@ describe('resolving a name or handle', () => {
 describe('finding by a shared name', () => {
   it('refuses a variable handle that fits none instead of removing another', async () => {
     const start = await panel();
-    const result = await editCad(start.document, d => d.removeVariable('missing'));
+    const result = await edit(start.document, d => d.removeVariable('missing'));
     expect(result.scriptError).toBe('There is no variable with the handle missing.');
     expect(result.document).toEqual(start.document);
   });

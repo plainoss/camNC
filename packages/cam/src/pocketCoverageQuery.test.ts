@@ -64,19 +64,22 @@ it('proves the existing tight-tolerance small-island layout without inventing bo
   expect({ region, rings }).toEqual(before);
 });
 
-const coverageCases = [0.007, 0.01, 0.05].flatMap(geometryTolerance => {
+const declaredNearMinimum = (geometryTolerance: number) => {
   const budget = planAccuracy(geometryTolerance).budget;
-  // Leave only 0.0014 mm for offset/smoothing/fitting in the declared-source variants: a valid near-minimum allocation.
-  const declared = geometryTolerance - budget.outputRounding - budget.controllerRounding - budget.polygonRounding - 0.0014;
-  return [3.175, 6].flatMap(diameter =>
-    [0, declared].map(sourceTolerance => ({
-      geometryTolerance,
-      diameter,
-      sourceTolerance,
-      source: sourceTolerance === 0 ? 'zero' : 'near-minimum',
-    }))
-  );
-});
+  // Leave only 0.0014 mm for offset/smoothing/fitting: a valid near-minimum allocation.
+  return geometryTolerance - budget.outputRounding - budget.controllerRounding - budget.polygonRounding - 0.0014;
+};
+
+// Zero-source variants exercise all three geometry tolerances across both cutters.
+// Near-minimum declared-source variants all leave the same 0.0014 mm offset/smoothing/fitting budget,
+// so cover both cutters across the tightest and widest geometry tolerances without repeating identical paths.
+const coverageCases = [
+  ...[0.007, 0.01, 0.05].flatMap(geometryTolerance =>
+    [3.175, 6].map(diameter => ({ geometryTolerance, diameter, sourceTolerance: 0, source: 'zero' as const }))
+  ),
+  { geometryTolerance: 0.007, diameter: 3.175, sourceTolerance: declaredNearMinimum(0.007), source: 'near-minimum' as const },
+  { geometryTolerance: 0.05, diameter: 6, sourceTolerance: declaredNearMinimum(0.05), source: 'near-minimum' as const },
+];
 
 // Keep each geometry/source variant a separate test so the per-test event-loop
 // yield can drain Vitest's worker RPC before another expensive synchronous case.

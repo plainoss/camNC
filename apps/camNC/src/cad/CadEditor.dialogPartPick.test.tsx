@@ -1,11 +1,10 @@
-import { parseCadDocument, type CadDocument } from '@wbcnc/cad';
+import { addPartCopy, addRectangle, createCadPart, createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { ModelViewport } from '@/cam/model/ModelViewport';
 import { endCadSession } from '@wbcnc/cad-editor/session';
-import saved from '../../../../packages/cad-script/fixtures/designs/cupboard.json';
 import { settled } from '@/test/settled';
 import { studioCommand } from './studioToolbarTesting';
 
@@ -21,8 +20,28 @@ const parts = () => within(screen.getByRole('list', { name: 'Parts' }));
 const row = (name: string) => parts().getByRole('button', { name });
 const named = (document: CadDocument, name: string) => document.parts.find(part => part.name === name)!;
 
+/** Compact 4-part studio document (Bottom, Shelf, Back, Side + 1 copy of Side) without heavy cupboard dadoes/pins. */
+function compactDialogPickDocument(): CadDocument {
+  let doc = createPlateDocument({ width: 200, height: 100, thickness: 18 });
+  doc.parts[0]!.name = 'Bottom';
+  doc.parts[0]!.drawnOn = { on: { plane: 'top' }, offset: 0 };
+  for (const [name, width, height] of [
+    ['Shelf', 160, 80],
+    ['Back', 180, 120],
+    ['Side', 100, 140],
+  ] as const) {
+    const part = createCadPart(name, 18);
+    part.sketch = addRectangle(part.sketch, { x: 0, y: 0, width, height, positioned: true, dimensioned: true });
+    part.drawnOn = { on: { plane: 'top' }, offset: 0 };
+    doc.parts.push(part);
+  }
+  const side = doc.parts.find(part => part.name === 'Side')!;
+  doc = addPartCopy(doc, side.id).document;
+  return doc;
+}
+
 async function open() {
-  const source = parseCadDocument(structuredClone(saved));
+  const source = compactDialogPickDocument();
   sessions.push(source.id);
   const change = vi.fn<(document: CadDocument) => void>();
   render(

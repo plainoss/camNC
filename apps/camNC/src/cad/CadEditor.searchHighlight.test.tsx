@@ -71,8 +71,10 @@ it.each(['Linear pattern', 'Circular pattern'])(
     const { unchanged } = await setup();
     const input = await search(label);
     const pattern = studioToolbar().getByRole('button', { name: 'Pattern' });
-    expect(screen.getByRole('option', { name: label })).toHaveAttribute('aria-selected', 'true');
-    expect(pattern).toHaveAttribute('data-command-highlight', 'true');
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: label })).toHaveAttribute('aria-selected', 'true');
+      expect(pattern).toHaveAttribute('data-command-highlight', 'true');
+    });
     expect(pattern).toHaveAttribute('aria-pressed', 'false');
     expect(getComputedStyle(pattern).outlineWidth).toBe('2px');
     const style = getComputedStyle(pattern),
@@ -86,12 +88,12 @@ it.each(['Linear pattern', 'Circular pattern'])(
     const toggle = screen.getByRole('checkbox', { name: 'Highlight tool in toolbar' });
     await userEvent.click(toggle);
     expect(toggle).not.toBeChecked();
-    expect(highlighted()).toHaveLength(0);
+    await waitFor(() => expect(highlighted()).toHaveLength(0));
     await userEvent.keyboard(' ');
     expect(toggle).toBeChecked();
-    expect(pattern).toHaveAttribute('data-command-highlight', 'true');
+    await waitFor(() => expect(pattern).toHaveAttribute('data-command-highlight', 'true'));
     await userEvent.click(screen.getByRole('button', { name: 'Close search' }));
-    expect(highlighted()).toHaveLength(0);
+    await waitFor(() => expect(highlighted()).toHaveLength(0));
     unchanged();
   }
 );
@@ -102,23 +104,23 @@ it('moves the toolbar highlight with keyboard and pointer results, clearing it f
   const extrude = studioToolbar().getByRole('button', { name: 'Extrude' });
   const mirror = studioToolbar().getByRole('button', { name: 'Mirror' });
   await userEvent.hover(screen.getByRole('option', { name: 'Mirror' }));
-  // The highlight follows the hover on the next render, which a loaded runner may not have reached yet.
-  await vi.waitFor(() => expect(mirror).toHaveAttribute('data-command-highlight', 'true'));
+  // CommandSearch updates the toolbar highlight in a passive useEffect (two-pass commit); wait for the commit under load.
+  await waitFor(() => expect(mirror).toHaveAttribute('data-command-highlight', 'true'));
   expect(extrude).not.toHaveAttribute('data-command-highlight');
   expect(document.activeElement).toBe(input);
   await userEvent.fill(input, 'pattern');
   await userEvent.keyboard('{ArrowDown}');
-  expect(screen.getByRole('option', { name: 'Circular pattern' })).toHaveAttribute('aria-selected', 'true');
-  await vi.waitFor(() =>
-    expect(studioToolbar().getByRole('button', { name: 'Pattern' })).toHaveAttribute('data-command-highlight', 'true')
-  );
+  await waitFor(() => {
+    expect(screen.getByRole('option', { name: 'Circular pattern' })).toHaveAttribute('aria-selected', 'true');
+    expect(studioToolbar().getByRole('button', { name: 'Pattern' })).toHaveAttribute('data-command-highlight', 'true');
+  });
   expect(highlighted()).toHaveLength(1);
   await userEvent.fill(input, 'no matching tool');
-  expect(highlighted()).toHaveLength(0);
+  await waitFor(() => expect(highlighted()).toHaveLength(0));
   await userEvent.fill(input, 'extrude');
-  expect(extrude).toHaveAttribute('data-command-highlight', 'true');
+  await waitFor(() => expect(extrude).toHaveAttribute('data-command-highlight', 'true'));
   await userEvent.keyboard('{Escape}');
-  expect(highlighted()).toHaveLength(0);
+  await waitFor(() => expect(highlighted()).toHaveLength(0));
   await search('circular pattern');
   await userEvent.keyboard('{Enter}');
   await settled();
@@ -131,7 +133,7 @@ it('moves the toolbar highlight with keyboard and pointer results, clearing it f
 it('clears studio highlighting on light dismiss and context change, retaining the sketch search highlight and active tool', async () => {
   const { unchanged } = await setup();
   await search('pattern');
-  expect(studioToolbar().getByRole('button', { name: 'Pattern' })).toHaveAttribute('data-command-highlight', 'true');
+  await waitFor(() => expect(studioToolbar().getByRole('button', { name: 'Pattern' })).toHaveAttribute('data-command-highlight', 'true'));
   await userEvent.click(within(screen.getByRole('list', { name: 'Parts' })).getByRole('button', { name: 'Plate' }));
   await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search tools' })).toBeNull());
   expect(highlighted()).toHaveLength(0);
@@ -143,11 +145,11 @@ it('clears studio highlighting on light dismiss and context change, retaining th
   expect(highlighted()).toHaveLength(0);
   const input = await search('ellipse');
   const circle = screen.getByRole('button', { name: 'Circle (C)' });
-  expect(circle.closest('[data-tool-group]')).toHaveAttribute('data-command-highlight', 'true');
+  await waitFor(() => expect(circle.closest('[data-tool-group]')).toHaveAttribute('data-command-highlight', 'true'));
   expect(circle).toHaveAttribute('aria-pressed', 'false');
   expect(document.activeElement).toBe(input);
   await userEvent.keyboard('{Enter}');
-  expect(highlighted()).toHaveLength(0);
+  await waitFor(() => expect(highlighted()).toHaveLength(0));
   expect(screen.getByRole('button', { name: 'Ellipse' })).toHaveAttribute('aria-pressed', 'true');
   expect(document.activeElement).toBe(screen.getByTestId('cad-canvas'));
   unchanged();
@@ -206,7 +208,7 @@ it('runs a command chosen from search while More shows it, without pulling focus
 it('follows the highlighted command into and out of More as the toolbar narrows and widens while search is open', async () => {
   const { host, unchanged } = await setup(1800);
   const input = await search('variable');
-  expect(studioToolbar().getByRole('button', { name: 'Variable' })).toHaveAttribute('data-command-highlight', 'true');
+  await waitFor(() => expect(studioToolbar().getByRole('button', { name: 'Variable' })).toHaveAttribute('data-command-highlight', 'true'));
   expect(moreMenu()).toBeNull();
   host.style.width = '600px';
   const menu = await screen.findByRole('menu');

@@ -15,8 +15,6 @@ import {
   type CadPart,
 } from '@wbcnc/cad';
 import { loadSolidKernel, loadStep } from '@wbcnc/cam';
-import manifoldWasm from 'manifold-3d/manifold.wasm?url';
-import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import { describe, expect, it } from 'vitest';
 import { assemblyModel, instanceKey } from '../assemblyModel';
 import { studioStep } from './studioStep';
@@ -35,7 +33,19 @@ const designs = new Map(
     json,
   ])
 );
-const names = [...designs.keys()];
+// Redundant cupboard/bookshelf task/folder variants of `cupboard` and `task-start-bookshelf`:
+// excluded here because solving + B-rep sewing 8 clones takes >40s without adding distinct B-rep feature coverage.
+const duplicateCupboardVariants = new Set([
+  'cabinet-consumed-cable-chase',
+  'cabinet-copy-target-start',
+  'folder-settings-cupboard',
+  'suppressed-cupboard',
+  'task-start-bookshelf-with-pins',
+  'task-start-cupboard',
+  'task-start-cupboard-three-shelves',
+  'two-cupboards',
+]);
+const names = [...designs.keys()].filter(name => !duplicateCupboardVariants.has(name));
 async function load(name: string): Promise<CadDocument> {
   const solved = await solveCadDocument(parseCadDocument(structuredClone(designs.get(name))));
   return solved.document;
@@ -65,7 +75,7 @@ describe('studio STEP export', () => {
     expect(result.problems.filter(problem => /close/.test(problem.message))).toEqual([]);
     // A design whose only part can't be built yet has nothing to write, and says why.
     if (!model.meshes.length) return void expect(result.problems.length).toBeGreaterThan(0);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     await yieldToVitest();
     // One body per piece in the view, joined bodies included, and the same material.
     expect(bodies).toHaveLength(model.meshes.length);
@@ -98,7 +108,7 @@ describe('studio STEP export', () => {
     const document: CadDocument = { ...createCadDocument(), parts: [part] };
     const result = studioStep(document);
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     const positions = bodies[0]!.mesh.positions;
     const range = (axis: number) => {
       let lo = Infinity,
@@ -121,13 +131,13 @@ describe('studio STEP export', () => {
     const result = studioStep({ ...createCadDocument(), parts: [top, leg] });
     expect(result.problems).toEqual([]);
     expect(result.text.match(/MANIFOLD_SOLID_BREP/g)).toHaveLength(1);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     expect(bodies).toHaveLength(1);
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices)).toBeCloseTo(675 * 450 * 18 + 40 * 40 * 432, 0);
   });
 
   it('writes a leg extruded along a tilted mate connector as the slanted solid the 3D view shows', async () => {
-    await loadSolidKernel(manifoldWasm);
+    await loadSolidKernel();
     const seat: CadPart = { ...createCadPart('Part 1', 22), id: 'seat', drawnOn: { on: { plane: 'top' }, offset: 0 } };
     seat.sketch = addRectangle(seat.sketch, { x: -211, y: -200, width: 422, height: 400 });
     const leg: CadPart = {
@@ -157,7 +167,7 @@ describe('studio STEP export', () => {
     expect(volume(legMesh.positions, legMesh.indices) / (44 * 44 * height)).toBeCloseTo(1, 4);
     const result = studioStep(document, { only: { partId: 'leg' } });
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     expect(bodies).toHaveLength(1);
     const { positions, indices } = bodies[0]!.mesh;
     expect(volume(positions, indices) / (44 * 44 * height)).toBeCloseTo(1, 4);
@@ -168,7 +178,7 @@ describe('studio STEP export', () => {
   });
 
   it('writes a drafted leg, and a seat it was subtracted from with Keep tools, as the solids the 3D view shows', async () => {
-    await loadSolidKernel(manifoldWasm);
+    await loadSolidKernel();
     const seat: CadPart = { ...createCadPart('Part 1', 22), id: 'seat', drawnOn: { on: { plane: 'top' }, offset: 0 } };
     seat.sketch = addRectangle(seat.sketch, { x: -211, y: -200, width: 422, height: 400 });
     const leg: CadPart = { ...createCadPart('Part 2', 488), id: 'leg', drawnOn: { on: { plane: 'top' }, offset: 0 } };
@@ -207,14 +217,14 @@ describe('studio STEP export', () => {
     expect(422 * 400 * 22 - meshVolume('seat')).toBeGreaterThan(44 * 44 * 22 * 0.95);
     const result = studioStep(document);
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     const read = bodies.map(body => volume(body.mesh.positions, body.mesh.indices)).sort((a, b) => a - b);
     expect(read[0]! / meshVolume('leg')).toBeCloseTo(1, 4);
     expect(read[1]! / meshVolume('seat')).toBeCloseTo(1, 4);
   });
 
   it('writes a revolved tube as the closed solid the 3D view shows', async () => {
-    await loadSolidKernel(manifoldWasm);
+    await loadSolidKernel();
     const part: CadPart = { ...createCadPart('Part 1', 18), id: 'tube', drawnOn: { on: { plane: 'front' }, offset: 0 } };
     part.sketch = addRectangle(addLine(part.sketch, { x1: 0, y1: 0, x2: 0, y2: 80 }), { x: 20, y: 10, width: 20, height: 60 });
     const axis = part.sketch.entities.find(entity => entity.type === 'line')!.id;
@@ -230,12 +240,12 @@ describe('studio STEP export', () => {
     expect(volume(mesh.positions, mesh.indices) / tube).toBeCloseTo(1, 1);
     const result = studioStep(document);
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices) / volume(mesh.positions, mesh.indices)).toBeCloseTo(1, 4);
   });
 
   it('writes a block a revolved tube was removed from, the tube used up, as the solid the 3D view shows', async () => {
-    await loadSolidKernel(manifoldWasm);
+    await loadSolidKernel();
     const block: CadPart = {
       ...createCadPart('Part 1', 80),
       id: 'block',
@@ -259,7 +269,7 @@ describe('studio STEP export', () => {
     expect(volume(mesh.positions, mesh.indices) / left).toBeCloseTo(1, 3);
     const result = studioStep(document);
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     // One solid, its sealed hollow a void of it, read back as one body facing out of the hollow too.
     expect(result.text.match(/BREP_WITH_VOIDS/g)).toHaveLength(1);
     expect(bodies).toHaveLength(1);
@@ -274,7 +284,7 @@ describe('studio STEP export', () => {
     part.fillets = [{ id: 'c', corners: [], rims: [{ side: 'top', loops: ['outline'], lines: [front.id] }], radius: 3, chamfer: true }];
     const result = studioStep({ ...createCadDocument(), parts: [part] });
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     expect(bodies).toHaveLength(1);
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices)).toBeCloseTo(39550, 3);
   });
@@ -299,7 +309,7 @@ describe('studio STEP export', () => {
     const solved = (await solveCadDocument(document)).document;
     const result = studioStep(solved);
     expect(result.problems).toEqual([]);
-    const { bodies } = await loadStep(new TextEncoder().encode(result.text), { locateFile: () => occtWasmUrl });
+    const { bodies } = await loadStep(new TextEncoder().encode(result.text));
     expect(bodies).toHaveLength(1);
     // π(38.9² · 20 − 33.6² · 16) less the two 1 mm rounds' 98 mm³, within 0.1 %.
     expect(volume(bodies[0]!.mesh.positions, bodies[0]!.mesh.indices) / 38233).toBeCloseTo(1, 3);

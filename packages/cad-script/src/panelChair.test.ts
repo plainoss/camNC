@@ -13,7 +13,7 @@ import { panelChair } from './panelChair';
 import { checkFurnitureHardware } from './furnitureHardware';
 
 it('preserves the usable seat with an explicit expanded keyed envelope and durable purchased hardware', async () => {
-  const result = await editCad(null, panelChair());
+  const result = await editCad(null, panelChair(), { toolpaths: false });
   expect(result.scriptError).toBeUndefined();
   expect(result.report.errors).toEqual([]);
   expect(result.report.assembly?.collisions).toEqual([]);
@@ -98,13 +98,15 @@ it('preserves the usable seat with an explicit expanded keyed envelope and durab
 }, 90_000);
 
 it('does not hide a functional-seat loss behind an outside-envelope check', async () => {
-  const result = await editCad(null, panelChair({ width: '440mm', depth: '420mm', seatWidth: '404mm', seatDepth: '402mm' }));
+  const result = await editCad(null, panelChair({ width: '440mm', depth: '420mm', seatWidth: '404mm', seatDepth: '402mm' }), {
+    toolpaths: false,
+  });
   expect(result.scriptError).toContain('usable seat and outside envelope together');
   expect(result.document.parts).toEqual([]);
 });
 
 it('refuses a seat too shallow for its two side tenons', async () => {
-  const result = await editCad(null, panelChair({ seatDepth: '200mm', depth: '400mm' }));
+  const result = await editCad(null, panelChair({ seatDepth: '200mm', depth: '400mm' }), { toolpaths: false });
   expect(result.scriptError).toContain('This panel-chair pattern needs');
   expect(result.document.parts).toEqual([]);
 });
