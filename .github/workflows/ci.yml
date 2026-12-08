@@ -116,9 +116,9 @@ jobs:
           - suite: headless
             tasks: test
             args: ''
-            filter: --filter=!@wbcnc/camNC --concurrency=2
-            # camNC's headless tasks run in a second turbo run. Naming them as camNC#task ids in the first would put
-            # camNC in its scope (Turborepo 2.8.18+), and that run's `test` would then include camNC's whole suite.
+            filter: --filter=!@wbcnc/camNC
+            # Resolved into explicit pkg#test ids plus @wbcnc/camNC#<task> in Run tests so all headless suites share
+            # one Turbo concurrency pool without bringing @wbcnc/camNC#test (browser tests) into scope (Turborepo 2.8.18+).
             app-tasks: test:domain test:worker test:licenses
             performance: pnpm run test:performance
     runs-on: ubuntu-24.04
@@ -167,10 +167,23 @@ jobs:
           MERGIFY_TEST_JOB_NAME: Tests (${{ matrix.suite }})
           NODE_OPTIONS: --test-reporter=tap --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit/node-test.xml
         run: |
-          node scripts/turbo-shared-cache.mjs run ${{ matrix.tasks }} --log-order=stream ${{ matrix.filter }} -- ${{ matrix.args }}
-          if [ -n "${{ matrix.app-tasks }}" ]; then
-            node scripts/turbo-shared-cache.mjs run ${{ matrix.app-tasks }} --log-order=stream --filter=@wbcnc/camNC --concurrency=2
-          fi
+          # Resolve every non-camNC `test` task into an explicit pkg#test id so camNC's headless tasks share the same
+          # Turbo concurrency pool without bringing `@wbcnc/camNC#test` (browser tests) into scope (Turborepo 2.8.18+).
+          plan=$(node scripts/turbo-shared-cache.mjs run ${{ matrix.tasks }} ${{ matrix.filter }} --dry=json)
+          mapfile -t tasks < <(
+            node -e '
+              const plan = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              for (const t of plan.tasks) {
+                if (t.task === "test" && t.command !== "<NONEXISTENT>") console.log(t.taskId);
+              }
+            ' <<< "$plan"
+          )
+          for app_task in ${{ matrix.app-tasks }}; do
+            tasks+=("@wbcnc/camNC#${app_task}")
+          done
+          test "${#tasks[@]}" -gt 0
+          printf 'Scheduled headless tasks (%d): %s\n' "${#tasks[@]}" "${tasks[*]}"
+          node scripts/turbo-shared-cache.mjs run "${tasks[@]}" --log-order=stream --concurrency=2
       # Ordinary PRs skip the browser shards, so a browser test file the PR adds or edits ran only in the queue, where a
       # failure ejects the whole batch. Detect changed non-Node browser test files and install cached Chromium on demand
       # only when needed; batches and `full-ci` PRs run every shard anyway.

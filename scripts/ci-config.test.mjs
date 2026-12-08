@@ -149,13 +149,22 @@ test('CI covers every runtime task and every browser shard, without duplicating 
       .filter(task => (tasks.includes(task.task) || tasks.includes(task.taskId)) && task.command !== '<NONEXISTENT>')
       .map(task => task.taskId);
   };
-  // A suite's app-tasks run in a second turbo run, scoped to camNC (see the Run tests step).
-  const appFilter = '--filter=@wbcnc/camNC';
-  assert(jobs.test.steps.find(step => step.name === 'Run tests').run.includes(`run \${{ matrix.app-tasks }} --log-order=stream ${appFilter}`));
-  const assigned = suites.flatMap(suite => [
-    ...selected(suite.tasks.split(/\s+/), suite.filter.split(/\s+/)),
-    ...(suite['app-tasks'] ? selected(suite['app-tasks'].split(/\s+/), [appFilter]) : []),
-  ]);
+  // Headless resolves non-camNC `test` tasks into explicit pkg#test ids and runs them alongside camNC's headless tasks
+  // in one Turbo invocation so all headless suites share one concurrency pool without pulling in `@wbcnc/camNC#test`.
+  const headlessRun = jobs.test.steps.find(step => step.name === 'Run tests').run;
+  assert.match(headlessRun, /run \$\{\{ matrix\.tasks \}\} \$\{\{ matrix\.filter \}\} --dry=json/);
+  assert.match(headlessRun, /@wbcnc\/camNC#\$\{app_task\}/);
+  assert.match(headlessRun, /run "\$\{tasks\[@\]\}" --log-order=stream --concurrency=2/);
+  assert.doesNotMatch(headlessRun, /--parallel(?:\s|$)/);
+  const headless = suites.filter(suite => suite.tasks !== 'test:browser');
+  assert.deepEqual(headless.map(suite => suite.suite), ['headless']);
+  const headlessPkgTasks = selected(headless[0].tasks.split(/\s+/), headless[0].filter.split(/\s+/));
+  const headlessAppTasks = headless[0]['app-tasks'].split(/\s+/).map(task => `@wbcnc/camNC#${task}`);
+  const combinedHeadless = selected([...headlessPkgTasks, ...headlessAppTasks], []);
+  const assigned = [
+    ...combinedHeadless,
+    ...suites.filter(suite => suite.tasks === 'test:browser').flatMap(suite => selected(suite.tasks.split(/\s+/), suite.filter.split(/\s+/))),
+  ];
   const expected = [
     ...selected(['test'], ['--filter=!@wbcnc/camNC']),
     ...selected(['test:domain', 'test:worker', 'test:licenses', 'test:browser'], ['--filter=@wbcnc/camNC']),
@@ -163,6 +172,7 @@ test('CI covers every runtime task and every browser shard, without duplicating 
     ...Array(suites.filter(suite => suite.tasks === 'test:browser').length - 1).fill('@wbcnc/camNC#test:browser'),
   ];
   assert.deepEqual(assigned.sort(), expected.sort());
+  assert(!combinedHeadless.includes('@wbcnc/camNC#test'), 'combined headless run must never schedule @wbcnc/camNC#test');
   assert.deepEqual(suites.filter(suite => suite.tasks === 'test:browser').map(suite => suite.args).sort(), ['--shard=1/3', '--shard=2/3', '--shard=3/3']);
   // Both gates run serially in one job, after its functional tests, and never through turbo's cache.
   assert.deepEqual(suites.map(suite => suite.performance).filter(Boolean), ['pnpm run test:performance']);
@@ -170,11 +180,6 @@ test('CI covers every runtime task and every browser shard, without duplicating 
   assert.match(scripts['test:performance'], /^pnpm --filter @wbcnc\/cam test:performance && pnpm --filter @wbcnc\/camNC test:performance$/);
   const steps = parse(read('.github/workflows/ci.yml')).jobs.test.steps.map(step => step.name);
   assert(steps.indexOf('Performance gates') > steps.indexOf('Run tests'));
-  // The headless suites run with bounded concurrency on a dedicated CI runner; each browser shard has a runner to itself.
-  const headless = suites.filter(suite => suite.tasks !== 'test:browser');
-  assert.deepEqual(headless.map(suite => suite.suite), ['headless']);
-  assert.match(headless[0].filter, /--concurrency=2(?:\s|$)/);
-  assert.doesNotMatch(headless[0].filter, /--parallel(?:\s|$)/);
   // Local cold runs must not multiply several independent CAD/WASM worker pools on a shared developer host.
   for (const name of ['test', 'test:fast']) {
     const command = scripts[name].split(' && ')[0];
