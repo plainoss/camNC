@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { openPage, startDevServer } from './harness.mjs';
+import { createSpecContext, openPageInContext, resolveServerUrl, startSpecServer } from './harness.mjs';
 import { shotPath } from './shots.mjs';
 import { junitReport } from './junit.mjs';
 import { failsRun, scenarioResult } from './results.mjs';
@@ -83,15 +83,20 @@ async function compareFrame(scenario, name, svg, options, outDir) {
   return sameSvg(svg, await readFile(golden, 'utf8')) ? null : `frame ${name} differs from its golden; see ${path.join(outDir, file)}`;
 }
 
-async function runScenario(browser, scenario, options, outDir, attempt = 0) {
+async function runScenario(browser, context, reused, scenario, options, outDir, attempt = 0) {
   const started = performance.now();
   const { createAdapter } = await import(`./adapters/${scenario.id.split('/')[0]}.mjs`);
-  const { context, page, runtime } = await openPage(browser);
+  const { page, runtime } = await openPageInContext(context, { url: options.url, clear: reused });
+  const firstAction = scenario.steps.find(step => typeof step === 'string');
+  const skipNewDesign = Boolean(firstAction?.startsWith('open '));
   const failures = [];
   let phase = 'bootstrap';
   let bootstrapMs = 0;
   try {
-    const adapter = await createAdapter(page, options.url, scenario.baseDir ? { baseDir: scenario.baseDir } : undefined);
+    const adapter = await createAdapter(page, options.url, {
+      ...(scenario.baseDir ? { baseDir: scenario.baseDir } : {}),
+      skipNewDesign,
+    });
     bootstrapMs = performance.now() - started;
     page.setDefaultTimeout(8000);
     for (const [index, step] of scenario.steps.entries()) {
@@ -115,22 +120,32 @@ async function runScenario(browser, scenario, options, outDir, attempt = 0) {
     }
     await adapter.settle();
   } catch (error) {
-    // A page that doesn't load in time on a busy runner, before any step has run, is tried once more in a fresh page.
+    // A page that doesn't load in time on a busy runner, before any step has run, is tried once more in a fresh context.
     // Only bootstrap is retried: a step that times out is the scenario's own failure.
     if (phase === 'bootstrap' && attempt === 0 && /Timeout \d+ms exceeded/.test(String(error.message))) {
-      await context.close();
-      const retried = await runScenario(browser, scenario, options, outDir, 1);
+      await context.close().catch(() => {});
+      const fresh = await createSpecContext(browser);
+      const retried = await runScenario(browser, fresh, false, scenario, options, outDir, 1);
       return { ...retried, durationMs: performance.now() - started };
     }
     failures.push(`stopped during ${phase}: ${String(error.message).split('\n').slice(0, 12).join('\n        ')}`);
   }
   failures.push(...runtime);
   if (failures.length) await page.screenshot({ path: path.join(outDir, `${scenario.id.replaceAll('/', '.')}.png`) }).catch(() => {});
-  await context.close();
-  return { failures, bootstrapMs, durationMs: performance.now() - started };
+  let nextContext = context;
+  try {
+    // Close the page (destroying WebGL, workers, locks, sessionStorage, and JS singletons) while keeping the worker's
+    // BrowserContext alive so HTTP and V8 bytecode caches stay warm for the next scenario.
+    await page.close();
+  } catch {
+    await context.close().catch(() => {});
+    nextContext = await createSpecContext(browser);
+  }
+  return { failures, bootstrapMs, durationMs: performance.now() - started, context: nextContext };
 }
 
 const options = parseArgs(process.argv.slice(2));
+options.url = resolveServerUrl(options.url);
 assert(!(options.update && options.shard), 'Golden updates must run without sharding');
 const scenarios = selectShard(options.files.length ? await loadFiles(options.files) : await loadScenarios(options.only), options.shard);
 assert(scenarios.length > 0, 'No scenarios selected');
@@ -145,15 +160,14 @@ const junitDir = fileURLToPath(new URL('../../test-results/junit/', import.meta.
 await mkdir(outDir, { recursive: true });
 let server = null;
 if (!options.url) {
-  server = await startDevServer();
+  server = await startSpecServer({ mode: 'preview' });
   options.url = server.url;
 }
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: !options.headed });
 const counts = { PASS: 0, FAIL: 0, XFAIL: 0, XPASS: 0, FLAKY: 0 };
 const results = [];
-const run = async (scenario, index) => {
-  const { failures, bootstrapMs, durationMs } = await runScenario(browser, scenario, options, outDir);
+const recordResult = (scenario, index, { failures, bootstrapMs, durationMs }) => {
   const result = scenarioResult(scenario, failures);
   counts[result]++;
   results[index] = { id: scenario.id, result, failures, bootstrapMs, durationMs };
@@ -164,21 +178,42 @@ const run = async (scenario, index) => {
   if (result === 'XPASS') lines.push(`        now passes; remove known: ${scenario.known}`);
   console.log(lines.join('\n'));
 };
-// The first scenario runs alone, so the dev server's cold start can't eat into the timeouts of several at once.
-if (scenarios.length) await run(scenarios[0], 0);
 // Rewriting goldens stays serial, so a run can be compared with what it replaced in order.
-const workers = options.update ? 1 : options.workers;
-// Warm a normal scenario first, then start the long machine workflows before the short tail.
-if (!options.update && scenarios.length > 1) {
-  const tail = scenarios.splice(1).sort((a, b) => scenarioWeight(b) - scenarioWeight(a) || a.id.localeCompare(b.id, 'en'));
+const workers = options.update ? 1 : Math.min(options.workers, scenarios.length);
+const warmDevServer = server?.kind === 'dev';
+let next = 0;
+if (warmDevServer && scenarios.length) {
+  // Only a cold Vite dev server needs the first scenario alone so module compilation doesn't eat into parallel timeouts.
+  const warmupContext = await createSpecContext(browser);
+  try {
+    const outcome = await runScenario(browser, warmupContext, false, scenarios[0], options, outDir);
+    recordResult(scenarios[0], 0, outcome);
+    await outcome.context.close().catch(() => {});
+  } catch (error) {
+    await warmupContext.close().catch(() => {});
+    throw error;
+  }
+  next = 1;
+}
+// Start the longest scenarios first so the tail stays short.
+if (!options.update && scenarios.length - next > 1) {
+  const tail = scenarios.splice(next).sort((a, b) => scenarioWeight(b) - scenarioWeight(a) || a.id.localeCompare(b.id, 'en'));
   scenarios.push(...tail);
 }
-let next = 1;
 await Promise.all(
   Array.from({ length: workers }, async () => {
-    while (next < scenarios.length) {
-      const index = next++;
-      await run(scenarios[index], index);
+    let context = await createSpecContext(browser);
+    let reused = false;
+    try {
+      while (next < scenarios.length) {
+        const index = next++;
+        const outcome = await runScenario(browser, context, reused, scenarios[index], options, outDir);
+        context = outcome.context;
+        reused = true;
+        recordResult(scenarios[index], index, outcome);
+      }
+    } finally {
+      await context.close().catch(() => {});
     }
   })
 );
