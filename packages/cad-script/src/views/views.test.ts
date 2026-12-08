@@ -7,25 +7,29 @@ import { renderCadSection } from './section';
 
 let result: CadEditResult;
 beforeAll(async () => {
-  result = await editCad(null, d => {
-    const part = d.newPart('Panel <&>', { thickness: 18 });
-    part.profile.polygon([
-      [0, 0],
-      [100, 0],
-      [100, 60],
-      [60, 60],
-      [60, 100],
-      [0, 100],
-    ]);
-    part.place({ at: [50, 20, 30] });
-    const top = part.sketchOn('top');
-    top.rect({ at: [10, 10], w: 30, h: 20 });
-    part.cut(top.regionAt(20, 20), { depth: 12 });
-    const bottom = part.sketchOn('underside');
-    bottom.rect({ at: [-90, 10], w: 20, h: 20 });
-    part.cut(bottom.regionAt(-80, 20), { depth: 4 });
-    part.copy({ at: [250, 20, 30], mirrored: true, name: 'Mirror' });
-  });
+  result = await editCad(
+    null,
+    d => {
+      const part = d.newPart('Panel <&>', { thickness: 18 });
+      part.profile.polygon([
+        [0, 0],
+        [100, 0],
+        [100, 60],
+        [60, 60],
+        [60, 100],
+        [0, 100],
+      ]);
+      part.place({ at: [50, 20, 30] });
+      const top = part.sketchOn('top');
+      top.rect({ at: [10, 10], w: 30, h: 20 });
+      part.cut(top.regionAt(20, 20), { depth: 12 });
+      const bottom = part.sketchOn('underside');
+      bottom.rect({ at: [-90, 10], w: 20, h: 20 });
+      part.cut(bottom.regionAt(-80, 20), { depth: 4 });
+      part.copy({ at: [250, 20, 30], mirrored: true, name: 'Mirror' });
+    },
+    { toolpaths: false }
+  );
   expect(result.ok).toBe(true);
 }, 60_000);
 
@@ -69,9 +73,9 @@ describe('evaluated assembly drawings', () => {
   });
 
   it('adds optional drawings to the report without changing the default report shape', async () => {
-    const plain = await fullCadReport(result.document, result);
+    const plain = await fullCadReport(result.document, result, { boards: false });
     expect(plain.views).toBeUndefined();
-    const drawn = await fullCadReport(result.document, result, { views: true });
+    const drawn = await fullCadReport(result.document, result, { views: true, boards: false });
     expect(drawn.views).toHaveLength(3);
     expect(drawn.views?.[0].svg).toContain('class="cut"');
   });
@@ -103,16 +107,20 @@ describe('sections through named cuts', () => {
   });
 
   it('unites overlapping top and underside removals instead of drawing material in the void', async () => {
-    const overlapping = await editCad(null, d => {
-      const panel = d.newPart('Overlap', { thickness: 18 });
-      panel.profile.rect({ at: [0, 0], w: 100, h: 80 });
-      const top = panel.sketchOn('top');
-      top.rect({ at: [20, 10], w: 30, h: 30 });
-      panel.cut(top.regionAt(30, 20), { depth: 8 });
-      const underside = panel.sketchOn('underside');
-      underside.rect({ at: [-60, 10], w: 30, h: 30 });
-      panel.cut(underside.regionAt(-40, 20), { depth: 4 });
-    });
+    const overlapping = await editCad(
+      null,
+      d => {
+        const panel = d.newPart('Overlap', { thickness: 18 });
+        panel.profile.rect({ at: [0, 0], w: 100, h: 80 });
+        const top = panel.sketchOn('top');
+        top.rect({ at: [20, 10], w: 30, h: 30 });
+        panel.cut(top.regionAt(30, 20), { depth: 8 });
+        const underside = panel.sketchOn('underside');
+        underside.rect({ at: [-60, 10], w: 30, h: 30 });
+        panel.cut(underside.regionAt(-40, 20), { depth: 4 });
+      },
+      { toolpaths: false }
+    );
     expect(overlapping.ok).toBe(true);
     const section = renderCadSection(overlapping.document, overlapping.parts, {
       part: 'Overlap',

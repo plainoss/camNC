@@ -316,6 +316,15 @@ function sketchKey(part: CadPart, ref: string) {
   return `${part.name} / ${ref}`;
 }
 
+function unplannedPieces(document: CadDocument, parts: readonly EvaluatedCadPart[]) {
+  const unplanned: { name: string; problem: string }[] = [];
+  for (const entry of cadPartsToCut(document, parts)) {
+    const profile = profileFeatures(entry.part);
+    if (profile.problem) for (const name of entry.names) unplanned.push({ name, problem: profile.problem });
+  }
+  return unplanned;
+}
+
 /**
  * Everything a design is and makes, for checking a change without the app: the feature list in order with each step's
  * settings and result, every sketch's solver state and regions, the parts as made, and the boards CAM would cut them
@@ -325,9 +334,10 @@ export async function fullCadReport(
   input: CadDocument,
   /** The check of `input`, when it's been made already, so it isn't solved and planned twice, with why its script stopped, if it did. */
   inspected?: CadInspection & { scriptError?: string },
-  drawings: { views?: boolean; section?: CadSectionRequest } = {}
+  options: { views?: boolean; section?: CadSectionRequest; toolpaths?: boolean; boards?: boolean } = {}
 ): Promise<CadFullReport> {
-  const { document, report, parts, evaluation } = inspected ?? (await inspectCadDocument(input));
+  const { document, report, parts, evaluation } =
+    inspected ?? (await inspectCadDocument(input, new Map(), { toolpaths: options.toolpaths }));
   const geometry = reportGeometry(document, parts, evaluation),
     generation = reportPrefix(document);
   const byId = new Map(document.parts.map(part => [part.id, part]));
@@ -650,7 +660,10 @@ export async function fullCadReport(
         : undefined;
     return { kind, ...body, ...(faces && { faces }) };
   });
-  const { boards, unplanned } = planBoards(geometry.document, geometry.parts, partId => smallestCornerRelief(document, partId));
+  const { boards, unplanned } =
+    options.boards === false
+      ? { boards: [], unplanned: unplannedPieces(geometry.document, geometry.parts) }
+      : planBoards(geometry.document, geometry.parts, partId => smallestCornerRelief(document, partId));
   return {
     design: { name: document.name, revision: document.revision, version: document.version },
     ok: report.ok && !inspected?.scriptError,
@@ -665,7 +678,7 @@ export async function fullCadReport(
     boards,
     ...(unplanned.length && { unplanned }),
     ...(report.spatial && { spatial: report.spatial }),
-    ...(drawings.views && { views: renderCadViews(document, parts, true, evaluation) }),
-    ...(drawings.section && { section: renderCadSection(document, parts, drawings.section, evaluation) }),
+    ...(options.views && { views: renderCadViews(document, parts, true, evaluation) }),
+    ...(options.section && { section: renderCadSection(document, parts, options.section, evaluation) }),
   };
 }

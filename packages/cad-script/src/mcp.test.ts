@@ -65,9 +65,14 @@ it('checks a design and writes it for CAM, then removes it when an edit breaks i
   await expect(access(path.join(dir, 'plate.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 }, 60_000);
 
+const simplePlate = `import { design } from '@wbcnc/cad-script';
+export default design(d => {
+  d.newPart('Plate', { thickness: 18 }).profile.rect({ at: [0, 0], w: 100, h: 80 });
+});
+`;
+
 it('removes the last revision when a script throws before it runs', async () => {
-  const plate = await readFile(path.join(packageDir, 'examples/plate.cad.ts'), 'utf8');
-  expect((await client.callTool({ name: 'check_design', arguments: { name: 'thrown', source: plate } })).isError).toBe(false);
+  expect((await client.callTool({ name: 'check_design', arguments: { name: 'thrown', source: simplePlate } })).isError).toBe(false);
   const result = await client.callTool({
     name: 'check_design',
     arguments: { name: 'thrown', source: "throw new Error('top-level bug');\nexport default () => {};\n" },
@@ -79,9 +84,8 @@ it('removes the last revision when a script throws before it runs', async () => 
 }, 60_000);
 
 it("says so when a design checks out but can't be written", async () => {
-  const plate = await readFile(path.join(packageDir, 'examples/plate.cad.ts'), 'utf8');
   await mkdir(path.join(dir, 'blocked.json'));
-  const result = await client.callTool({ name: 'check_design', arguments: { name: 'blocked', source: plate } });
+  const result = await client.callTool({ name: 'check_design', arguments: { name: 'blocked', source: simplePlate } });
   expect(result.isError).toBe(true);
   expect(texts(result).join('\n')).toMatch(/EISDIR/);
 }, 60_000);
@@ -118,8 +122,7 @@ it('inserts two independent cupboards through the same builder as the studio', a
 }, 120_000);
 
 it('returns requested evaluated views as SVG resources, not just files hidden from the model', async () => {
-  const source = await readFile(path.join(packageDir, 'examples/plate.cad.ts'), 'utf8');
-  const output = await client.callTool({ name: 'check_design', arguments: { name: 'viewed-plate', source, views: true } });
+  const output = await client.callTool({ name: 'check_design', arguments: { name: 'viewed-plate', source: simplePlate, views: true } });
   expect(output.isError).toBe(false);
   const drawings = (output.content as { type: string; resource?: { mimeType: string; text: string; uri: string } }[]).filter(
     item => item.type === 'resource'

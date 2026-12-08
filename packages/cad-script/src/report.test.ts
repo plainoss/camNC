@@ -4,9 +4,12 @@ import { newCadId } from '@wbcnc/cad';
 import { renderCadSvg } from './render';
 import { isEdgeNotch } from './notch';
 
+const edit = (...[start, script]: [Parameters<typeof editCad>[0], Parameters<typeof editCad>[1]]) =>
+  editCad(start, script, { toolpaths: false });
+
 describe('report sizes', () => {
   it.each(['top', 'underside'] as const)('measures circles and arcs exactly on %s', async side => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 200, h: 150 });
       const sketch = part.sketchOn(side);
@@ -32,7 +35,7 @@ describe('report sizes', () => {
 
 describe('report pieces', () => {
   it('lists copies a tool reaches differently with the rest of the part', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const panel = d.newPart('Panel', { thickness: 18 });
       panel.profile.rect({ at: [0, 0], w: 200, h: 100 });
       panel.place({ at: [0, 0, 0] });
@@ -50,7 +53,7 @@ describe('report pieces', () => {
 
 describe('report holes', () => {
   it('counts profile holes and through cuts, including pattern copies and floor cuts, once each', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 200, h: 150 });
       part.profile.circle({ at: [15, 15], d: 8 });
@@ -80,7 +83,7 @@ describe('report holes', () => {
 
 describe('report expectations with variables', () => {
   it('evaluates sizes, thickness and depths after variables change', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       d.variable('width', '100mm');
       d.variable('board', '18mm');
       d.variable('pegDepth', '5mm');
@@ -99,7 +102,7 @@ describe('report expectations with variables', () => {
   });
 
   it.each(['missingDepth', 'depth + ('])('reports invalid expression %s as a check failure', async expression => {
-    const { report, scriptError } = await editCad(null, d => {
+    const { report, scriptError } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       part.expect({ size: [expression, 80], thickness: expression, depths: [expression] });
@@ -114,7 +117,7 @@ describe('report expectations with variables', () => {
 
 describe('report edge notches', () => {
   it('separates edge openings cut by tools from enclosed holes', async () => {
-    const { report, parts } = await editCad(null, d => {
+    const { report, parts } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       part.place({ at: [0, 0, 0] });
@@ -141,7 +144,7 @@ describe('report edge notches', () => {
 
 describe('report missing pattern copies', () => {
   it('counts a copy with an island inside it as changed', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 200, h: 100 });
       const top = part.sketchOn('top');
@@ -156,7 +159,7 @@ describe('report missing pattern copies', () => {
   });
 
   it('warns when an overlapping shape swallows patterned cut regions', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 200, h: 100 });
       const top = part.sketchOn('top');
@@ -183,7 +186,7 @@ describe('report missing pattern copies', () => {
 describe('report straight path closure', () => {
   it.each([false, true])('warns only when the added straight edge is unacknowledged (straight: %s)', async straight => {
     let firstEdge = '';
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       const path = part.profile.path([0, 0]).lineTo([100, 0]).lineTo([100, 80]).lineTo([0, 80]);
       const closed = straight ? path.close({ straight: true }) : path.close();
@@ -201,7 +204,7 @@ describe('report straight path closure', () => {
   });
 
   it('does not warn when the final segment already returns to the start', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.path([0, 0]).lineTo([100, 0]).lineTo([0, 80]).lineTo([0, 0]).close();
     });
@@ -213,7 +216,7 @@ describe('report straight path closure', () => {
 describe('report constraint warning locations', () => {
   it('names the entities involved in redundant constraints', async () => {
     let lineId = '';
-    const { document } = await editCad(null, d => {
+    const { document } = await edit(null, d => {
       const part = d.newPart('Panel', { thickness: 18 });
       const rect = part.profile.rect({ at: [0, 0], w: 100, h: 80 });
       lineId = rect.edges.bottom.id;
@@ -287,7 +290,7 @@ describe('report notch geometry', () => {
 
 describe('report intact patterns', () => {
   it('does not warn about intact copies, separate cuts, or copies intentionally removed by a smaller count', async () => {
-    const { report } = await editCad(null, d => {
+    const { report } = await edit(null, d => {
       d.variable('count', '4');
       const part = d.newPart('Panel', { thickness: 18 });
       part.profile.rect({ at: [0, 0], w: 200, h: 100 });
@@ -305,7 +308,7 @@ describe('report intact patterns', () => {
 
 describe('finger count variables', () => {
   it('follows the variable after creating a finger split', async () => {
-    const created = await editCad(null, d => {
+    const created = await edit(null, d => {
       d.variable('n', '5');
       const front = d.newPart('Front', { thickness: 18 });
       front.profile.rect({ at: [0, 0], w: 300, h: 100 });
@@ -319,7 +322,7 @@ describe('finger count variables', () => {
     expect(created.report.errors).toEqual([]);
     expect(created.document.partCuts![0]!.split).toEqual({ fingers: 5, fingersExpression: 'n' });
     expect(created.report.parts.map(part => part.cuts.length)).toEqual([2, 3]);
-    const changed = await editCad(created.document, d => {
+    const changed = await edit(created.document, d => {
       d.variable('n', '7');
     });
     expect(changed.report.errors).toEqual([]);

@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   addRectangle,
@@ -7,10 +8,12 @@ import {
   solveCadDocumentNow,
   type CadConstructionAssemblyStep,
   type CadDocument,
+  type EvaluatedCadPart,
 } from '@wbcnc/cad';
 import { editCad, type CadEditResult } from './edit';
 import { checkFurnitureAssembly } from './furnitureAssembly';
-import { checkFurnitureConstruction } from './furnitureJoints';
+import { checkFurnitureHardware } from './furnitureHardware';
+import { planCutterDiameter } from './furnitureJoints';
 import { frameStool } from './frameStool';
 import { panelChair } from './panelChair';
 
@@ -18,7 +21,11 @@ const assembly = (document: CadDocument) => {
   const solved = solveCadDocumentNow(document);
   return checkFurnitureAssembly(solved.document, solved.parts, solved.document.constructions![0]!);
 };
+const assemblyWithParts = (document: CadDocument, parts: readonly EvaluatedCadPart[]) =>
+  checkFurnitureAssembly(document, parts, document.constructions![0]!);
 const failing = (document: CadDocument) => assembly(document).filter(check => !check.passed);
+const failingWithParts = (document: CadDocument, parts: readonly EvaluatedCadPart[]) =>
+  assemblyWithParts(document, parts).filter(check => !check.passed);
 const withVariable = (document: CadDocument, name: string, expression: string) => {
   const variable = document.variables!.find(v => v.name === name)!;
   const changed = setCadVariable(document, { id: variable.id, name, expression });
@@ -31,66 +38,88 @@ const withAssembly = (document: CadDocument, change: (steps: CadDocument['constr
   return next;
 };
 
-describe.each([
-  { name: 'frame stool', build: () => frameStool(), edit: ['board', '22mm'] },
-  { name: 'panel chair', build: () => panelChair(), edit: ['board', '20mm'] },
-] as const)('$name assembly order', ({ build, edit }) => {
-  let result: CadEditResult, reloaded: CadDocument;
-  beforeAll(async () => {
-    result = await editCad(null, build());
-    reloaded = parseCadDocument(JSON.parse(JSON.stringify(result.document)));
-  }, 180_000);
+let stoolResult: CadEditResult, stoolReloaded: CadDocument, stoolReloadedSolved: ReturnType<typeof solveCadDocumentNow>;
+let chairResult: CadEditResult, chairReloaded: CadDocument, chairReloadedSolved: ReturnType<typeof solveCadDocumentNow>;
+beforeAll(async () => {
+  stoolResult = await editCad(null, frameStool(), { toolpaths: false });
+  // Yield between synchronous multi-part solves/sweeps so Vitest's worker RPC never starves (see testSetup.ts).
+  await setImmediate();
+  stoolReloaded = parseCadDocument(JSON.parse(JSON.stringify(stoolResult.document)));
+  stoolReloadedSolved = solveCadDocumentNow(stoolReloaded);
+  await setImmediate();
+  chairResult = await editCad(null, panelChair(), { toolpaths: false });
+  await setImmediate();
+  chairReloaded = parseCadDocument(JSON.parse(JSON.stringify(chairResult.document)));
+  chairReloadedSolved = solveCadDocumentNow(chairReloaded);
+}, 180_000);
 
-  it('inserts every piece along its stated direction, also after reload and a stock edit', () => {
+describe.each([
+  {
+    name: 'frame stool',
+    built: () => ({ result: stoolResult, reloaded: stoolReloaded, solved: stoolReloadedSolved }),
+    edit: ['board', '22mm'] as const,
+  },
+  {
+    name: 'panel chair',
+    built: () => ({ result: chairResult, reloaded: chairReloaded, solved: chairReloadedSolved }),
+    edit: ['board', '20mm'] as const,
+  },
+] as const)('$name assembly order', { timeout: 90_000 }, ({ built, edit }) => {
+  it('inserts every piece along its stated direction, also after reload and a stock edit', async () => {
+    const { result, reloaded, solved } = built();
     expect(result.scriptError).toBeUndefined();
-    const checks = assembly(reloaded);
+    const checks = assemblyWithParts(solved.document, solved.parts);
     expect(checks.filter(c => !c.passed)).toEqual([]);
     // Every step that brings pieces together was swept, not skipped.
     const plan = reloaded.constructions![0]!;
     expect(checks.filter(c => c.check.includes('travel into place'))).toHaveLength(plan.assembly.filter(s => s.moving).length);
+    await setImmediate();
     const [name, expression] = edit;
     expect(failing(withVariable(reloaded, name, expression))).toEqual([]);
   });
 
   it('refuses an impossible order: the second side fitted before the crosspieces go in', () => {
-    const swapped = withAssembly(reloaded, ([plan]) => {
+    const { solved } = built();
+    const swapped = withAssembly(solved.document, ([plan]) => {
       const fit = plan!.assembly.findIndex(s => s.action === 'fit-second-side');
       const [step] = plan!.assembly.splice(fit, 1);
       plan!.assembly.unshift(step!);
     });
-    expect(failing(swapped).some(c => c.check.includes('travel into place'))).toBe(true);
+    expect(failingWithParts(swapped, solved.parts).some(c => c.check.includes('travel into place'))).toBe(true);
   });
 
-  it('refuses a piece pushed in the wrong way, and a step that names no moving piece', () => {
-    const reversed = withAssembly(reloaded, ([plan]) => {
+  it('refuses a piece pushed in the wrong way, and a step that names no moving piece', async () => {
+    const { solved } = built();
+    const reversed = withAssembly(solved.document, ([plan]) => {
       const fit = plan!.assembly.find(s => s.action === 'fit-second-side')!;
       fit.axis = fit.axis === '-x' ? '+x' : '-x';
     });
-    expect(failing(reversed).some(c => c.check.includes('travel into place') && c.id.includes('meets'))).toBe(true);
-    const unstated = withAssembly(reloaded, ([plan]) => {
+    expect(failingWithParts(reversed, solved.parts).some(c => c.check.includes('travel into place') && c.id.includes('meets'))).toBe(true);
+    await setImmediate();
+    const unstated = withAssembly(solved.document, ([plan]) => {
       delete plan!.assembly.find(s => s.action === 'fit-second-side')!.moving;
     });
-    expect(failing(unstated).some(c => c.check.includes('says which members move'))).toBe(true);
+    expect(failingWithParts(unstated, solved.parts).some(c => c.check.includes('says which members move'))).toBe(true);
   });
 });
 
-it('refuses a seat screw a block below the cleat hides from the driver', async () => {
-  const result = await editCad(null, frameStool());
-  const solved = solveCadDocumentNow(result.document);
-  const plan = solved.document.constructions![0]!;
-  expect(checkFurnitureConstruction(solved.document, solved.parts, plan).filter(c => !c.passed)).toEqual([]);
+it('refuses a seat screw a block below the cleat hides from the driver', () => {
+  const plan = stoolReloadedSolved.document.constructions![0]!;
+  const cutter = planCutterDiameter(stoolReloadedSolved.document, plan);
+  expect(checkFurnitureHardware(stoolReloadedSolved.document, stoolReloadedSolved.parts, plan, cutter).filter(c => !c.passed)).toEqual([]);
   // A block inside the frame, not part of the plan, right where the screws are driven up from.
   const block = createCadPart('Shelf block', 18);
   block.sketch = addRectangle(block.sketch, { x: 70, y: 100, width: 200, height: 140, dimensioned: true, positioned: true });
   block.placement = { position: [0, 0, 570], rotation: [0, 0, 0, 1] };
-  const blocked = solveCadDocumentNow({ ...result.document, parts: [...result.document.parts, block] });
-  const failures = checkFurnitureConstruction(blocked.document, blocked.parts, plan).filter(c => !c.passed);
+  const blocked = solveCadDocumentNow({ ...stoolResult.document, parts: [...stoolResult.document.parts, block] });
+  const failures = checkFurnitureHardware(blocked.document, blocked.parts, plan, cutter).filter(c => !c.passed);
   expect(failures.some(c => c.check.includes('access below the attachment'))).toBe(true);
 }, 180_000);
 
 it("refuses the chair's seat keys going in before the front apron's once 20 mm stock makes them meet", async () => {
-  const result = await editCad(null, panelChair({ board: '20mm' }));
-  expect(failing(result.document)).toEqual([]);
+  const result = await editCad(null, panelChair({ board: '20mm' }), { toolpaths: false });
+  expect(result.report.errors).toEqual([]);
+  await setImmediate();
   const seatFirst = withAssembly(result.document, ([plan]) => {
     const seatKey = (step: CadConstructionAssemblyStep) => step.action === 'install-keys' && step.roles[0]!.startsWith('Seat-');
     const keys = plan!.assembly.filter(seatKey);
@@ -101,5 +130,7 @@ it("refuses the chair's seat keys going in before the front apron's once 20 mm s
       ...keys
     );
   });
-  expect(failing(seatFirst).find(c => c.check.includes('travel into place'))?.id).toMatch(/Front apron-.*-key-1 meets Seat-/);
+  expect(failingWithParts(seatFirst, result.parts).find(c => c.check.includes('travel into place'))?.id).toMatch(
+    /Front apron-.*-key-1 meets Seat-/
+  );
 }, 180_000);

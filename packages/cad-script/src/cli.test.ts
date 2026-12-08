@@ -4,26 +4,28 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it, onTestFinished } from 'vitest';
+import { runCheckCli } from './cliRun';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
 
-function check(file: string, out: string, svg: string) {
-  return new Promise<{ code: number; report: { ok: boolean; typeErrors?: string[]; scriptError?: string } }>((resolve, reject) => {
+function spawnCli(args: string[]) {
+  return new Promise<{ code: number; stdout: string }>((resolve, reject) => {
     execFile(
       process.execPath,
-      ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/cli.ts', file, '--out', out, '--svg', svg],
+      ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/cli.ts', ...args],
       { cwd: packageDir },
       (error, stdout) => {
         const code = error?.code ?? 0;
         if (typeof code !== 'number') return reject(error);
-        try {
-          resolve({ code, report: JSON.parse(stdout) });
-        } catch (error) {
-          reject(error);
-        }
+        resolve({ code, stdout });
       }
     );
   });
+}
+
+async function check(file: string, out: string, svg: string) {
+  const { code, stdout } = await runCheckCli([file, '--out', out, '--svg', svg], { cwd: packageDir, toolpaths: false });
+  return { code, report: JSON.parse(stdout) as { ok: boolean; typeErrors?: string[]; scriptError?: string } };
 }
 
 async function outputs() {
@@ -37,6 +39,25 @@ async function outputs() {
   expect(await readFile(svg, 'utf8')).toMatch(/^<svg /);
   return { dir, out, svg };
 }
+
+it('wires the real vite-node CLI entrypoint for passing and failing exit codes', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cad-script-cli-smoke-'));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'plate.json');
+  const svg = path.join(dir, 'plate.svg');
+  const passing = await spawnCli([path.join(packageDir, 'examples/plate.cad.ts'), '--out', out, '--svg', svg]);
+  expect(passing.code).toBe(0);
+  expect(JSON.parse(passing.stdout)).toMatchObject({ ok: true });
+  expect(JSON.parse(await readFile(out, 'utf8'))).toHaveProperty('parts');
+  expect(await readFile(svg, 'utf8')).toMatch(/^<svg /);
+
+  const bad = path.join(dir, 'bad.cad.ts');
+  await writeFile(bad, "export default () => { const value: number = 'invalid'; };");
+  const failing = await spawnCli([bad, '--out', out, '--svg', svg]);
+  expect(failing.code).toBe(1);
+  expect(JSON.parse(failing.stdout)).toMatchObject({ ok: false, typeErrors: expect.any(Array) });
+  await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
+}, 60_000);
 
 it.each([
   ['typeErrors', "export default () => { const value: number = 'invalid'; };"],
@@ -91,14 +112,8 @@ export default design(d => {
 
 it('prints the full report of a saved design, as its golden report has it', async () => {
   const design = path.join(packageDir, 'fixtures/designs/tray.json');
-  const stdout = await new Promise<string>((resolve, reject) =>
-    execFile(
-      process.execPath,
-      ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/cli.ts', '--from', design, '--report', 'full'],
-      { cwd: packageDir },
-      (error, out) => (error ? reject(error) : resolve(out))
-    )
-  );
+  const { code, stdout } = await runCheckCli(['--from', design, '--report', 'full'], { cwd: packageDir });
+  expect(code).toBe(0);
   expect(stdout).toBe(await readFile(design.replace(/\.json$/, '.report.json'), 'utf8'));
 }, 60000);
 
@@ -115,18 +130,7 @@ export default design(d => {
 `
   );
   const design = path.join(packageDir, 'fixtures/designs/tray.json');
-  const { code, stdout } = await new Promise<{ code: number; stdout: string }>((resolve, reject) =>
-    execFile(
-      process.execPath,
-      ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/cli.ts', file, '--from', design, '--report', 'full'],
-      { cwd: packageDir },
-      (error, out) => {
-        const code = error?.code ?? 0;
-        if (typeof code !== 'number') return reject(error);
-        resolve({ code, stdout: out });
-      }
-    )
-  );
+  const { code, stdout } = await runCheckCli([file, '--from', design, '--report', 'full'], { cwd: packageDir });
   expect(code).toBe(1);
   const report = JSON.parse(stdout);
   expect(report).toMatchObject({ ok: false, status: 'solved', scriptError: expect.stringMatching(/thickness/i) });
@@ -140,18 +144,7 @@ it('keeps a failed script false when the unchanged starting design passes its ch
   const file = path.join(dir, 'missing-part.cad.ts');
   await writeFile(file, "import { design } from '@wbcnc/cad-script'; export default design(d=>{d.part('Missing');});");
   const from = path.join(packageDir, 'fixtures/designs/tray.json');
-  const result = await new Promise<{ code: number; stdout: string }>((resolve, reject) =>
-    execFile(
-      process.execPath,
-      ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/cli.ts', file, '--from', from],
-      { cwd: packageDir },
-      (error, stdout) => {
-        const code = error?.code ?? 0;
-        if (typeof code !== 'number') return reject(error);
-        resolve({ code, stdout });
-      }
-    )
-  );
+  const result = await runCheckCli([file, '--from', from], { cwd: packageDir, toolpaths: false });
   expect(result.code).toBe(1);
   expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, scriptError: expect.stringMatching(/no part/) });
 }, 60_000);
@@ -160,27 +153,14 @@ it('exports a saved design’s sketch as DXF or SVG in the unit asked for', asyn
   const dir = await mkdtemp(path.join(tmpdir(), 'cad-script-export-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   const design = path.join(packageDir, 'fixtures/designs/tray.json');
-  const run = (file: string, ...extra: string[]) =>
-    new Promise<string>((resolve, reject) =>
-      execFile(
-        process.execPath,
-        [
-          'node_modules/vite-node/vite-node.mjs',
-          '--config',
-          'vite.config.ts',
-          'src/cli.ts',
-          '--from',
-          design,
-          '--export-sketch',
-          'Tray',
-          '--export',
-          file,
-          ...extra,
-        ],
-        { cwd: packageDir },
-        (error, out) => (error ? reject(error) : resolve(out))
-      )
-    );
+  const run = async (file: string, ...extra: string[]) => {
+    const result = await runCheckCli(['--from', design, '--export-sketch', 'Tray', '--export', file, ...extra], {
+      cwd: packageDir,
+      toolpaths: false,
+    });
+    expect(result.code).toBe(0);
+    return result.stdout;
+  };
   const dxf = path.join(dir, 'tray.dxf'),
     svg = path.join(dir, 'tray.svg');
   expect(JSON.parse(await run(dxf, '--export-unit', 'in')).drawings).toEqual({ export: dxf });
@@ -199,19 +179,7 @@ it('fails a sketch export of a missing sketch before writing anything, and prefe
   source.parts[1].sketchName = 'Part 1';
   const design = path.join(dir, 'two.json');
   await writeFile(design, JSON.stringify(source));
-  const run = (...extra: string[]) =>
-    new Promise<{ code: number; stdout: string }>((resolve, reject) =>
-      execFile(
-        process.execPath,
-        ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/cli.ts', '--from', design, ...extra],
-        { cwd: packageDir },
-        (error, stdout) => {
-          const code = error?.code ?? 0;
-          if (typeof code !== 'number') return reject(error);
-          resolve({ code, stdout });
-        }
-      )
-    );
+  const run = (...extra: string[]) => runCheckCli(['--from', design, ...extra], { cwd: packageDir, toolpaths: false });
   const out = path.join(dir, 'out.json'),
     dxf = path.join(dir, 'a.dxf');
   const missing = await run('--out', out, '--export-sketch', 'Nope', '--export', dxf);
