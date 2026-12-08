@@ -188,12 +188,12 @@ test('CI covers every runtime task and every browser shard, without duplicating 
     assert.doesNotMatch(turboOptions, /--parallel(?:\s|$)/, '--parallel would ignore the worker budget');
   }
   const specs = parse(read('.github/workflows/ci.yml')).jobs.specs;
-  assert.deepEqual(specs.strategy.matrix.shard, ['1/4', '2/4', '3/4', '4/4']);
+  assert.deepEqual(specs.strategy.matrix.shard, ['1/3', '2/3', '3/3']);
   assert.match(specs.steps.find(step => step.name === 'Run sketch behaviour specs').run, /--shard=\$\{\{ matrix.shard \}\}/);
   // The scenario sharding reserves room on the first shard only, so its extra checks must stay there.
   const extraShards = specs.steps.flatMap(step => [...String(step.if ?? '').matchAll(/matrix\.shard == '([^']+)'/g)].map(match => match[1]));
   assert(extraShards.length > 0);
-  assert.deepEqual([...new Set(extraShards)], ['1/4']);
+  assert.deepEqual([...new Set(extraShards)], ['1/3']);
 });
 
 
@@ -245,7 +245,7 @@ test('Mergify batches retain the required gate, branch protections and explicit 
   assert.equal(config.pull_request_rules, undefined);
   assert.deepEqual(config.merge_protections_settings?.auto_merge_conditions, ['base = main', 'label = ready']);
   assert.equal(config.merge_queue.mode, 'serial', 'speculative batches must include preceding changes');
-  // One batch's 11 jobs plus PR CI fit the 20 concurrent runners; two batches did not.
+  // One batch's 10 jobs plus PR CI fit the 20 concurrent runners; two batches did not.
   assert.equal(config.merge_queue.max_parallel_checks, 1);
   // Only a flaky-test fix discards running batches; other CI fixes wait for the running batch.
   const interrupting = config.priority_rules.filter(rule => rule.allow_checks_interruption);
@@ -270,25 +270,9 @@ test('Mergify batches retain the required gate, branch protections and explicit 
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const browserChecks = jobs.browser.strategy.matrix.include.map(({ suite }) => `Tests (${suite})`);
   const specChecks = jobs.specs.strategy.matrix.shard.map(shard => `Behaviour specs (${shard})`);
-  const targetSpecChecks = ['1/3', '2/3', '3/3'].map(shard => `Behaviour specs (${shard})`);
-  const distinctMerge = queue.merge_conditions.filter(condition => !queue.queue_conditions.includes(condition));
-  assert.deepEqual(
-    distinctMerge.filter(condition => typeof condition === 'string').sort(),
-    [required.name, ...browserChecks].map(name => `check-success = ${name}`).sort(),
-    'distinct merge conditions must require Run tests and all browser checks, preventing direct merge after only light PR CI',
-  );
-  assert.deepEqual(
-    distinctMerge.filter(condition => typeof condition !== 'string'),
-    [
-      {
-        or: [
-          { and: specChecks.map(name => `check-success = ${name}`) },
-          { and: targetSpecChecks.map(name => `check-success = ${name}`) },
-        ],
-      },
-    ],
-    'distinct merge conditions must require either the current 4-shard or upcoming 3-shard behaviour spec set during transition',
-  );
+  assert.deepEqual(queue.merge_conditions.filter(condition => !queue.queue_conditions.includes(condition)).sort(),
+    [required.name, ...browserChecks, ...specChecks].map(name => `check-success = ${name}`).sort(),
+    'distinct merge conditions must require all browser/spec checks, preventing direct merge after only light PR CI');
 });
 
 test('only merge-queue browser shards retry a failed test, and the flaky-test reporter reads what they retried', () => {
@@ -440,7 +424,7 @@ test('FluidNC simulator and performance gates scope PR diffs accurately without 
   assert.equal(actionsIf(perfScopedExpr, { event_name: 'schedule', head_ref: '', event: {} }), false, 'scheduled runs always run performance gates');
 });
 
-test('behaviour specs build once per shard with VITE_SPEC_HOOKS=1 and share vite preview on shard 1/4', () => {
+test('behaviour specs build once per shard with VITE_SPEC_HOOKS=1 and share vite preview on shard 1/3', () => {
   const { specs } = parse(read('.github/workflows/ci.yml')).jobs;
   const turbo = JSON.parse(read('turbo.json').replace(/^\s*\/\/.*$/gm, ''));
   assert(turbo.tasks.build.env.includes('VITE_SPEC_HOOKS'), 'turbo build must hash VITE_SPEC_HOOKS');

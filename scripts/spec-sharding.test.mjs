@@ -21,10 +21,13 @@ test('every real behaviour scenario runs exactly once across deterministic balan
 
 test('the first shard runs fewer scenarios to make room for its extra CI checks', () => {
   assert.deepEqual(shardReservations(1), []);
-  const [reserve] = shardReservations(4);
-  assert(reserve > 0);
-  const load = index => selectShard(scenarios, { index, count: 4 }).reduce((sum, scenario) => sum + scenarioWeight(scenario), 0);
-  assert(load(1) + reserve / 2 < Math.min(load(2), load(3), load(4)));
+  for (const count of [3, 4]) {
+    const [reserve] = shardReservations(count);
+    assert(reserve > 0);
+    const load = index => selectShard(scenarios, { index, count }).reduce((sum, scenario) => sum + scenarioWeight(scenario), 0);
+    const others = Array.from({ length: count - 1 }, (_, i) => load(i + 2));
+    assert(load(1) + reserve / 2 < Math.min(...others));
+  }
 });
 
 test('bad shard arguments cannot quietly skip coverage', () => {
