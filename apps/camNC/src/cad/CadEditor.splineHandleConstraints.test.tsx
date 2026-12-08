@@ -153,7 +153,7 @@ describe('spline tangent handles through real pointer selection', () => {
         await pickHandle('point', 'start');
         await addSelected(pickParent);
       }
-      expect(handle('point', 'start').querySelector('circle.cad-point')!.getAttribute('stroke')).toBe('#ff9b23');
+      expect(handle('point', 'start').querySelector('circle.cad-point')!.getAttribute('stroke')).toBe('#d27000');
       await userEvent.keyboard('{Delete}');
       await settled();
       expect(latest().entities.some(entity => entity.id === curve.id)).toBe(false);

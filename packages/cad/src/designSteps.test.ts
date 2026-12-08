@@ -95,7 +95,7 @@ describe('the design’s steps', () => {
       ['extrude', 'Extrude · Side', '18 mm'],
       ['sketch', 'Sketch · Back', undefined],
       ['extrude', 'Extrude · Back', '6 mm'],
-      ['partCut', 'Cut Side with Back', 'clearance fit = 0.2 mm'],
+      ['partCut', 'Boolean 1', 'subtract, clearance fit = 0.2 mm'],
       ['sketch', 'Sketch · Shelf', undefined],
       ['extrude', 'Extrude · Shelf', '18 mm'],
     ]);
@@ -113,7 +113,7 @@ describe('the design’s steps', () => {
       ['sketch', 'Sketch · Divider', undefined],
       ['extrude', 'Extrude · Divider', '12 mm'],
       ['copy', 'Copy · Divider 2', undefined],
-      ['pattern', 'Pattern · Divider × 4 along y', 'spacing 80 mm'],
+      ['pattern', 'Linear pattern 1', 'spacing 80 mm'],
     ]);
   });
 

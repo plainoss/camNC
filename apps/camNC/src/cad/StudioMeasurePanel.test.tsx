@@ -30,7 +30,7 @@ function setup(overrides: Partial<StudioMeasurePanelProps> = {}) {
   };
   let current: StudioMeasurePanelProps = { selection, result, expanded: false, ...callbacks, ...overrides };
   const view = (props: StudioMeasurePanelProps) => (
-    <div className="cad-editor" style={{ position: 'relative', width: 500, height: 600 }}>
+    <div className="cad-editor" style={{ position: 'relative', width: 900, height: 600 }}>
       <button type="button">Outside inspector</button>
       <StudioMeasurePanel {...props} />
     </div>
@@ -220,5 +220,19 @@ describe('assembled measurement inspector', () => {
     expect(getComputedStyle(dialog).position).toBe('absolute');
     const unit = screen.getByLabelText('Length unit');
     expect(unit.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+  });
+
+  it('shrinks the quick readout to one line on a narrow view, opening Measure from its count', () => {
+    const { onExpand, container } = setup();
+    (container.querySelector('.cad-editor') as HTMLElement).style.width = '400px';
+    const quick = screen.getByRole('region', { name: 'Selection measurements' });
+    expect(within(quick).getByRole('button', { name: 'Distance: 5 mm' })).toBeVisible();
+    expect(within(quick).queryByRole('button', { name: 'Δ X: 3 mm' })).toBeNull();
+    expect(within(quick).getByText('1 more in Measure')).not.toBeVisible();
+    const box = quick.getBoundingClientRect();
+    expect(box.height).toBeLessThanOrEqual(40);
+    expect(box.width).toBeLessThan(400 * 0.75);
+    fireEvent.click(within(quick).getByRole('button', { name: '3 more in Measure' }));
+    expect(onExpand).toHaveBeenCalledOnce();
   });
 });

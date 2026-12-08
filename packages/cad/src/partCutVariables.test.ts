@@ -16,7 +16,7 @@ function joined(step: Partial<CadPartCut> = {}, variables: Record<string, string
         targets: [across.id],
         clearance: 0.2,
         clearanceExpression: 'gap',
-        split: { fingers: 5, fingersExpression: 'n' },
+        joint: { style: 'fingers', count: 5, countExpression: 'n' },
         ...step,
       },
     ],
@@ -35,9 +35,9 @@ const typed = (document: CadDocument, name: string, expression: string): CadDocu
   variables: document.variables!.map(variable => (variable.name === name ? { ...variable, expression } : variable)),
 });
 
-const fingers = 'Finger count n = 1 in Cut Across with Along: a finger joint needs a whole number of fingers, at least 2.';
+const fingers = 'Finger count n = 1 in Joint 1: a finger joint needs a whole number of fingers, at least 2.';
 
-describe('Cut parts values that can’t follow their variables', () => {
+describe('Joint values that can’t follow their variables', () => {
   it('are said on each joined part and on the step’s feature row', () => {
     const document = typed(joined(), 'n', '1');
     const [across, along] = document.parts.map(part => part.id);
@@ -52,18 +52,18 @@ describe('Cut parts values that can’t follow their variables', () => {
   it('give a clearance below nothing with its value', () => {
     const document = typed(joined(), 'gap', '-1mm');
     expect(cadVariableProblems(document).map(problem => problem.message)).toEqual([
-      'Clearance gap = -1 mm in Cut Across with Along: a clearance can’t be less than nothing.',
-      'Clearance gap = -1 mm in Cut Across with Along: a clearance can’t be less than nothing.',
+      'Clearance gap = -1 mm in Joint 1: a clearance can’t be less than nothing.',
+      'Clearance gap = -1 mm in Joint 1: a clearance can’t be less than nothing.',
     ]);
   });
 
-  it('name the part of a copy the step cuts with', () => {
+  it('are said on the part of a copy the step joins', () => {
     const document = typed(joined(), 'n', '2.5');
     const [across, along] = document.parts.map(part => part.id);
     document.partCuts![0]!.tools = [`${along}:c1`];
     expect(cadVariableProblems(document).map(problem => problem.partId)).toEqual([along, across]);
     expect(cadVariableProblems(document)[0]!.message).toBe(
-      'Finger count n = 2.5 in Cut Across with Along 2: a finger joint needs a whole number of fingers, at least 2.'
+      'Finger count n = 2.5 in Joint 1: a finger joint needs a whole number of fingers, at least 2.'
     );
   });
 
@@ -73,8 +73,7 @@ describe('Cut parts values that can’t follow their variables', () => {
       {
         code: 'variable-value',
         severity: 'error',
-        message:
-          'Finger count n = 0 in Cut a removed part with a removed part: a finger joint needs a whole number of fingers, at least 2.',
+        message: 'Finger count n = 0 in Joint 1: a finger joint needs a whole number of fingers, at least 2.',
       },
     ]);
   });

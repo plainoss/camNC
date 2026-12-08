@@ -34,7 +34,7 @@ describe('suppressed steps, more', () => {
     const document: CadDocument = {
       ...createCadDocument(),
       parts: [tool, target],
-      partCuts: [{ id: 'cut', tools: [tool.id], targets: [target.id], clearance: 0 }],
+      partCuts: [{ id: 'cut', operation: 'subtract', tools: [tool.id], targets: [target.id], clearance: 0 }],
     };
     const built = activeDesign(document);
     expect(built.partCuts).toBeUndefined();

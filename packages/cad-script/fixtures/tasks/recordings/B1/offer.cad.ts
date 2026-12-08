@@ -26,5 +26,5 @@ export default design(d => {
   shelf.drawOn('top', { offset: 'shelfHeight' });
   shelf.expect({ freedom: 0 });
 
-  d.cutParts(side, { with: [seat, shelf] });
+  d.subtract(side, { with: [seat, shelf] });
 });

@@ -151,9 +151,9 @@ change a variable or a dimension, or a step's settings. So:
 
 - Name every size a person would change as a variable, and write lengths from them.
 - Prefer a feature over geometry drawn to look like one: `rect` over a four-point path,
-  `pattern` and `copy` over repeated parts, `cutParts` over openings drawn into the
-  part that receives them, `split` over hand-drawn laps and fingers, and `relief` over
-  hand-drawn dogbones.
+  `pattern` and `copy` over repeated parts, `subtract` over openings drawn into the
+  part that receives them, `joint` over hand-drawn tenons, laps and fingers, and `relief`
+  over hand-drawn dogbones.
 - Draw a custom outline with `path` only when it is one, such as a leg with a tenon.
 
 - All lengths are mm, Y up, in the part's own sketch coordinates. Arc angles are degrees.
@@ -211,7 +211,7 @@ change a variable or a dimension, or a step's settings. So:
   its variables (`variable-value`, such as a thickness below 0.1 mm or a finger count that
   isn't a whole number of at least 2) are errors, and fail the check. The design keeps its
   last good value meanwhile, so its parts and report disagree with the variable until it's fixed.
-- A Cut parts step whose tool or target is deleted, suppressed or only a sketch (its Extrude
+- A Subtract or Joint step whose tool or target is deleted, suppressed or only a sketch (its Extrude
   deleted) cuts without it, and fails the check (`part-cut-input`) on the parts it joins,
   naming that tool or target.
 
@@ -246,7 +246,8 @@ export default design(d => {
 `d.existingCopy(nameOrHandle)` finds a copy, including a named pattern instance,
 without creating an empty part. `d.step(handleOrExactLabel)` finds a feature-list step;
 `set` accepts thickness on an extrude, depth on a cut, tools/targets/clearance on a
-cut-parts step, count/spacing/axis on a linear pattern, radius on a fillet, and suppression
+cut-parts step (and style/count/width/depth/shoulder/housing on a Joint, see
+[Joint steps](#joint-steps)), cornerRelief on both, count/spacing/axis on a linear pattern, radius on a fillet, and suppression
 on steps that support it. Unknown settings list the available ones. Removing a shelf
 from a housing step can leave interfering material: read the check and preview's
 cost before applying, and change the shelf's fit as well when necessary.
@@ -363,27 +364,24 @@ by the parts that fit them.
 - The report's `steps` say where each face is in words: "Side's top (+x): sketch origin
   at 18, 0, 0, its x along +y, its y along +z, looking +x." Read them to check a part
   sits where you meant before reading anything else.
-- `d.cutParts(target, { with: [tools], clearance: 0.2 })` cuts the tools out of the
-  target wherever they reach in: rebates, dados, grooves and mortises that follow both
+- `d.subtract(target, { with: [tools], clearance: 0.2 })` adds a Boolean › Subtract that
+  cuts the tools out of the target wherever they reach in: rebates, dados, grooves and mortises that follow both
   parts. The clearance grows every side of an opening inside the target and deepens a
   blind one; sides that run off the target's edge stay open. Each opening is listed in
   `steps` with its width, length, depth and place. Parts have to be square to each other.
   Where a tool reaches in it has to be made of square-cornered, straight-sided blocks: a
   shouldered tenon cuts only its tenon, and a comb of fingers cuts one slot per finger
   into a plain board. A tool with `relief` has bones on its own shoulders, so it can't
-  cut.
-- `cornerRelief: { dogbone: 'cutter' }` on `d.cutParts` puts bones for that cutter diameter
+  cut. The tools stay parts of their own; `keepTools: false` uses them up, leaving only
+  the cut. Without clearance, a tool turned out of square with the target is taken out
+  as the solid it is; with clearance it has to be square.
+- `cornerRelief: { dogbone: 'cutter' }` on `d.subtract` puts bones for that cutter diameter
   in only that step's openings; `'off'` keeps them square even when the target has
   `relief`. Give the cutter you will mill with, and a fit clearance: a bone the bit's own
   size only touches the tenon corner, and the planned pass stops about 0.1 mm short.
-- `d.cutParts(a, { with: b, split: 'half' })` makes a half-lap where two parts cross,
-  each losing half its height, and `split: { fingers: 5 }` a finger joint at a corner.
-  Both parts are kept. A strip sketched on a board's face and extruded across it can
-  make the other board: fingers follow the longer in-plane overlap, and cuts stop
-  at the overlap depth so the extruded board keeps its backbone.
-  The finger count also accepts an expression, such as `split: { fingers: 'n' }`, and follows its variables.
-  Draw both parts as plain boards: the step makes the slots, so a person changes the
-  joint by its finger count, and the slots follow the boards' sizes.
+- `d.joint(b, a, { style: 'half' })` makes a half-lap where two parts cross, each losing
+  half its height, and `{ style: 'fingers', count: 5 }` a finger joint at a corner (see
+  Joint steps below).
 - `part.pattern({ axis: 'x', count: 'slats', spacing: '60mm' })` repeats a part in a row
   along a studio axis.
 - `part.copy({ at, x, y, mirrored?, name? })` adds another of the part placed by hand. For
@@ -391,13 +389,85 @@ by the parts that fit them.
   sketch's y axis. `name` gives it its own name, such as `'Right side'`. The report lists
   the pieces CAM cuts under each part's `pieces`.
 - `copy()` returns that copy, and `pattern()` its copies (the part itself not among
-  them), each with its `name`. A copy can be a `cutParts` tool on its own: with three
-  shelves, `d.cutParts(side, { with: copies[0] })` houses only the middle one. With the
+  them), each with its `name`. A copy can be a `subtract` tool on its own: with three
+  shelves, `d.subtract(side, { with: copies[0] })` houses only the middle one. With the
   part itself as the tool, the part and every copy cut.
 - `part.place({ at, x: '+y', y: '+z' })` places a part by hand when it isn't drawn on a
   plane or face.
 - The report's `assembly` lists each part's box, and an error `parts-collide` says where
   two parts need the same material. Openings count as empty.
+- For mortise and tenon or tabs and slots, use a Joint step, `d.joint` (below), rather than
+  tenons drawn into a profile and cut with `subtract`: the Joint draws the tenons too.
+
+## Joint steps
+
+`d.joint(tenons, mortises, options)` adds a Joint step, the studio's Joint feature: where a
+tenon part's end meets a mortise part's top or underside, it draws tabs or a tenon into
+the tenon part's outline and cuts the matching slots, mortises or housing into the mortise
+part, with the fit and bone corners. Draw the tenon parts as plain boards that end on the
+mortise part's face, or run into it: a part drawn running into the other is cut back to
+its face first. Don't draw tenons into a profile, and don't add a `subtract` step for the
+same meeting; the Joint makes both sides, and changing its settings or the boards' sizes
+re-flows them.
+
+```ts
+d.joint([leftRail, rightRail], [headboard, footboard], {
+  style: 'tabs', // 'tabs' | 'tenon' | 'flush' | 'housed' | 'half' | 'fingers'
+  count: 1, // tabs along each edge that meets
+  shoulder: 2, // mm left at each end of the edge
+  fit: 'fit', // clearance per side, a length or expression
+  cornerRelief: { dogbone: 'cutter' }, // or 'off'
+});
+d.joint([leftRail, rightRail], platform, { count: 2, width: 10, fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+d.joint(legB, legA, { style: 'half', fit: 'fit' }); // a half lap where they cross
+d.joint(front, side, { style: 'fingers', count: 'fingers', fit: 'fit' }); // a finger joint at a corner
+```
+
+- `'tabs'` (tabs and slots) goes through the mortise part: right for sheet goods and thin
+  boards. `'tenon'` is one full-thickness tenon in a blind mortise, `'flush'` a tenon
+  shouldered from the top face to half thickness, and `'housed'` a tenon whose whole rail
+  end is also let in `housing` mm. Every style keeps each part cuttable from one face; a
+  mortise part that would need blind cuts in both faces gets a `joint-two-faces` warning.
+- `'half'` and `'fingers'` work differently: draw both parts as plain boards overlapping
+  where they cross or meet at the corner, and the step cuts alternate segments out of
+  both along the overlap (two for a half lap, `count` fingers, 5 by default, for a finger
+  joint), with the fit. Both parts are kept. A strip sketched on a board's face and
+  extruded across it can make the other board: fingers follow the longer in-plane
+  overlap, and cuts stop at the overlap depth so the extruded board keeps its backbone.
+  `width`, `depth`, `shoulder` and `housing` don't apply to them.
+- Left out, `count` is 1 (2 or 3 tabs along a long edge), `width` fills the edge less its
+  shoulders, `shoulder` is 10 mm (less on a short edge), `depth` goes through for tabs and
+  two thirds of the mortise part otherwise, and `fit` is 0.1 mm. `width`, `depth`,
+  `shoulder` and `housing` are plain numbers (mm); `count`, `fit` and the dogbone also
+  take expressions such as `'fingers'`, `'fit'` and `'cutter'`, and follow their variables.
+- One step can join several tenon parts to several mortise parts, but its settings apply
+  to every meeting: use a step per kind of meeting, such as rails into end boards and
+  rails into a platform. A tenon part is shaped with all its copies alike.
+- The feature list names it `Joint 1`, `Joint 2`, …. The report's `steps` entry has its
+  `joint` settings, its `tools` (the tenon parts), `targets` (the mortise parts) and each
+  slot or mortise under `cuts`; the tenon part's own `outline` grows by its tabs. A
+  `joint-narrow` warning says the tabs are under three times the bit, and
+  `joint-unresolved` that a tenon part's end doesn't meet a mortise part's face.
+- `d.step('Joint 1').set({ style, count, width, depth, shoulder, housing, clearance,
+cornerRelief, tools, targets })` changes an existing Joint; `null` puts a number back to
+  its default.
+
+To turn a Subtract that houses hand-drawn tenons into a Joint, give it a style: its tools
+become the tenon parts and its targets the mortise parts, and it keeps its place, fit,
+bones and folder, and keeps its tools. Then redraw each tenon part's profile as a plain
+board, since the Joint draws the tenons now:
+
+```ts
+d.step('Boolean 1').set({ style: 'tabs', count: 1, shoulder: 2 });
+for (const name of ['Left rail', 'Right rail']) {
+  const rail = d.part(name);
+  rail.profile.clear(); // the hand-drawn tenons go; variables stay
+  rail.profile.rect({ at: [0, 'railBottom'], w: 'bedLength', h: 'railHeight' });
+}
+```
+
+`sketch.clear()` removes everything drawn in a sketch with its dimensions, keeping where
+it's drawn. A Union or Intersect can't become a Joint.
 
 ## The toolpath summary
 
@@ -408,7 +478,7 @@ each part's `toolpaths.warnings`. Only a blocked job, or a cut no tool fits, add
 top-level warning. Pass `{ toolpaths: false }` to `inspectCadDocument` to skip it, or
 `{ bit: 6 }` to plan with a flat bit of that diameter.
 
-For each opening `cutParts` makes from the top or through the part, `toolpaths.cornerReach` says how many
+For each opening a Subtract or Joint makes from the top or through the part, `toolpaths.cornerReach` says how many
 corners of the tool fitting it lie inside the part and how many the planned bit's floor
 pass misses, with `short` the worst miss in mm. A miss adds `corner-unreachable`, naming
 the opening and the part: the tool's square corners wouldn't seat. Blind openings cut

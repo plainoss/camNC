@@ -197,12 +197,13 @@ it('deletes only the focused feature with the Delete key, and undo brings it bac
   expect(within(features).getByRole('button', { name: /Sketch · Plate/ })).toBeDefined();
   await userEvent.keyboard('{Control>}z{/Control}');
   await waitFor(() => expect(latest().parts[0]?.extrude).toBeUndefined());
-  // Deleting the sketch takes the part with it.
+  // Deleting the sketch leaves its Extrude, with nothing to extrude until regions are picked.
   within(features)
     .getByRole('button', { name: /Sketch · Plate/ })
     .focus();
   await userEvent.keyboard('{Delete}');
-  await waitFor(() => expect(latest().parts).toHaveLength(0));
+  await waitFor(() => expect(latest().parts[0]).toMatchObject({ sketchPlace: 'deleted', regions: [] }));
+  expect(within(features).queryByRole('button', { name: /Sketch · Plate/ })).toBeNull();
 });
 
 it('routes cube requests through the studio sequence', async () => {

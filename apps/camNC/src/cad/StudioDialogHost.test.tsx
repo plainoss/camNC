@@ -20,7 +20,7 @@ function host(document: CadDocument, dialog: Props['dialog'], props: Partial<Pro
       onCancel={() => {}}
       onPreview={() => {}}
       setDirectionPicker={() => {}}
-      pickPoint={() => {}}
+      pointPicker={{ start: () => {}, startLine: () => {} }}
       {...props}
     />
   );
@@ -49,7 +49,7 @@ it('closes a save-only dialog on Cancel without changing the design', () => {
   expect(change).not.toHaveBeenCalled();
 });
 
-it('removes the edited cut parts step from the design as it is when asked, then closes', () => {
+it('removes the edited Subtract from the design as it is when asked, then closes', () => {
   const base = createPlateDocument();
   const second = { ...structuredClone(base.parts[0]!), id: 'second', name: 'Second' };
   const made = addPartCut({ ...base, parts: [...base.parts, second] }, [base.parts[0]!.id], ['second'], { value: 0 });
@@ -79,35 +79,34 @@ function twoBoards() {
   return { ...base, parts: [...base.parts, { ...createCadPart('Back', 6), id: 'back' }] };
 }
 
-it('adds a cut parts step to the design as it is when saved, then closes', async () => {
+it('adds a Subtract to the design as it is when saved, then closes', async () => {
   const document = twoBoards();
   const side = document.parts[0]!.id;
   const change = vi.fn<Props['change']>();
   const close = vi.fn();
-  const picks = (seq: number) => ({
-    change,
-    close,
-    cutTool: 'back',
-    partPicks: { pick: seq ? { partId: side, seq } : null, select: () => {} },
-  });
-  const view = render(host(document, { kind: 'partCut' }, picks(0)));
-  view.rerender(host(document, { kind: 'partCut' }, picks(1)));
-  fireEvent.click(screen.getByRole('button', { name: 'Cut' }));
+  const picks = (pick: { partId: string; seq: number } | null) => ({ change, close, partPicks: { pick, select: () => {} } });
+  const dialog = { kind: 'partCut', boolean: true, subtract: true } as const;
+  const view = render(host(document, dialog, picks(null)));
+  view.rerender(host(document, dialog, picks({ partId: 'back', seq: 1 })));
+  view.rerender(host(document, dialog, picks({ partId: side, seq: 2 })));
+  fireEvent.click(screen.getByRole('button', { name: 'OK' }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   const later = { ...document, name: 'Renamed since' };
   const saved = change.mock.calls[0]![0](later);
   expect(saved.name).toBe('Renamed since');
-  expect(saved.partCuts).toEqual([expect.objectContaining({ tools: ['back'], targets: [side] })]);
+  expect(saved.partCuts).toEqual([
+    expect.objectContaining({ operation: 'subtract', tools: ['back'], targets: [side], clearance: 0.2, cornerRelief: { diameter: 3.175 } }),
+  ]);
 });
 
-it('changes the edited cut parts step in place when saved', async () => {
+it('changes the edited Subtract in place when saved', async () => {
   const document = twoBoards();
   const made = addPartCut(document, ['back'], [document.parts[0]!.id], { value: 0 });
   const change = vi.fn<Props['change']>();
   const close = vi.fn();
   render(host(made.document, { kind: 'partCut', id: made.id }, { change, close }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Keep tools' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'OK' }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   const saved = change.mock.calls[0]![0](made.document).partCuts!;
   expect(saved.map(step => step.id)).toEqual([made.id]);

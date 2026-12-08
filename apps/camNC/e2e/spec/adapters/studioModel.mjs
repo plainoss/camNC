@@ -41,11 +41,13 @@ export function studioState(document) {
     copyIds: Object.fromEntries(document.parts.map(part => [part.name, (part.copies ?? []).map(copy => copy.id)])),
     cutExpressions: (document.partCuts ?? []).map(cut => cut.clearanceExpression ?? null),
     cutReferences: (document.partCuts ?? []).map(cut => ({ id: cut.id, tools: [...cut.tools], targets: [...cut.targets] })),
+    // A step is a Boolean (its operation) or a Joint (its style and count), so a plain cut shows as a Subtract.
     cutSettings: (document.partCuts ?? []).map(cut => ({
+      ...(cut.operation === undefined ? {} : { operation: cut.operation }),
       clearance: cut.clearance, suppressed: !!cut.suppressed, keepTools: !cut.consumeTools,
       tools: cut.tools.map(referenceName).sort(),
       targets: cut.targets.map(referenceName).sort(),
-      ...(cut.split === undefined ? {} : { split: structuredClone(cut.split) }),
+      ...(cut.joint === undefined ? {} : { joint: structuredClone(cut.joint) }),
     })),
   };
 }
@@ -66,7 +68,23 @@ export function checkStudio(expected, actual, checkpoints = new Map()) {
       // Only the fields a scenario names, so a check of the region count doesn't depend on the sketch's label.
       if (wanted === null || !actual.extrudeRegions) equal(key, wanted, actual.extrudeRegions ?? null);
       else for (const [field, value] of Object.entries(wanted)) equal(`${key}/${field}`, value, actual.extrudeRegions[field]);
-    } else if (key === 'features' || key === 'parts') {
+    } else if (key === 'dialogFields') {
+      // Only the fields named; a text field's `text` exactly, its `value` within 0.001.
+      if (wanted === null || !actual.dialogFields) equal(key, wanted, actual.dialogFields ?? null);
+      else
+        for (const [label, want] of Object.entries(wanted)) {
+          const got = actual.dialogFields[label];
+          if (want && typeof want === 'object') {
+            if ('text' in want) equal(`${key}/${label}/text`, want.text, got?.text);
+            if ('value' in want && !(Math.abs((got?.value ?? NaN) - want.value) <= 0.001))
+              failures.push(`studio/${key}/${label}/value: wanted ${want.value}, got ${JSON.stringify(got?.value)}`);
+          } else equal(`${key}/${label}`, want, got);
+        }
+    } else if (key === 'selection') {
+      // Only the lists named: `features`, `parts` (row names, in order) and `view` (the plane or face picked).
+      for (const [list, want] of Object.entries(wanted)) equal(`${key}/${list}`, want, actual.selection?.[list] ?? null);
+    } else if (key === 'activeSelection' || key === 'rollback') equal(key, wanted, actual[key] ?? null);
+    else if (key === 'features' || key === 'parts') {
       failures.push(...checkRows(key, wanted, actual[key]));
     } else if (key === 'planes') {
       // Per plane, only the named fields: `view` (drawn in the 3D view) and `list` (its row shown or hidden).

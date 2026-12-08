@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { CadPartPatternField } from './CadPartPatternField';
 import { CircularPartPatternField } from './CircularPartPatternField';
 import { DesignUnitContext } from './designUnits';
-import { PartCutDialog } from './PartCutDialog';
+import { JointDialog } from './JointDialog';
 import { useEditorVariableFields } from './useEditorVariableFields';
 
 afterEach(cleanup);
@@ -67,9 +67,9 @@ it('makes "#n = 5" in a circular pattern’s count a number variable', async () 
 
 it('makes "#n = 5" in a finger joint’s Fingers a number variable', async () => {
   const state = withVariables(document => (
-    <PartCutDialog document={document} variables={cadVariableScope(document)} tool="back" onSave={() => {}} onClose={() => {}} />
+    <JointDialog document={document} variables={cadVariableScope(document)} tool="back" onSave={() => {}} onClose={() => {}} />
   ));
-  fireEvent.change(screen.getByLabelText('Joint'), { target: { value: 'fingers' } });
+  fireEvent.change(screen.getByLabelText('Joint style'), { target: { value: 'fingers' } });
   await defineIn(screen.getByLabelText('Fingers'), state);
 });
 

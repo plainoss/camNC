@@ -55,7 +55,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0,
@@ -67,9 +69,10 @@
                 "targets": [
                   "Side"
                 ],
-                "split": {
-                  "fingers": 5,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 5,
+                  "countExpression": "fingers"
                 }
               }
             ],
@@ -141,7 +144,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0,
@@ -153,9 +158,10 @@
                 "targets": [
                   "Side"
                 ],
-                "split": {
-                  "fingers": 5,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 5,
+                  "countExpression": "fingers"
                 }
               }
             ]
@@ -220,7 +226,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0,
@@ -232,9 +240,10 @@
                 "targets": [
                   "Side"
                 ],
-                "split": {
-                  "fingers": 5,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 5,
+                  "countExpression": "fingers"
                 }
               }
             ]
@@ -295,7 +304,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0,
@@ -307,30 +318,31 @@
                 "targets": [
                   "Side"
                 ],
-                "split": {
-                  "fingers": 8,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 8,
+                  "countExpression": "fingers"
                 }
               }
             ]
           }
         }
       },
-      "feature Cut Side with Front",
-      "dialogremove Tools = Front",
-      "dialogfocus Tools",
+      "feature Joint 2",
+      "dialogremove Parts = Front",
+      "dialogfocus Parts",
       "selectpart Side",
-      "dialogremove Targets = Side",
-      "dialogfocus Targets",
+      "dialogremove Mating parts = Side",
+      "dialogfocus Mating parts",
       "selectpart Front",
       {
         "expect": {
           "studio": {
             "dialogSelections": {
-              "Tools": [
+              "Parts": [
                 "Side"
               ],
-              "Targets": [
+              "Mating parts": [
                 "Front"
               ]
             }
@@ -386,7 +398,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0,
@@ -398,9 +412,10 @@
                 "targets": [
                   "Front"
                 ],
-                "split": {
-                  "fingers": 8,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 8,
+                  "countExpression": "fingers"
                 }
               }
             ]
@@ -461,7 +476,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0.2,
@@ -473,17 +490,18 @@
                 "targets": [
                   "Front"
                 ],
-                "split": {
-                  "fingers": 8,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 8,
+                  "countExpression": "fingers"
                 }
               }
             ]
           }
         }
       },
-      "featureaction Cut Leg A with Leg B = Suppress",
-      "featureaction Cut Front with Side = Suppress",
+      "featureaction Joint 1 = Suppress",
+      "featureaction Joint 2 = Suppress",
       "checkpoint suppress-joints",
       {
         "expect": {
@@ -532,7 +550,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0.2,
@@ -544,17 +564,18 @@
                 "targets": [
                   "Front"
                 ],
-                "split": {
-                  "fingers": 8,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 8,
+                  "countExpression": "fingers"
                 }
               }
             ]
           }
         }
       },
-      "featureaction Cut Leg A with Leg B = Unsuppress",
-      "featureaction Cut Front with Side = Unsuppress",
+      "featureaction Joint 1 = Unsuppress",
+      "featureaction Joint 2 = Unsuppress",
       "checkpoint before-reload",
       "reload",
       "checkpoint restore-and-reload",
@@ -613,7 +634,9 @@
                 "targets": [
                   "Leg A"
                 ],
-                "split": "half"
+                "joint": {
+                  "style": "half"
+                }
               },
               {
                 "clearance": 0.2,
@@ -625,9 +648,10 @@
                 "targets": [
                   "Front"
                 ],
-                "split": {
-                  "fingers": 8,
-                  "fingersExpression": "fingers"
+                "joint": {
+                  "style": "fingers",
+                  "count": 8,
+                  "countExpression": "fingers"
                 }
               }
             ]

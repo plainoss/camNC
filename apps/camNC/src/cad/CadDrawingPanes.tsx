@@ -7,6 +7,7 @@ import type { StudioDialog } from './studioDialog';
 import type { CadConnectorPick } from './PartFeatureDialogs';
 import type { PartEdge } from './partEdges';
 import type { usePointPicker } from './pointPicker';
+import { sketchAxisLines } from './sketchLines';
 import type { useExtrudeDepth } from './useExtrudeDepth';
 import type { useEditorCameras } from './studioCamera';
 import { drawnOnName, nextSketchLabel } from './drawnOnName';
@@ -270,7 +271,7 @@ export function CadWorkspacePane({
         }}
         {...(studioSession
           ? { choosing: choosingFace, onChoosingChange: setChoosingFace }
-          : { onCutParts: () => openDialog({ kind: 'partCut' }) })}
+          : { onSubtract: () => openDialog({ kind: 'partCut', boolean: true, subtract: true }) })}
         onNewPart={newPartOn}
         selectedPlane={selectedPlane}
         {...{ selectedFace, pickingMirrorPlane: dialog?.kind === 'mirror' && !!directionPicker }}
@@ -291,6 +292,8 @@ export function CadWorkspacePane({
             : undefined
         }
         onPickPoint={pointPicker.onPick}
+        axisLines={pointPicker.linePartId ? sketchAxisLines(doc, pointPicker.linePartId) : undefined}
+        onPickLine={pointPicker.onPickLine}
         connectors={dialog?.kind === 'transform' ? mateConnectors : undefined}
         onSelectFace={on => {
           if (directionPicker && on) {
@@ -304,7 +307,7 @@ export function CadWorkspacePane({
         {studioSession && choosingFace && (
           <SketchPlaneDialog title={nextSketchLabel(doc, userRollback)} onCancel={() => setChoosingFace(false)} />
         )}
-        {/* Cut parts sits in the view's own box, below the canvas bar. */}
+        {/* A Boolean or Joint dialog sits in the view's own box, below the canvas bar. */}
         {dialog?.kind === 'partCut' && stepDialog}
       </WorkspaceView>
     </Suspense>

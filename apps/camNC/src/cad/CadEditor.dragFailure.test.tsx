@@ -80,7 +80,7 @@ async function fixture(withSnapTarget = false) {
     at = screenPoint(canvas, point);
     await protocol.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
     await protocol.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', buttons: 1, clickCount: 1 });
-    expect(canvas.querySelector(`circle.cad-point[data-entity-id="${point.id}"]`)?.getAttribute('fill')).toBe('#ff9b23');
+    expect(canvas.querySelector(`circle.cad-point[data-entity-id="${point.id}"]`)?.getAttribute('fill')).toBe('#d27000');
   };
   const release = () =>
     protocol.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', buttons: 0, clickCount: 1 });

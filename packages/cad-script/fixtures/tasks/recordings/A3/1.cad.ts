@@ -32,7 +32,7 @@ export default design(d => {
   back.profile.rect({ at: ['x2 + board - housing', 0], w: 'width2 - 2*board + 2*housing', h: 'height' });
   back.drawOn('front', { offset: '-(depth - back)', inward: true });
 
-  d.cutParts(side, { with: [top, bottom, back] });
+  d.subtract(side, { with: [top, bottom, back] });
 
   const shelf = d.newPart('Shelf 4', { thickness: 'board' });
   shelf.profile.rect({ at: ['x2 + board + 1mm', 0], w: 'width2 - 2*board - 2mm', h: 'depth - back - 10mm' });

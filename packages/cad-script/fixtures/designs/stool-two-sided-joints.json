@@ -3676,6 +3676,7 @@
  "partCuts": [
   {
    "id": "8e669b6c-627c-4293-a917-b44c93c1523e",
+   "operation": "subtract",
    "tools": [
     "e110635f-8b08-4dbf-b10a-a3e9b31f9772",
     "970a1b34-da58-495c-8074-d345b3df6746"
@@ -3687,6 +3688,7 @@
   },
   {
    "id": "356697b2-b967-4a3d-bd74-4e9ddf3cca17",
+   "operation": "subtract",
    "tools": [
     "dae12887-53d1-4293-a243-471ee5ac2f2a",
     "b18a62bc-1a18-4f17-94fc-4e7a4cb91a50"
@@ -3698,6 +3700,7 @@
   },
   {
    "id": "5be26c30-01ce-40fc-a15f-db7d5e83289a",
+   "operation": "subtract",
    "tools": [
     "dae12887-53d1-4293-a243-471ee5ac2f2a",
     "b18a62bc-1a18-4f17-94fc-4e7a4cb91a50"
@@ -3709,6 +3712,7 @@
   },
   {
    "id": "519758c9-ecec-4660-a3a9-a5fe34e39971",
+   "operation": "subtract",
    "tools": [
     "a960ba63-8907-49ae-9aed-30c75eccf6dd",
     "82cca4e5-a867-444a-9ea9-487a553466a8"
@@ -3720,6 +3724,7 @@
   },
   {
    "id": "a5bbe952-a165-4988-ae1a-e7d22f2b309a",
+   "operation": "subtract",
    "tools": [
     "f782803d-c8fe-4062-8f8c-ed9b15fe8e38"
    ],
@@ -3730,6 +3735,7 @@
   },
   {
    "id": "0d958b3b-6482-4dcd-8ac5-617a41791ea2",
+   "operation": "subtract",
    "tools": [
     "f782803d-c8fe-4062-8f8c-ed9b15fe8e38"
    ],
@@ -3740,6 +3746,7 @@
   },
   {
    "id": "4a678147-fe63-49ff-9792-4813c2936645",
+   "operation": "subtract",
    "tools": [
     "e7c818a4-97ab-4d2a-9934-0087201dfc97"
    ],
@@ -3750,6 +3757,7 @@
   },
   {
    "id": "706f8092-02fb-4460-9e91-e8c861a910be",
+   "operation": "subtract",
    "tools": [
     "e7c818a4-97ab-4d2a-9934-0087201dfc97"
    ],
@@ -3760,6 +3768,7 @@
   },
   {
    "id": "7d3b6e31-55e8-4d24-b331-5488664c0e6e",
+   "operation": "subtract",
    "tools": [
     "ecb57618-350d-4a1c-9779-5a435a6d0ed9"
    ],
@@ -3770,6 +3779,7 @@
   },
   {
    "id": "6091097c-e169-4146-8448-50f278a779e5",
+   "operation": "subtract",
    "tools": [
     "ecb57618-350d-4a1c-9779-5a435a6d0ed9"
    ],

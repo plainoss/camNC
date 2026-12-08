@@ -71,3 +71,34 @@ export const edgeOn = (turn: SketchTurn) => {
   const [a, b, c, d] = drawingMatrix(turn);
   return Math.abs(a * d - b * c) < 0.05;
 };
+
+type Frame = { x: Vector; y: Vector; normal: Vector };
+
+/**
+ * The turn that keeps the picture where it was when the drawing moves from one plane to another: the view's right, up
+ * and back directions stay put in the studio, given now in the new plane's frame.
+ */
+export function reframedTurn(turn: SketchTurn, from: Frame, to: Frame): SketchTurn {
+  const { right, up, back } = turnAxes(turn);
+  const world = (v: Vector): Vector => [0, 1, 2].map(i => from.x[i]! * v[0] + from.y[i]! * v[1] + from.normal[i]! * v[2]) as Vector;
+  const local = (v: Vector): Vector => [to.x, to.y, to.normal].map(axis => axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2]) as Vector;
+  const [r, u, b] = [right, up, back].map(v => local(world(v))) as [Vector, Vector, Vector];
+  // The rotation whose columns are r, u and b, as a quaternion.
+  const trace = r[0] + u[1] + b[2];
+  let q: [number, number, number, number];
+  if (trace > 0) {
+    const s = Math.sqrt(trace + 1) * 2;
+    q = [(u[2] - b[1]) / s, (b[0] - r[2]) / s, (r[1] - u[0]) / s, s / 4];
+  } else if (r[0] > u[1] && r[0] > b[2]) {
+    const s = Math.sqrt(1 + r[0] - u[1] - b[2]) * 2;
+    q = [s / 4, (u[0] + r[1]) / s, (b[0] + r[2]) / s, (u[2] - b[1]) / s];
+  } else if (u[1] > b[2]) {
+    const s = Math.sqrt(1 + u[1] - r[0] - b[2]) * 2;
+    q = [(u[0] + r[1]) / s, s / 4, (b[1] + u[2]) / s, (b[0] - r[2]) / s];
+  } else {
+    const s = Math.sqrt(1 + b[2] - r[0] - u[1]) * 2;
+    q = [(b[0] + r[2]) / s, (b[1] + u[2]) / s, s / 4, (r[1] - u[0]) / s];
+  }
+  const size = Math.hypot(...q);
+  return q.map(value => value / size) as unknown as SketchTurn;
+}

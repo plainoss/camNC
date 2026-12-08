@@ -28,6 +28,7 @@ export function useEditorVariableFields(
         const value = result && (result.kind === 'length' ? formatLength(result.value) : formatCadValue(result.value));
         return { name: variable.name, shown: result ? `${value}${unit}` : variable.expression };
       }),
+      scope,
       define: (name, expression, unit = 'mm') => {
         const source = current.current;
         const existing = source.variables?.find(variable => variable.name === name);

@@ -44,7 +44,7 @@ export function BoardLabel({
       <span className="font-medium">{boardLabel(board)}</span>
       {isCut(board) && <CutBadge board={board} />}
       <span className="!shrink min-w-0 truncate text-muted-foreground">
-        {fmt(board.thickness)} mm · <span className="font-mono text-[11px]">{boardSizeLabel(sized, nest)}</span>
+        parts {fmt(board.thickness)} mm · <span className="font-mono text-[11px]">{boardSizeLabel(sized, nest)}</span>
       </span>
       {nest.unplaced.length > 0 && <span className="font-medium text-amber-600 dark:text-amber-400">{nest.unplaced.length} off it</span>}
       {unheld > 0 && <span className="font-medium text-destructive">{unheld} can’t hold</span>}

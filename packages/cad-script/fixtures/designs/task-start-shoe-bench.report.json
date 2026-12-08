@@ -281,7 +281,7 @@
   {
    "id": "2136246c-9a30-4627-b962-e588d2d26097",
    "kind": "partCut",
-   "label": "Cut Side with Seat, Shelf",
+   "label": "Boolean 1",
    "part": "Side",
    "settings": {
     "tools": [
@@ -293,7 +293,8 @@
     ],
     "clearance": {
      "value": 0
-    }
+    },
+    "operation": "subtract"
    },
    "result": {
     "openings": [
@@ -694,7 +695,7 @@
       "steps": 6
      },
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -785,7 +786,7 @@
     "minutes": 18.9,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -876,7 +877,7 @@
     "minutes": 18.9,
     "operations": [
      {
-      "label": "Outline: rough + final pass",
+      "label": "Outline + finish lap",
       "depth": 18.3,
       "steps": 12
      }
@@ -1102,22 +1103,22 @@
      "steps": 6
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     },
     {
-     "label": "Outline: rough + final pass",
+     "label": "Outline + finish lap",
      "depth": 18.3,
      "steps": 12
     }

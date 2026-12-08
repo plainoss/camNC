@@ -9,7 +9,7 @@ describe('checkNextStep', () => {
     });
     expect(next).toMatch(/^Not a valid candidate yet\. Do not reply with Proposal:/);
     expect(next).toContain('Side and Shelf both need the material.');
-    expect(next).toContain('d.cutParts');
+    expect(next).toContain('d.subtract');
   });
 
   it('falls back to the message, lists unmet requirements and caps the steps', () => {

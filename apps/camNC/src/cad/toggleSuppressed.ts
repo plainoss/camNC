@@ -20,14 +20,23 @@ export function toggleSuppressed(document: CadDocument, step: DesignStep): CadDo
     if (step.kind === 'extrude') return flip(part);
     if (step.kind === 'pattern' && part.pattern) return { ...part, pattern: flip(part.pattern) };
     if (step.kind === 'fillet') return { ...part, fillets: part.fillets?.map(fillet => (fillet.id === step.id ? flip(fillet) : fillet)) };
+    if (step.kind === 'draft') return { ...part, drafts: part.drafts?.map(draft => (draft.id === step.id ? flip(draft) : draft)) };
     if (step.kind === 'mirror') return { ...part, mirrorJoins: part.mirrorJoins?.map(join => (join.id === step.id ? flip(join) : join)) };
-    if (step.kind === 'split' && part.split) return { ...part, split: flip(part.split) };
+    if (step.kind === 'split' && part.split)
+      return {
+        ...part,
+        split: part.split.id === step.id ? flip(part.split) : part.split,
+        ...(part.moreSplits && { moreSplits: part.moreSplits.map(split => (split.id === step.id ? flip(split) : split)) }),
+      };
     if (step.kind === 'copy') return { ...part, copies: part.copies?.map(copy => (copy.id === step.copyId ? flip(copy) : copy)) };
     return part;
   };
   return {
     ...document,
     revision: document.revision + 1,
-    parts: document.parts.map(part => (part.id === step.partId ? change(part) : part)),
+    // A Fillet over edges of several parts is held by each of them.
+    parts: document.parts.map(part =>
+      part.id === step.partId || (step.kind === 'fillet' && part.fillets?.some(fillet => fillet.id === step.id)) ? change(part) : part
+    ),
   };
 }

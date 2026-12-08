@@ -15,9 +15,9 @@ afterEach(() => {
 
 const settled = () =>
   waitFor(() => expect(document.querySelector('.cad-editor')!.getAttribute('aria-busy')).toBe('false'), { timeout: 20_000 });
-const message = 'Finger count fingers = 1 in Cut Side with Front: a finger joint needs a whole number of fingers, at least 2.';
+const message = 'Finger count fingers = 1 in Joint 2: a finger joint needs a whole number of fingers, at least 2.';
 
-it('says on the joined parts and the Cut parts row why a finger count of 1 isn’t followed', async () => {
+it('says on the joined parts and the Joint row why a finger count of 1 isn’t followed', async () => {
   const source = parseCadDocument(structuredClone(saved));
   sessionId = source.id;
   let latest: CadDocument = source;
@@ -39,14 +39,12 @@ it('says on the joined parts and the Cut parts row why a finger count of 1 isn�
   await waitFor(() => expect(screen.queryByRole('dialog', { name: /^#fingers = / })).toBeNull());
   await settled();
   // The joint keeps its last good count, and says so where it's seen rather than silently.
-  expect(latest.partCuts![1]!.split).toEqual({ fingers: 5, fingersExpression: 'fingers' });
+  expect(latest.partCuts![1]!.joint).toEqual({ style: 'fingers', count: 5, countExpression: 'fingers' });
   for (const name of ['Front', 'Side'])
     expect(within(parts().getByRole('button', { name: new RegExp(`^▱?\\s*${name}`) })).getByRole('img', { name: message })).toBeDefined();
   for (const name of ['Leg A', 'Leg B'])
     expect(within(parts().getByRole('button', { name: new RegExp(`^▱?\\s*${name}`) })).queryByRole('img')).toBeNull();
-  const step = within(features).getByRole('button', { name: /^Cut Side with Front/ });
-  expect(within(step).getByRole('img', { name: 'Error' }).getAttribute('title')).toBe(
-    `Cut Side with Front did not regenerate properly: ${message}`
-  );
+  const step = within(features).getByRole('button', { name: /^Joint 2/ });
+  expect(within(step).getByRole('img', { name: 'Error' }).getAttribute('title')).toBe(`Joint 2 did not regenerate properly: ${message}`);
   expect(within(features).getByRole('status', { name: '1 with errors' })).toBeDefined();
 });

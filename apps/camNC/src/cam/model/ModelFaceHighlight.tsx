@@ -22,7 +22,7 @@ export function ModelFaceHighlight({
       <meshBasicMaterial
         color={selected ? '#f0a020' : '#4c9aee'}
         transparent
-        opacity={selected ? 0.55 : 0.3}
+        opacity={selected ? 0.55 : 0.45}
         depthWrite={false}
         polygonOffset
         polygonOffsetFactor={-1}

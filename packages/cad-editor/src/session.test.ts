@@ -11,6 +11,7 @@ import {
   commitCadSession,
   endCadSession,
   markCadSession,
+  squashCadSession,
   redoCadSession,
   replaceCadSession,
   restoreCadSession,
@@ -215,5 +216,19 @@ describe('leaving a face sketch', () => {
     replaceCadSession(session, edited(start, start.revision + 3), null);
     expect(session.past).toHaveLength(before);
     endCadSession(start.id);
+  });
+});
+
+describe('a dialog kept as one step', () => {
+  it('undoes everything it changed at once, back to the design as it found it', () => {
+    const start = { ...createPlateDocument(), id: `squash-${Math.random()}` };
+    const session = cadSession(start);
+    const mark = markCadSession(session);
+    const first = commitCadSession(session, { ...session.document, name: 'one' });
+    commitCadSession(session, { ...first, name: 'two' });
+    squashCadSession(session, mark);
+    expect(session.document.name).toBe('two');
+    expect(undoCadSession(session).name).toBe(start.name);
+    expect(session.past).toHaveLength(0);
   });
 });

@@ -2022,6 +2022,7 @@
  "partCuts": [
   {
    "id": "7ed8781c-3edc-4831-8809-0c862f9295d4",
+   "operation": "subtract",
    "tools": [
     "93a2e051-498b-4687-a594-19aa8d6eeb05",
     "dbfddbbd-51ea-4eed-8e61-705b1b1db5ca",

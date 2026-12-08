@@ -23,7 +23,7 @@ describe('retained panel joint prototype', () => {
           .close();
         seat.profile.rect({ at: [-18.1, 80.9], w: 18.2, h: 18.2 });
         seat.place({ at: [0, 0, 432] });
-        d.cutParts(side, { with: seat, clearance: 0.1 });
+        d.subtract(side, { with: seat, clearance: 0.1 });
         // The upper/lower portions of this key lie outside the 18 mm seat. Pulling
         // the seat out along X brings the key against the side's outside face.
         const key = d.newPart('Key blank', { thickness: 18 });
@@ -83,7 +83,7 @@ describe('retained panel joint prototype', () => {
           p.place(i === 0 ? { at: [0, 49, 0], x: '+x', y: '+z' } : { at: [31, 0, 0], x: '+y', y: '+z' });
           return p;
         });
-        d.cutParts(layers, { with: rails, clearance: 0.1 });
+        d.subtract(layers, { with: rails, clearance: 0.1 });
       },
       { toolpaths: false }
     );

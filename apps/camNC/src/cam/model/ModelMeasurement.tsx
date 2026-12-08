@@ -10,7 +10,8 @@ export interface ModelMeasureWitness {
 }
 
 const colors = { x: '#c93838', y: '#237a39', z: '#216bc4' };
-const selected = '#e08a16';
+// Violet, apart from the orange of part selection and the red, green and blue axes.
+const selected = '#8b3fc4';
 // Measurement graphics must never intercept the next geometry pick, even where their witness crosses another part.
 const noRaycast = () => undefined;
 
@@ -34,7 +35,7 @@ function Face({ entity }: { entity: Extract<MeasureEntity, { kind: 'face' }> }) 
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <mesh geometry={geometry} raycast={noRaycast} renderOrder={3}>
-      <meshBasicMaterial color={selected} transparent opacity={0.24} side={DoubleSide} depthTest={false} depthWrite={false} />
+      <meshBasicMaterial color={selected} transparent opacity={0.45} side={DoubleSide} depthTest={false} depthWrite={false} />
     </mesh>
   );
 }

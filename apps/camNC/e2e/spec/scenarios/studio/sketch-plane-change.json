@@ -1,0 +1,60 @@
+[
+ {
+  "id": "studio/sketch/plane-change",
+  "title": "An existing sketch shows its plane; cleared, it waits for another, takes the Top plane picked in the Feature list, and Cancel puts it back",
+  "evidence": "open sketch's Sketch plane box: shown, cleared with its x, another plane picked, cancelled",
+  "steps": [
+   "dialogcancel",
+   "selectfeature Front",
+   "key Shift+s",
+   "key Shift+1",
+   "key g",
+   "rect 20,10 40,70",
+   "closesketch",
+   "feature Sketch 1",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Sketch 1",
+      "activeSelection": null
+     }
+    }
+   },
+   {
+    "expect": {
+     "pageText": "Front plane"
+    }
+   },
+   "dialogfocus Clear sketch plane",
+   {
+    "expect": {
+     "studio": {
+      "activeSelection": "Sketch plane"
+     }
+    }
+   },
+   {
+    "expect": {
+     "pageText": "Select a sketch plane"
+    }
+   },
+   "selectfeature Top",
+   {
+    "expect": {
+     "pageText": "Top plane"
+    }
+   },
+   "dialogcancel",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       "Sketch 1"
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

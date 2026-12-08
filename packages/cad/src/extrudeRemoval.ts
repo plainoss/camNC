@@ -129,7 +129,16 @@ export function applyExtrudeRemovals(
     const cut = applyPartCuts(
       {
         ...prepared,
-        partCuts: [{ id: `remove-${step.id}`, tools: tools.map(tool => tool.id), targets: targets.map(target => target.id), clearance: 0 }],
+        // Made as a Boolean › Subtract is: a profile that reaches none of its parts still makes the step, cutting nothing.
+        partCuts: [
+          {
+            id: `remove-${step.id}`,
+            tools: tools.map(tool => tool.id),
+            targets: targets.map(target => target.id),
+            clearance: 0,
+            operation: 'subtract',
+          },
+        ],
       },
       [...parts.filter(part => part.partId !== step.id), ...profiles],
       { merges: false }
@@ -140,12 +149,7 @@ export function applyExtrudeRemovals(
         diagnostics.push({ ...problem, partId: step.id });
         continue;
       }
-      error(
-        problem.message.replace(
-          'A "cut parts" step cuts nothing: none of its tools reach into its targets.',
-          'This extrusion cuts nothing: its profile does not reach the selected parts.'
-        )
-      );
+      error(problem.message);
     }
     const byId = new Map(cut.parts.map(part => [part.partId, part]));
     parts = parts.map(part => (part.partId === step.id ? part : (byId.get(part.partId) ?? part)));

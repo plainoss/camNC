@@ -1,0 +1,709 @@
+[
+ {
+  "id": "studio/fillet-two-parts/one-fillet-both-parts",
+  "title": "One Fillet rounds edges of two parts picked in the same dialog",
+  "evidence": "specs/edge-cases/fillet-two-parts-and-reorder",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 40,30",
+   "rect 60,0 100,30",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 20,15,0",
+   "viewpick 80,15,0",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,50 40,80",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 20,65,0",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 2"
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 1 command"
+   },
+   "key Shift+7",
+   "searchtool Fillet",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Fillet 1"
+     }
+    }
+   },
+   {
+    "spec": "C1 2 pick"
+   },
+   "viewpick 20,0,20",
+   {
+    "expect": {
+     "pageText": "Edge of Extrude 1"
+    }
+   },
+   {
+    "spec": "C1 3 pick"
+   },
+   "viewpick 80,0,20",
+   {
+    "spec": "C1 4 field"
+   },
+   "dialogfill Radius = 5",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 2",
+       "Fillet 1"
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   "checkpoint rounded"
+  ]
+ },
+ {
+  "id": "studio/fillet-two-parts/split-pieces",
+  "title": "One Fillet rounds an edge on each side of a Split",
+  "evidence": "specs/edge-cases/fillet-two-parts-and-reorder",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect -40,0 60,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 10,30,0",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Right",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Split 1"
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   "key Shift+7",
+   {
+    "spec": "C1 1 command"
+   },
+   "searchtool Fillet",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Fillet 1"
+     }
+    }
+   },
+   {
+    "spec": "C1 2 pick"
+   },
+   "viewpick -20,0,30",
+   {
+    "spec": "C1 3 pick"
+   },
+   "viewpick 30,0,30",
+   {
+    "expect": {
+     "pageText": "Edge of Extrude 1\nRemove\nEdge of Extrude 1"
+    }
+   },
+   {
+    "spec": "C1 4 field"
+   },
+   "dialogfill Radius = 5",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Split 1",
+       "Fillet 1"
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/fillet-two-parts/drag-to-end",
+  "title": "A Fillet row moves up to its parts, then onto the free space at the very end of the list",
+  "evidence": "specs/edge-cases/fillet-two-parts-and-reorder",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 40,30",
+   "rect 60,0 100,30",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 20,15,0",
+   "viewpick 80,15,0",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,50 40,80",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 20,65,0",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 2"
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1 1 command"
+   },
+   "key Shift+7",
+   "searchtool Fillet",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Fillet 1"
+     }
+    }
+   },
+   {
+    "spec": "C1 2 pick"
+   },
+   "viewpick 20,0,20",
+   {
+    "expect": {
+     "pageText": "Edge of Extrude 1"
+    }
+   },
+   {
+    "spec": "C1 3 pick"
+   },
+   "viewpick 80,0,20",
+   {
+    "spec": "C1 4 field"
+   },
+   "dialogfill Radius = 5",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 2",
+       "Fillet 1"
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ]
+     }
+    }
+   },
+   "checkpoint rounded",
+   {
+    "spec": "C2 1 select"
+   },
+   "dragfeature Fillet 1 > Sketch 2",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Fillet 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C2 2 select"
+   },
+   "dragfeature Fillet 1 > end",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       {
+        "name": "Sketch 2",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 2",
+       "Fillet 1"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/fillet-two-parts/offset-plane-split",
+  "title": "A Split by an offset plane keeps the side toward the Origin; one Fillet rounds an edge of each piece",
+  "evidence": "specs/edge-cases/fillet-two-parts-and-reorder",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "selectfeature Right",
+   "dialogfill Offset distance = 150",
+   "key Enter",
+   "dialogconfirm",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       "Plane 2"
+      ]
+     }
+    }
+   },
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1.1 command"
+   },
+   "searchtool Fillet",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Fillet 1",
+      "activeSelection": "Entities to fillet",
+      "dialogFields": {
+       "Tangent propagation": true
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1.2 pick"
+   },
+   "viewpick 0,0,15",
+   {
+    "expect": {
+     "pageText": "Edge of Extrude 1"
+    }
+   },
+   {
+    "spec": "C1.3 pick"
+   },
+   "viewpick 100,0,15",
+   {
+    "expect": {
+     "pageText": "Edge of Extrude 1\nRemove\nEdge of Extrude 1"
+    }
+   },
+   {
+    "spec": "C1.4 field"
+   },
+   "dialogfill Radius = 5",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C2.1 select"
+   },
+   "dragfeature Fillet 1 > Plane 2",
+   {
+    "spec": "C2.2 select"
+   },
+   "dragfeature Fillet 1 > end"
+  ]
+ },
+ {
+  "id": "studio/fillet-two-parts/with-split-2-and-plane-drop",
+  "title": "Full start with a missing Split 2; one Fillet on both pieces; dragged above Plane 2, then to the end",
+  "evidence": "specs/edge-cases/fillet-two-parts-and-reorder",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "selectfeature Right",
+   "dialogfill Offset distance = 150",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 2",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 2",
+   "dialogconfirm",
+   "view iso",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C1.1 command"
+   },
+   "searchtool Fillet",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Fillet 1",
+      "activeSelection": "Entities to fillet",
+      "dialogFields": {
+       "Tangent propagation": true
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1.2 pick"
+   },
+   "viewpick 0,0,15",
+   {
+    "expect": {
+     "pageText": "Edge of Extrude 1"
+    }
+   },
+   {
+    "spec": "C1.3 pick"
+   },
+   "viewpick 100,0,15",
+   {
+    "spec": "C1.4 field"
+   },
+   "dialogfill Radius = 5",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C2.1 select"
+   },
+   "dragfeature Fillet 1 > Plane 2",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       "Fillet 1",
+       "Plane 2",
+       "Split 2"
+      ]
+     }
+    }
+   },
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       "Fillet 1",
+       "Plane 2",
+       "Split 2"
+      ]
+     }
+    }
+   },
+   {
+    "spec": "C2.2 select"
+   },
+   "dragfeature Fillet 1 > end",
+   {
+    "expect": {
+     "studio": {
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       "Plane 2",
+       "Split 2",
+       "Fillet 1"
+      ],
+      "rollback": "Fillet 1"
+     }
+    }
+   }
+  ]
+ }
+]

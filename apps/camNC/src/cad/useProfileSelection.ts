@@ -46,7 +46,7 @@ export function useProfileSelection(
       const next = withRegionToggled(document, target.id, id);
       // A New extrude's first region, picked into an empty selection, that runs into a part switches it to Add with
       // that part, as an Extrude does. A whole sketch is left as it was chosen.
-      const into = target.regions?.length === 0 && autoAddTarget(next, target.id);
+      const into = target.regions?.length === 0 && !target.revolve && autoAddTarget(next, target.id);
       commit(into ? { ...next, parts: next.parts.map(p => (p.id === target.id ? { ...p, addTo: into } : p)) } : next);
     },
   };

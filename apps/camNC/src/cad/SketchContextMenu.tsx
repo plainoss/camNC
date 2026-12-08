@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@wbcnc/ui/components/dropdown-menu';
 import { isPatternRelation, sketchContextItems, type SketchContext, type SketchContextAction } from '@wbcnc/cad-editor/sketchContext';
+import { SketchToolGlyph } from './SketchToolbar';
 import './SketchContextMenu.css';
 
 export interface SketchContextMenuProps {
@@ -114,7 +115,8 @@ export function SketchContextMenu({ sketch, context, busy = false, onClose, onAc
           const Icon = item.action === 'construction' ? null : icons[item.action];
           const content = (
             <>
-              {Icon && <Icon aria-hidden="true" />}
+              {/* Construction takes the sketch toolbar's dashed line, so it has an icon as the other items do; its ✓ shows the state. */}
+              {item.action === 'construction' ? <SketchToolGlyph kind="construction" /> : Icon && <Icon aria-hidden="true" />}
               <span>{item.label}</span>
               {item.shortcut && <DropdownMenuShortcut aria-hidden="true">{item.shortcut}</DropdownMenuShortcut>}
             </>

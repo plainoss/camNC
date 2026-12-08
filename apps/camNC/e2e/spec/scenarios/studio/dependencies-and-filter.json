@@ -88,15 +88,31 @@
    {
     "spec": "5 field"
    },
-   "featurefilter Extrude",
+   "featurefilter ",
    {
     "expect": {
-     "pageText": "Features \\(2 of 10\\)"
+     "pageText": ":variable name"
     }
    },
    {
     "expect": {
-     "pageText": ":variable name"
+     "pageText": ":errors name"
+    }
+   },
+   {
+    "expect": {
+     "pageText": ":hidden name"
+    }
+   },
+   {
+    "expect": {
+     "pageText": "Features \\(10\\)"
+    }
+   },
+   "featurefilter Extrude",
+   {
+    "expect": {
+     "pageText": "Features \\(2 of 10\\)"
     }
    },
    {

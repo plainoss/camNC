@@ -202,10 +202,13 @@ it('keeps both pattern search entries disabled for a sketch without an extrusion
   // Close the More menu the command may sit in, so typing reaches the tool search.
   await closeStudioMenu();
   const input = await search('circular pattern');
-  expect(screen.queryByRole('option', { name: 'Circular pattern' })).toBeNull();
-  expect(screen.getByText('No tools found')).toBeVisible();
+  expect(screen.getByRole('option', { name: 'Circular pattern' })).toHaveAttribute('aria-disabled', 'true');
+  await userEvent.keyboard('{Enter}');
   await userEvent.fill(input, 'linear pattern');
-  expect(screen.queryByRole('option', { name: 'Linear pattern' })).toBeNull();
+  expect(screen.getByRole('option', { name: 'Linear pattern' })).toHaveAttribute('aria-disabled', 'true');
+  await userEvent.keyboard('{Enter}');
+  // Enter on a greyed command leaves the search open and opens nothing.
+  expect(screen.queryByRole('dialog', { name: /pattern/i })).toBeNull();
   await userEvent.keyboard('{Escape}');
   expect(content(latest())).toEqual(content(before));
   expect(session.past).toHaveLength(0);

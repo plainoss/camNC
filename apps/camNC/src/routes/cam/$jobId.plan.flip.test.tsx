@@ -88,8 +88,8 @@ describe('CAM plan step, second side', () => {
     fireEvent.click(within(sides).getByRole('button', { name: 'Side B (turned over)' }));
     await waitFor(() => expect(rows().every(r => !r[1].includes('Outline'))).toBe(true));
     const vert1 = rows().find(r => r[1].includes('vert1') && /pocket/i.test(r[1]))!;
-    // Fusion's flipped setup: 4.2 deep from the top. Stock 8 + 0.3: down to 4.1.
-    expect(vert1[3]).toBe('8.3 → 4.1');
+    // 4.2 deep from the top of the 8 mm stock: down to 3.8.
+    expect(vert1[3]).toBe('8 → 3.8');
   }, 150_000);
 
   it('on dowel pins: side A drills the pin holes first', async () => {

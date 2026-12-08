@@ -32,7 +32,8 @@ export function checkDirection(direction: CadDirection) {
       ? !['top', 'front', 'right'].includes(along.plane)
       : typeof along.partId !== 'string' ||
         !(face === 'top' || face === 'underside' || (face && typeof face === 'object' && typeof face.edge === 'string'))) ||
-    (flip !== undefined && typeof flip !== 'boolean')
+    (flip !== undefined && typeof flip !== 'boolean') ||
+    (direction.connector !== undefined && typeof direction.connector !== 'string')
   )
     throw new Error('Invalid CAD direction');
 }

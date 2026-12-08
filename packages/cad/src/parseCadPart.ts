@@ -2,6 +2,9 @@ import { validCircularPartPattern } from './circularPartPattern';
 import { checkDirection, checkPlacement, checkVector, number, reference } from './parseCadChecks';
 import type { CadDocument, CadPart } from './types';
 
+/** Fillet ids met so far in each design read: a Fillet over edges of several parts is held by each with one id. */
+const filletIds = new WeakMap<object, Set<string>>();
+
 /** Check how a part is set up in a loaded document: its copies, pattern, placement, move, fillets, thin wall, piece,
  * material, split, mirrors and support. Its sketches are checked by checkCadSketch. */
 export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknown) => void): void {
@@ -34,6 +37,9 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
     if (p.pattern?.circular !== undefined && !validCircularPartPattern(p.pattern.circular))
       throw new Error('Invalid CAD circular part pattern');
     if (p.pattern?.direction !== undefined) checkDirection(p.pattern.direction);
+    if (p.direction !== undefined) checkDirection(p.direction);
+    if (p.slant !== undefined && !(Array.isArray(p.slant) && p.slant.length === 3 && p.slant.every(Number.isFinite)))
+      throw new Error('Invalid CAD extrude slant');
     const vector = p.pattern?.vector;
     if (
       vector !== undefined &&
@@ -99,16 +105,53 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
       number(moved.distance);
     }
   }
+  if (p.revolve !== undefined) {
+    const revolve = p.revolve;
+    if (
+      !revolve ||
+      typeof revolve !== 'object' ||
+      !['full', 'one', 'symmetric'].includes(revolve.type) ||
+      (revolve.axis !== undefined && typeof revolve.axis !== 'string') ||
+      (revolve.axisEdge !== undefined &&
+        (!revolve.axisEdge || typeof revolve.axisEdge.partId !== 'string' || typeof revolve.axisEdge.edge !== 'string')) ||
+      (revolve.degreesExpression !== undefined && typeof revolve.degreesExpression !== 'string') ||
+      (revolve.opposite !== undefined && revolve.opposite !== true)
+    )
+      throw new Error('Invalid CAD revolve');
+    number(revolve.degrees);
+  }
+  if (p.drafts !== undefined) {
+    const bad = () => new Error('Invalid CAD draft');
+    if (!Array.isArray(p.drafts)) throw bad();
+    for (const draft of p.drafts) {
+      if (!draft || typeof draft !== 'object' || !Array.isArray(draft.faces)) throw bad();
+      addId(draft.id);
+      if (draft.faces.some((face: unknown) => typeof face !== 'string')) throw bad();
+      const neutral = draft.neutral;
+      if (!neutral || typeof neutral !== 'object') throw bad();
+      if ('connector' in neutral) {
+        if (typeof neutral.connector !== 'string') throw bad();
+      } else checkDirection({ along: neutral.on });
+      number(draft.degrees);
+      if (draft.degreesExpression !== undefined && typeof draft.degreesExpression !== 'string') throw bad();
+      if (draft.suppressed !== undefined && draft.suppressed !== true) throw bad();
+      if (draft.flip !== undefined && draft.flip !== true) throw bad();
+    }
+  }
   if (p.fillets !== undefined) {
     if (!Array.isArray(p.fillets)) throw new Error('Invalid CAD fillets');
     for (const fillet of p.fillets) {
       if (!fillet || typeof fillet !== 'object' || !Array.isArray(fillet.corners)) throw new Error('Invalid CAD fillet');
-      addId(fillet.id);
+      const seen = filletIds.get(d) ?? new Set<string>();
+      filletIds.set(d, seen);
+      if (!seen.has(fillet.id) || p.fillets.filter((other: { id?: unknown }) => other?.id === fillet.id).length > 1) addId(fillet.id);
+      seen.add(fillet.id);
       for (const corner of fillet.corners) reference(corner);
       number(fillet.radius);
       if (fillet.radiusExpression !== undefined && typeof fillet.radiusExpression !== 'string') throw new Error('Invalid CAD fillet');
       if (fillet.suppressed !== undefined && typeof fillet.suppressed !== 'boolean') throw new Error('Invalid CAD fillet');
       if (fillet.chamfer !== undefined && fillet.chamfer !== true) throw new Error('Invalid CAD fillet');
+      if (fillet.after !== undefined && typeof fillet.after !== 'string') throw new Error('Invalid CAD fillet');
       if (fillet.rims !== undefined) {
         if (!Array.isArray(fillet.rims)) throw new Error('Invalid CAD fillet');
         for (const rim of fillet.rims)
@@ -157,24 +200,9 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
     if (!material || typeof material.name !== 'string' || !material.name) throw new Error('Invalid CAD material');
     number(material.density);
   }
-  if (p.split !== undefined) {
-    const split = p.split as unknown as Record<string, unknown> | null;
-    const across = split?.across as Record<string, unknown> | undefined;
-    if (
-      !split ||
-      typeof split.id !== 'string' ||
-      !across ||
-      typeof across !== 'object' ||
-      ('plane' in across ? !['top', 'front', 'right'].includes(across.plane as string) : typeof across.partId !== 'string') ||
-      (split.datum !== undefined && typeof split.datum !== 'string') ||
-      (split.suppressed !== undefined && split.suppressed !== true) ||
-      (split.fromCopy !== undefined && split.fromCopy !== true)
-    )
-      throw new Error('Invalid CAD split');
-    addId(split.id);
-    const line = split.line as Record<string, unknown> | undefined;
-    if (line !== undefined) for (const key of ['x', 'y', 'nx', 'ny'] as const) number(line[key]);
-  }
+  if (p.sketchPlace !== undefined && p.sketchPlace !== 'after' && p.sketchPlace !== 'deleted') throw new Error('Invalid CAD part');
+  if (p.moreSplits !== undefined && (!Array.isArray(p.moreSplits) || !p.split)) throw new Error('Invalid CAD split');
+  for (const split of [p.split, ...(p.moreSplits ?? [])].filter(each => each !== undefined)) checkSplit(split, addId);
   if (p.mirrorJoins !== undefined) {
     if (!Array.isArray(p.mirrorJoins) || !p.mirrorJoins.length) throw new Error('Invalid CAD mirror');
     for (const join of p.mirrorJoins) {
@@ -190,20 +218,54 @@ export function checkCadPartSetup(p: CadPart, d: CadDocument, addId: (id: unknow
   }
   if (p.drawnOn !== undefined) {
     const { on, offset, offsetExpression, inward } = p.drawnOn ?? ({} as NonNullable<CadPart['drawnOn']>);
-    const face = on && typeof on === 'object' && 'face' in on ? on.face : undefined;
     if (
-      !on ||
-      typeof on !== 'object' ||
-      ('plane' in on
-        ? !['top', 'front', 'right'].includes(on.plane)
-        : typeof on.partId !== 'string' ||
-          (on.copyId !== undefined && typeof on.copyId !== 'string') ||
-          !(face === 'top' || face === 'underside' || (typeof face === 'object' && face && typeof face.edge === 'string'))) ||
+      !validSupport(on) ||
       (offsetExpression !== undefined && typeof offsetExpression !== 'string') ||
       (inward !== undefined && typeof inward !== 'boolean') ||
+      (p.drawnOn.start !== undefined && !Number.isFinite(p.drawnOn.start)) ||
+      (p.drawnOn.startExpression !== undefined && typeof p.drawnOn.startExpression !== 'string') ||
       (p.drawnOn.datum !== undefined && !d.planes?.some(plane => plane.id === p.drawnOn!.datum))
     )
       throw new Error('Invalid CAD part support');
     number(offset);
+  }
+  // What an extrude goes up to is a plane or a face, as what a part is drawn on.
+  if (p.upTo !== undefined && !validSupport(p.upTo)) throw new Error('Invalid CAD extrude up to');
+  if (p.upToDatum !== undefined && typeof p.upToDatum !== 'string') throw new Error('Invalid CAD extrude up to');
+}
+
+/** A base plane, or a part's (or one of its copies') top, underside or side face along an outline edge. */
+function validSupport(on: unknown): boolean {
+  if (!on || typeof on !== 'object') return false;
+  if ('plane' in on) return ['top', 'front', 'right'].includes(on.plane as string);
+  const face = 'face' in on ? on.face : undefined;
+  return (
+    'partId' in on &&
+    typeof on.partId === 'string' &&
+    (!('copyId' in on) || on.copyId === undefined || typeof on.copyId === 'string') &&
+    (face === 'top' || face === 'underside' || (typeof face === 'object' && !!face && 'edge' in face && typeof face.edge === 'string'))
+  );
+}
+
+/** A Split step as saved: what it's split by, and where that crosses the part's sketch plane once laid out. */
+function checkSplit(given: unknown, addId: (id: unknown) => void): void {
+  {
+    const split = given as Record<string, unknown> | null;
+    const across = split?.across as Record<string, unknown> | undefined;
+    if (
+      !split ||
+      typeof split.id !== 'string' ||
+      !across ||
+      typeof across !== 'object' ||
+      ('plane' in across ? !['top', 'front', 'right'].includes(across.plane as string) : typeof across.partId !== 'string') ||
+      (split.datum !== undefined && typeof split.datum !== 'string') ||
+      (split.suppressed !== undefined && split.suppressed !== true) ||
+      (split.fromCopy !== undefined && split.fromCopy !== true) ||
+      (split.after !== undefined && typeof split.after !== 'string')
+    )
+      throw new Error('Invalid CAD split');
+    addId(split.id);
+    const line = split.line as Record<string, unknown> | undefined;
+    if (line !== undefined) for (const key of ['x', 'y', 'nx', 'ny'] as const) number(line[key]);
   }
 }

@@ -6,7 +6,7 @@ import { resolvePartCutTargets } from './partCutTargetSelection';
 import { evaluatedPartCopy } from './copies';
 import { physicalJoinedCopies } from './physicalJoinedCopies';
 import { activeDesign } from './suppression';
-import type { CadCircularPartPattern, CadDocument, CadPartPattern, CadPlacement, EvaluatedCadPart } from './types';
+import type { CadCircularPartPattern, CadPartJoint, CadDocument, CadPartPattern, CadPlacement, EvaluatedCadPart } from './types';
 
 /** What one step of a design refers to, and what that came to, in words and numbers rather than pictures. */
 export type CadStepReportEntry =
@@ -46,6 +46,8 @@ export type CadStepReportEntry =
       tools: string[];
       targets: string[];
       clearance: number;
+      /** A Joint step: the tools are its tenon parts, shaped in their outlines, and the targets its mortise parts. */
+      joint?: CadPartJoint;
       /** Each opening a tool, or a copy of one, cuts in a target, measured in the target's sketch coordinates. */
       cuts: {
         target: string;
@@ -176,6 +178,7 @@ export function cadStepReport(document: CadDocument, parts: readonly EvaluatedCa
       tools: step.tools.map(toolName),
       targets: step.targets.map(id => cadPartReferenceName(document, id) ?? 'a part that is gone'),
       clearance: round(step.clearance),
+      ...(step.joint && { joint: step.joint }),
       cuts: reportedParts.flatMap(({ name, shape }) =>
         (shape.cuts ?? []).flatMap(cut => {
           if (!cut.id.startsWith(prefix) || !cut.opening) return [];

@@ -87,7 +87,7 @@ describe('editing existing design entities', () => {
       const b = d.newPart('B');
       b.profile.rect({ at: [0, 0], w: 10, h: 10 });
       b.place({ at: [10, 10, 12] });
-      d.cutParts(a, { with: b });
+      d.subtract(a, { with: b });
     });
     const cut = start.document.partCuts![0]!;
     const result = await edit(start.document, d => {
@@ -109,7 +109,7 @@ describe('editing existing design entities', () => {
       shelf.profile.rect({ at: [9, 0], w: 100, h: 100 });
       shelf.drawOn('top', { offset: 80 });
       shelf.pattern({ axis: 'z', count: 4, spacing: 80 });
-      d.cutParts(side, { with: shelf });
+      d.subtract(side, { with: shelf });
     });
     const step = start.document.partCuts![0]!;
     const result = await edit(start.document, d => d.step(step.id).set({ tools: [d.existingCopy('Shelf 2')] }));

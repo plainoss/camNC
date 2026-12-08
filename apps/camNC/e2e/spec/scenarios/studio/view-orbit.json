@@ -1,0 +1,146 @@
+[
+ {
+  "id": "studio/view-orbit/right-drag-axes",
+  "title": "Right-drag turns about world Z across and over the top up and down",
+  "evidence": "specs/edge-cases/view-orbit-rotation-axes",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 40,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 20,20,0",
+   "dialogfill Thickness = 40",
+   "key Enter",
+   "dialogconfirm",
+   "key Shift+1",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "view": "front"
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 horizontal"
+   },
+   "rdrag 30,30 200,0",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "direction": [
+        1,
+        0,
+        0
+       ]
+      }
+     }
+    }
+   },
+   {
+    "spec": "C3 vertical"
+   },
+   "key Shift+1",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "view": "front"
+      }
+     }
+    }
+   },
+   "rdrag 30,30 0,-150",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "direction": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    }
+   },
+   {
+    "spec": "C3 past the pole"
+   },
+   "rdrag 30,30 0,-150",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "direction": [
+        0,
+        -1,
+        0
+       ]
+      }
+     }
+    }
+   },
+   "key Shift+1",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "view": "front"
+      }
+     }
+    }
+   },
+   {
+    "spec": "C3 one drag past the pole"
+   },
+   "rdrag 30,350 0,-300",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "direction": [
+        0,
+        -1,
+        0
+       ]
+      }
+     }
+    }
+   },
+   "key Shift+1",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "view": "front"
+      }
+     }
+    }
+   },
+   {
+    "spec": "C3 drag past the top of the window"
+   },
+   "rdrag 30,30 0,-300",
+   {
+    "expect": {
+     "studio": {
+      "camera": {
+       "direction": [
+        0,
+        -1,
+        0
+       ]
+      }
+     }
+    }
+   }
+  ]
+ }
+]

@@ -16,7 +16,7 @@ export function narrowFingersWarnings(
   offset: CadPoint,
   nameOf: (partId: string) => string | undefined
 ): string[] {
-  const fingerSteps = new Set((document.partCuts ?? []).filter(step => typeof step.split === 'object').map(step => step.id));
+  const fingerSteps = new Set((document.partCuts ?? []).filter(step => step.joint?.style === 'fingers').map(step => step.id));
   // Each finger joint cuts `cut-parts:<step>:<other part>…` into both of its parts.
   const slots = (part.cuts ?? []).flatMap(cut => {
     const [, step, other] = /^cut-parts:([^:]+):([^:#]+)/.exec(cut.id) ?? [];

@@ -86,7 +86,7 @@ async function setup(ordinaryLine = false, straight = false) {
     }
   };
   const selected = (id: string) =>
-    canvas.querySelector(`[data-entity-id="${id}"] [data-visible-curve]`)?.getAttribute('stroke') === '#ff9b23';
+    canvas.querySelector(`[data-entity-id="${id}"] [data-visible-curve]`)?.getAttribute('stroke') === '#d27000';
   return { sketch, spline, lineId, click, selected };
 }
 

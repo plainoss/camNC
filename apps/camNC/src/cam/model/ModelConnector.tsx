@@ -6,6 +6,8 @@ import { Group, Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from '
 export interface ViewConnector {
   point: [number, number, number];
   normal: [number, number, number];
+  /** Its X axis, when it has one of its own; otherwise one is chosen across the normal. */
+  x?: [number, number, number];
   label: string;
 }
 
@@ -13,7 +15,7 @@ export interface ViewConnector {
 export function ModelConnector({ connector, model }: { connector: ViewConnector; model: Matrix4 }) {
   const frame = useMemo(() => {
     const z = new Vector3(...connector.normal).normalize();
-    const x = new Vector3(Math.abs(z.x) < 0.9 ? 1 : 0, Math.abs(z.x) < 0.9 ? 0 : 1, 0);
+    const x = connector.x ? new Vector3(...connector.x) : new Vector3(Math.abs(z.x) < 0.9 ? 1 : 0, Math.abs(z.x) < 0.9 ? 0 : 1, 0);
     x.addScaledVector(z, -x.dot(z)).normalize();
     const y = new Vector3().crossVectors(z, x);
     return model.clone().multiply(new Matrix4().makeBasis(x, y, z).setPosition(...connector.point));

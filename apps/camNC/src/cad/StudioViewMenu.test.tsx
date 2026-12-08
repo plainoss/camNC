@@ -43,3 +43,34 @@ it('names a section plane by the side it faces: moved against its normal or flip
   expect(sectionPlaneName('Top', '5 mm', true)).toBe('Section plane 1 (Bottom)');
   expect(sectionPlaneName('Part 1 face', '-3', false)).toBe('Section plane 1 (Part 1 face)');
 });
+
+it('ticks the display in use rather than a fixed mark, and switches it', () => {
+  const choose = vi.fn();
+  const options = [
+    { display: 'edges', label: 'Shaded with edges' },
+    { display: 'shaded', label: 'Shaded' },
+    { display: 'translucent', label: 'Translucent' },
+  ] as const;
+  const view = (value: 'edges' | 'shaded' | 'translucent') => (
+    <StudioViewMenu designId="d" onViewRequest={() => {}} display={{ value, options, choose }} />
+  );
+  const { rerender } = render(view('edges'));
+  open();
+  const checked = () =>
+    screen
+      .getAllByRole('menuitemradio')
+      .filter(item => item.getAttribute('aria-checked') === 'true')
+      .map(item => item.textContent);
+  expect(checked()).toEqual(['✓Shaded with edges']);
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Translucent' }));
+  expect(choose).toHaveBeenCalledWith('translucent');
+  rerender(view('translucent'));
+  open();
+  expect(checked()).toEqual(['✓Translucent']);
+  // What camNC can't switch yet is greyed, without a tick that would say it's on.
+  for (const name of ['Hidden edges removed', 'Tangent edges visible']) {
+    const item = screen.getByRole('menuitem', { name });
+    expect(item).toBeDisabled();
+    expect(item.textContent).not.toContain('✓');
+  }
+});

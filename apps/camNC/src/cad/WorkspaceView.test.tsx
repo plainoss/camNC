@@ -76,7 +76,7 @@ describe('the design workspace', () => {
     expect(newPart).not.toHaveBeenCalled();
   });
 
-  it('starts a step cutting parts once there are two', () => {
+  it('starts a Subtract once there are two parts', () => {
     const cut = vi.fn();
     render(
       <div style={{ height: 500, display: 'flex' }}>
@@ -85,11 +85,11 @@ describe('the design workspace', () => {
           selectedId={null}
           onSelect={() => {}}
           onOpen={() => {}}
-          onCutParts={cut}
+          onSubtract={cut}
         />
       </div>
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Cut parts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Subtract' }));
     expect(cut).toHaveBeenCalled();
   });
 });

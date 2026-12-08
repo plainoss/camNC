@@ -6,7 +6,7 @@ import { SketchGeometry } from './SketchGeometry';
 import './cad.css';
 
 afterEach(cleanup);
-it('uses thin orange on real pointer hover, thicker orange selection, and leaves hit geometry transparent', async () => {
+it('marks real pointer hover with a translucent halo behind the curve, keeping solid orange for selection', async () => {
   const entities: CadEntity[] = [
     { id: 'a', type: 'point', x: 20, y: -20 },
     { id: 'b', type: 'point', x: 80, y: -20 },
@@ -34,12 +34,12 @@ it('uses thin orange on real pointer hover, thicker orange selection, and leaves
   const protocol = cdp(),
     bounds = curve().getBoundingClientRect();
   await protocol.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...client(bounds.x + bounds.width / 2, bounds.y) });
-  await waitFor(() => expect(getComputedStyle(curve()).stroke).toBe('rgb(255, 155, 35)'));
-  expect(getComputedStyle(curve()).strokeWidth).toBe('1.5px');
-  expect(getComputedStyle(hit()).stroke).toBe('rgba(0, 0, 0, 0)');
+  await waitFor(() => expect(getComputedStyle(hit()).stroke).toBe('rgba(255, 155, 35, 0.35)'));
+  // Hover leaves the curve its own colour, so it can't be taken for selection.
+  expect(getComputedStyle(curve()).stroke).toBe('rgb(0, 0, 255)');
   expect(getComputedStyle(curve().parentElement!).filter).toBe('none');
   rerender(fixture(['line']));
-  expect(getComputedStyle(curve()).stroke).toBe('rgb(255, 155, 35)');
+  expect(getComputedStyle(curve()).stroke).toBe('rgb(210, 112, 0)');
   expect(getComputedStyle(curve()).strokeWidth).toBe('2px');
   await protocol.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...client(bounds.x + bounds.width / 2, bounds.y + 70) });
   rerender(fixture([]));

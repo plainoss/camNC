@@ -1,5 +1,7 @@
 import {
   cadCuts,
+  cadDirectionVector,
+  designSteps,
   designStepLabel,
   isCadPart,
   isSpatialRemoval,
@@ -11,6 +13,7 @@ import {
   resolveExtrudeSteps,
   setPartPattern,
   type CadDocument,
+  type CadDrawnOn,
   type CadPart,
   type CadPartPattern,
   type CadValueScope,
@@ -21,6 +24,7 @@ import { useDesignUnits } from './designUnits';
 import { FeatureDialog } from './FeatureDialog';
 import type { CadConnectorPick } from './PartFeatureDialogs';
 import { useDialogPreview } from './useDialogPreview';
+import { drawnOnName } from './drawnOnName';
 import type { DialogPartPicks } from './useDialogPartPick';
 import './partCutDialog.css';
 
@@ -53,6 +57,7 @@ export function LinearPatternDialog({
   onCancel,
   onPreview,
   pickPoint,
+  pickPlane,
   partPicks,
 }: {
   document: CadDocument;
@@ -64,6 +69,8 @@ export function LinearPatternDialog({
   onCancel: () => void;
   onPreview?: (document: CadDocument | null) => void;
   pickPoint?: (picked: ((pick: CadConnectorPick) => void) | null) => void;
+  /** Starts picking a plane or a face, whose normal is then the direction; the pick comes back once. */
+  pickPlane?: (picked: ((on: CadDrawnOn['on']) => void) | null) => void;
   partPicks?: DialogPartPicks;
 }) {
   const { parseCadValue, lengthText } = useDesignUnits();
@@ -106,7 +113,9 @@ export function LinearPatternDialog({
   const pickDirection = (box: 'direction' | 'second' = 'direction') => {
     setActive(box);
     pickPoint?.(pick => {
+      pickPlane?.(null);
       setActive('entities');
+      setDirectionName(current => ({ ...current, [box]: undefined }));
       if (!pick.edge) return setError('Click close to an edge of a part.');
       const along = pick.edge.b.map((value, axis) => value - pick.edge!.a[axis]!) as Vec3;
       const main = along.reduce((best, value, axis) => (Math.abs(value) > Math.abs(along[best]!) ? axis : best), 0);
@@ -114,8 +123,24 @@ export function LinearPatternDialog({
       (box === 'second' ? setSecondVector : setVector)(along.map(value => +(value / length).toFixed(9) || 0) as Vec3);
       setError(null);
     });
+    // A plane or face picked instead goes along its normal.
+    pickPlane?.(on => {
+      pickPoint?.(null);
+      setActive('entities');
+      const normal = cadDirectionVector(document, { along: on });
+      if (!normal) return setError('That plane or face can’t give a direction. Pick another.');
+      (box === 'second' ? setSecondVector : setVector)(normal.map(value => +value.toFixed(9) || 0) as Vec3);
+      setDirectionName(current => ({ ...current, [box]: drawnOnName(document, on) }));
+      setError(null);
+    });
   };
   useEffect(() => () => pickPoint?.(null), [pickPoint]);
+  // Closed while picking a plane, the view stops picking. Only on closing: the picker given is a new one each time.
+  const latestPickPlane = useRef(pickPlane);
+  latestPickPlane.current = pickPlane;
+  useEffect(() => () => latestPickPlane.current?.(null), []);
+  // A direction picked as a plane or face is named for it.
+  const [directionName, setDirectionName] = useState<{ direction?: string; second?: string }>({});
   /** The grid position, [along the first direction, along the second], of the instance nearest a point on the board. */
   const instanceAt = (point: Vec3): [number, number] | null => {
     const step = target ? document.parts.find(candidate => candidate.id === target) : undefined;
@@ -185,7 +210,7 @@ export function LinearPatternDialog({
         ...(secondCentered && { centered: true as const }),
       };
     }
-    if (count.value * (second?.count ?? 1) < 2) return { error: 'Use at least two instances.' };
+    // One instance is taken: it adds nothing.
     // As many as a saved design can hold: each instance is its own copy to lay out.
     if (count.value * (second?.count ?? 1) > 200) return { error: 'Use at most 200 instances in all.' };
     // Skipped positions the grid no longer has, or the original's, are left out.
@@ -225,16 +250,16 @@ export function LinearPatternDialog({
     [document, target, vector, settings, suppressed]
   );
   useDialogPreview(draft, onPreview);
+  // OK waits for what the pattern needs picked, as the other steps' dialogs do; what's typed is checked on accepting.
+  const missing = !target
+    ? type === 'feature'
+      ? 'Pick the feature to pattern in the feature list.'
+      : 'Pick the part to pattern.'
+    : !vector
+      ? 'Pick an edge for the direction.'
+      : null;
   const accept = () => {
-    const problem = !target
-      ? type === 'feature'
-        ? 'Pick the feature to pattern in the feature list.'
-        : 'Pick the part to pattern.'
-      : !vector
-        ? 'Pick an edge for the direction.'
-        : 'error' in settings
-          ? settings.error
-          : null;
+    const problem = missing ?? ('error' in settings ? settings.error : null);
     if (problem || !draft) return setError(problem ?? null);
     // Each instance of a feature pattern cuts the board as the feature does; one off the board, or out of its face, doesn't.
     if (type === 'feature' && 'pattern' in settings && !suppressed) {
@@ -252,7 +277,14 @@ export function LinearPatternDialog({
   const label = type === 'feature' ? 'Features to pattern' : 'Entities to pattern';
   const unsupported = 'Not available yet';
   return (
-    <FeatureDialog title="Linear pattern" onOk={accept} onCancel={onCancel} acceptFromPartsList className="cad-part-cut-dialog">
+    <FeatureDialog
+      title={existing ? (designStepLabel(document, existing.id) ?? 'Linear pattern') : nextLinearPatternLabel(document)}
+      okDisabled={!!missing}
+      okReason={missing}
+      onOk={accept}
+      onCancel={onCancel}
+      acceptFromPartsList
+      className="cad-part-cut-dialog">
       <label className="cad-number-field">
         Pattern type
         <select
@@ -305,7 +337,7 @@ export function LinearPatternDialog({
         <small>Direction</small>
         <span className={vector ? undefined : 'cad-feature-hint'}>
           {vector
-            ? `Along an edge (${vector.map(value => +value.toFixed(3)).join(', ')})`
+            ? (directionName.direction ?? `Along an edge (${vector.map(value => +value.toFixed(3)).join(', ')})`)
             : active === 'direction'
               ? 'Click an edge'
               : 'Pick an edge'}
@@ -338,7 +370,7 @@ export function LinearPatternDialog({
         />
       </label>
       <label>
-        <input type="checkbox" checked={centered} disabled={type !== 'feature'} onChange={event => setCentered(event.target.checked)} />
+        <input type="checkbox" checked={centered} onChange={event => setCentered(event.target.checked)} />
         Centered
       </label>
       <label title={type === 'feature' ? undefined : unsupported}>
@@ -459,4 +491,10 @@ export function LinearPatternDialog({
       )}
     </FeatureDialog>
   );
+}
+
+/** A new Linear pattern's name, numbered after those the design has. */
+function nextLinearPatternLabel(document: CadDocument): string {
+  const made = designSteps(document).filter(step => /^Linear pattern \d+$/.test(step.label)).length;
+  return `Linear pattern ${made + 1}`;
 }

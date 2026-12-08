@@ -170,7 +170,7 @@ describe('planBoard', () => {
     );
     expect([...plan.ops, ...plan.release!.flatMap(p => p.ops)].map(op => [op.name, op.label])).toEqual([
       ['Sign: V-carve', 'Sign · V-carve, up to 2.0 deep'],
-      ['Box: side: Outline 1', 'Box: side · Outline: rough + final pass'],
+      ['Box: side: Outline 1', 'Box: side · Outline'],
       ['Box: side: Cut free', 'Box: side · Cut free'],
     ]);
   });

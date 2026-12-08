@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   addPartCopy,
   addPartCut,
+  addPartJoint,
   addRectangle,
   assemblyReport,
   cadPartReference,
@@ -199,7 +200,12 @@ it('refuses an unsupported inherited relative angle instead of cutting its bound
   const before = JSON.stringify(document);
   const result = evaluateCadDocument(document);
   expect(result.parts.find(part => part.partId === target.id)!.cuts ?? []).toEqual([]);
-  expect(result.diagnostics).toMatchObject([{ severity: 'warning', message: expect.stringMatching(/isn't square.*can't be cut/) }]);
+  // Without clearance a Subtract takes the turned copy out as the solid it is, never as its bounding stock.
+  expect(result.parts.find(part => part.partId === target.id)!.solidCuts).toHaveLength(1);
+  expect(result.diagnostics).toEqual([]);
+  const fitted = evaluateCadDocument(updatePartCut(document, document.partCuts!.at(-1)!.id, { clearance: 0.1 }));
+  expect(fitted.parts.find(part => part.partId === target.id)!.cuts ?? []).toEqual([]);
+  expect(fitted.diagnostics).toMatchObject([{ severity: 'warning', message: expect.stringMatching(/isn't square.*can't be cut/) }]);
   expect(JSON.stringify(document)).toBe(before);
 });
 
@@ -207,12 +213,12 @@ it('does not let expanded host material erase an explicit inherited-copy split r
   const f = fixture();
   const tool = createPlateDocument({ width: 5, height: 4, thickness: 6 }).parts[0]!;
   tool.placement = { position: [225, 16, 18], rotation: [0, 0, 0, 1] };
-  const document = addPartCut(
+  const document = addPartJoint(
     { ...f.document, parts: [...f.document.parts, tool] },
     [tool.id],
     [f.parentId, cadPartReference(f.bossId, f.copyId)],
-    { value: 0 },
-    'half'
+    { style: 'half' },
+    { value: 0 }
   ).document;
   const result = evaluateCadDocument(document);
   expect(result.diagnostics).toMatchObject([{ code: 'part-cut-copy-target-split', severity: 'warning' }]);
@@ -337,11 +343,14 @@ it.each(['host', 'boss', 'copy', 'suppressed', 'split'] as const)(
     target.name = 'Target';
     target.placement = { position: [200, 0, 18], rotation: [0, 0, 0, 1] };
     const tool = mode === 'boss' ? f.bossId : mode === 'copy' ? cadPartReference(f.parentId, f.copyId) : f.parentId;
-    const added = addPartCut({ ...f.document, parts: [...f.document.parts, target] }, [tool], [target.id], { value: 0 });
+    const parts = { ...f.document, parts: [...f.document.parts, target] };
+    const added =
+      mode === 'split'
+        ? addPartJoint(parts, [tool], [target.id], { style: 'half' }, { value: 0 })
+        : addPartCut(parts, [tool], [target.id], { value: 0 });
     const document = updatePartCut(added.document, added.id, {
       consumeTools: true,
       ...(mode === 'suppressed' && { suppressed: true }),
-      ...(mode === 'split' && { split: 'half' }),
     });
     const before = JSON.stringify(document);
     const result = evaluateCadDocument(document);

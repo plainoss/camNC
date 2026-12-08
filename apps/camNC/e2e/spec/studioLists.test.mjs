@@ -33,4 +33,20 @@ describe('Part Studio end state', () => {
     expect(checkStudio({ dialog: null }, actual)).toEqual([]);
     expect(checkStudio({ dialog: null }, { dialog: 'Extrude · Part 1' })).toHaveLength(1);
   });
+  it('checks a dialog\'s typed fields, its values within 0.001, checkboxes and selects, only where named', () => {
+    const open = { dialogFields: { Thickness: { text: '#w * 2', value: 40 }, Realign: true, Rotation: 'About Y', Angle: { text: '-9' } } };
+    expect(checkStudio({ dialogFields: { Thickness: { text: '#w * 2', value: 40.0004 }, Realign: true } }, open)).toEqual([]);
+    expect(checkStudio({ dialogFields: { Thickness: { value: 41 } } }, open)).toEqual(['studio/dialogFields/Thickness/value: wanted 41, got 40']);
+    expect(checkStudio({ dialogFields: { Angle: { value: -9 } } }, open)).toHaveLength(1);
+    expect(checkStudio({ dialogFields: { Rotation: 'About Z' } }, open)).toHaveLength(1);
+    expect(checkStudio({ dialogFields: null }, { dialogFields: null })).toEqual([]);
+    expect(checkStudio({ dialogFields: { Realign: true } }, { dialogFields: null })).toHaveLength(1);
+  });
+  it('checks the active selection box, the rollback bar and the selection', () => {
+    const state = { activeSelection: 'Origin entity', rollback: 'Sketch 1', selection: { features: ['Top'], parts: [], view: 'the top plane' } };
+    expect(checkStudio({ activeSelection: 'Origin entity', rollback: 'Sketch 1', selection: { features: ['Top'] } }, state)).toEqual([]);
+    expect(checkStudio({ activeSelection: null }, state)).toEqual(['studio/activeSelection: wanted null, got "Origin entity"']);
+    expect(checkStudio({ rollback: 'Extrude 1' }, state)).toHaveLength(1);
+    expect(checkStudio({ selection: { parts: ['Part 1'], view: 'the top plane' } }, state)).toEqual(['studio/selection/parts: wanted ["Part 1"], got []']);
+  });
 });

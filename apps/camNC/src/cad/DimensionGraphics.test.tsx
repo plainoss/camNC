@@ -13,6 +13,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DimensionGraphics } from './DimensionGraphics';
+import { isFormulaExpression } from './dimensionFormula';
 import { dimensionAnchor } from '@wbcnc/cad-editor/dimensionGeometry';
 import { SKETCH_APPEARANCE, useSvgPixelScale } from './sketchAppearance';
 
@@ -58,6 +59,19 @@ describe('inline dimension graphics', () => {
     expect(container.querySelector('[data-dimension-expression]')).toBeNull();
   });
 
+  it('marks only real formulas with ƒ, not a plain number stored with its unit', () => {
+    for (const literal of ['12 cm', '12cm', ' -0,5 in ', '1 1/2 in', '45°', '12', '3.5e2 mm'])
+      expect(isFormulaExpression(literal), literal).toBe(false);
+    for (const formula of ['100/3', '20+30', 'width', '2 * width', '12 cm + 1', 'max(1, 2)', '-depth', '12 x'])
+      expect(isFormulaExpression(formula), formula).toBe(true);
+    const { container } = render(
+      <svg>
+        <DimensionGraphics constraint={{ ...width, value: 120, expression: '12 cm' }} sketch={sketch} pixelScale={1} />
+      </svg>
+    );
+    expect(container.querySelector('text')!.textContent).toBe('120');
+  });
+
   it('keeps reference dimensions selectable and movable while their values stay read-only and gray', () => {
     const reference: CadDimension = { ...width, driven: true };
     const onEdit = vi.fn(),
@@ -93,7 +107,7 @@ describe('inline dimension graphics', () => {
         <DimensionGraphics constraint={reference} sketch={sketch} pixelScale={1} selected />
       </svg>
     );
-    expect(container.querySelector('text')!.getAttribute('fill')).toBe(SKETCH_APPEARANCE.selectedColor);
+    expect(container.querySelector('text')!.getAttribute('fill')).toBe(SKETCH_APPEARANCE.selectedTextColor);
   });
 
   it('keeps text at14CSSpixels and a minimum32x22pixel label target through zoom and resize', async () => {
@@ -171,9 +185,9 @@ describe('inline dimension graphics', () => {
     expect(container.querySelector('rect')!.getAttribute('fill')).toBe('#fff0f0');
     expect(container.querySelector('[data-dimension-line="measure"]')!.getAttribute('stroke')).toBe('#c73535');
     rerender(fixture(true));
-    expect(container.querySelector('text')!.getAttribute('fill')).toBe('#ff9b23');
-    expect(container.querySelector('rect')!.getAttribute('stroke')).toBe('#ff9b23');
-    expect(container.querySelector('[data-dimension-line="measure"]')!.getAttribute('stroke')).toBe('#ff9b23');
+    expect(container.querySelector('text')!.getAttribute('fill')).toBe('#b35c00');
+    expect(container.querySelector('rect')!.getAttribute('stroke')).toBe('#d27000');
+    expect(container.querySelector('[data-dimension-line="measure"]')!.getAttribute('stroke')).toBe('#d27000');
   });
 
   it('uses stored world label positions while keeping default offsets20pixels from geometry', () => {
@@ -258,7 +272,7 @@ describe('inline dimension graphics', () => {
     expect(container.querySelectorAll('[data-dimension-arrow]')).toHaveLength(type === 'diameter' ? 2 : 1);
     const measure = linePoints(container.querySelector(`[data-dimension-line="${type}"]`)!);
     expect(Math.hypot(measure.b.x - measure.a.x, measure.b.y - measure.a.y)).toBe(type === 'diameter' ? 20 : 10);
-    expect(container.querySelector('text')!.getAttribute('fill')).toBe('#ff9b23');
+    expect(container.querySelector('text')!.getAttribute('fill')).toBe('#b35c00');
     expect(container.querySelector('text')!.textContent).toBe(type === 'diameter' ? '⌀20' : 'R10');
   });
 

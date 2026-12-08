@@ -15,6 +15,8 @@ export interface CadThicknessFieldProps {
   livePreview?: boolean;
   onDone?: () => void;
   onValidityChange?: (valid: boolean) => void;
+  /** A negative depth is taken, for its owner to turn the other way, as an extrude's depth is. */
+  allowNegative?: boolean;
 }
 
 /**
@@ -32,11 +34,15 @@ function minimumText(lengthUnit: CadLengthUnit) {
 function thicknessValue(
   text: string,
   variables: CadValueScope | undefined,
-  { parseCadValue, lengthUnit }: ReturnType<typeof useDesignUnits>
+  { parseCadValue, lengthUnit }: ReturnType<typeof useDesignUnits>,
+  allowNegative = false
 ): { value: number; expression?: string } | { error: string } {
   const parsed = parseCadValue(text, { unit: 'mm', variables });
   if ('error' in parsed) return parsed;
-  return parsed.value >= CAD_MIN_THICKNESS ? parsed : { error: `Thickness must be at least ${minimumText(lengthUnit)}.` };
+  const size = allowNegative ? Math.abs(parsed.value) : parsed.value;
+  // Where it can go either way, nothing at all is taken too: the step then fails on its row, as the reference has it.
+  if (allowNegative && parsed.value === 0) return parsed;
+  return size >= CAD_MIN_THICKNESS ? parsed : { error: `Thickness must be at least ${minimumText(lengthUnit)}.` };
 }
 
 /** Invalid drafts stay visible until corrected or explicitly canceled; blur never moves focus. */
@@ -48,6 +54,7 @@ export function CadThicknessField({
   onDone,
   onValidityChange,
   livePreview = false,
+  allowNegative = false,
 }: CadThicknessFieldProps) {
   const units = useDesignUnits();
   const { lengthText, lengthUnit } = units;
@@ -61,7 +68,7 @@ export function CadThicknessField({
   const lastValidity = useRef<boolean | undefined>(undefined);
   // `#name = value` is taken as its value, which the field uses once it has made the variable.
   const definition = variableDefinition(text);
-  const valid = !('error' in thicknessValue(definition ? definition.expression : text, variables, units));
+  const valid = !('error' in thicknessValue(definition ? definition.expression : text, variables, units, allowNegative));
   useEffect(() => {
     validityCallback.current = onValidityChange;
     if (lastValidity.current !== valid) {
@@ -85,7 +92,7 @@ export function CadThicknessField({
   }, [typed]);
 
   const commit = () => {
-    const parsed = thicknessValue(text, variables, units);
+    const parsed = thicknessValue(text, variables, units, allowNegative);
     if ('error' in parsed) {
       setError(parsed.error);
       return false;
@@ -113,7 +120,7 @@ export function CadThicknessField({
               const next = event.target.value;
               dirty.current = true;
               setText(next);
-              const parsed = thicknessValue(next, variables, units);
+              const parsed = thicknessValue(next, variables, units, allowNegative);
               if (error) setError('error' in parsed ? parsed.error : null);
               // Keep the literal draft while previewing; normalizing it here would interrupt units and expressions.
               if (livePreview && !('error' in parsed) && (parsed.value !== value || parsed.expression !== expression))

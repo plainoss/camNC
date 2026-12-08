@@ -1,5 +1,5 @@
 import { dimensionValueError } from './dimensionValues';
-import type { CadConstraint, CadDimension, CadDocument, CadLinearPattern, CadPlacement, CadSketch, CadTurn } from './types';
+import type { CadConstraint, CadDimension, CadDocument, CadLinearPattern, CadPartJoint, CadPlacement, CadSketch, CadTurn } from './types';
 import { cadExpressionNames, parseCadValue, type CadValueScope, type CadValueUnit } from './valueExpressions';
 
 export const CAD_MIN_THICKNESS = 0.1;
@@ -126,13 +126,19 @@ export const kPartCutCornerRelief: TypedValueKind = {
   check: value => (value > 0 ? null : 'a cutter diameter must be greater than zero.'),
   quiet: true,
 };
-export const kPartCutFingers: TypedValueKind = {
+/** A Joint's count: its tabs, or a finger joint's fingers, which alternate in at least two. */
+export const kJointCount: TypedValueKind = {
+  label: 'Tab count',
+  unit: 'scalar',
+  check: value => (Number.isInteger(value) && value >= 1 && value <= 50 ? null : 'a joint needs a whole number of tabs, at least 1.'),
+  quiet: true,
+};
+export const kJointFingers: TypedValueKind = {
   label: 'Finger count',
   unit: 'scalar',
   check: value => (Number.isInteger(value) && value >= 2 ? null : 'a finger joint needs a whole number of fingers, at least 2.'),
   quiet: true,
 };
-
 function dimensionKind(dimension: CadDimension): TypedValueKind {
   const unit = dimension.type === 'angle' ? 'deg' : 'mm';
   if (dimension.driven) return { unit, driven: true };
@@ -250,7 +256,14 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
         ? within(counted, 'circular', circular => typed(circular, 'angle', kPartPatternAngle))
         : typed(counted, 'spacing', kPartPatternSpacing);
     });
-    next = within(next, 'drawnOn', drawnOn => typed(drawnOn, 'offset', kDrawnOnOffset));
+    next = within(next, 'drawnOn', drawnOn =>
+      drawnOn.start === undefined
+        ? typed(drawnOn, 'offset', kDrawnOnOffset)
+        : // An extrude of another's sketch types its own Starting offset; its offset follows from it.
+          (typed(drawnOn as typeof drawnOn & { start: number }, 'start', kDrawnOnOffset) as typeof drawnOn)
+    );
+    next = within(next, 'drafts', drafts => each(drafts, draft => typed(draft, 'degrees', kTurn)));
+    next = within(next, 'revolve', revolve => typed(revolve, 'degrees', kTurn));
     next = within(next, 'placement', placed);
     next = within(next, 'moved', move => ('by' in move ? moved(move, kMoveBy, kTurn) : move));
     next = within(next, 'copies', copies =>
@@ -271,15 +284,25 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
   });
   owner = {};
   const planes = document.planes && each(document.planes, plane => typed(plane, 'offset', kPlaneOffset));
+  const mateConnectors =
+    document.mateConnectors &&
+    each(document.mateConnectors, connector =>
+      within(connector, 'move', move => within(move, 'rotate', rotate => typed(rotate, 'degrees', kTurn)))
+    );
   const partCuts =
     document.partCuts &&
     each(document.partCuts, step =>
       within(
-        within(typed(step, 'clearance', kPartCutClearance), 'split', split =>
-          typeof split === 'object' ? typed(split, 'fingers', kPartCutFingers) : split
-        ),
-        'cornerRelief',
-        relief => typed(relief, 'diameter', kPartCutCornerRelief)
+        within(typed(step, 'clearance', kPartCutClearance), 'cornerRelief', relief => typed(relief, 'diameter', kPartCutCornerRelief)),
+        'joint',
+        joint =>
+          joint.count === undefined
+            ? joint
+            : (typed(
+                joint as CadPartJoint & { count: number },
+                'count',
+                joint.style === 'fingers' ? kJointFingers : kJointCount
+              ) as CadPartJoint)
       )
     );
   const copyTransforms =
@@ -291,11 +314,19 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
   if (
     parts === document.parts &&
     planes === document.planes &&
+    mateConnectors === document.mateConnectors &&
     partCuts === document.partCuts &&
     copyTransforms === document.copyTransforms
   )
     return document;
-  return { ...document, parts, ...(planes && { planes }), ...(partCuts && { partCuts }), ...(copyTransforms && { copyTransforms }) };
+  return {
+    ...document,
+    parts,
+    ...(planes && { planes }),
+    ...(mateConnectors && { mateConnectors }),
+    ...(partCuts && { partCuts }),
+    ...(copyTransforms && { copyTransforms }),
+  };
 }
 
 /** Looks at every typed value without changing any. */

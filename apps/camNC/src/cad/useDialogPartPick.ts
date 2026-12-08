@@ -12,7 +12,7 @@ export interface DialogPartPicks {
 }
 
 /**
- * The part a dialog works on, as Cut parts takes its parts: while its field is active, the part clicked next replaces
+ * The part a dialog works on, as a Boolean takes its parts: while its field is active, the part clicked next replaces
  * it. `take` returns why a part can't be taken, if it can't. Only a new step's part can change.
  */
 export function useDialogPartPick({

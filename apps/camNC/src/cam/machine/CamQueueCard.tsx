@@ -10,7 +10,7 @@ import { SetupStep } from '@/components/machine/SetupStep';
 import { Hint } from '../Hint';
 import { NumberInput } from '../NumberInput';
 import { clearMachineView, loadIntoMachineView } from '../showOnMachine';
-import { kStockAllowance, stockTopOf } from '../boards';
+import { stockTopOf } from '../boards';
 import { Vector3 } from 'three';
 import {
   isManufacturingLocked,
@@ -391,7 +391,7 @@ export function CamQueueCard() {
               <div className="flex flex-col gap-1.5">
                 <p>
                   <span className="font-medium">1. Measure its thickness</span>
-                  {board.measuredThickness === undefined ? ` (assumed parts + ${kStockAllowance} mm):` : ':'}
+                  {board.measuredThickness === undefined ? ' (assumed as thick as the parts):' : ':'}
                 </p>
                 <div className="flex w-40 flex-col gap-1">
                   <NumberInput

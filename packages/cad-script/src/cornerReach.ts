@@ -35,7 +35,7 @@ function outlineDistance(p: CadPoint, loop: readonly CadPoint[]): number {
 }
 
 /**
- * Whether the planned bit reaches the corners of the tool a "cut parts" step fits into each opening cut from the top.
+ * Whether the planned bit reaches the corners of the tool a Subtract or Joint fits into each opening cut from the top.
  * A square tenon only seats when the bit's swept floor pass covers them: bones drawn in CAD aren't enough on their own.
  * `path` is the plan's feed moves in board coordinates, with z up from the board's underside; `toBoard` maps the part's
  * sketch coordinates onto it. Blind openings from the underside are planned on a second side and are left out; through

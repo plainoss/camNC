@@ -10,9 +10,15 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(readAssistantGuide('geometry')).toContain("count: '(height - 2*margin)/pitch + 1'");
   expect(readAssistantGuide('editing')).toContain("d.detachCopy('Shelf 2', 'Cable shelf')");
   expect(readAssistantGuide('editing')).toContain('mirrored detach');
-  expect(readAssistantGuide('assembly')).toContain('split: { fingers: 5 }');
+  expect(readAssistantGuide('assembly')).toContain("d.joint(b, a, { style: 'half' })");
+  expect(readAssistantGuide('joints')).toContain("style: 'fingers', count: 'fingers'");
   expect(readAssistantGuide('assembly')).toContain("cornerRelief: { dogbone: 'cutter' }");
-  expect(assistantGuide).toContain('cornerRelief: { dogbone: 6 }');
+  expect(assistantGuide).toContain("cornerRelief: { dogbone: 'cutter' }");
   expect(readAssistantGuide('folders')).toContain('globally unique');
-  expect(readAssistantGuide('unknown')).toContain('Available: geometry, editing, variables, folders, assembly, reports');
+  // The Joint feature is in the quick reference, and its section says how to turn a Subtract into a joint.
+  expect(assistantGuide).toContain('d.joint(tenons, mortises');
+  expect(readAssistantGuide('joints')).toContain("d.step('Boolean 1').set({ style: 'tabs'");
+  expect(readAssistantGuide('joints')).toContain('rail.profile.clear()');
+  expect(readAssistantGuide('assembly')).not.toContain('## Joint steps');
+  expect(readAssistantGuide('unknown')).toContain('Available: geometry, editing, variables, folders, assembly, joints, reports');
 });

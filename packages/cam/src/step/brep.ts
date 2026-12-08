@@ -5,6 +5,7 @@ import { ON_CIRCLE, pathCircles, type Circle } from './arcs';
 import { pairEdgeUses } from './edgePairs';
 import { stackedWalls, withoutSeams, withUsedPoints } from './walls';
 import { roundMover, roundSlices, type MeshRound } from '../roundOver';
+import { brepWithDrillTips, type DrillTip } from '../drillTips';
 
 /** A closed solid as faces bounded by shared edges, in the part's local frame (mm, z up). */
 export interface Brep {
@@ -21,10 +22,19 @@ export interface BrepEdge {
   circle?: Circle & { z: number; ccw: boolean };
 }
 export interface BrepFace {
-  /** A plane through `origin` facing `normal` (outward), or a vertical cylinder about `circle`'s center. */
-  surface: { kind: 'plane'; origin: Vec3; normal: Vec3 } | { kind: 'cylinder'; circle: Circle; outward: boolean };
+  /**
+   * A plane through `origin` facing `normal` (outward), a vertical cylinder about `circle`'s center, or a drill's
+   * point: a vertical cone of radius `r` at height `z`, narrowing over `length` to its apex below (`down`) or above.
+   * The cone's material is outside it.
+   */
+  surface:
+    | { kind: 'plane'; origin: Vec3; normal: Vec3 }
+    | { kind: 'cylinder'; circle: Circle; outward: boolean }
+    | { kind: 'cone'; x: number; y: number; z: number; r: number; length: number; down: boolean };
   /** Each loop runs counterclockwise seen from outside, holes clockwise: edges with the direction they're used in. */
   loops: { edge: number; forward: boolean }[][];
+  /** A cone's apex, a point of the face with no edge to it. */
+  apex?: number;
 }
 
 type Path = Pt[];
@@ -119,10 +129,15 @@ function shapes(region: PathsD) {
  * one cylindrical face with arc edges; everything else is planar, so curves other than arcs stay within the sketch's
  * chord tolerance.
  */
-export function partBrep(features: PartFeatures, underside?: PartFeatures | null, rounds: readonly MeshRound[] = []): Brep {
+export function partBrep(
+  features: PartFeatures,
+  underside?: PartFeatures | null,
+  rounds: readonly MeshRound[] = [],
+  tips: readonly DrillTip[] = []
+): Brep {
   const exact = buildBrep(features, underside, true, rounds);
   // Where arcs can't be matched up between faces, the part is still written, with flat facets for its curves.
-  return brepProblems(exact).length ? buildBrep(features, underside, false, rounds) : exact;
+  return brepWithDrillTips(brepProblems(exact).length ? buildBrep(features, underside, false, rounds) : exact, tips);
 }
 
 function buildBrep(features: PartFeatures, underside: PartFeatures | null | undefined, arcs: boolean, rounds: readonly MeshRound[]): Brep {
