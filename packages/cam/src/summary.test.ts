@@ -9,8 +9,15 @@ import { toGcode } from './gcode';
 import { checkGcodeSafety } from './safety';
 import { camPart } from './toolpaths';
 
+const stepBodiesCache = new Map<string, ReturnType<typeof loadStep>>();
+function loadStepCached(name: string) {
+  let promise = stepBodiesCache.get(name);
+  if (!promise) stepBodiesCache.set(name, (promise = loadStep(readStep(name))));
+  return promise;
+}
+
 async function summaries(name: string) {
-  const { bodies } = await loadStep(readStep(name));
+  const { bodies } = await loadStepCached(name);
   return bodies.map(b => {
     const part = detectFlat(b);
     return { part, summary: summarizePart(part, extractFeatures(part.mesh, part.thickness)) };
@@ -80,13 +87,13 @@ describe('part summary for the Model screen', () => {
   });
 
   it('messerblock klein stays a 3D part', async () => {
-    const { bodies } = await loadStep(readStep('messerblock klein'));
+    const { bodies } = await loadStepCached('messerblock klein');
     const part = detectFlat(bodies[0]);
     expect(part.slopedShare).toBeGreaterThan(0.05);
   });
 
   it('STL of the same model gives the same parts', async () => {
-    const { bodies } = await loadStep(readStep('kinderregal eiche'));
+    const { bodies } = await loadStepCached('kinderregal eiche');
     const fromStl = loadStl(toStl(bodies.map(b => b.mesh)), 'kinderregal');
     expect(fromStl).toHaveLength(6);
     const dims = (ps: ReturnType<typeof detectFlat>[]) =>
@@ -97,7 +104,7 @@ describe('part summary for the Model screen', () => {
   });
 
   it('flatMatrix maps the original mesh onto the flat one', async () => {
-    const { bodies } = await loadStep(readStep('kinderregal eiche'));
+    const { bodies } = await loadStepCached('kinderregal eiche');
     const part = detectFlat(bodies[0]);
     const m = flatMatrix(part);
     const p = bodies[0].mesh.positions;
