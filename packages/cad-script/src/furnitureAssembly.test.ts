@@ -40,6 +40,8 @@ const withAssembly = (document: CadDocument, change: (steps: CadDocument['constr
 
 let stoolResult: CadEditResult, stoolReloaded: CadDocument, stoolReloadedSolved: ReturnType<typeof solveCadDocumentNow>;
 let chairResult: CadEditResult, chairReloaded: CadDocument, chairReloadedSolved: ReturnType<typeof solveCadDocumentNow>;
+let chair20Solved: ReturnType<typeof solveCadDocumentNow> | undefined;
+const solvedChair20 = () => (chair20Solved ??= solveCadDocumentNow(withVariable(chairReloaded, 'board', '20mm')));
 beforeAll(async () => {
   stoolResult = await editCad(null, frameStool(), { toolpaths: false });
   // Yield between synchronous multi-part solves/sweeps so Vitest's worker RPC never starves (see testSetup.ts).
@@ -75,7 +77,10 @@ describe.each([
     expect(checks.filter(c => c.check.includes('travel into place'))).toHaveLength(plan.assembly.filter(s => s.moving).length);
     await setImmediate();
     const [name, expression] = edit;
-    expect(failing(withVariable(reloaded, name, expression))).toEqual([]);
+    if (name === 'board' && expression === '20mm' && reloaded === chairReloaded) {
+      const chair20 = solvedChair20();
+      expect(failingWithParts(chair20.document, chair20.parts)).toEqual([]);
+    } else expect(failing(withVariable(reloaded, name, expression))).toEqual([]);
   });
 
   it('refuses an impossible order: the second side fitted before the crosspieces go in', () => {
@@ -117,10 +122,11 @@ it('refuses a seat screw a block below the cleat hides from the driver', () => {
 }, 180_000);
 
 it("refuses the chair's seat keys going in before the front apron's once 20 mm stock makes them meet", async () => {
-  const result = await editCad(null, panelChair({ board: '20mm' }), { toolpaths: false });
-  expect(result.report.errors).toEqual([]);
+  const chair20 = solvedChair20();
+  expect(chair20.status).toBe('solved');
+  expect(chair20.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
   await setImmediate();
-  const seatFirst = withAssembly(result.document, ([plan]) => {
+  const seatFirst = withAssembly(chair20.document, ([plan]) => {
     const seatKey = (step: CadConstructionAssemblyStep) => step.action === 'install-keys' && step.roles[0]!.startsWith('Seat-');
     const keys = plan!.assembly.filter(seatKey);
     plan!.assembly = plan!.assembly.filter(step => !seatKey(step));
@@ -130,7 +136,7 @@ it("refuses the chair's seat keys going in before the front apron's once 20 mm s
       ...keys
     );
   });
-  expect(failingWithParts(seatFirst, result.parts).find(c => c.check.includes('travel into place'))?.id).toMatch(
+  expect(failingWithParts(seatFirst, chair20.parts).find(c => c.check.includes('travel into place'))?.id).toMatch(
     /Front apron-.*-key-1 meets Seat-/
   );
 }, 180_000);

@@ -1,12 +1,17 @@
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it, onTestFinished } from 'vitest';
+import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest';
 import { runCheckCli } from './cliRun';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
+const simplePlate = `import { design } from '@wbcnc/cad-script';
+export default design(d => {
+  d.newPart('Plate', { thickness: 18 }).profile.rect({ at: [0, 0], w: 100, h: 80 });
+});
+`;
 
 function spawnCli(args: string[]) {
   return new Promise<{ code: number; stdout: string }>((resolve, reject) => {
@@ -28,24 +33,40 @@ async function check(file: string, out: string, svg: string) {
   return { code, report: JSON.parse(stdout) as { ok: boolean; typeErrors?: string[]; scriptError?: string } };
 }
 
+let seedDir: string;
+let seedOut: string;
+let seedSvg: string;
+beforeAll(async () => {
+  seedDir = await mkdtemp(path.join(tmpdir(), 'cad-script-cli-seed-'));
+  seedOut = path.join(seedDir, 'document.json');
+  seedSvg = path.join(seedDir, 'drawing.svg');
+  const passing = path.join(packageDir, 'examples/plate.cad.ts');
+  expect(await check(passing, seedOut, seedSvg)).toEqual({ code: 0, report: expect.objectContaining({ ok: true }) });
+  expect(JSON.parse(await readFile(seedOut, 'utf8'))).toHaveProperty('parts');
+  expect(await readFile(seedSvg, 'utf8')).toMatch(/^<svg /);
+}, 60_000);
+
+afterAll(async () => {
+  await rm(seedDir, { recursive: true, force: true });
+});
+
 async function outputs() {
   const dir = await mkdtemp(path.join(tmpdir(), 'cad-script-cli-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'document.json');
   const svg = path.join(dir, 'drawing.svg');
-  const passing = path.join(packageDir, 'examples/plate.cad.ts');
-  expect(await check(passing, out, svg)).toEqual({ code: 0, report: expect.objectContaining({ ok: true }) });
-  expect(JSON.parse(await readFile(out, 'utf8'))).toHaveProperty('parts');
-  expect(await readFile(svg, 'utf8')).toMatch(/^<svg /);
+  await Promise.all([copyFile(seedOut, out), copyFile(seedSvg, svg)]);
   return { dir, out, svg };
 }
 
 it('wires the real vite-node CLI entrypoint for passing and failing exit codes', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'cad-script-cli-smoke-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const good = path.join(dir, 'plate.cad.ts');
+  await writeFile(good, simplePlate);
   const out = path.join(dir, 'plate.json');
   const svg = path.join(dir, 'plate.svg');
-  const passing = await spawnCli([path.join(packageDir, 'examples/plate.cad.ts'), '--out', out, '--svg', svg]);
+  const passing = await spawnCli([good, '--out', out, '--svg', svg]);
   expect(passing.code).toBe(0);
   expect(JSON.parse(passing.stdout)).toMatchObject({ ok: true });
   expect(JSON.parse(await readFile(out, 'utf8'))).toHaveProperty('parts');
@@ -130,7 +151,11 @@ export default design(d => {
 `
   );
   const design = path.join(packageDir, 'fixtures/designs/tray.json');
-  const { code, stdout } = await runCheckCli([file, '--from', design, '--report', 'full'], { cwd: packageDir });
+  const { code, stdout } = await runCheckCli([file, '--from', design, '--report', 'full'], {
+    cwd: packageDir,
+    toolpaths: false,
+    boards: false,
+  });
   expect(code).toBe(1);
   const report = JSON.parse(stdout);
   expect(report).toMatchObject({ ok: false, status: 'solved', scriptError: expect.stringMatching(/thickness/i) });
@@ -179,7 +204,7 @@ it('fails a sketch export of a missing sketch before writing anything, and prefe
   source.parts[1].sketchName = 'Part 1';
   const design = path.join(dir, 'two.json');
   await writeFile(design, JSON.stringify(source));
-  const run = (...extra: string[]) => runCheckCli(['--from', design, ...extra], { cwd: packageDir, toolpaths: false });
+  const run = (...extra: string[]) => runCheckCli(['--from', design, ...extra], { cwd: packageDir, toolpaths: false, boards: false });
   const out = path.join(dir, 'out.json'),
     dxf = path.join(dir, 'a.dxf');
   const missing = await run('--out', out, '--export-sketch', 'Nope', '--export', dxf);

@@ -84,12 +84,17 @@ type Inspected = Awaited<ReturnType<typeof inspectCadDocument>> & { scriptError?
 const sketchPart = (parts: readonly CadPart[], name: string) =>
   parts.find(p => p.sketchName === name || p.sketch.id === name) ?? parts.find(p => p.name === name || p.id === name);
 
+let importRevision = 0;
+
 export interface CheckCliResult {
   code: number;
   stdout: string;
 }
 
-export async function runCheckCli(args: string[], runtime: { cwd?: string; toolpaths?: boolean } = {}): Promise<CheckCliResult> {
+export async function runCheckCli(
+  args: string[],
+  runtime: { cwd?: string; toolpaths?: boolean; boards?: boolean | 'layout' } = {}
+): Promise<CheckCliResult> {
   const cwd = runtime.cwd ?? process.env.INIT_CWD ?? process.cwd();
   const options = parseArgs(args, cwd);
   const start = options.from ? parseCadDocument(JSON.parse(await readFile(options.from, 'utf8'))) : null;
@@ -147,6 +152,8 @@ export async function runCheckCli(args: string[], runtime: { cwd?: string; toolp
       const full = await fullCadReport(document as CadDocument, inspected, {
         views: !!options.views && ok,
         ...(ok && options.section && { section: options.section }),
+        ...(runtime.toolpaths !== undefined && { toolpaths: runtime.toolpaths }),
+        ...(runtime.boards !== undefined && { boards: runtime.boards }),
       });
       stdout += fullReportText(exportError ? { ...full, ok: false, exportError } : full);
     } else
@@ -168,7 +175,9 @@ export async function runCheckCli(args: string[], runtime: { cwd?: string; toolp
     else {
       // Loading the file runs its top level, which can throw as well as the design can.
       const run = async () => {
-        const script = (await import(/* @vite-ignore */ pathToFileURL(options.file!).href)).default as CadScript;
+        // Bust Node/Vite's ESM cache when runCheckCli is reused in-process after rewriting the same script path.
+        const url = `${pathToFileURL(options.file!).href}?rev=${++importRevision}`;
+        const script = (await import(/* @vite-ignore */ url)).default as CadScript;
         if (typeof script !== 'function') throw new Error('A design file must export default design(d => { ... }).');
         return editCad(start, script, {
           name: path.basename(options.file!).replace(/\.cad\.ts$|\.ts$/, ''),

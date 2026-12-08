@@ -15,11 +15,21 @@ import {
   type CadScript,
   type DesignEdit,
 } from './index';
-import { typeErrors } from './typecheck';
+import { typeErrors, typeErrorsBatch } from './typecheck';
 
 const edit = (start: CadDocument | null, script: CadScript) => editCad(start, script, { toolpaths: false });
 
 const examples = fileURLToPath(new URL('../examples/', import.meta.url));
+const exampleNames = ['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray'] as const;
+const exampleResults = new Map<string, Promise<CadEditResult>>();
+const builtExample = (name: (typeof exampleNames)[number]) => {
+  let pending = exampleResults.get(name);
+  if (!pending) {
+    pending = import(`../examples/${name}.cad.ts`).then(({ default: script }) => edit(null, script));
+    exampleResults.set(name, pending);
+  }
+  return pending;
+};
 const plate: CadScript = d => {
   const part = d.newPart('Plate', { thickness: 18 });
   part.profile.rect({ at: [0, 0], w: 100, h: 80 });
@@ -27,12 +37,16 @@ const plate: CadScript = d => {
 const codes = (issues: { code: string }[]) => issues.map(issue => issue.code);
 
 describe('example parts', () => {
-  it.each(['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray'])('%s meets what it expects of itself', async name => {
-    const { default: script } = await import(`../examples/${name}.cad.ts`);
-    const result = await edit(null, script);
+  let exampleTypeErrors: Map<string, string[]>;
+  beforeAll(() => {
+    exampleTypeErrors = typeErrorsBatch(exampleNames.map(name => path.join(examples, `${name}.cad.ts`)));
+  });
+
+  it.each(exampleNames)('%s meets what it expects of itself', async name => {
+    const result = await builtExample(name);
     expect(result.report.errors).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(typeErrors(path.join(examples, `${name}.cad.ts`))).toEqual([]);
+    expect(exampleTypeErrors.get(path.resolve(examples, `${name}.cad.ts`))).toEqual([]);
   });
 
   it('covers every example file', async () => {
@@ -47,8 +61,7 @@ describe('example parts', () => {
   });
 
   it('sends a floor cut to CAM below the pocket it sits in', async () => {
-    const { default: tray } = await import('../examples/tray.cad');
-    const { report } = await edit(null, tray);
+    const { report } = await builtExample('tray');
     expect(report.parts[0]!.cuts.map(({ from, to }) => [from, to])).toEqual([
       [0, 8],
       [8, 14],
@@ -646,8 +659,7 @@ describe('variables and assembly', () => {
     report.assembly!.parts.find(part => part.name === name)!;
   let defaultCupboard: CadEditResult;
   beforeAll(async () => {
-    const { cupboard } = await import('../examples/cupboard.cad');
-    defaultCupboard = await edit(null, cupboard());
+    defaultCupboard = await builtExample('cupboard');
   });
 
   it("places the cupboard's parts where a cabinet maker would", () => {
@@ -845,8 +857,7 @@ describe('toolpath summary', () => {
   });
 
   it('can be left out', async () => {
-    const { default: plate } = await import('../examples/plate.cad');
-    const { document } = await edit(null, plate);
+    const { document } = await builtExample('plate');
     const { report } = await inspectCadDocument(document, new Map(), { toolpaths: false });
     expect(report.parts[0]!.toolpaths).toBeUndefined();
     expect(report.parts[0]!.cam).toEqual({ pockets: 1, throughHoles: 4 });
@@ -855,8 +866,7 @@ describe('toolpath summary', () => {
 
 describe('editing a design', () => {
   it('produces a document the app can load', async () => {
-    const { default: tray } = await import('../examples/tray.cad');
-    const { document } = await edit(null, tray);
+    const { document } = await builtExample('tray');
     expect(parseCadDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
   });
 
@@ -1135,8 +1145,7 @@ describe('shortHandles', () => {
 
 describe('renderCadSvg', () => {
   it('draws each part with its cuts labelled', async () => {
-    const { default: script } = await import('../examples/plate.cad');
-    const { parts } = await edit(null, script);
+    const { parts } = await builtExample('plate');
     const svg = renderCadSvg(parts);
     expect(svg).toMatch(/^<svg /);
     expect(svg).toContain('Plate, 18 mm');

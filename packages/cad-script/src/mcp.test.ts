@@ -4,27 +4,43 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest';
+import { runCheckCli } from './cliRun';
+import { createCadScriptServer, type CadCheckRunner } from './mcp';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
 let dir: string;
 let client: Client;
+let closeServer: (() => Promise<void>) | undefined;
+
+const inProcessCheck: CadCheckRunner = async (file, out, svg, viewArgs = []) => {
+  try {
+    const { code, stdout } = await runCheckCli([file, '--out', out, '--svg', svg, ...viewArgs], {
+      cwd: packageDir,
+      toolpaths: false,
+    });
+    const report = JSON.parse(stdout) as { ok?: unknown };
+    return { report: stdout, ok: report.ok === true && code === 0 };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`The design checked out, but writing it failed: ${message}`);
+  }
+};
 
 beforeAll(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'cad-script-mcp-'));
-  // Started the way an agent's MCP config starts it.
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/mcpMain.ts', '--dir', dir],
-    cwd: packageDir,
-    stderr: 'ignore',
-  });
+  const server = createCadScriptServer(dir, { runCheck: inProcessCheck, toolpaths: false });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
   client = new Client({ name: 'test', version: '0.0.1' });
-  await client.connect(transport);
+  await client.connect(clientTransport);
+  closeServer = () => server.close();
 }, 30_000);
 
 afterAll(async () => {
   await client?.close();
+  await closeServer?.();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -131,4 +147,28 @@ it('returns requested evaluated views as SVG resources, not just files hidden fr
   expect(
     drawings.every(drawing => drawing.resource?.mimeType === 'image/svg+xml' && drawing.resource.text.includes('class="outline"'))
   ).toBe(true);
+}, 60_000);
+
+it('wires the real stdio MCP server and subprocess check_design entrypoint end to end', async () => {
+  const stdioDir = await mkdtemp(path.join(tmpdir(), 'cad-script-mcp-stdio-'));
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['node_modules/vite-node/vite-node.mjs', '--config', 'vite.config.ts', 'src/mcpMain.ts', '--dir', stdioDir],
+    cwd: packageDir,
+    stderr: 'ignore',
+  });
+  const stdioClient = new Client({ name: 'stdio-smoke', version: '0.0.1' });
+  onTestFinished(async () => {
+    await stdioClient.close();
+    await rm(stdioDir, { recursive: true, force: true });
+  });
+  await stdioClient.connect(transport);
+  const { tools } = await stdioClient.listTools();
+  expect(tools.map(tool => tool.name)).toContain('check_design');
+  const checked = await stdioClient.callTool({ name: 'check_design', arguments: { name: 'smoke', source: simplePlate } });
+  expect(checked.isError).toBe(false);
+  expect(JSON.parse(texts(checked)[0]!)).toMatchObject({ ok: true });
+  expect(JSON.parse(await readFile(path.join(stdioDir, 'smoke.json'), 'utf8'))).toHaveProperty('parts');
+  expect(await readFile(path.join(stdioDir, 'smoke.svg'), 'utf8')).toMatch(/^<svg /);
+  expect(texts(await stdioClient.callTool({ name: 'read_design', arguments: { name: 'smoke' } }))[0]).toBe(simplePlate);
 }, 60_000);

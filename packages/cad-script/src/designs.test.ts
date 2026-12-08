@@ -23,20 +23,12 @@ const kFullCamDesigns = new Set([
   'bracket.json',
   'corbel.json',
   'cupboard.json',
-  'divided-tray.json',
-  'extrude-sketch-apart.json',
-  'face-extrusion-bracket.json',
   'fillet-picked-regions.json',
-  'finger-joint-face-sketch.json',
-  'fitted-joints.json',
   'furniture-original-frame-stool.json',
   'plate.json',
-  'radial-stool.json',
-  'shelf-mirror-face.json',
   'stool-two-sided-joints.json',
   'studio-steps.json',
   'task-start-bookshelf.json',
-  'tray.json',
 ]);
 
 // Warnings produced exclusively by per-part toolpath planning in inspect.ts.

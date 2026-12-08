@@ -204,7 +204,12 @@ const kTabWeb = 3.5;
 const boardGap = (bit: number) => Math.ceil(2 * bit + kTabWeb);
 const boardMargin = (bit: number) => +(bit + kTabWeb).toFixed(1);
 
-function planBoards(document: CadDocument, parts: readonly EvaluatedCadPart[], relief: (partId: string) => number | undefined) {
+function planBoards(
+  document: CadDocument,
+  parts: readonly EvaluatedCadPart[],
+  relief: (partId: string) => number | undefined,
+  layoutOnly = false
+) {
   const bit = DEFAULT_SETTINGS.tools[0]!.diameter;
   const unplanned: { name: string; problem: string }[] = [];
   type Piece = { id: string; partId: string; name: string; profile: ReturnType<typeof profileFeatures>; cornerRelief?: number };
@@ -241,6 +246,30 @@ function planBoards(document: CadDocument, parts: readonly EvaluatedCadPart[], r
     );
     const byId = new Map(pieces.map(piece => [piece.id, piece]));
     const name = String.fromCharCode(65 + (index % 26)) + (index >= 26 ? String(Math.floor(index / 26)) : '');
+    const placedParts = nest.placements.map(placed => {
+      const piece = byId.get(placed.id)!;
+      const [w, h] = piece.profile.size;
+      return {
+        name: piece.name,
+        at: [round(placed.x), round(placed.y)],
+        size: placed.rotated ? [h, w] : [w, h],
+        rotated: placed.rotated,
+      };
+    });
+    if (layoutOnly)
+      return {
+        name: `Board ${name}`,
+        thickness,
+        sides,
+        size: [round(nest.board.w), round(nest.board.h)],
+        yield: round(nest.yield),
+        parts: placedParts,
+        holding: [],
+        minutes: 0,
+        operations: [],
+        warnings: [],
+        blocked: [],
+      };
     const request: BoardRequest = {
       id: `board-${name}`,
       name,
@@ -286,16 +315,7 @@ function planBoards(document: CadDocument, parts: readonly EvaluatedCadPart[], r
       sides,
       size: [round(nest.board.w), round(nest.board.h)],
       yield: round(nest.yield),
-      parts: nest.placements.map(placed => {
-        const piece = byId.get(placed.id)!;
-        const [w, h] = piece.profile.size;
-        return {
-          name: piece.name,
-          at: [round(placed.x), round(placed.y)],
-          size: placed.rotated ? [h, w] : [w, h],
-          rotated: placed.rotated,
-        };
-      }),
+      parts: placedParts,
       holding: (plan.holding ?? []).map(holding => {
         const hold = holds.get(holding.name);
         return {
@@ -334,7 +354,7 @@ export async function fullCadReport(
   input: CadDocument,
   /** The check of `input`, when it's been made already, so it isn't solved and planned twice, with why its script stopped, if it did. */
   inspected?: CadInspection & { scriptError?: string },
-  options: { views?: boolean; section?: CadSectionRequest; toolpaths?: boolean; boards?: boolean } = {}
+  options: { views?: boolean; section?: CadSectionRequest; toolpaths?: boolean; boards?: boolean | 'layout' } = {}
 ): Promise<CadFullReport> {
   const { document, report, parts, evaluation } =
     inspected ?? (await inspectCadDocument(input, new Map(), { toolpaths: options.toolpaths }));
@@ -663,7 +683,7 @@ export async function fullCadReport(
   const { boards, unplanned } =
     options.boards === false
       ? { boards: [], unplanned: unplannedPieces(geometry.document, geometry.parts) }
-      : planBoards(geometry.document, geometry.parts, partId => smallestCornerRelief(document, partId));
+      : planBoards(geometry.document, geometry.parts, partId => smallestCornerRelief(document, partId), options.boards === 'layout');
   return {
     design: { name: document.name, revision: document.revision, version: document.version },
     ok: report.ok && !inspected?.scriptError,
