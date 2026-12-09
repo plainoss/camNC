@@ -35,6 +35,12 @@ import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
 import { assistantDebugHistory } from './debugHistory';
 
+// TODO(integrate): remove cast once loop-opt branch merges
+type ExtendedRunOptions = Parameters<typeof runDesignAssistant>[0] & {
+  onDraftProposal?: (proposal: CadProposal) => void;
+  onStreamText?: (text: string) => void;
+};
+
 export function AssistantDock({
   document,
   selection,
@@ -42,6 +48,7 @@ export function AssistantDock({
   onProposal,
   proposal,
   onCheckedProposal,
+  onDraftProposal,
   onDiscardProposal,
   onClose,
 }: {
@@ -51,6 +58,7 @@ export function AssistantDock({
   onProposal: (proposal: CadProposal) => void;
   proposal: CadProposal | null;
   onCheckedProposal: (proposal: CadProposal | null) => void;
+  onDraftProposal?: (proposal: CadProposal | null) => void;
   onDiscardProposal: () => void;
   onClose: () => void;
 }) {
@@ -63,14 +71,18 @@ export function AssistantDock({
   const [images, setImages] = useState<AssistantImage[]>([]);
   const [readingImage, setReadingImage] = useState(false);
   const [running, setRunning] = useState(false);
+  const [streamText, setStreamText] = useState('');
   const [activity, setActivity] = useState('');
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState(() => readRequirements(document.id));
+  const onDraftProposalRef = useRef(onDraftProposal);
+  onDraftProposalRef.current = onDraftProposal;
   useEffect(
     () =>
       subscribeRequirements(document.id, () => {
         setConfirmed(readRequirements(document.id));
         onCheckedProposal(null);
+        onDraftProposalRef.current?.(null);
         controller.current?.abort();
       }),
     [document.id, onCheckedProposal]
@@ -113,6 +125,7 @@ export function AssistantDock({
     if (activeBase.current && activeBase.current !== snapshot) {
       stopReason.current = 'The design changed. Send again to work from the current design.';
       controller.current?.abort();
+      onDraftProposalRef.current?.(null);
       setActivity(stopReason.current);
     }
     const content = contentOf(document);
@@ -137,14 +150,15 @@ export function AssistantDock({
   );
   useEffect(() => {
     if (question) replyAnchor.current?.scrollIntoView({ block: 'start' });
-    else if (messages.length) transcriptEnd.current?.scrollIntoView({ block: 'nearest' });
-  }, [messages, activity, question]);
+    else if (messages.length || streamText) transcriptEnd.current?.scrollIntoView({ block: 'nearest' });
+  }, [messages, activity, question, streamText]);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       controller.current?.abort();
+      onDraftProposalRef.current?.(null);
     };
   }, []);
   const canSend = (reply: string) => !running && !readingImage && !!credentials && (!!reply.trim() || !!images.length);
@@ -166,14 +180,17 @@ export function AssistantDock({
     setImages([]);
     setMessages(transcript);
     setRunning(true);
+    setStreamText('');
     setError('');
+    onDraftProposalRef.current?.(null);
     writeConversation(start.id, transcript);
     const turn = holdPending('assistant');
+    let finalized = false;
     try {
       setActivity('Reading the open design…');
       const inspected = await inspectCadDocument(start);
       if (abort.signal.aborted) return;
-      const result = await runDesignAssistant({
+      const runOptions: ExtendedRunOptions = {
         base: start,
         scripts: scriptSessionForDocument(start),
         config: credentials.config,
@@ -208,6 +225,12 @@ export function AssistantDock({
         },
         onActivity: message => {
           if (mounted.current) setActivity(message);
+        },
+        onDraftProposal: draft => {
+          if (mounted.current && !abort.signal.aborted) onDraftProposalRef.current?.(draft);
+        },
+        onStreamText: value => {
+          if (mounted.current && !abort.signal.aborted) setStreamText(value);
         },
         check: async (source, base, signal, options) => {
           const checked = await checkScriptInBrowser(base, source, { signal, toolpaths: false });
@@ -247,9 +270,12 @@ export function AssistantDock({
             report: summarizeAssistantReport(detailReport, { partId: selection?.partId, partName: selection?.name }),
           };
         },
-      });
+      };
+      const result = await runDesignAssistant(runOptions);
       if (!mounted.current) return;
+      setStreamText('');
       if (result.proposal && !abort.signal.aborted) {
+        finalized = true;
         bindProposalRequirements(result.proposal, brief.revision);
         bindProposalOrigin(result.proposal, result.origin);
         bindProposalWarnings(result.proposal, result.report);
@@ -271,6 +297,8 @@ export function AssistantDock({
       activeBase.current = null;
       if (mounted.current) {
         setRunning(false);
+        setStreamText('');
+        if (!finalized) onDraftProposalRef.current?.(null);
         if (abort.signal.aborted) setActivity(stopReason.current);
       }
       turn();
@@ -292,6 +320,7 @@ export function AssistantDock({
     clearScriptSession(document.id);
     writeConversation(document.id, []);
     setActivity('');
+    setStreamText('');
     setUsage(null);
     setText('');
     setImages([]);
@@ -395,6 +424,7 @@ export function AssistantDock({
           <Transcript
             messages={messages}
             running={running}
+            streamText={streamText}
             activity={activity}
             readingImage={readingImage}
             proposal={proposal}
