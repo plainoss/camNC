@@ -11,12 +11,6 @@ import { createAssistantUsage } from './runBudget';
 import { proposalCheckWarnings } from './proposalWarnings';
 import { cadProposal } from '@wbcnc/cad-editor/proposal';
 
-// TODO(integrate): remove cast once loop-opt branch merges
-type ExtendedRunOptions = Parameters<typeof runDesignAssistant>[0] & {
-  onDraftProposal?: (proposal: ReturnType<typeof cadProposal>) => void;
-  onStreamText?: (text: string) => void;
-};
-
 vi.mock('@wbcnc/cad-script', async importOriginal => ({
   ...(await importOriginal<typeof import('@wbcnc/cad-script')>()),
   inspectCadDocument: vi.fn(async (document: CadDocument) => ({ document, report: {}, parts: [] })),
@@ -439,8 +433,7 @@ it('renders live streamed assistant text in the transcript and clears it when th
   vi.mocked(runDesignAssistant).mockImplementationOnce(
     options =>
       new Promise(resolve => {
-        const extended = options as ExtendedRunOptions;
-        stream = extended.onStreamText;
+        stream = options.onStreamText;
         finish = () => {
           options.onMessage?.({ role: 'assistant', text: 'Question: what height works best?' });
           resolve({ status: 'question', messages: [], checks: 0, usage: createAssistantUsage() });
@@ -477,8 +470,7 @@ it('clears a draft proposal without recording discard when the run finishes with
   vi.mocked(runDesignAssistant).mockImplementationOnce(
     options =>
       new Promise(resolve => {
-        const extended = options as ExtendedRunOptions;
-        extended.onDraftProposal?.(draft);
+        options.onDraftProposal?.(draft);
         finish = () => {
           options.onMessage?.({ role: 'assistant', text: 'Question: which bit size should I check?' });
           resolve({ status: 'question', messages: [], checks: 1, usage: createAssistantUsage() });

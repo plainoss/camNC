@@ -12,11 +12,6 @@ import { createAssistantUsage } from './assistant/runBudget';
 import { defaultProvider, rememberAssistantCredentials } from './assistant/keyStore';
 import { readConversation } from './assistant/conversationStore';
 
-// TODO(integrate): remove cast once loop-opt branch merges
-type ExtendedRunOptions = Parameters<typeof runDesignAssistant>[0] & {
-  onDraftProposal?: (proposal: CadProposal) => void;
-};
-
 vi.mock('./assistant/loop', { spy: true });
 vi.mock('./WorkspaceView', { spy: true });
 const ids: string[] = [];
@@ -245,7 +240,7 @@ it('does not clobber an open manual file review when an assistant draft or final
     await new Promise<void>(resolve => {
       emitDraft = resolve;
     });
-    (options as ExtendedRunOptions).onDraftProposal?.(draftProposal);
+    options.onDraftProposal?.(draftProposal);
     await new Promise<void>(resolve => {
       releaseAssistant = resolve;
     });
@@ -311,7 +306,7 @@ it('shows a finalizing draft beside the dock and transitions in place to finaliz
     await new Promise<void>(resolve => {
       emitDraft = resolve;
     });
-    (options as ExtendedRunOptions).onDraftProposal?.(draftProposal);
+    options.onDraftProposal?.(draftProposal);
     await new Promise<void>(resolve => {
       releaseFinalize = resolve;
     });
@@ -377,7 +372,7 @@ it('clears an unfinalized draft preview cleanly on abort or question without rec
     const checked = await inspectCadDocument(candidate);
     expect(checked.report.ok).toBe(true);
     draftProposal = cadProposal(options.base, checked.document);
-    (options as ExtendedRunOptions).onDraftProposal?.(draftProposal);
+    options.onDraftProposal?.(draftProposal);
     await new Promise<void>(resolve => {
       releaseAsQuestion = resolve;
     });

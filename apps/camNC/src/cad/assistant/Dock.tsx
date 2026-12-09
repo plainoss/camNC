@@ -6,7 +6,7 @@ import { readAssistantCredentials, redactAssistantText, type AssistantCredential
 import type { AssistantImage, AssistantMessage } from './provider';
 import { ProviderSettings } from './ProviderSettings';
 import { rasterizeAssistantView } from './images';
-import { assistantQuestion, resumeAssistantMessages, runDesignAssistant } from './loop';
+import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
 import { BriefChips } from './BriefChips';
 import { Composer } from './Composer';
 import { Transcript } from './Transcript';
@@ -34,12 +34,6 @@ import { checkAssistantSvg } from './svgCheck';
 import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
 import { assistantDebugHistory } from './debugHistory';
-
-// TODO(integrate): remove cast once loop-opt branch merges
-type ExtendedRunOptions = Parameters<typeof runDesignAssistant>[0] & {
-  onDraftProposal?: (proposal: CadProposal) => void;
-  onStreamText?: (text: string) => void;
-};
 
 export function AssistantDock({
   document,
@@ -190,7 +184,7 @@ export function AssistantDock({
       setActivity('Reading the open design…');
       const inspected = await inspectCadDocument(start);
       if (abort.signal.aborted) return;
-      const runOptions: ExtendedRunOptions = {
+      const runOptions: AssistantRunOptions = {
         base: start,
         scripts: scriptSessionForDocument(start),
         config: credentials.config,

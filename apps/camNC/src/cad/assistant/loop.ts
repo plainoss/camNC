@@ -28,16 +28,11 @@ import {
   requestAssistant,
   type AssistantImage,
   type AssistantMessage,
+  type AssistantReasoningEffort,
   type AssistantTool,
   type ProviderConfig,
   type ProviderRequest,
 } from './provider';
-
-// TODO(integrate): remove cast once provider branch merges
-type ExtendedRequestOptions = ProviderRequest & {
-  onTextDelta?: (delta: string) => void;
-  reasoningEffort?: 'low' | 'medium' | 'high';
-};
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: 'object',
@@ -242,7 +237,7 @@ export interface AssistantRunOptions {
   onActivity?: (message: string) => void;
   onDraftProposal?: (proposal: CadProposal) => void;
   onStreamText?: (text: string) => void;
-  reasoningEffort?: 'low' | 'medium' | 'high';
+  reasoningEffort?: AssistantReasoningEffort;
   maxChecks?: number;
   maxTurns?: number;
 }
@@ -462,7 +457,7 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
       : undefined;
     options.onStreamText?.('');
     try {
-      const requestPayload: ExtendedRequestOptions = {
+      const requestPayload: ProviderRequest = {
         config: options.config,
         key: options.key,
         system: stagedSystem,
@@ -480,7 +475,7 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
         reasoningEffort,
         ...(onTextDelta && { onTextDelta }),
       };
-      answer = await (options.request ?? requestAssistant)(requestPayload as ProviderRequest);
+      answer = await (options.request ?? requestAssistant)(requestPayload);
     } catch (error) {
       recordAssistantUsage(usage, { role: 'assistant', text: '' }, options.pricing);
       options.onUsage?.({ ...usage });
