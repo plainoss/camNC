@@ -18,39 +18,40 @@ export const guideSections: Record<string, string> = {
   reports: between('## The full report', '## Golden reports'),
 };
 
-export const assistantGuide = `CAD script quick reference (plain JavaScript; lengths in mm).
+export const assistantGuide = `CAD script quick reference (plain JS; lengths in mm).
 Use d => { ... } or import { design, cupboard, stepStool, panelChair, frameStool } from '@wbcnc/cad-script'; export default design(d => { ... });
-Each check starts from the original open design, not the previous candidate. Report handles apply only to that revision.
-Edit existing identities: d.part(nameOrHandle), d.existingCopy(nameOrHandle), d.step(handleOrExactLabel).set(settings).
+Checks start from the original open design; report handles apply only to that revision.
+Existing identities: d.part(nameOrHandle), d.existingCopy(nameOrHandle), d.step(handleOrExactLabel).set(settings).
 d.part never creates; d.newPart(name, { thickness: 'board' }) creates; d.removePart(name) removes.
-d.variable('board', '18mm') adds/updates a variable. Expressions such as 'width - 2*board' stay editable; d.value(expression) evaluates one now.
-Create a whole piece in d.folder('Stool', scoped => { ... }); edit with d.existingFolder(nameOrHandle, scoped => { ... }). Scoped names/expressions refer to that folder; folders cannot nest.
-Geometry: const p = d.newPart('Plate', { thickness: 'board' }); p.profile.rect({ at: [0, 0], w: 400, h: 300 });
-p.profile.circle({ at: [30, 30], d: 8 }) makes a profile hole. Sketch coordinates are local, Y up.
-Native curves: sketch.bezier({points:[[0,0],[40,80],[100,0]]}), sketch.spline({points:[[0,0],[50,30],[100,0]],closed:false}), sketch.ellipse({at:[50,40],rx:50,ry:40,angle:0}); coordinates/radii accept expressions; see geometry help for endpoints/limits.
-sketch.offset(items,{distance:'wall',wholeLoop:true}) links line/circle/arc loops. sketch.fitBounds(items,{w:'width',h:'height',at:[0,0],preserveAspect:true}) fits curve extrema (false distorts) & replaces expressions.
-const top = p.sketchOn('top'); top.circle({ at: [100, 80], d: 20 }); p.cut(top.regionAt(100, 80), { depth: 6 });
-depth: 'through' makes a hole; through cuts cannot reach the part edge. Change the profile for open notches. Underside sketches reverse local X.
-const s = d.existingCopy('Shelf 2'); const face = s.sketchOn('top'); face.circle({ at: [100, 80], d: 60 }); s.cut(face.regionAt(100, 80), { depth: 'through' }); changes only that physical copy.
+d.variable('board', '18mm') sets variables; expressions ('width - 2*board') stay editable; d.value(expr) evaluates now. Expressions allow + - * / and floor/round/min/max/sqrt (use ';' in min/max), NO sin/cos (precompute decimal trig constants for tilts).
+d.folder('Stool', f => { ... }) groups a piece; d.existingFolder(nameOrHandle, f => { ... }) edits it. Folders cannot nest.
+Geometry: const p = d.newPart('Plate', { thickness: 'board' }); const r = p.profile.rect({ at: [0, 0], w: 400, h: 300 });
+p.profile.circle({ at: [30, 30], d: 8 }) makes a through-hole. Sketch coords are local, Y up.
+rect/polygon/path.close() return { edges, corners } (e.g. r.corners; no p.profile.corners or corners.find()). Use path(...).close({ straight: true }) when closing with a straight line (avoids close-straight warning).
+fillet(corners, r) needs two straight segments meeting; use path.cubicTo(to, { control1, control2 }) or quadTo for curved shoulders.
+Curves: sketch.bezier({points:[[0,0],[40,80],[100,0]]}), sketch.spline({points:[[0,0],[50,30],[100,0]],closed:false}), sketch.ellipse({at:[50,40],rx:50,ry:40,angle:0}); coords/radii accept expressions.
+sketch.offset(items,{distance:'wall',wholeLoop:true}) offsets line/circle/arc loops. sketch.fitBounds(items,{w:'width',h:'height',at:[0,0],preserveAspect:true}) fits curve bounds.
+const top = p.sketchOn('top'); top.circle({ at: [100, 80], d: 20 }); p.cut(top.regionAt(d.value('x'), 80), { depth: 6 }); regionAt(x, y) needs numbers (use d.value(expr)).
+depth: 'through' cuts through (cannot touch part edge; edit profile for notches). sketchOn('underside') flips local X (u=-x, v=+y).
+const s = d.existingCopy('Shelf 2'); const f = s.sketchOn('top'); f.circle({ at: [100, 80], d: 60 }); s.cut(f.regionAt(100, 80), { depth: 'through' }); edits one copy.
 p.thickness(24); p.existingCut(handle).depth(6); p.profile.fillet([p.profile.find(cornerHandle)], 12) edit existing geometry.
-d.step(handle).set accepts thickness on extrudes; depth on cuts; tools/targets/clearance on Booleans and joints, plus style/count/width/shoulder on joints; count/spacing/axis on linear part patterns; radius on fillets; suppression where supported.
-Studio axes: X right, Y back, Z up. Draw profile BEFORE drawOn(plane, { offset, inward? }): 'top' (Z=offset, +Z), 'front' (Y=-offset, -Y or +Y with inward:true), 'right' (X=offset, +X or -X with inward:true); p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face.
-p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a placed copy.
-p.rotate({ about: [x, y, z], axis: 'x'|'y'|'z', degrees }) tilts a roof panel or angled stand; p.move({ by: [dx, dy, dz], turn }) turns then moves.
-d.subtract(target, { with: [tools], clearance: 'fit' }) houses intersecting rectangular tools, keeping them. A source tool includes its copies.
-d.subtract(target, { with: tenon, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) adds cutter bones to this step ('off' keeps square).
-d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width, shoulder, fit, cornerRelief }) is the Joint feature; prefer it to drawn tenons. style: 'half' laps overlapping boards where they cross, 'fingers' (count) at a corner. Retrieve joints help.
-sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats holes/curves; cutting the seed region cuts the pattern. Counts/steps can be expressions.
-d.detachCopy('Shelf 2', 'Cable shelf') detaches a copy; see editing help before detaching mirrored/referenced copies or deleting.
-cupboard({ name?, width?, height?, depth?, board?, shelves?, at? })(d) inserts a folder of editable parts/variables; lengths are expression strings, shelves a number, at XYZ mm. Defaults use pin rows.
-stepStool({ name?, width?, depth?, height?, board?, cutter?, fit?, at? })(d) inserts a low step stool (160-350mm tall).
-panelChair({ name?, width?, depth?, seatWidth?, seatDepth?, height?, seatHeight?, board?, cutter?, fit?, measuredStock?, at? })(d) inserts a sheet-stock chair with keyed, bolted through-tenons; width = seatWidth + 6*board.
-frameStool({ name?, width?, depth?, height?, overhang?, board?, legLayer?, seatBoard?, apronHeight?, footrestHeight?, footrestZ?, cutter?, fit?, measuredStock?, at? })(d) inserts a glued stool: laminated legs, tenoned rails, seat screwed to cleats. width/depth: leg footprint; height: seat top.
+d.step(handle).set edits thickness, depth, tools/targets/clearance, Joint style/count/width/shoulder, pattern count/spacing/axis, fillet radius, suppression.
+Studio axes: X right, Y back, Z up. Draw profile BEFORE drawOn(plane, { offset, inward? }): 'top' (Z=offset, +Z), 'front' (Y=-offset, -Y or +Y with inward:true), 'right' (X=offset, +X or -X with inward:true).
+p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face: face('+z')/'top' is studio-aligned (u=+X, v=+Y, +Z from studio origin at face Z); face('underside') flips V (u=+X, v=-Y, -Z), so prefer drawOn('top', { offset }) for horizontal/upright panels.
+p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a copy.
+p.rotate({ about: [x, y, z], axis: 'x'|'y'|'z', degrees }) tilts roofs/stands; p.move({ by: [dx, dy, dz], turn }) turns then moves. Never float parts with a 0.05mm gap; seat flush (0mm) with joinery.
+d.subtract(target, { with: [tools], clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) houses tools (source includes copies; 'off' keeps square).
+d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width, shoulder, fit, cornerRelief }) creates tenons & mortises (prefer to drawn tenons). Keep edge - 2*shoulder >= 3*cutter (avoids joint-narrow/blocked CAM holding tabs). style: 'half' laps crossing boards, 'fingers' (count) at corners.
+sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats holes/curves; cutting seed region cuts all. Counts/steps accept expressions.
+d.detachCopy('Shelf 2', 'Cable shelf') detaches a copy (see editing help before detaching mirrored copies or deleting).
+cupboard({ name?, width?, height?, depth?, board?, shelves?, at? })(d) inserts an editable cupboard (expression strings, shelves number, at XYZ mm).
+stepStool({ name?, width?, depth?, height?, board?, cutter?, fit?, at? })(d): low step stool (160-350mm tall).
+frameStool({ name?, width?, depth?, height?, overhang?, board?, legLayer?, seatBoard?, cutter?, fit?, at? })(d): glued leg-and-rail stool (>=360mm tall).
+panelChair({ name?, width?, depth?, seatWidth?, seatDepth?, height?, seatHeight?, board?, cutter?, fit?, at? })(d): sheet-stock chair (width = seatWidth + 6*board, height - seatHeight >= 330mm).
 Seating patterns save a construction plan; on construction-check errors adjust options, don't redraw joints.
-p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }) checks those facts, not hole diameters/positions.
-Read report cuts, placements, diagnostics, and lost-cut/joint costs; a valid check alone does not prove visual match, strength, or machining.
-Use a supplied example for curves; keep agreed sizes checked with expect and derive editable coordinates from expressions.
-Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for exact detailed options. Read a relevant worked example (e.g. pitched-dollhouse for sloped roofs) before complex construction. Do not invent API methods.`;
+p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }) checks geometry facts (not hole positions/diameters).
+Inspect report cuts, placements, diagnostics, and lost-cut/joint costs; a passing check alone does not prove visual match or machining.
+Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for details. Read worked examples (e.g. pitched-dollhouse) before complex builds. Do not invent API methods.`;
 
 export function readAssistantGuide(section?: string): string {
   if (!section) return assistantGuide;

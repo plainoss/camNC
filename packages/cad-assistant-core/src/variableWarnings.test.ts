@@ -89,4 +89,51 @@ describe('fixed sizes in an assistant design', () => {
     const renamed = await editCad(start, d => d.variable('unused', '1mm'), { toolpaths: false });
     expect(codes(start, renamed.document)).toEqual([]);
   });
+
+  it('does not false-positive fixed-board-size on unrelated sketch constants, fillets, small clearances, or 6 mm slots/holes', async () => {
+    const start = createCadDocument('Laptop stand');
+    const result = await editCad(
+      start,
+      d => {
+        d.variable('board', '6mm');
+        d.variable('width', '240mm');
+        d.variable('depth', '200mm');
+        d.variable('cutter', '3.175mm');
+        d.variable('fit', '0.1mm');
+
+        const left = d.newPart('Left cheek', { thickness: 'board' });
+        const outline = left.profile
+          .path([0, 0])
+          .lineTo(['depth', 0])
+          .lineTo(['depth', 31])
+          .lineTo([187, 48])
+          .lineTo([48, 100])
+          .lineTo([13, 60])
+          .lineTo([0, 20])
+          .close({ straight: true });
+        left.profile.fillet([outline.corners[1]!], 6);
+        // Inner cable slot and mounting holes using 6 mm and unrelated constants.
+        left.profile.rect({ at: [20, 6], w: 6, h: 31 });
+        left.profile.circle({ at: [6, 12], d: 6 });
+        left.drawOn('right', { offset: 0 });
+
+        const right = d.newPart('Right cheek', { thickness: 'board' });
+        right.profile.rect({ at: [0, 0], w: 'depth', h: 60 });
+        right.drawOn('right', { offset: 'width - board' });
+
+        const brace = d.newPart('Rear brace', { thickness: 'board' });
+        brace.profile.rect({ at: [0, 0], w: 'width - 2*board', h: 48 });
+        brace.drawOn('front', { offset: '-13', inward: true });
+
+        const lip = d.newPart('Front lip', { thickness: 'board' });
+        lip.profile.rect({ at: [0, 0], w: 'width', h: 20 });
+        lip.drawOn('top', { offset: 0.05 });
+
+        d.joint([brace], [left, right], { style: 'tabs', count: 1, fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+      },
+      { toolpaths: false }
+    );
+    expect(result.scriptError).toBeUndefined();
+    expect(codes(start, result.document)).toEqual([]);
+  });
 });

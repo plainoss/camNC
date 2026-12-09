@@ -39,12 +39,39 @@ function assemblyBodyOwners(active: CadDocument): Map<string, BodyOwner[]> {
   return owners;
 }
 
+function constructionJoinedBodies(active: CadDocument): ReadonlySet<string> {
+  const joined = new Set<string>();
+  const activeInstanceKeys = new Set<string>();
+  for (const part of active.parts) {
+    if (!isCadBody(active, part)) continue;
+    activeInstanceKeys.add(`${part.id}:`);
+    for (const copy of part.copies ?? []) activeInstanceKeys.add(`${part.id}:${copy.id}`);
+  }
+  const suppressedFolders = new Set((active.folders ?? []).filter(folder => folder.suppressed).map(folder => folder.id));
+  for (const plan of active.constructions ?? []) {
+    if (plan.folderId && suppressedFolders.has(plan.folderId)) continue;
+    const roleKey = new Map<string, string>();
+    for (const member of plan.members) {
+      const key = `${member.partId}:${member.copyId ?? ''}`;
+      if (activeInstanceKeys.has(key)) roleKey.set(member.role, key);
+    }
+    for (const connection of plan.connections) {
+      const connected = [...new Set(connection.roles.map(role => roleKey.get(role)).filter((key): key is string => Boolean(key)))];
+      if (connected.length < 2) continue;
+      for (const key of connected) joined.add(key);
+    }
+  }
+  return joined;
+}
+
 function isBodyJoined(
   owner: BodyOwner,
   activeCuts: readonly NonNullable<CadDocument['partCuts']>[number][],
-  activePartIds: ReadonlySet<string>
+  activePartIds: ReadonlySet<string>,
+  constructionJoinedKeys: ReadonlySet<string>
 ): boolean {
   const { part, copyId } = owner;
+  if (constructionJoinedKeys.has(`${part.id}:${copyId ?? ''}`)) return true;
   if (
     !copyId &&
     part.drawnOn &&
@@ -79,11 +106,12 @@ export function structuralWarnings(report: CadReport, document?: CadDocument): C
     const activePartIds = new Set(active.parts.filter(part => isCadBody(active, part)).map(part => part.id));
     const activeCuts = active.partCuts ?? [];
     const owners = assemblyBodyOwners(active);
+    const constructionJoinedKeys = constructionJoinedBodies(active);
     for (const body of bodies) {
       if (body.at[2]! <= low[2]! + 1) continue;
       const matched = owners.get(body.name);
       if (!matched?.length) continue;
-      if (!matched.some(owner => isBodyJoined(owner, activeCuts, activePartIds)))
+      if (!matched.some(owner => isBodyJoined(owner, activeCuts, activePartIds, constructionJoinedKeys)))
         warnings.push({
           code: 'unjoined-part',
           part: body.name,

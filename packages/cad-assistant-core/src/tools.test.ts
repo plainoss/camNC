@@ -22,6 +22,9 @@ it('exposes shared tool definitions with MCP annotations and assistant instructi
   expect(assistantInstructions).toContain('unjoined-part');
   expect(assistantInstructions).toContain('play/access side open');
   expect(assistantInstructions).toContain("'iso'");
+  expect(assistantInstructions).toContain('0.05mm');
+  expect(assistantInstructions).toContain('25mm');
+  expect(assistantInstructions).toContain('156mm');
   const checkDesign = cadAssistantTools.find(tool => tool.name === 'check_design')!;
   const viewsSchema = checkDesign.parameters as {
     properties: { views: { anyOf: [{ type: string }, { maxItems: number; items: { enum: string[] } }] } };

@@ -1,5 +1,5 @@
 import { createCadDocument } from '@wbcnc/cad';
-import { editCad, type CadReport } from '@wbcnc/cad-script';
+import { editCad, frameStool, panelChair, stepStool, type CadReport } from '@wbcnc/cad-script';
 import { describe, expect, it } from 'vitest';
 import { structuralWarnings } from './structuralWarnings';
 
@@ -129,5 +129,28 @@ describe('structuralWarnings', () => {
     expect(structuralWarnings(unjoinedCopy.report, unjoinedCopy.document).map(w => `${w.code}:${w.part}`)).toEqual([
       'unjoined-part:Shelf 2',
     ]);
+  });
+
+  it('exempts parts joined by a document.constructions furniture plan while still flagging genuinely floating parts', async () => {
+    const stoolWithFloating = await editCad(
+      createCadDocument(),
+      d => {
+        stepStool()(d);
+        const floating = d.newPart('Floating shelf', { thickness: 18 });
+        floating.profile.rect({ at: [20, 20], w: 200, h: 160 });
+        floating.drawOn('top', { offset: 120 });
+      },
+      { toolpaths: false }
+    );
+    expect(stoolWithFloating.scriptError).toBeUndefined();
+    expect(structuralWarnings(stoolWithFloating.report, stoolWithFloating.document).map(w => `${w.code}:${w.part}`)).toEqual([
+      'unjoined-part:Floating shelf',
+    ]);
+
+    for (const pattern of [stepStool(), frameStool(), panelChair()]) {
+      const built = await editCad(createCadDocument(), pattern, { toolpaths: false });
+      expect(built.scriptError).toBeUndefined();
+      expect(structuralWarnings(built.report, built.document)).toEqual([]);
+    }
   });
 });
