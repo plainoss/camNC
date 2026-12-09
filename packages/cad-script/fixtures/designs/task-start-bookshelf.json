@@ -1149,6 +1149,7 @@
  "partCuts": [
   {
    "id": "774d2ced-e232-43b2-a511-03be3eeb1771",
+   "operation": "subtract",
    "tools": [
     "8b63aa4e-d190-4719-906c-c534de91d433",
     "07bfa488-4e9b-45df-af9f-d6cb44fc0f93",

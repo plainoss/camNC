@@ -3,6 +3,9 @@ import { constructionReferenceIssues, parseCadDocument } from '@wbcnc/cad';
 import { editCad, type CadRef } from './edit';
 import type { ScriptConstruction } from './constructionApi';
 
+const edit = (...[start, script]: [Parameters<typeof editCad>[0], Parameters<typeof editCad>[1]]) =>
+  editCad(start, script, { toolpaths: false });
+
 function declaration(folderId: string, member: CadRef, sketchId: string, hole: string): ScriptConstruction {
   return {
     folderId,
@@ -44,7 +47,7 @@ function declaration(folderId: string, member: CadRef, sketchId: string, hole: s
 }
 
 it('binds scoped variables and exact mirrored physical copies without alias or identity leakage', async () => {
-  const result = await editCad(null, d => {
+  const result = await edit(null, d => {
     d.variable('stock', '9mm');
     d.variable('boltLength', '99mm');
     for (const [name, thickness, x] of [
@@ -86,7 +89,7 @@ it('binds scoped variables and exact mirrored physical copies without alias or i
   }
   expect(new Set(reloaded.constructions!.flatMap(p => [p.id, ...p.hardware.map(h => h.id), ...p.connections.map(c => c.id)])).size).toBe(6);
   const foreign = reloaded.parts[0]!;
-  const refused = await editCad(reloaded, d =>
+  const refused = await edit(reloaded, d =>
     d.existingFolder('Second', scope =>
       scope.construction(
         declaration(
@@ -103,7 +106,7 @@ it('binds scoped variables and exact mirrored physical copies without alias or i
 });
 
 it('refuses a folder replacing another folder’s plan by its ID', async () => {
-  const result = await editCad(null, d => {
+  const result = await edit(null, d => {
     d.variable('stock', '18mm');
     d.variable('boltLength', '30mm');
     for (const name of ['First', 'Second']) {
@@ -120,14 +123,14 @@ it('refuses a folder replacing another folder’s plan by its ID', async () => {
     return { part, hole: part.sketch.entities.find(e => e.type === 'circle')!.id };
   };
   const first = member(0);
-  const declared = await editCad(document, d =>
+  const declared = await edit(document, d =>
     d.existingFolder('First', scope =>
       scope.construction({ ...declaration(document.folders![0]!.id, { id: first.part.id }, first.part.sketch.id, first.hole), id: 'plan' })
     )
   );
   expect(declared.scriptError).toBeUndefined();
   const second = member(1);
-  const refused = await editCad(declared.document, d =>
+  const refused = await edit(declared.document, d =>
     d.existingFolder('Second', scope =>
       scope.construction({
         ...declaration(document.folders![1]!.id, { id: second.part.id }, second.part.sketch.id, second.hole),
@@ -140,16 +143,16 @@ it('refuses a folder replacing another folder’s plan by its ID', async () => {
 });
 
 it('rolls malformed declarations back as script errors without changing source', async () => {
-  const base = await editCad(null, d => d.newPart('Panel').profile.rect({ at: [0, 0], w: 100, h: 80 }));
+  const base = await edit(null, d => d.newPart('Panel').profile.rect({ at: [0, 0], w: 100, h: 80 }));
   for (const malformed of [null, {}, { members: [null] }, { parameters: Array(65).fill({}) }]) {
-    const result = await editCad(base.document, d => d.construction(malformed as never));
+    const result = await edit(base.document, d => d.construction(malformed as never));
     expect(result.scriptError).toBeTruthy();
     expect(result.document).toEqual(base.document);
   }
 });
 
 it('replaces a construction declared again without an ID, so repeated runs leave one plan and the design stays editable', async () => {
-  const declared = await editCad(null, d => {
+  const declared = await edit(null, d => {
     d.variable('stock', '18mm');
     d.variable('boltLength', '30mm');
     let member: CadRef,
@@ -169,7 +172,7 @@ it('replaces a construction declared again without an ID, so repeated runs leave
   expect(declared.document.constructions).toHaveLength(1);
   const [plan] = declared.document.constructions!;
   // Another run over the saved design replaces the same plan in place.
-  const again = await editCad(declared.document, d => {
+  const again = await edit(declared.document, d => {
     const part = declared.document.parts.find(p => p.name === 'Key')!;
     d.existingFolder('Chair', scope =>
       scope.construction(

@@ -120,7 +120,7 @@ export function SketchToolPreview(props: SketchToolPreviewProps) {
           textAnchor="middle"
           fontSize={13 / scale}
           fontWeight={500}
-          fill={SKETCH_APPEARANCE.previewColor}
+          fill={SKETCH_APPEARANCE.previewTextColor}
           stroke="none">
           {value.text}
         </text>

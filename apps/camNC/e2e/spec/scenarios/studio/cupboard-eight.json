@@ -54,6 +54,7 @@
             "partIssues": [],
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -344,7 +345,7 @@
           }
         }
       },
-      "feature Cut Side with Top, Bottom, Back",
+      "feature Boolean 1",
       "dialogfill Clearance = 0.2",
       "dialogcheck Keep tools = true",
       "dialogconfirm",
@@ -354,6 +355,7 @@
           "studio": {
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0.2,
                 "suppressed": false,
                 "keepTools": true,
@@ -413,13 +415,14 @@
           }
         }
       },
-      "featureaction Cut Side with Top, Bottom, Back = Suppress",
+      "featureaction Boolean 1 = Suppress",
       "checkpoint suppress-housings",
       {
         "expect": {
           "studio": {
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0.2,
                 "suppressed": true,
                 "keepTools": true,
@@ -478,13 +481,14 @@
           }
         }
       },
-      "featureaction Cut Side with Top, Bottom, Back = Unsuppress",
+      "featureaction Boolean 1 = Unsuppress",
       "checkpoint before-reload",
       {
         "expect": {
           "studio": {
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0.2,
                 "suppressed": false,
                 "keepTools": true,
@@ -535,6 +539,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0.2,
                 "suppressed": false,
                 "keepTools": true,

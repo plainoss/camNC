@@ -6,7 +6,7 @@ import { defaultProvider } from './keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
 import type { AssistantMessage } from './provider';
 
-/** A seat and the tenon it is about to be mortised for; `mortised` adds the Cut parts step. */
+/** A seat and the tenon it is about to be mortised for; `mortised` adds the Subtract. */
 function seat() {
   const board = createCadPart('Seat', 18);
   board.sketch = addRectangle(board.sketch, { x: 0, y: 0, width: 200, height: 200, dimensioned: true, positioned: true });
@@ -15,7 +15,7 @@ function seat() {
   tenon.sketch = addRectangle(tenon.sketch, { x: 80, y: 91, width: 40, height: 18, dimensioned: true, positioned: true });
   tenon.placement = { position: [0, 0, 9], rotation: [0, 0, 0, 1] };
   const base: CadDocument = { ...createCadDocument('Seat'), parts: [board, tenon] };
-  const mortised = addPartCut(base, [tenon.id], [board.id], { value: 0.2 }, undefined, { diameter: 6 }).document;
+  const mortised = addPartCut(base, [tenon.id], [board.id], { value: 0.2 }, { diameter: 6 }).document;
   return { base, mortised };
 }
 const unreached = (report: Partial<CadReport> = {}): CadReport => ({

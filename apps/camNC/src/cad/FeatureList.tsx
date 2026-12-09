@@ -3,26 +3,28 @@ import { filteredFeatureRows, useFeatureFilter } from './featureFilter';
 import { FeatureDependenciesPanel, FeatureFilterBox } from './FeatureListTools';
 import { cadFolderSteps, cadVariableValues, designSteps, moveCadFolder, type CadDocument } from '@wbcnc/cad';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { pendingProblemNow, subscribePendingProblem } from './pendingProblem';
+import { dialogFailingNow, pendingProblemNow, subscribeDialogFailing, subscribePendingProblem } from './pendingProblem';
 import { kBasePlanes } from './basePlanes';
 import type { DesignStep } from '@wbcnc/cad';
 import { PartRowMenu } from './PartRowMenu';
 import { formatCadValue } from './valueExpressions';
 import { useFolderControls } from './FolderControls';
 import { RollbackBar } from './RollbackBar';
-import { useStepDrop, type StepDropCheck } from './stepDrop';
+import { kListEnd, kPlaneDrop, useStepDrop, type StepDropCheck } from './stepDrop';
 import { folderFeatureEntries, folderOfFeature, type ListedFeatureEntry } from './folderFeatureEntries';
 import './featureList.css';
 
-const kIcons: Record<DesignStep['kind'] | 'variable' | 'plane', string> = {
+const kIcons: Record<DesignStep['kind'] | 'variable' | 'plane' | 'connector', string> = {
   variable: '(x)',
   plane: '▱',
+  connector: '⊥',
   sketch: '✎',
   extrude: '▮',
   move: '⇥',
   faceSketch: '✎',
   cut: '⌴',
   fillet: '◜',
+  draft: '⏢',
   mirror: '⧎',
   copy: '⧉',
   pattern: '⋯',
@@ -53,7 +55,11 @@ function Eye({ name, shown, onToggle }: { name: string; shown: boolean; onToggle
 }
 
 /** A row of the list: a design variable, a plane made to sketch on, or a step of how the design is built. */
-export type FeatureEntry = { kind: 'variable'; id: string } | { kind: 'plane'; id: string } | { kind: 'step'; step: DesignStep };
+export type FeatureEntry =
+  | { kind: 'variable'; id: string }
+  | { kind: 'plane'; id: string }
+  | { kind: 'connector'; id: string }
+  | { kind: 'step'; step: DesignStep };
 export type FeatureAction =
   | 'edit'
   | 'editSketch'
@@ -101,6 +107,11 @@ function menuItems(
       { action: 'suppress', label: suppressed ? 'Unsuppress' : 'Suppress' },
       unavailable('Dynamic suppression'),
       unavailable('Add comment'),
+      { action: 'delete', label: 'Delete' },
+    ];
+  if (entry.kind === 'connector')
+    return [
+      { action: 'edit', label: 'Edit…' },
       { action: 'delete', label: 'Delete' },
     ];
   if (entry.kind === 'plane')
@@ -187,7 +198,7 @@ export function FeatureList({
   onNewSketch,
   onChange,
   preview,
-  pending,
+  pending: pendingGiven,
 }: {
   document: CadDocument;
   selectedPartId: string | null;
@@ -227,15 +238,28 @@ export function FeatureList({
   /** The design as the open dialog would make it: a row that couldn't be made so shows as broken while it's open. */
   preview?: CadDocument;
   /** A new feature's row while its dialog is open and it isn't made yet, as Sketch 2 before its plane is picked. */
-  pending?: { kind: 'sketch' | 'fillet' | 'copy'; label: string };
+  pending?: { kind: 'sketch' | 'fillet' | 'copy' | 'partCut'; label: string };
 }) {
   const { formatLength, lengthUnit } = useDesignUnits();
   const { scope } = cadVariableValues(document);
   const variableOff = (id: string) => !!document.variables?.find(variable => variable.id === id)?.suppressed;
   const pendingProblem = useSyncExternalStore(subscribePendingProblem, pendingProblemNow);
   const previewed = useMemo(() => (preview && preview !== document ? designSteps(preview) : null), [preview, document]);
+  const dialogFailing = useSyncExternalStore(subscribeDialogFailing, dialogFailingNow);
+  const pendingListed = (label: string) =>
+    folderFeatureEntries(document).some(entry => entry.kind === 'step' && entry.step.label === label);
+  // A new step whose dialog can't make it yet, as a Split with nothing picked, is listed by its dialog's title, marked.
+  const pending =
+    pendingGiven ??
+    (dialogFailing && dialogFailing.title.startsWith('Split ') && !pendingListed(dialogFailing.title)
+      ? { kind: 'split' as const, label: dialogFailing.title }
+      : undefined);
+  const pendingShown = pendingProblem ?? (pending && dialogFailing?.title === pending.label ? dialogFailing.message : null);
   const entries = folderFeatureEntries(document).map(entry => {
     if (entry.kind !== 'step' || entry.step.broken || entry.step.suppressed) return entry;
+    // The step an open dialog is setting fails as its title says.
+    if (dialogFailing && dialogFailing.title === entry.step.label)
+      return { ...entry, step: { ...entry.step, broken: dialogFailing.message } };
     const failing = previewed?.find(step => step.id === entry.step.id)?.broken;
     if (failing) return { ...entry, step: { ...entry.step, broken: failing } };
     // An extrude that wasn't built says why, and its sketch says when it isn't fully defined.
@@ -273,6 +297,7 @@ export function FeatureList({
     if (entry.kind === 'folder') return document.folders!.find(folder => folder.id === entry.id)!.name;
     if (entry.kind === 'step') return entry.step.label;
     if (entry.kind === 'plane') return document.planes!.find(candidate => candidate.id === entry.id)!.name;
+    if (entry.kind === 'connector') return document.mateConnectors!.find(candidate => candidate.id === entry.id)!.name;
     const variable = document.variables!.find(candidate => candidate.id === entry.id)!;
     const result = scope[variable.name];
     const unit = result?.kind === 'length' ? ` ${lengthUnit}` : result?.kind === 'angle' ? ' deg' : '';
@@ -535,12 +560,22 @@ export function FeatureList({
               key={key(entry)}
               hidden={!!folder?.collapsed}
               onDragOver={event => {
+                // A step dropped on a plane's row goes just before that plane.
+                if (entry.kind === 'plane' && onReorder && event.dataTransfer.types.includes('text/x-cad-step'))
+                  return stepDrop.over(event, `${kPlaneDrop}${entry.id}`);
                 if (entry.kind !== 'step') return stepDrop.leave();
                 if (onRollTo && event.dataTransfer.types.includes('text/x-cad-rollback')) event.preventDefault();
                 if (onReorder && event.dataTransfer.types.includes('text/x-cad-step')) stepDrop.over(event, entry.step.id);
                 if (onChange && event.dataTransfer.types.includes('text/x-cad-folder')) event.preventDefault();
               }}
               onDrop={event => {
+                if (entry.kind === 'plane' && event.dataTransfer.types.includes('text/x-cad-step')) {
+                  event.preventDefault();
+                  stepDrop.end();
+                  const dragged = event.dataTransfer.getData('text/x-cad-step');
+                  if (dragged) onReorder?.(dragged, `${kPlaneDrop}${entry.id}`);
+                  return;
+                }
                 if (entry.kind !== 'step') return;
                 const folderId = event.dataTransfer.getData('text/x-cad-folder');
                 if (folderId && onChange) {
@@ -582,7 +617,8 @@ export function FeatureList({
                 aria-description={step?.broken && brokenMessage(step)}
                 onClick={() => {
                   // A plane is picked to sketch on, as a base plane is.
-                  if (entry.kind === 'plane') onPickPlane?.(entry.id);
+                  // A mate connector is picked too, by a field waiting for a direction.
+                  if (entry.kind === 'plane' || entry.kind === 'connector') onPickPlane?.(entry.id);
                   select(entry);
                 }}
                 onDoubleClick={() => onAction(entry, 'edit')}
@@ -616,7 +652,7 @@ export function FeatureList({
                     setMenu({ entry, x: box.left + 24, y: box.bottom });
                   }
                 }}>
-                <span aria-hidden="true">{kIcons[step ? step.kind : (entry.kind as 'variable' | 'plane')]}</span>
+                <span aria-hidden="true">{kIcons[step ? step.kind : (entry.kind as 'variable' | 'plane' | 'connector')]}</span>
                 <span>{label(entry)}</span>
                 {step?.detail && <small>{step.detail}</small>}
                 {step?.broken && (
@@ -645,23 +681,45 @@ export function FeatureList({
           );
         })}
         {pending && (
-          <li className={pendingProblem ? 'cad-feature-pending cad-feature-broken' : 'cad-feature-pending'}>
+          <li className={pendingShown ? 'cad-feature-pending cad-feature-broken' : 'cad-feature-pending'}>
             <button
               type="button"
-              aria-description={pendingProblem ? `${pending.label} did not regenerate properly: ${pendingProblem}` : undefined}>
+              aria-description={pendingShown ? `${pending.label} did not regenerate properly: ${pendingShown}` : undefined}>
               <span aria-hidden="true">{kIcons[pending.kind]}</span>
               <span>{pending.label}</span>
-              {pendingProblem && (
+              {pendingShown && (
                 <span
                   className="cad-feature-warning"
                   role="img"
                   aria-label="Error"
-                  title={`${pending.label} did not regenerate properly: ${pendingProblem}`}>
+                  title={`${pending.label} did not regenerate properly: ${pendingShown}`}>
                   ⚠
                 </span>
               )}
             </button>
           </li>
+        )}
+        {onReorder && (
+          // The free space under the last row: a step dropped there goes to the end of the list.
+          <li
+            className={[
+              'cad-feature-end-drop',
+              stepDrop.drop?.onto === kListEnd && stepDrop.drop.before === null && 'cad-feature-drop-before',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            aria-label="End of feature list"
+            onDragOver={event => {
+              if (event.dataTransfer.types.includes('text/x-cad-step')) stepDrop.over(event, kListEnd);
+            }}
+            onDrop={event => {
+              if (!event.dataTransfer.types.includes('text/x-cad-step')) return;
+              event.preventDefault();
+              stepDrop.end();
+              const dragged = event.dataTransfer.getData('text/x-cad-step');
+              if (dragged) onReorder(dragged, kListEnd);
+            }}
+          />
         )}
       </ol>
       {onRollTo && rollbackAt < 0 && (

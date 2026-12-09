@@ -396,3 +396,33 @@ it('reuses the script session across refinement turns and clears it on document 
   writeConversation(source.id, []);
   writeConversation(other.id, []);
 });
+
+it('copies the whole conversation, with its scripts and results, for debugging in a coding agent', async () => {
+  vi.mocked(runDesignAssistant).mockImplementationOnce(async options => {
+    options.onMessage?.({
+      role: 'assistant',
+      text: 'Checking a plate.',
+      calls: [{ id: 'check-1', name: 'check_design', arguments: { source: "d => d.variable('board', '18mm')" } }],
+    });
+    options.onMessage?.({ role: 'tool', callId: 'check-1', text: 'Check failed: no parts.' });
+    options.onMessage?.({ role: 'assistant', text: 'Question: how wide should it be?' });
+    return { status: 'question', messages: [], checks: 1, usage: createAssistantUsage() };
+  });
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(writeText);
+  dock();
+  const copy = screen.getByRole('button', { name: 'Copy history for debugging' });
+  expect(copy).toHaveProperty('disabled', true);
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Make a plate.');
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText('Question: how wide should it be?');
+  await userEvent.click(copy);
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  const history = writeText.mock.calls[0]![0];
+  expect(history).toContain('### 1. User\n\nMake a plate.');
+  expect(history).toContain("Tool call `check_design` (check-1)\n\n```js\nd => d.variable('board', '18mm')\n```");
+  expect(history).toContain('Tool result (call check-1)');
+  expect(history).toContain('Check failed: no parts.');
+  expect(history).toContain('## Open design');
+  await screen.findByText(/History copied/);
+});

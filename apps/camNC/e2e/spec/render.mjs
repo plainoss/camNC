@@ -126,7 +126,8 @@ export async function renderIn(session, options) {
 }
 
 export async function render(options) {
-  const session = await browserSession(options);
+  // When rendering a saved design, its first step is `open <design>`, so skip creating a throwaway blank sketch.
+  const session = await browserSession({ ...options, skipNewDesign: Boolean(options.design) });
   try {
     return await renderIn(session, options);
   } finally {

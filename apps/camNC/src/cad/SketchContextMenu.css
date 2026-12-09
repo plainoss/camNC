@@ -38,11 +38,11 @@
   color: #143f70;
 }
 .cad-context-menu [data-disabled] {
-  opacity: 0.45;
+  color: var(--cad-disabled);
 }
 .cad-context-menu [data-slot='dropdown-menu-shortcut'] {
   margin-left: auto;
   padding-left: 16px;
-  color: #788698;
+  color: var(--cad-muted);
   font-size: 11px;
 }

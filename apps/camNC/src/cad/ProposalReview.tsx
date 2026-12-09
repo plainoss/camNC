@@ -5,7 +5,8 @@ import type { CadSession } from '@wbcnc/cad-editor/session';
 import './proposal.css';
 import { requirementProposalRefusal, subscribeRequirements } from './assistant/requirementStore';
 import { ProposalTweaks } from './ProposalTweaks';
-import { proposalCheckWarnings } from './assistant/proposalWarnings';
+import { proposalCheckIssues } from './assistant/proposalWarnings';
+import { groupWarnings } from './reviewWarnings';
 import type { ViewRequest } from '@/cam/model/ViewCameras';
 
 const WorkspaceView = lazy(() => import('./WorkspaceView'));
@@ -19,6 +20,22 @@ type Mode = 'before' | 'changes' | 'after';
 function changedParts(proposal: CadProposal): string[] {
   const before = new Map(proposal.base.parts.map(part => [part.id, JSON.stringify(part)]));
   return proposal.document.parts.filter(part => before.get(part.id) !== JSON.stringify(part)).map(part => part.id);
+}
+
+/** Steps of one kind (`Variable · width`) listed together once there are more than a few of them. */
+function groupSteps(steps: { id: string; label: string }[]) {
+  const kindOf = (label: string) => label.split(' · ')[0]!;
+  const counts = new Map<string, number>();
+  for (const step of steps) counts.set(kindOf(step.label), (counts.get(kindOf(step.label)) ?? 0) + 1);
+  const groups: { kind: string; steps: typeof steps }[] = [];
+  for (const step of steps) {
+    const kind = kindOf(step.label);
+    const together = (counts.get(kind) ?? 0) > 3 && step.label.includes(' · ');
+    const group = together ? groups.find(candidate => candidate.kind === kind) : undefined;
+    if (group) group.steps.push(step);
+    else groups.push({ kind: together ? kind : step.id, steps: [step] });
+  }
+  return groups;
 }
 
 /**
@@ -70,7 +87,16 @@ export function ProposalReview({
   const comparison = useMemo(() => compareCadProposal(proposal), [proposal]);
   const highlighted = useMemo(() => changedParts(proposal), [proposal]);
   // Geometry notices from the comparison and the final check's own warnings, such as a cut no tool can machine.
-  const warnings = useMemo(() => [...new Set([...proposalCheckWarnings(proposal), ...comparison.newWarnings])], [proposal, comparison]);
+  const warnings = useMemo(() => {
+    const names = new Map(proposal.document.parts.map(part => [part.id, part.name]));
+    const geometry = comparison.newIssues.map(({ partId, ...issue }) => ({
+      ...issue,
+      ...(partId && names.has(partId) && { part: names.get(partId) }),
+    }));
+    const seen = new Set<string>();
+    const issues = [...proposalCheckIssues(proposal), ...geometry].filter(issue => !seen.has(issue.message) && seen.add(issue.message));
+    return groupWarnings(issues);
+  }, [proposal, comparison]);
   const stale = JSON.stringify(currentDocument) !== JSON.stringify(proposal.base);
   const refusal = disabled
     ? 'Finish or cancel the current edit before applying this design.'
@@ -119,9 +145,24 @@ export function ProposalReview({
                 {kind[0].toUpperCase() + kind.slice(1)} ({comparison[kind].length})
               </h3>
               <ul>
-                {comparison[kind].map(step => (
-                  <li key={step.id}>{step.label}</li>
-                ))}
+                {groupSteps(comparison[kind]).map(group =>
+                  group.steps.length === 1 ? (
+                    <li key={group.steps[0]!.id}>{group.steps[0]!.label}</li>
+                  ) : (
+                    <li key={group.kind}>
+                      <details>
+                        <summary>
+                          {group.steps.length} {group.kind === 'Variable' ? 'variables' : `× ${group.kind}`}
+                        </summary>
+                        <ul>
+                          {group.steps.map(step => (
+                            <li key={step.id}>{step.label.slice(group.kind.length + 3)}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    </li>
+                  )
+                )}
               </ul>
             </section>
           ))}
@@ -139,8 +180,21 @@ export function ProposalReview({
             <>
               <h3>Warnings ({warnings.length})</h3>
               <ul className="cad-proposal-warnings">
-                {warnings.map(warning => (
-                  <li key={warning}>{warning}</li>
+                {warnings.map(group => (
+                  <li key={group.key}>
+                    <details>
+                      <summary>
+                        {group.title}
+                        {group.parts.length > 0 && <span className="cad-proposal-warning-parts"> · {group.parts.join(', ')}</span>}
+                      </summary>
+                      {group.hint && <p>{group.hint}</p>}
+                      <ul>
+                        {group.details.map(detail => (
+                          <li key={detail}>{detail}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  </li>
                 ))}
               </ul>
             </>

@@ -31,5 +31,5 @@ export default design(d => {
   back.profile.rect({ at: ['board - housing', 0], w: 'width - 2*board + 2*housing', h: 'height' });
   back.drawOn('front', { offset: '-(depth - back)', inward: true });
 
-  d.cutParts(side, { with: [top, bottom, back, shelf] });
+  d.subtract(side, { with: [top, bottom, back, shelf] });
 });

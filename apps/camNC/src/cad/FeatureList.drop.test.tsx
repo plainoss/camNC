@@ -54,8 +54,9 @@ describe('dragging a step in the feature list', () => {
     expect(row('Extrude · B').classList).not.toContain('cad-feature-drop-before');
     expect(document.querySelectorAll('.cad-feature-drop-before')).toHaveLength(1);
     expect(screen.queryByRole('status')).toBeNull();
-    // Over its own part nothing moves, so nothing is marked and the drop isn't taken.
-    expect(drag(row('Sketch · C'), 'dragover').defaultPrevented).toBe(false);
+    // Over its own Extrude nothing moves, so nothing is marked and the drop isn't taken. (Over its own sketch it goes
+    // above it, left missing its selection.)
+    expect(drag(row('Extrude · C'), 'dragover').defaultPrevented).toBe(false);
     expect(document.querySelector('.cad-feature-drop-before')).toBeNull();
     drag(row('Extrude · B'), 'dragover');
     drag(row('Extrude · B'), 'drop');
@@ -63,16 +64,16 @@ describe('dragging a step in the feature list', () => {
     expect(document.querySelector('.cad-feature-drop-before')).toBeNull();
   });
 
-  it('draws the line where a part used by a Cut parts step lands, and drops it there', () => {
+  it('draws the line where a part used by a Boolean lands, and drops it there', () => {
     const [side, back, shelf] = [plate('Side'), plate('Back'), plate('Shelf')];
     const { commits, row, drag, button } = setup({
       ...createCadDocument(),
       parts: [side, back, shelf],
-      partCuts: [{ id: 'joint', tools: [shelf.id], targets: [side.id], clearance: 0 }],
+      partCuts: [{ id: 'joint', operation: 'subtract', tools: [shelf.id], targets: [side.id], clearance: 0 }],
     });
     const rows = () => [...document.querySelectorAll('.cad-studio-features li button')].map(item => item.textContent ?? '');
     const at = (name: string) => rows().findIndex(text => text.includes(name));
-    expect(at('Cut Side with Shelf')).toBeGreaterThan(at('Extrude · Shelf'));
+    expect(at('Boolean 1')).toBeGreaterThan(at('Extrude · Shelf'));
     drag(button('Extrude · Shelf'), 'dragstart');
     // The cut is listed after the last part it uses, so it follows Shelf up, but the line stays above Back's sketch.
     for (const onto of ['Extrude · Back', 'Sketch · Back']) {
@@ -83,7 +84,7 @@ describe('dragging a step in the feature list', () => {
     expect(commits.mock.calls.at(-1)![0].parts.map(part => part.name)).toEqual(['Side', 'Shelf', 'Back']);
     // Shelf's steps sit where the line was, just above Back's sketch, with the cut that follows them.
     expect(at('Extrude · Shelf')).toBeLessThan(at('Sketch · Back'));
-    expect(at('Cut Side with Shelf')).toBe(at('Sketch · Back') - 1);
+    expect(at('Boolean 1')).toBe(at('Sketch · Back') - 1);
   });
 
   it('marks a row the step can’t go to with the reason, and refuses the drop', () => {

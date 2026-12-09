@@ -34,7 +34,7 @@
   border-color: #ac2929;
 }
 .cad-variable > span {
-  color: #6b7c91;
+  color: var(--cad-muted);
   font-size: 11px;
 }
 .cad-variable-delete {
@@ -43,7 +43,7 @@
   width: 20px;
   height: 20px;
   line-height: 1;
-  color: #6b7c91;
+  color: var(--cad-muted);
 }
 .cad-variable-result,
 .cad-variable-error {
@@ -53,7 +53,7 @@
   line-height: 1.35;
 }
 .cad-variable-result {
-  color: #6b7c91;
+  color: var(--cad-muted);
 }
 .cad-variable-error {
   grid-column: 1 / 5;

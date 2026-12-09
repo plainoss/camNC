@@ -107,14 +107,16 @@ function RestoreCard() {
   }
 
   const cameras = backup ? backupCameras(backup) : [];
-  const machineHost = backup?.machine?.host;
-  const replaces = !!backup && hasSettings;
+  const machineHost = backup?.kind === 'settings' ? backup.settings.machine?.host : undefined;
+  const replaces = backup?.kind === 'settings' && hasSettings;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Restore</CardTitle>
-        <CardDescription>Load a backup made here, in the browser version or in the desktop app.</CardDescription>
+        <CardDescription>
+          Load a backup made here, in the browser version or in the desktop app. A single exported camera works too.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {backup && (
@@ -135,7 +137,7 @@ function RestoreCard() {
           <Button variant={backup ? 'outline' : 'default'} onClick={chooseFile}>
             <Upload className="size-4" /> {backup ? 'Choose another file…' : 'Choose backup file…'}
           </Button>
-          {backup && !replaces && <Button onClick={restore}>Restore</Button>}
+          {backup && !replaces && <Button onClick={restore}>{backup.kind === 'camera' ? 'Add camera' : 'Restore'}</Button>}
           {backup && replaces && (
             <AlertDialog>
               <AlertDialogTrigger asChild>

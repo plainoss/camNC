@@ -516,10 +516,10 @@
     "c4622bb7-37d6-49fb-80d4-824a4f3585ff"
    ],
    "clearance": 0.2,
-   "split": {
-    "fingers": 5
-   },
-   "consumeTools": true
+   "joint": {
+    "style": "fingers",
+    "count": 5
+   }
   }
  ]
 }

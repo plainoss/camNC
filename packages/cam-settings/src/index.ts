@@ -46,6 +46,11 @@ export const kCuttingFields: CuttingField[] = [
   'outlineFinish',
 ];
 
+/** The values people tune: shown first. */
+export const kMainCuttingFields: CuttingField[] = ['stepdown', 'feed', 'plungeFeed', 'rpm'];
+/** The rest, under Advanced. */
+export const kAdvancedCuttingFields: CuttingField[] = kCuttingFields.filter(f => !kMainCuttingFields.includes(f));
+
 export const kCuttingLabels: Record<CuttingField, { label: string; unit: string; step: number; min?: number }> = {
   feed: { label: 'Feed', unit: 'mm/min', step: 50 },
   plungeFeed: { label: 'Plunge feed', unit: 'mm/min', step: 10 },
@@ -80,7 +85,7 @@ export const kCuttingHints: Record<CuttingField, string> = {
   wallFinish:
     'Roughing stays this far off pocket walls, then finishing passes remove that radial stock in limited depth increments. 0 turns it off.',
   outlineFinish:
-    'Roughing stays this far off outlines and through holes, then a final lap cuts them to size. Above 0.2 mm the walls are finished in stepdown increments, not in one lap. 0 turns it off.',
+    'With the finish lap on: roughing stays this far off outlines and through holes, then a final lap cuts them to size. Above 0.2 mm the walls are finished in stepdown increments, not in one lap. 0 turns it off.',
 };
 
 export const kSourceLabels: Record<CuttingSource, string> = {

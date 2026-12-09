@@ -104,10 +104,16 @@ export function SketchGeometry({
                 stroke="transparent"
                 strokeWidth={SKETCH_APPEARANCE.curveHitStroke}
                 vectorEffect="non-scaling-stroke"
+                data-curve-hit
               />
             ) : (
               shape &&
-              cloneElement(shape, { stroke: 'transparent', strokeWidth: SKETCH_APPEARANCE.curveHitStroke, strokeDasharray: undefined })
+              cloneElement(shape, {
+                stroke: 'transparent',
+                strokeWidth: SKETCH_APPEARANCE.curveHitStroke,
+                strokeDasharray: undefined,
+                'data-curve-hit': true,
+              } as SVGProps<SVGElement>)
             )}
             {shape && cloneElement(shape, { 'data-visible-curve': true } as SVGProps<SVGElement>)}
           </g>

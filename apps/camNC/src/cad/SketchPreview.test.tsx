@@ -98,7 +98,7 @@ describe('all drawing tool preview strokes in Chromium', () => {
         for (const shape of drawingShapes) {
           const styles = getComputedStyle(shape);
           expect(styles.strokeWidth).toBe('1.5px');
-          expect(styles.stroke).toBe('rgb(120, 185, 203)');
+          expect(styles.stroke).toBe('rgb(58, 138, 165)');
           expect(styles.fill).toBe('none');
           if (shape.hasAttribute('data-control-preview')) {
             expect(styles.strokeDasharray).toBe('3px, 4px');

@@ -127,7 +127,11 @@ describe('real pointer sketch context menu', () => {
     await rightClick(60, 30);
     expect(await screen.findByRole('menu', { name: 'Sketch geometry menu' })).toBeTruthy();
     expect(screen.getByTestId('selection').textContent).toBe(`${line.id}|`);
-    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Construction' }));
+    const construction = screen.getByRole('menuitemcheckbox', { name: 'Construction' });
+    // Unchecked it still shows the sketch toolbar's dashed construction line, as the other items show their icons.
+    expect(construction).toHaveAttribute('aria-checked', 'false');
+    expect(construction.querySelector(':scope > svg path[stroke-dasharray]')).not.toBeNull();
+    await userEvent.click(construction);
     expect(action).toHaveBeenCalledWith('construction', expect.objectContaining({ entityIds: [line.id], constraintIds: [] }));
     await waitFor(() => expect(document.activeElement).toBe(canvas));
     expect(screen.queryByRole('menu')).toBeNull();

@@ -137,6 +137,8 @@ describe('CAM controls explain themselves', () => {
         <CuttingDataEditor bit={kDefaultBit} material="oak" />
       </TooltipProvider>
     );
+    // The values people tune show; the rest are under Advanced.
+    fireEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
     for (const field of kCuttingFields) {
       const input = screen.getByRole('textbox', { name: new RegExp(`^${kCuttingLabels[field].label}`) });
       expect(description(input)).toBe(kCuttingHints[field]);

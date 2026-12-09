@@ -33,9 +33,10 @@ declare global {
   }
 }
 
-// MODE is supplied by Vite from the command mode, not a process environment input.
+// MODE is supplied by Vite from the command mode, not a process environment input; VITE_SPEC_HOOKS enables the signal in spec preview builds.
 // eslint-disable-next-line turbo/no-undeclared-env-vars
-const enabled = typeof window !== 'undefined' && (import.meta.env.DEV || import.meta.env.MODE === 'test');
+const enabled =
+  typeof window !== 'undefined' && (import.meta.env.DEV || import.meta.env.MODE === 'test' || import.meta.env.VITE_SPEC_HOOKS === '1');
 const idle = () => 0;
 const pending: Record<SettledWork, number> = { solve: 0, worker: 0, save: 0, animation: 0, assistant: 0 };
 const probes: Record<SettledProbe, () => number> = { route: idle, query: idle, render: idle };

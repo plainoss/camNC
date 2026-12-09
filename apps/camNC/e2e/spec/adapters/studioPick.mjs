@@ -10,15 +10,18 @@ export async function modelPointOnScreen(page, point) {
   const canvas = page.getByTestId('workspace-3d').locator('canvas').first();
   await canvas.waitFor({ timeout: 30_000 });
   return canvas.evaluate(async (element, [x, y, z]) => {
-    // The page's own copy of the 3D library, so its root for this canvas is the one the view draws with.
-    const moduleUrl = performance
-      .getEntriesByType('resource')
-      .map(entry => entry.name)
-      .filter(name => /@react-three_fiber\.js|@react-three\/fiber/.test(name))
-      .at(-1);
-    if (!moduleUrl) throw new Error('Viewport picks require the development server');
-    const { _roots } = await import(moduleUrl);
-    const root = _roots.get(element);
+    let root = await window.__camncSpecHooks?.getR3fRoot?.(element);
+    if (!root && !window.__camncSpecHooks?.getR3fRoot) {
+      // Fallback for dev servers without spec hooks: find the page's own copy of the 3D library.
+      const moduleUrl = performance
+        .getEntriesByType('resource')
+        .map(entry => entry.name)
+        .filter(name => /@react-three_fiber\.js|@react-three\/fiber/.test(name))
+        .at(-1);
+      if (!moduleUrl) throw new Error('Viewport picks require the dev server or a VITE_SPEC_HOOKS=1 preview build');
+      const { _roots } = await import(moduleUrl);
+      root = _roots.get(element);
+    }
     if (!root) throw new Error('The 3D view has no camera yet');
     const { camera } = root.store.getState();
     camera.updateMatrixWorld();
@@ -152,18 +155,31 @@ export function namedView(direction, degrees = 1) {
 export async function studioCamera(page) {
   const canvas = page.getByTestId('workspace-3d').locator('canvas').first();
   if (!(await canvas.isVisible())) return null;
-  const direction = await canvas.evaluate(async element => {
-    const moduleUrl = performance
-      .getEntriesByType('resource')
-      .map(entry => entry.name)
-      .filter(name => /@react-three_fiber\.js|@react-three\/fiber/.test(name))
-      .at(-1);
-    const root = moduleUrl && (await import(moduleUrl))._roots.get(element);
-    if (!root) return null;
-    const { camera } = root.store.getState();
-    camera.updateMatrixWorld();
-    return camera.getWorldDirection(camera.position.clone()).toArray();
-  });
+  const read = () =>
+    canvas.evaluate(async element => {
+      let root = await window.__camncSpecHooks?.getR3fRoot?.(element);
+      if (!root && !window.__camncSpecHooks?.getR3fRoot) {
+        const moduleUrl = performance
+          .getEntriesByType('resource')
+          .map(entry => entry.name)
+          .filter(name => /@react-three_fiber\.js|@react-three\/fiber/.test(name))
+          .at(-1);
+        root = moduleUrl && (await import(moduleUrl))._roots.get(element);
+      }
+      if (!root) return null;
+      const { camera } = root.store.getState();
+      camera.updateMatrixWorld();
+      return camera.getWorldDirection(camera.position.clone()).toArray();
+    });
+  // A view change turns the camera over a few frames: read until two readings a frame apart agree.
+  let direction = await read();
+  for (let tries = 0; direction && tries < 60; tries++) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const next = await read();
+    const still = next && next.every((value, axis) => Math.abs(value - direction[axis]) < 1e-5);
+    direction = next;
+    if (still) break;
+  }
   if (!direction) return null;
   return { direction: direction.map(value => Math.round(value * 1e4) / 1e4 || 0), view: namedView(direction) };
 }

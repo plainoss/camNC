@@ -1,0 +1,40 @@
+[
+ {
+  "id": "studio/extrude/second-extrude-starting-offset",
+  "title": "A second extrude of a used sketch region keeps its Starting offset",
+  "evidence": "boolean-edges start state, Extrude 3",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 60,40",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 30,20,0",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "key Enter",
+   "key Enter",
+   "selectfeature Sketch 1",
+   "key Shift+e",
+   "dialogtab New",
+   "dialogfill Thickness = 20",
+   "dialogfill Starting offset = 100",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

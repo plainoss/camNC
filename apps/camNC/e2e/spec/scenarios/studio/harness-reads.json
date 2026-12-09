@@ -1,0 +1,121 @@
+[
+  {
+    "id": "studio/harness/dialog-fields-selection-rollback",
+    "title": "The harness reads a dialog's typed fields and their values, its active selection box, the selection and the rollback bar",
+    "evidence": "harness reads for per-step checks: typed field values, active selection box, rollback bar position, selection, hidden parts",
+    "steps": [
+      "dialogcancel",
+      "selectfeature Top",
+      {
+        "expect": {
+          "studio": {
+            "selection": {
+              "features": [
+                "Top"
+              ],
+              "parts": [],
+              "view": "the top plane"
+            }
+          }
+        }
+      },
+      "key Shift+s",
+      "key g",
+      "rect 0,0 100,40",
+      "closesketch",
+      "key Shift+e",
+      "viewpick 50,30,0",
+      "dialogfill Thickness = 2 * 5",
+      {
+        "expect": {
+          "studio": {
+            "dialog": "Extrude 1",
+            "dialogFields": {
+              "Thickness": {
+                "text": "2 * 5",
+                "value": 10
+              }
+            }
+          }
+        }
+      },
+      "key Enter",
+      "key Enter",
+      {
+        "expect": {
+          "studio": {
+            "dialog": null,
+            "dialogFields": null,
+            "activeSelection": null,
+            "rollback": "Extrude 1"
+          }
+        }
+      },
+      "featureaction Sketch 1 = Roll to here",
+      {
+        "expect": {
+          "studio": {
+            "rollback": "Sketch 1"
+          }
+        }
+      },
+      "featureaction Extrude 1 = Roll to end",
+      {
+        "expect": {
+          "studio": {
+            "rollback": "Extrude 1"
+          }
+        }
+      },
+      "selectpart Part 1",
+      {
+        "expect": {
+          "studio": {
+            "selection": {
+              "parts": [
+                "Part 1"
+              ]
+            },
+            "parts": [
+              {
+                "name": "Part 1",
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "searchtool Mate connector",
+      {
+        "expect": {
+          "studio": {
+            "dialog": "Mate connector 1",
+            "activeSelection": "Origin entity",
+            "dialogFields": {
+              "Realign": false,
+              "Move": false,
+              "Origin type": "On entity"
+            }
+          }
+        }
+      },
+      "dialogcheck Move = true",
+      "dialogfill Angle = -9",
+      {
+        "expect": {
+          "studio": {
+            "dialogFields": {
+              "Move": true,
+              "Angle": {
+                "text": "-9",
+                "value": -9
+              },
+              "Rotation": "About Z"
+            }
+          }
+        }
+      },
+      "dialogcancel"
+    ]
+  }
+]

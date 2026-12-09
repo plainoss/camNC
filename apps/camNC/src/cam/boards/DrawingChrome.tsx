@@ -130,7 +130,7 @@ export function SelectedBoardHead({
         <BoardHeadingFields board={selJob.board} nest={selNest} onChange={onBoardChange} />
       ) : (
         <span className="whitespace-nowrap text-muted-foreground">
-          {MATERIALS[selJob.board.material].name[0].toUpperCase() + MATERIALS[selJob.board.material].name.slice(1)}{' '}
+          {MATERIALS[selJob.board.material].name[0].toUpperCase() + MATERIALS[selJob.board.material].name.slice(1)} parts{' '}
           {fmt(selJob.board.thickness)} mm · <span className="font-mono text-xs">{boardSizeLabel(selJob.board, selNest)}</span>
         </span>
       )}

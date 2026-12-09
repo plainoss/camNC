@@ -29,6 +29,11 @@ const fixtures = fuzzFixtureDocuments();
 const replay = 'pnpm --filter @wbcnc/cad test -- run parseFuzz';
 const timeout = fuzzSeedsFromEnv() ? 0 : 30_000;
 
+/** FUZZ_LOG=1 names each input as it starts, to find one that hangs: a hang never reaches the failure message. */
+const log = (seed: number, step: string) => {
+  if (process.env.FUZZ_LOG) process.stderr.write(`seed ${seed}: ${step}\n`);
+};
+
 async function forSeed(seed: number, run: (random: FuzzRandom, steps: string[]) => Promise<void>) {
   const steps: string[] = [];
   try {
@@ -54,6 +59,7 @@ describe('parseCadDocument fuzz', () => {
             const offset = Math.floor(((i + random.next()) / cuts) * fixture.text.length);
             // Each input stands alone, so the failing one is the whole replay.
             steps.splice(0, steps.length, `${fixture.name}: truncate at ${offset}`);
+            log(seed, steps[0]!);
             const text = closeTruncatedJson(fixture.text.slice(0, offset));
             // The raw prefix is a JSON syntax error, which is JSON.parse's to report; the closed one is the parser's.
             await expectCleanParse(JSON.parse(text), { solve: random.chance(0.25) });
@@ -72,6 +78,7 @@ describe('parseCadDocument fuzz', () => {
             const document = JSON.parse(fixture.text) as unknown;
             const applied = Array.from({ length: 1 + random.int(3) }, () => mutateDocument(random, document));
             steps.splice(0, steps.length, `${fixture.name} mutant ${i}: ${applied.join('; ')}`);
+            log(seed, steps[0]!);
             await expectCleanParse(document, { solve: random.chance(0.2) });
           }
         }

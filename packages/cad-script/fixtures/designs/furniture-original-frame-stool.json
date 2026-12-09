@@ -2357,6 +2357,7 @@
  "partCuts": [
   {
    "id": "b3fc52ca-d4aa-4275-8d90-080ebfd52467",
+   "operation": "subtract",
    "tools": [
     "364ffbe0-c154-4260-83e5-a9a696385768",
     "fa07c322-4651-4ea2-b954-5d593056df2a",
@@ -2374,6 +2375,7 @@
   },
   {
    "id": "736a03c7-c610-407f-b5cc-4e9c979830c2",
+   "operation": "subtract",
    "tools": [
     "364ffbe0-c154-4260-83e5-a9a696385768",
     "fa07c322-4651-4ea2-b954-5d593056df2a",
@@ -2391,6 +2393,7 @@
   },
   {
    "id": "bbacd696-a63e-4717-960f-553cd2096666",
+   "operation": "subtract",
    "tools": [
     "364ffbe0-c154-4260-83e5-a9a696385768",
     "fa07c322-4651-4ea2-b954-5d593056df2a",
@@ -2408,6 +2411,7 @@
   },
   {
    "id": "4d287a87-8078-40d3-b400-efd42c4b288f",
+   "operation": "subtract",
    "tools": [
     "364ffbe0-c154-4260-83e5-a9a696385768",
     "fa07c322-4651-4ea2-b954-5d593056df2a",

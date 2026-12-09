@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { JogPanel } from './controls';
+import { RealtimeButtons } from './MachineStatusBar';
 
 // Once for the whole file: a signal's value can't be spied on twice.
 beforeAll(() => {
@@ -138,5 +139,115 @@ describe('the jog panel, always in view while preparing', () => {
     expect(useStore.getState().machinePrefs.jogStepXY).toBe(50);
     fireEvent.change(screen.getByRole('combobox', { name: 'Z jog step' }), { target: { value: '5' } });
     expect(useStore.getState().machinePrefs.jogStepZ).toBe(5);
+  });
+
+  it('supports laptop Z keys (R/F, Alt+Up/Down), WASD XY, Esc/Space stop, and legend toggle', () => {
+    const api = getCncApi();
+    const jog = vi.spyOn(api, 'jogRelative').mockResolvedValue(undefined as never);
+    const cancel = vi.spyOn(api, 'jogCancel').mockImplementation(() => {});
+    const prevConnection = api.connection.value;
+    api.connection.value = 'connected';
+    try {
+      render(view());
+      expect(screen.queryByText(/XY: ←↑↓→ \/ WASD/)).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard off' }));
+      expect(screen.getByText(/XY: ←↑↓→ \/ WASD/)).toBeTruthy();
+
+      // R/F for Z jog, continuous + keyup cancel even if Shift changed before keyup
+      fireEvent.keyDown(window, { code: 'KeyR', key: 'r' });
+      expect(jog).toHaveBeenCalledWith({ x: undefined, y: undefined, z: 300 }, expect.any(Number));
+      fireEvent.keyUp(window, { code: 'KeyR', key: 'R', shiftKey: true });
+      expect(cancel).toHaveBeenCalledTimes(1);
+
+      jog.mockClear();
+      fireEvent.keyDown(window, { code: 'KeyF', key: 'F', shiftKey: true });
+      expect(jog).toHaveBeenCalledWith({ x: undefined, y: undefined, z: -0.05 }, expect.any(Number));
+
+      // Alt + ArrowUp / ArrowDown for Z jog
+      jog.mockClear();
+      fireEvent.keyDown(window, { code: 'ArrowUp', key: 'ArrowUp', altKey: true, shiftKey: true });
+      expect(jog).toHaveBeenCalledWith({ x: undefined, y: undefined, z: 0.05 }, expect.any(Number));
+      jog.mockClear();
+      fireEvent.keyDown(window, { code: 'ArrowDown', key: 'ArrowDown', altKey: true, shiftKey: true });
+      expect(jog).toHaveBeenCalledWith({ x: undefined, y: undefined, z: -0.05 }, expect.any(Number));
+
+      // WASD XY jog
+      jog.mockClear();
+      fireEvent.keyDown(window, { code: 'KeyW', key: 'w', shiftKey: true });
+      const { x = 0, y = 0 } = jog.mock.calls[0]![0];
+      expect(Math.hypot(x, y)).toBeCloseTo(0.1);
+
+      // Ctrl / Meta shortcuts are ignored
+      jog.mockClear();
+      fireEvent.keyDown(window, { code: 'KeyR', key: 'r', ctrlKey: true });
+      fireEvent.keyDown(window, { code: 'KeyW', key: 'w', metaKey: true });
+      expect(jog).not.toHaveBeenCalled();
+
+      // Space and Escape cancel active jog and stop propagation so document listeners (PlayPauseButton) don't fire
+      const docKeyDown = vi.fn();
+      document.addEventListener('keydown', docKeyDown);
+      try {
+        cancel.mockClear();
+        fireEvent.keyDown(window, { code: 'KeyD', key: 'd' });
+        fireEvent.keyDown(window, { code: 'Space', key: ' ' });
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(docKeyDown).not.toHaveBeenCalled();
+      } finally {
+        document.removeEventListener('keydown', docKeyDown);
+      }
+
+      fireEvent.keyDown(window, { code: 'KeyA', key: 'a' });
+      fireEvent.keyDown(window, { code: 'Escape', key: 'Escape' });
+      expect(cancel).toHaveBeenCalledTimes(2);
+
+      // Releasing Alt cancels an active Alt+ArrowUp continuous jog
+      jog.mockClear();
+      cancel.mockClear();
+      fireEvent.keyDown(window, { code: 'ArrowUp', key: 'ArrowUp', altKey: true });
+      expect(jog).toHaveBeenCalledTimes(1);
+      fireEvent.keyUp(window, { code: 'AltLeft', key: 'Alt' });
+      expect(cancel).toHaveBeenCalledTimes(1);
+
+      // Ignores jog keys when a dialog/alertdialog overlay is open
+      jog.mockClear();
+      const overlay = document.createElement('div');
+      overlay.setAttribute('role', 'alertdialog');
+      document.body.appendChild(overlay);
+      try {
+        fireEvent.keyDown(window, { code: 'KeyW', key: 'w' });
+        expect(jog).not.toHaveBeenCalled();
+      } finally {
+        overlay.remove();
+      }
+    } finally {
+      jog.mockRestore();
+      cancel.mockRestore();
+      api.connection.value = prevConnection;
+    }
+  });
+});
+
+describe('RealtimeButtons', () => {
+  it('keeps Home mounted and disabled while jogging so the header does not jump', () => {
+    const api = getCncApi();
+    const prevConnection = api.connection.value;
+    const prevStatus = api.status.value;
+    const baseStatus = { state: 'Idle', mpos: { x: 0, y: 0, z: 0 }, wpos: { x: 0, y: 0, z: 0 }, wco: { x: 0, y: 0, z: 0 } };
+    api.connection.value = 'connected';
+    api.status.value = baseStatus as never;
+    try {
+      const { rerender } = render(<RealtimeButtons />);
+      const idleHome = screen.getByRole('button', { name: 'Home' }) as HTMLButtonElement;
+      expect(idleHome.disabled).toBe(false);
+
+      api.status.value = { ...baseStatus, state: 'Jog' } as never;
+      rerender(<RealtimeButtons />);
+      const jogHome = screen.getByRole('button', { name: 'Home' }) as HTMLButtonElement;
+      expect(jogHome.disabled).toBe(true);
+    } finally {
+      api.connection.value = prevConnection;
+      api.status.value = prevStatus;
+    }
   });
 });

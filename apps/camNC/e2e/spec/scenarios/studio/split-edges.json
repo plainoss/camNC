@@ -1,0 +1,260 @@
+[
+ {
+  "id": "studio/split-edges/c1-plane-defaults",
+  "title": "Split by an offset plane keeps tools and both sides; Part 1 is the side toward the Origin",
+  "evidence": "specs/edge-cases/split-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "spec": "C1 1 command"
+   },
+   "searchtool Split",
+   {
+    "expect": {
+     "studio": {
+      "dialog": "Split 1",
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       {
+        "name": "Split 1",
+        "state": [
+         "error"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Keep tools": true,
+       "Keep both sides": true
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 4 confirm"
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       {
+        "name": "Split 1",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "studio/split-edges/c3-missing-plane-and-more-splits",
+  "title": "A Split whose plane misses is taken and changes nothing; a part can be split again",
+  "evidence": "specs/edge-cases/split-edges",
+  "steps": [
+   "dialogcancel",
+   "view top",
+   "selectfeature Top",
+   "key Shift+s",
+   "key g",
+   "rect 0,0 100,60",
+   "closesketch",
+   "key Shift+e",
+   "viewpick 50,30,0",
+   "dialogtab New",
+   "dialogfill Thickness = 30",
+   "key Enter",
+   "dialogconfirm",
+   "selectfeature Right",
+   "searchtool Plane",
+   "dialogfill Offset distance = 40",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "spec": "C1 1 command"
+   },
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 1",
+   {
+    "expect": {
+     "studio": {
+      "dialogFields": {
+       "Keep tools": true,
+       "Keep both sides": true
+      }
+     }
+    }
+   },
+   {
+    "spec": "C1 4 confirm"
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       {
+        "name": "Split 1",
+        "state": []
+       }
+      ],
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   "selectfeature Right",
+   "searchtool Plane",
+   "selectfeature Right",
+   "dialogfill Offset distance = 150",
+   "key Enter",
+   "dialogconfirm",
+   {
+    "spec": "C3 1 command"
+   },
+   "searchtool Split",
+   "selectpart Part 2",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 2",
+   {
+    "expect": {
+     "pageText": "Selected entity does not split selected parts."
+    }
+   },
+   {
+    "spec": "C3 2 confirm"
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 2",
+   {
+    "expect": {
+     "pageText": "Selected entity does not split selected parts."
+    }
+   },
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2"
+      ]
+     }
+    }
+   },
+   "selectfeature Right",
+   "searchtool Plane",
+   "selectfeature Right",
+   "dialogfill Offset distance = 20",
+   "key Enter",
+   "dialogconfirm",
+   "searchtool Split",
+   "selectpart Part 1",
+   "dialogfocus Entity to split with",
+   "selectfeature Plane 3",
+   "dialogconfirm",
+   {
+    "expect": {
+     "studio": {
+      "dialog": null,
+      "parts": [
+       "Part 1",
+       "Part 2",
+       "Part 3"
+      ],
+      "features": [
+       {
+        "name": "Sketch 1",
+        "state": [
+         "hidden"
+        ]
+       },
+       "Extrude 1",
+       "Plane 1",
+       "Split 1",
+       "Plane 2",
+       "Split 2",
+       "Split 3",
+       "Plane 3",
+       "Split 4"
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

@@ -352,7 +352,10 @@ export function CadSketchOverlays({
         <span>
           {sketchBackdrop
             ? 'Scroll to zoom · middle-drag to pan · right-drag to turn · N to look straight at it · U uses parts’ edges and vertices'
-            : 'Scroll to zoom · right-drag to pan'}
+            : studioSession && showWorkspace
+              ? // The Part Studio's 3D view turns with the right button and pans with the middle one, as its view says.
+                'Scroll to zoom · right-drag to turn · middle-drag to pan'
+              : 'Scroll to zoom · right-drag to pan'}
         </span>
         {sketch && (
           <SelectionReadout

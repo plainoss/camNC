@@ -60,7 +60,7 @@ async function setup() {
   await protocol.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...position });
   await protocol.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', buttons: 1, clickCount: 1 });
   const pointNode = canvas.querySelector<SVGCircleElement>(`circle.cad-point[data-entity-id="${point.id}"]`)!;
-  expect(pointNode.getAttribute('fill')).toBe('#ff9b23');
+  expect(pointNode.getAttribute('fill')).toBe('#d27000');
   // Deliver a real native result after selection pointerdown, before any move or release.
   await act(async () => {
     resolve(checked);

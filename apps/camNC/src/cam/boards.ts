@@ -60,7 +60,7 @@ export interface BoardV1 {
   margin?: number;
   /** Space between parts, mm; default bit + 4, with tabs 2 × bit + 3.5 (`boardGap`). */
   gap?: number;
-  /** Stock thickness measured at the machine; default the parts' thickness + `kStockAllowance`. */
+  /** Stock thickness measured at the machine; default the parts' thickness. */
   measuredThickness?: number;
   /** Bodies on this board, as instance ids (see `instancesOf`). */
   items: string[];
@@ -218,7 +218,7 @@ export function holdDownOf(board: Pick<BoardV1, 'retention' | 'guidedTabs' | 'ta
  * 10 mm, so the collet nut clears the board; at least the old fixed default.
  */
 export const defaultStickout = (board: Pick<BoardV1, 'thickness' | 'measuredThickness'>) =>
-  Math.max(kDefaultStickout, Math.ceil((board.measuredThickness ?? board.thickness + kStockAllowance) + 0.3 + 10));
+  Math.max(kDefaultStickout, Math.ceil((board.measuredThickness ?? board.thickness) + 0.3 + 10));
 
 /** The lowest the collet nut gets on this board, mm above the stock's top: the stick-out less the deepest cut. */
 export const nutAboveOf = (board: Pick<BoardV1, 'thickness' | 'measuredThickness'>, stickout?: number, cutBelow = 0.3) =>
@@ -252,10 +252,8 @@ export function fixtureCount(fixtures: Pick<Fixture, 'kind'>[] = []) {
 import { kTabWeb, defaultMargin, boardGap, freezeSpacing, spacingProblem, edgeNote } from './boards/spacing';
 export { kTabWeb, defaultMargin, boardGap, freezeSpacing, spacingProblem, edgeNote };
 export { fixtureOf, holdPointOf, placedRect };
-/** Boards are bought a little thicker than the parts: cutting starts at thickness + this unless measured. */
-export const kStockAllowance = 0.3;
-export const stockTopOf = (board: Pick<BoardV1, 'thickness' | 'measuredThickness'>) =>
-  board.measuredThickness ?? +(board.thickness + kStockAllowance).toFixed(2);
+/** Where cutting starts: the board as measured, else the parts' thickness. No guessed allowance. */
+export const stockTopOf = (board: Pick<BoardV1, 'thickness' | 'measuredThickness'>) => board.measuredThickness ?? board.thickness;
 export const kDefaultTabs = { width: 5, height: 2, minCount: 3 };
 
 export function instancesOf(parts: CamPartInfo[], milled: (partId: string) => boolean): PartInstance[] {

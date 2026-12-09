@@ -1,10 +1,11 @@
 import { getJob, type CamJobV1 } from '@/cam/jobDb';
+import { createPlateDocument } from '@wbcnc/cad';
 
 import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import { describe, expect, it } from 'vitest';
-import { drawing, showAll, suggestHolds, partIn, drag, openMenu, clientOf, openKinderregal } from './boardsTestFixture';
+import { drawing, showAll, suggestHolds, partIn, drag, openMenu, clientOf, openDesignBoards, openKinderregal } from './boardsTestFixture';
 
 describe('CAM boards.drag step', () => {
   it('nests the parts on one board per thickness and regroups them by drag and drop', async () => {
@@ -148,7 +149,7 @@ describe('CAM boards.drag step', () => {
 
   it('drags a tab along its part’s outline: saved in the part’s frame, and placed automatically again on request', async () => {
     const client = new QueryClient();
-    const job = await openKinderregal(client);
+    const job = await openDesignBoards(createPlateDocument({ width: 560, height: 140, thickness: 8 }), client);
     // Wait for the actual transactions started by this gesture. A busy worker can outlast a polling assertion's
     // default second; an optimistic render is also too early to assert what IndexedDB has committed.
     const commit = async (label: string, action: () => void) => {

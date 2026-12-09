@@ -18,7 +18,7 @@
           }
         }
       },
-      "feature Cut Base with Divider",
+      "feature Boolean 1",
       "dialogremove Tools = Divider",
       "dialogfocus Tools",
       "selectpart Divider 3",
@@ -45,7 +45,7 @@
           }
         }
       },
-      "feature Cut Base with Divider",
+      "feature Boolean 1",
       "dialogremove Tools = Divider",
       "dialogfocus Tools",
       "selectpart Divider 3",
@@ -57,6 +57,7 @@
             "retainedIdsSince": "initial",
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -71,7 +72,7 @@
           }
         }
       },
-      "feature Cut Base with Divider 3",
+      "feature Boolean 1",
       {
         "expect": {
           "studio": {
@@ -106,6 +107,7 @@
             "samePatternIdsSince": "selected",
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -132,6 +134,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -146,7 +149,7 @@
           }
         }
       },
-      "feature Cut Base with Divider 3",
+      "feature Boolean 1",
       {
         "expect": {
           "studio": {
@@ -173,6 +176,7 @@
             "partIssues": [],
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,

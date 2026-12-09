@@ -1,4 +1,5 @@
 import { thinWallShape } from './thinWall';
+import { draftedSolid } from './drafts';
 import { withMirrorJoins } from './mirrorJoins';
 import { slotIssue } from './slot';
 import { linearPatternIssue } from './pattern';
@@ -442,6 +443,70 @@ export function cadThinLine(part: CadPart): { a: CadPoint; b: CadPoint; id: stri
 }
 
 export function evaluateCadPart(part: CadPart): { part?: EvaluatedCadPart; diagnostics: CadDiagnostic[] } {
+  // A Revolve: the profile as it is, turned about its axis line.
+  if (part.revolve) {
+    const { revolve, ...plain } = part;
+    // Nothing picked yet, it says what it needs on its row.
+    if (part.regions && !part.regions.length)
+      return {
+        diagnostics: [
+          { code: 'revolve', severity: 'error', partId: part.id, message: `${part.name}: Select faces or sketch regions to revolve.` },
+        ],
+      };
+    const made = evaluateCadPart(plain);
+    if (!made.part) return made;
+    // A Revolve that can't be made makes nothing, rather than its profile extruded.
+    const fail = (message: string) => ({
+      diagnostics: [
+        ...made.diagnostics,
+        { code: 'revolve', severity: 'error' as const, partId: part.id, message: `${part.name}: ${message}` },
+      ],
+    });
+    const line = part.sketch.entities.find(entity => entity.id === revolve.axis);
+    const at = (id: string) => part.sketch.entities.find(entity => entity.id === id) as CadPoint | undefined;
+    // A part's edge as the axis comes as worked out where the sketch is; a sketch line as drawn.
+    const a = revolve.axisEdge ? revolve.axisLine?.a : line?.type === 'line' ? at(line.startId) : undefined,
+      b = revolve.axisEdge ? revolve.axisLine?.b : line?.type === 'line' ? at(line.endId) : undefined;
+    if (revolve.axisEdge && (!a || !b)) return fail('Its revolve axis must be an edge lying in the sketch’s plane.');
+    if (!a || !b) return fail(revolve.axis ? 'Its revolve axis is gone.' : 'Select a revolve axis.');
+    // An angle goes round as far as it says modulo a full turn, and none at all is all the way round, as the reference
+    // takes them.
+    const turned = ((revolve.degrees % 360) + 360) % 360 || 360;
+    const degrees = revolve.type === 'full' ? 360 : turned;
+    const axis = { origin: { x: a.x, y: a.y }, direction: { x: b.x - a.x, y: b.y - a.y } };
+    // A profile reaching across the axis would turn through itself.
+    const length = Math.hypot(axis.direction.x, axis.direction.y);
+    const side = (p: CadPoint) => ((p.x - a.x) * axis.direction.y - (p.y - a.y) * axis.direction.x) / length;
+    const sides = [made.part.outline, ...made.part.holes].flat().map(side);
+    if (sides.some(value => value > 1e-6) && sides.some(value => value < -1e-6))
+      return fail('Revolve would create self-intersecting part.');
+    return {
+      ...made,
+      part: {
+        ...made.part,
+        revolve: {
+          axis,
+          degrees,
+          startDegrees: revolve.type === 'symmetric' ? -degrees / 2 : 0,
+          // The kernel turns toward the sketch's normal; the reference turns the right-hand way about the axis line, from
+          // its start to its end, which is the other way.
+          opposite: !revolve.opposite,
+        },
+      },
+    };
+  }
+  // Extruded at a slant, or drafted: the profile as it is, swept along the slant to its height, then drafted.
+  const drafted = part.drafts?.some(draft => !draft.suppressed);
+  if (part.slant || drafted) {
+    const { slant, direction: _direction, drafts: _drafts, ...square } = part;
+    const made = evaluateCadPart(square);
+    if (!made.part) return made;
+    const shape = slant ? { ...made.part, slant, thickness: slant[2] } : made.part;
+    if (!drafted) return { ...made, part: shape };
+    const solid = draftedSolid(part, shape);
+    if ('problem' in solid) return { ...made, part: shape, diagnostics: [...made.diagnostics, solid.problem] };
+    return { ...made, part: { ...shape, convex: solid.planes } };
+  }
   // Mirror › Add steps come after everything else on the part: what's made, rounded, is joined with its mirror image.
   if (part.mirrorJoins?.length) {
     const { mirrorJoins: _joins, ...plain } = part;

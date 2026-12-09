@@ -47,7 +47,7 @@ export function CadValueInput({
   ...props
 }: Props) {
   const fields = useCadVariableFields();
-  const { lengthUnit } = useDesignUnits();
+  const { lengthUnit, parseCadValue } = useDesignUnits();
   const own = useRef<HTMLInputElement | null>(null);
   /**
    * A length this field was given shows rounded (`shownLengthText`), while its owner keeps every digit: as long as the
@@ -60,6 +60,9 @@ export function CadValueInput({
     given.current = { exact: value, shown: shownLengthText(value, lengthUnit) };
   const shownValue = typeof value === 'string' && value === given.current?.exact ? given.current.shown : value;
   const [draft, setDraft] = useState(() => String(defaultValue ?? ''));
+  const text = String(value ?? draft);
+  const parsed = text.trim() ? parseCadValue(text, { unit, variables: fields?.scope }) : null;
+  const evaluated = parsed && !('error' in parsed) ? String(parsed.value) : undefined;
   // The field's last plain value, before a `#name` was typed over it: a new variable starts with it, as in the reference.
   const plain = useRef(String(value ?? defaultValue ?? ''));
   if (typeof value === 'string' && !value.includes('#')) plain.current = value;
@@ -157,6 +160,8 @@ export function CadValueInput({
         value={shownValue}
         defaultValue={defaultValue}
         data-exact-length={shownValue !== value ? value : undefined}
+        // What the text comes to, in mm, degrees or as a plain number, for checks that read a dialog's fields.
+        data-value={evaluated}
         data-shown-length={shownValue !== value ? shownValue : undefined}
         aria-invalid={problem ? true : props['aria-invalid']}
         title={problem ?? props.title}

@@ -1,5 +1,6 @@
 import type { Vec3 } from '../geom';
 import type { BrepEdge, BrepFace } from './brep';
+import { coneOutward } from '../drillTips';
 
 type Use = { edge: number; forward: boolean };
 /** Radians within which faces leave an edge at the same angle: a hole's wall drawn tangent to another's, as rounded. */
@@ -29,6 +30,7 @@ function edgeFrame(edge: BrepEdge, points: readonly Vec3[]): { at: Vec3; along: 
 
 function outward(surface: BrepFace['surface'], at: Vec3): Vec3 {
   if (surface.kind === 'plane') return unit(surface.normal);
+  if (surface.kind === 'cone') return coneOutward(surface, at);
   const radial = unit([at[0] - surface.circle.x, at[1] - surface.circle.y, 0]);
   return surface.outward ? radial : [-radial[0], -radial[1], 0];
 }

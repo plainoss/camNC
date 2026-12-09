@@ -60,7 +60,7 @@ test('desktop cache restores rediscover CMake tools while preserving compiled ar
   for (const file of retained) assert.equal(readFileSync(join(target, file), 'utf8'), 'cached');
 });
 
-for (const [workflow, job] of [['ci.yml', 'test'], ['ci.yml', 'browser'], ['ci.yml', 'specs'], ['setup-smoke.yml', 'setup-smoke']]) {
+for (const [workflow, job] of [['ci.yml', 'browser'], ['ci.yml', 'specs'], ['setup-smoke.yml', 'setup-smoke']]) {
   test(`${workflow} ${job}: preinstalled browsers match the locked and installed Playwright versions`, () => {
     const { container } = parse(read(`.github/workflows/${workflow}`)).jobs[job];
     const version = lock.importers['.'].devDependencies.playwright.version;
@@ -71,6 +71,19 @@ for (const [workflow, job] of [['ci.yml', 'test'], ['ci.yml', 'browser'], ['ci.y
     assert.equal(appRequire('playwright/package.json').version, version);
   });
 }
+
+test('ci.yml test runs natively on ubuntu-24.04 without pulling the Playwright container', () => {
+  const { test: headless } = parse(read('.github/workflows/ci.yml')).jobs;
+  assert.equal(headless['runs-on'], 'ubuntu-24.04');
+  assert.equal(headless.container, undefined, 'headless suites must not pay the Playwright container pull/gzip penalty');
+  const detect = headless.steps.find(step => step.name === 'Detect browser tests changed by the PR');
+  const ensure = headless.steps.find(step => step.name === 'Ensure Playwright Chromium is installed');
+  const changed = headless.steps.find(step => step.name === 'Browser tests the PR changed');
+  assert(detect && ensure && changed);
+  assert.match(detect.run, /vitest\.node-files\.json/, 'skip Chromium when a PR only edits Node-allocated tests');
+  assert.equal(ensure.if, "steps.changed-browser.outputs.has-files == 'true'");
+  assert.equal(changed.if, "steps.changed-browser.outputs.has-files == 'true'");
+});
 
 test('every file the fast test set skips still exists and CI still runs the full test task', () => {
   const skipped = JSON.parse(read('apps/camNC/vitest.fast-excludes.json'));
@@ -83,11 +96,13 @@ test('every file the fast test set skips still exists and CI still runs the full
 test('browser test steps are bounded and the turbo cache action saves the directory turbo writes', () => {
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const step = (job, name) => jobs[job].steps.find(s => s.name === name);
-  const tests = step('test', 'Run tests');
-  assert(tests['timeout-minutes'] > 0);
+  for (const job of ['test', 'browser']) {
+    const tests = step(job, 'Run tests');
+    assert(tests['timeout-minutes'] > 0, `${job} Run tests must be bounded`);
+    assert.match(tests.run, /--log-order=stream/, `${job} Run tests must stream logs`);
+    assert.equal(step(job, 'Cache Turborepo').with.path, tests.env.TURBO_CACHE_DIR, `${job} cache dir mismatch`);
+  }
   assert(step('specs', 'Run sketch behaviour specs')['timeout-minutes'] > 0);
-  assert.match(tests.run, /--log-order=stream/);
-  assert.equal(step('test', 'Cache Turborepo').with.path, tests.env.TURBO_CACHE_DIR);
 });
 
 test('the required Run tests check waits for every validation job and cannot hide failures', () => {
@@ -134,13 +149,22 @@ test('CI covers every runtime task and every browser shard, without duplicating 
       .filter(task => (tasks.includes(task.task) || tasks.includes(task.taskId)) && task.command !== '<NONEXISTENT>')
       .map(task => task.taskId);
   };
-  // A suite's app-tasks run in a second turbo run, scoped to camNC (see the Run tests step).
-  const appFilter = '--filter=@wbcnc/camNC';
-  assert(jobs.test.steps.find(step => step.name === 'Run tests').run.includes(`run \${{ matrix.app-tasks }} --log-order=stream ${appFilter}`));
-  const assigned = suites.flatMap(suite => [
-    ...selected(suite.tasks.split(/\s+/), suite.filter.split(/\s+/)),
-    ...(suite['app-tasks'] ? selected(suite['app-tasks'].split(/\s+/), [appFilter]) : []),
-  ]);
+  // Headless resolves non-camNC `test` tasks into explicit pkg#test ids and runs them alongside camNC's headless tasks
+  // in one Turbo invocation at --concurrency=1 so each Vitest pool gets all 4 vCPUs without pulling in `@wbcnc/camNC#test`.
+  const headlessRun = jobs.test.steps.find(step => step.name === 'Run tests').run;
+  assert.match(headlessRun, /run \$\{\{ matrix\.tasks \}\} \$\{\{ matrix\.filter \}\} --dry=json/);
+  assert.match(headlessRun, /@wbcnc\/camNC#\$\{app_task\}/);
+  assert.match(headlessRun, /run "\$\{tasks\[@\]\}" --log-order=stream --concurrency=1/);
+  assert.doesNotMatch(headlessRun, /--parallel(?:\s|$)/);
+  const headless = suites.filter(suite => suite.tasks !== 'test:browser');
+  assert.deepEqual(headless.map(suite => suite.suite), ['headless']);
+  const headlessPkgTasks = selected(headless[0].tasks.split(/\s+/), headless[0].filter.split(/\s+/));
+  const headlessAppTasks = headless[0]['app-tasks'].split(/\s+/).map(task => `@wbcnc/camNC#${task}`);
+  const combinedHeadless = selected([...headlessPkgTasks, ...headlessAppTasks], []);
+  const assigned = [
+    ...combinedHeadless,
+    ...suites.filter(suite => suite.tasks === 'test:browser').flatMap(suite => selected(suite.tasks.split(/\s+/), suite.filter.split(/\s+/))),
+  ];
   const expected = [
     ...selected(['test'], ['--filter=!@wbcnc/camNC']),
     ...selected(['test:domain', 'test:worker', 'test:licenses', 'test:browser'], ['--filter=@wbcnc/camNC']),
@@ -148,6 +172,7 @@ test('CI covers every runtime task and every browser shard, without duplicating 
     ...Array(suites.filter(suite => suite.tasks === 'test:browser').length - 1).fill('@wbcnc/camNC#test:browser'),
   ];
   assert.deepEqual(assigned.sort(), expected.sort());
+  assert(!combinedHeadless.includes('@wbcnc/camNC#test'), 'combined headless run must never schedule @wbcnc/camNC#test');
   assert.deepEqual(suites.filter(suite => suite.tasks === 'test:browser').map(suite => suite.args).sort(), ['--shard=1/3', '--shard=2/3', '--shard=3/3']);
   // Both gates run serially in one job, after its functional tests, and never through turbo's cache.
   assert.deepEqual(suites.map(suite => suite.performance).filter(Boolean), ['pnpm run test:performance']);
@@ -155,25 +180,20 @@ test('CI covers every runtime task and every browser shard, without duplicating 
   assert.match(scripts['test:performance'], /^pnpm --filter @wbcnc\/cam test:performance && pnpm --filter @wbcnc\/camNC test:performance$/);
   const steps = parse(read('.github/workflows/ci.yml')).jobs.test.steps.map(step => step.name);
   assert(steps.indexOf('Performance gates') > steps.indexOf('Run tests'));
-  // The headless suites share a runner one task at a time; each browser shard has a runner to itself.
-  const headless = suites.filter(suite => suite.tasks !== 'test:browser');
-  assert.deepEqual(headless.map(suite => suite.suite), ['headless']);
-  assert.match(headless[0].filter, /--concurrency=1/);
-  // Local cold runs must not multiply several independent CAD/WASM worker pools
-  // on the same host while CI runs those packages one at a time.
+  // Local cold runs must not multiply several independent CAD/WASM worker pools on a shared developer host.
   for (const name of ['test', 'test:fast']) {
     const command = scripts[name].split(' && ')[0];
     const turboOptions = command.slice(0, command.indexOf(' -- '));
-    assert.match(turboOptions, /--concurrency=1(?:\s|$)/, `${name} must serialize its headless packages like CI`);
+    assert.match(turboOptions, /--concurrency=1(?:\s|$)/, `${name} must serialize its headless packages locally`);
     assert.doesNotMatch(turboOptions, /--parallel(?:\s|$)/, '--parallel would ignore the worker budget');
   }
   const specs = parse(read('.github/workflows/ci.yml')).jobs.specs;
-  assert.deepEqual(specs.strategy.matrix.shard, ['1/4', '2/4', '3/4', '4/4']);
+  assert.deepEqual(specs.strategy.matrix.shard, ['1/3', '2/3', '3/3']);
   assert.match(specs.steps.find(step => step.name === 'Run sketch behaviour specs').run, /--shard=\$\{\{ matrix.shard \}\}/);
   // The scenario sharding reserves room on the first shard only, so its extra checks must stay there.
   const extraShards = specs.steps.flatMap(step => [...String(step.if ?? '').matchAll(/matrix\.shard == '([^']+)'/g)].map(match => match[1]));
   assert(extraShards.length > 0);
-  assert.deepEqual([...new Set(extraShards)], ['1/4']);
+  assert.deepEqual([...new Set(extraShards)], ['1/3']);
 });
 
 
@@ -201,12 +221,12 @@ test('the Mergify queue runs all validation, PRs run the quick suites and main o
   // A PR runs only the headless matrix entry; the browser shards are their own job, so no include adds them back.
   assert.deepEqual(workflow.jobs.test.strategy.matrix.include.map(entry => entry.suite), ['headless']);
   assert(onPr.every(id => workflow.jobs[id].strategy?.matrix?.exclude === undefined));
-  assert.deepEqual(workflow.jobs.browser.steps, workflow.jobs.test.steps, 'browser shards run the same steps as test');
-  assert.deepEqual(workflow.jobs.browser.container, workflow.jobs.test.container);
+  assert.equal(workflow.jobs.test.container, undefined, 'headless suites run natively on ubuntu-24.04');
+  assert(workflow.jobs.browser.container?.image, 'browser shards run in the Playwright container');
   // The queue validated the commit that lands on main, so main only warms caches through the checks job.
   const onMain = Object.keys(workflow.jobs).filter(id => runs(workflow.jobs[id], { event_name: 'push' }));
   assert.deepEqual(onMain, ['checks']);
-  for (const [job, step] of [['test', 'Run tests'], ['specs', 'Run sketch behaviour specs']]) {
+  for (const [job, step] of [['test', 'Run tests'], ['browser', 'Run tests'], ['specs', 'Run sketch behaviour specs']]) {
     assert.match(workflow.jobs[job].steps.find(entry => entry.name === step).env.TURBO_FORCE, /schedule/, `${step} must not replay cached results on scheduled runs`);
   }
   // Scheduled and manual runs on main run every suite, so Mergify's flaky-test detection sees the tests on main.
@@ -225,7 +245,7 @@ test('Mergify batches retain the required gate, branch protections and explicit 
   assert.equal(config.pull_request_rules, undefined);
   assert.deepEqual(config.merge_protections_settings?.auto_merge_conditions, ['base = main', 'label = ready']);
   assert.equal(config.merge_queue.mode, 'serial', 'speculative batches must include preceding changes');
-  // One batch's 11 jobs plus PR CI fit the 20 concurrent runners; two batches did not.
+  // One batch's 10 jobs plus PR CI fit the 20 concurrent runners; two batches did not.
   assert.equal(config.merge_queue.max_parallel_checks, 1);
   // Only a flaky-test fix discards running batches; other CI fixes wait for the running batch.
   const interrupting = config.priority_rules.filter(rule => rule.allow_checks_interruption);
@@ -257,25 +277,26 @@ test('Mergify batches retain the required gate, branch protections and explicit 
 
 test('only merge-queue browser shards retry a failed test, and the flaky-test reporter reads what they retried', () => {
   const { jobs } = parse(read('.github/workflows/ci.yml'));
-  const expression = jobs.test.steps.find(step => step.name === 'Run tests').env.VITEST_RETRY.slice(3, -3);
-  const retry = (head_ref, suite, event_name = 'pull_request') =>
-    new Function('github', 'matrix', 'startsWith', `return (${expression});`)(
-      { event_name, head_ref }, { suite }, (value, prefix) => (value ?? '').startsWith(prefix));
-  assert.equal(retry('mergify/merge-queue/main/batch-1', 'app-browser-2'), '1');
-  assert.equal(retry('mergify/merge-queue/main/batch-1', 'headless'), '0');
-  assert.equal(retry('feature/example', 'app-browser-1'), '0', 'PR and full-ci runs must fail on a flaky try');
-  assert.equal(retry('', 'app-browser-1', 'schedule'), '0', 'scheduled runs feed flaky detection and retry nothing');
+  const expression = jobs.browser.steps.find(step => step.name === 'Run tests').env.VITEST_RETRY.slice(3, -3);
+  const retry = (head_ref, event_name = 'pull_request') =>
+    new Function('github', 'startsWith', `return (${expression});`)(
+      { event_name, head_ref }, (value, prefix) => (value ?? '').startsWith(prefix));
+  assert.equal(retry('mergify/merge-queue/main/batch-1'), '1');
+  assert.equal(retry('feature/example'), '0', 'PR and full-ci runs must fail on a flaky try');
+  assert.equal(retry('', 'schedule'), '0', 'scheduled runs feed flaky detection and retry nothing');
+  assert.equal(jobs.test.steps.find(step => step.name === 'Run tests').env.VITEST_RETRY, undefined, 'headless tests must never retry');
   assert.match(read('apps/camNC/vitest.config.ts'), /retry: Number\(process\.env\.VITEST_RETRY\) \|\| 0/);
   assert.match(read('scripts/test-timings.mjs'), /RETRIED/);
-  const quarantine = jobs.test.steps.find(step => step.name === 'Quarantine flaky tests');
-  const tests = jobs.test.steps.findIndex(step => step.name === 'Run tests');
-  assert(jobs.test.steps.indexOf(quarantine) < tests, 'the quarantine list must be in $GITHUB_ENV before the tests run');
-  assert.equal(quarantine.if, `github.event_name == 'pull_request' && ${expression.split(' && ').slice(1, 3).join(' && ')}`);
+  const quarantine = jobs.browser.steps.find(step => step.name === 'Quarantine flaky tests');
+  const tests = jobs.browser.steps.findIndex(step => step.name === 'Run tests');
+  assert(jobs.browser.steps.indexOf(quarantine) < tests, 'the quarantine list must be in $GITHUB_ENV before the tests run');
+  assert.equal(quarantine.if, "github.event_name == 'pull_request' && startsWith(github.head_ref, 'mergify/merge-queue/')");
   assert.equal(quarantine['continue-on-error'], true);
-  assert.equal(jobs.test.permissions.issues, 'read');
+  assert.equal(jobs.browser.permissions.issues, 'read');
+  assert.equal(jobs.test.permissions.issues, undefined, 'headless job does not read quarantine issues');
   // Quarantined tests still run, without gating, and report their failures.
-  const isolated = jobs.test.steps.find(step => step.name === 'Quarantined tests (not gating)');
-  assert(jobs.test.steps.indexOf(isolated) > tests);
+  const isolated = jobs.browser.steps.find(step => step.name === 'Quarantined tests (not gating)');
+  assert(jobs.browser.steps.indexOf(isolated) > tests);
   assert.equal(isolated['continue-on-error'], true);
   assert.equal(isolated.env.VITEST_QUARANTINE_ONLY, '1');
   assert.match(isolated.if, /env\.VITEST_QUARANTINE != '\[\]'/);
@@ -309,7 +330,7 @@ test('Mergify draft batch PRs trigger all validation without needing merge_group
     'ordinary PRs retain the lighter CI path');
 });
 
-test('only the checks job on main saves the pnpm store, and every job restores the same entry', () => {
+test('only the checks job on main saves the pnpm store, native jobs use zstd and container jobs keep gzip', () => {
   const workflow = parse(read('.github/workflows/ci.yml'));
   const action = parse(read('.github/actions/install-dependencies/action.yml'));
   assert.doesNotMatch(read('.github/workflows/ci.yml'), /actions\/setup-node|pnpm install|cache: ["']?pnpm/,
@@ -322,22 +343,105 @@ test('only the checks job on main saves the pnpm store, and every job restores t
     assert.equal(install.with?.['save-cache'], id === 'checks' ? "${{ github.event_name == 'push' }}" : undefined, id);
   }
   const steps = action.runs.steps;
-  const restore = steps.find(step => step.uses === 'actions/cache/restore@v6');
-  const save = steps.find(step => step.uses === 'actions/cache/save@v6');
+  const byName = name => steps.find(step => step.name === name);
+  const index = name => steps.findIndex(step => step.name === name);
+  const restore = byName('Restore pnpm store');
+  const saveNative = byName('Save pnpm store');
+  const saveContainer = byName('Save container pnpm store');
   assert(!steps.some(step => step.uses?.startsWith('actions/cache@')), 'a combined cache step would save in every job');
-  assert.equal(restore.with.path, save.with.path);
-  assert.equal(save.with.key, '${{ steps.restore.outputs.cache-primary-key }}');
-  assert.match(restore.with.key, /hashFiles\('pnpm-lock.yaml'\)/);
-  assert.equal(save.if, "inputs.save-cache == 'true' && steps.restore.outputs.cache-hit != 'true'");
+  assert.equal(restore.uses, 'actions/cache/restore@v6');
+  assert.equal(saveNative.uses, 'actions/cache/save@v6');
+  assert.equal(saveContainer.uses, 'actions/cache/save@v6');
+  assert.equal(restore.with.path, saveNative.with.path);
+  assert.equal(restore.with.path, saveContainer.with.path);
+  assert.equal(saveNative.with.key, '${{ steps.restore.outputs.cache-primary-key }}');
+  assert.match(restore.with.key, /hashFiles\('pnpm-lock\.yaml'\)/);
+  assert.equal(saveNative.if, "inputs.save-cache == 'true' && steps.restore.outputs.cache-hit != 'true'");
+  assert.match(saveContainer.if, /inputs\.save-cache == 'true'/);
   // A cached path outside the workspace resolves differently in the Playwright container.
   assert(!/^[/~]|\.\./.test(restore.with.path), 'cache a workspace-relative path');
-  assert.match(steps.find(step => step.name === 'Keep the pnpm store in the workspace').run,
+  assert.match(byName('Keep the pnpm store in the workspace').run,
     new RegExp(`PNPM_CONFIG_STORE_DIR=\\$GITHUB_WORKSPACE/${restore.with.path}"`));
   assert(read('.gitignore').split('\n').includes(restore.with.path));
-  // Both cache steps must see the gzip-only environment of the container, and later steps get zstd back.
-  const index = name => steps.findIndex(step => step.name === name);
-  assert(index('Use the container\'s cache compression') < steps.indexOf(restore));
-  assert(index('Restore zstd for later cache steps') === steps.length - 1);
+  // Native jobs restore with zstd (never hiding zstd during restore); only save-cache briefly hides zstd to maintain
+  // the container gzip entry, then restores zstd before saving the native entry and later cache steps.
+  assert(index('Detect cache compression') < index('Restore pnpm store'));
+  assert(index('Install packages') < index('Hide zstd to check container pnpm store'));
+  assert.match(byName('Hide zstd to check container pnpm store').if, /inputs\.save-cache == 'true'/);
+  assert(index('Hide zstd to check container pnpm store') < index('Check container pnpm store'));
+  assert(index('Check container pnpm store') < index('Save container pnpm store'));
+  assert(index('Save container pnpm store') < index('Restore zstd for native cache steps'));
+  assert(index('Restore zstd for native cache steps') < index('Save pnpm store'));
+  assert.equal(byName('Install packages').env?.SKIP_SIMPLE_GIT_HOOKS, '1');
+  assert.match(byName('Install packages').run, /--prefer-offline/);
+});
+
+test('FluidNC simulator and performance gates scope PR diffs accurately without weakening full validation', () => {
+  const { jobs } = parse(read('.github/workflows/ci.yml'));
+  const simScope = jobs['fluidnc-sim'].steps.find(step => step.id === 'scope');
+  const simPattern = new RegExp(simScope.run.match(/grep -qE '([^']+)'/)[1]);
+  for (const file of ['packages/fluidnc/src/protocol.ts', 'packages/cam/src/pauseMarker.ts', 'pnpm-lock.yaml', '.github/workflows/ci.yml']) {
+    assert(simPattern.test(file), `fluidnc-sim must run for ${file}`);
+  }
+  for (const file of ['apps/camNC/src/cad/CadEditor.tsx', 'packages/cam/src/pocketOperation.ts', 'docs/TESTING.md']) {
+    assert(!simPattern.test(file), `fluidnc-sim must skip ${file}`);
+  }
+  const simScopedExpr = simScope.env.SCOPED_PR.slice(3, -3);
+  const pr = (labels, head_ref = 'feature/example') => ({
+    event_name: 'pull_request',
+    head_ref,
+    event: { pull_request: { labels: labels.map(name => ({ name })) } },
+  });
+  assert.equal(actionsIf(simScopedExpr, pr([])), true, 'ordinary PRs use fluidnc-sim diff scope');
+  assert.equal(actionsIf(simScopedExpr, pr([], 'mergify/merge-queue/main/batch-1')), true, 'merge-queue batches use fluidnc-sim diff scope');
+  assert.equal(actionsIf(simScopedExpr, pr(['full-ci'])), false, 'full-ci PRs always run fluidnc-sim');
+  assert.equal(actionsIf(simScopedExpr, { event_name: 'schedule', head_ref: '', event: {} }), false, 'scheduled runs always run fluidnc-sim');
+
+  const perfScope = jobs.test.steps.find(step => step.id === 'perf-scope');
+  const perfStep = jobs.test.steps.find(step => step.name === 'Performance gates');
+  assert.equal(perfStep.if, "matrix.performance != '' && steps.perf-scope.outputs.run == 'true'");
+  const perfPattern = new RegExp(perfScope.run.match(/grep -qE '([^']+)'/)[1]);
+  for (const file of [
+    'packages/cam/src/pocketOperation.ts',
+    'packages/cam-settings/src/index.ts',
+    'packages/cad/src/assemblyCollisions.ts',
+    'packages/cad-script/src/inspect.ts',
+    'apps/camNC/src/cam/boards.ts',
+    'apps/camNC/src/workers/cam.worker.ts',
+    'apps/camNC/vitest.domain-performance.config.ts',
+    'pnpm-lock.yaml',
+    '.github/workflows/ci.yml',
+  ]) {
+    assert(perfPattern.test(file), `performance gates must run for ${file}`);
+  }
+  for (const file of ['docs/TESTING.md', 'apps/camNC/src/cad/CadEditor.tsx', 'packages/fluidnc/src/protocol.ts']) {
+    assert(!perfPattern.test(file), `performance gates must skip ${file} on ordinary PRs`);
+  }
+  const perfScopedExpr = perfScope.env.ORDINARY_PR.slice(3, -3);
+  assert.equal(actionsIf(perfScopedExpr, pr([])), true, 'ordinary PRs gate performance tests by path');
+  assert.equal(actionsIf(perfScopedExpr, pr([], 'mergify/merge-queue/main/batch-1')), false, 'merge-queue batches always run performance gates');
+  assert.equal(actionsIf(perfScopedExpr, pr(['full-ci'])), false, 'full-ci PRs always run performance gates');
+  assert.equal(actionsIf(perfScopedExpr, { event_name: 'schedule', head_ref: '', event: {} }), false, 'scheduled runs always run performance gates');
+});
+
+test('behaviour specs build once per shard with VITE_SPEC_HOOKS=1 and share vite preview on shard 1/3', () => {
+  const { specs } = parse(read('.github/workflows/ci.yml')).jobs;
+  const turbo = JSON.parse(read('turbo.json').replace(/^\s*\/\/.*$/gm, ''));
+  assert(turbo.tasks.build.env.includes('VITE_SPEC_HOOKS'), 'turbo build must hash VITE_SPEC_HOOKS');
+  assert(turbo.tasks['spec:cad'].passThroughEnv.includes('SPEC_BASE_URL'), 'turbo spec:cad must pass through SPEC_BASE_URL');
+  assert(turbo.tasks['spec:cad'].passThroughEnv.includes('SPEC_USE_PREVIEW'), 'turbo spec:cad must pass through SPEC_USE_PREVIEW');
+  const index = name => specs.steps.findIndex(step => step.name === name);
+  const build = specs.steps[index('Build app with spec hooks')];
+  const start = specs.steps[index('Start shared preview server')];
+  const runSpecs = specs.steps[index('Run sketch behaviour specs')];
+  const stop = specs.steps[index('Stop shared preview server')];
+  assert(build && start && runSpecs && stop);
+  assert.equal(build.env.VITE_SPEC_HOOKS, '1');
+  assert.equal(runSpecs.env.SPEC_USE_PREVIEW, '1');
+  assert(index('Build app with spec hooks') < index('Start shared preview server'));
+  assert(index('Start shared preview server') < index('Run sketch behaviour specs'));
+  assert(index('Check rendering a saved design') < index('Stop shared preview server'));
+  assert.match(stop.if, /^always\(\)/);
 });
 
 test('remote caching uses short-lived tokens and skips untrusted fork PRs', () => {
@@ -501,7 +605,7 @@ test('desktop builds run nightly and on demand, not on every merge, and skip a n
 
 test('every CI test run reports its results to Mergify, and fork PRs without the key skip the uploads', () => {
   const { jobs } = parse(read('.github/workflows/ci.yml'));
-  const testRun = step => /vitest|turbo-shared-cache\.mjs run|test:performance/.test(step.run ?? '') && !/spec:cad/.test(step.run);
+  const testRun = step => (/\bvitest\s+run\b|turbo-shared-cache\.mjs run|test:performance/.test(step.run ?? '')) && !/\b(?:spec:cad|build)\b/.test(step.run ?? '');
   for (const [id, job] of Object.entries(jobs)) {
     for (const [index, step] of job.steps?.entries() ?? []) {
       if (testRun(step)) assert(step.env?.MERGIFY_TOKEN, `${id} ${step.name}: Vitest needs MERGIFY_TOKEN`);

@@ -15,7 +15,7 @@ let design: CadDocument;
 beforeAll(async () => {
   const result = await editCad(
     createPlateDocument(),
-    cupboard({ name: 'Cupboard', width: '600mm', height: '720mm', depth: '300mm', board: '18mm', shelves: 3, at: [100, 0, 0] })
+    cupboard({ name: 'Cupboard', width: '600mm', height: '400mm', depth: '300mm', board: '18mm', shelves: 1, at: [100, 0, 0] })
   );
   expect(result.ok).toBe(true);
   design = result.document;

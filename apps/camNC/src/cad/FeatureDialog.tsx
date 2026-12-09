@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { finalPreviewNow, subscribeFinalPreview } from './finalPreview';
 import { fieldsSettled } from './variableFields';
+import { setDialogFailing } from './pendingProblem';
 import './featureDialog.css';
 
 /**
@@ -56,6 +57,11 @@ export function FeatureDialog({
     });
   // A part just picked into it from the Parts list or the view keeps the keyboard there: Enter there accepts the dialog
   // rather than picking the part again.
+  // Its row in the feature list shows the same failure as its title.
+  useEffect(() => {
+    setDialogFailing(failing ? { title, message: failing } : null);
+  }, [title, failing]);
+  useEffect(() => () => setDialogFailing(null), []);
   useEffect(() => {
     if (!acceptFromPartsList) return;
     const accept = (event: KeyboardEvent) => {

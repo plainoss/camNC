@@ -23,7 +23,7 @@ const snap = (value: number) => {
   return exact === undefined ? value : exact === 0 ? 0 : Math.sign(value) * exact;
 };
 
-function multiply(a: Quat, b: Quat): Quat {
+export function multiplyQuat(a: Quat, b: Quat): Quat {
   const [ax, ay, az, aw] = a,
     [bx, by, bz, bw] = b;
   return [
@@ -84,7 +84,7 @@ export function turnAbout(current: CadPlacement | undefined, point: Vec3, axis: 
   const offset = rotateVector(turn, [position[0] - point[0], position[1] - point[1], position[2] - point[2]]);
   return {
     position: offset.map((value, i) => tidy(value + point[i]!)) as Vec3,
-    rotation: multiply(turn, rotation as Quat).map(snap) as Quat,
+    rotation: multiplyQuat(turn, rotation as Quat).map(snap) as Quat,
   };
 }
 
@@ -103,7 +103,7 @@ export function placeAgainst(current: CadPlacement | undefined, moving: CadFaceP
   const turn = turnBetween(moving.normal, [-target.normal[0], -target.normal[1], -target.normal[2]]);
   // Turn about the clicked point, then carry that point onto the target's.
   const offset = rotateVector(turn, [position[0] - moving.point[0], position[1] - moving.point[1], position[2] - moving.point[2]]);
-  const next = multiply(turn, rotation as Quat),
+  const next = multiplyQuat(turn, rotation as Quat),
     length = Math.hypot(...next);
   return {
     position: offset.map((value, i) => tidy(value + target.point[i]!)) as Vec3,

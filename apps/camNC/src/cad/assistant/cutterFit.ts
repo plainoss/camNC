@@ -32,7 +32,7 @@ export function requestedCutter(requests: readonly string[]): number | undefined
   return found?.diameter;
 }
 
-/** Whether the design adds or changes a Cut parts step: the openings a corner-reach check is about. */
+/** Whether the design adds or changes a Subtract or Joint step: the openings a corner-reach check is about. */
 function changesCutParts(base: CadDocument, document: CadDocument): boolean {
   const before = new Map((base.partCuts ?? []).map(step => [step.id, JSON.stringify(step)]));
   return (document.partCuts ?? []).some(step => before.get(step.id) !== JSON.stringify(step));

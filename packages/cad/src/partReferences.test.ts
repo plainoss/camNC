@@ -22,12 +22,18 @@ describe('physical part references', () => {
     expect(cadPartReferenceMatches([selected], source.id, 'pattern:2')).toBe(true);
     expect(cadPartReferenceMatches([source.id], source.id, 'pattern:2')).toBe(true);
   });
-  it('keeps the selected copy visible in the saved feature label', () => {
+  it('lists a step that picks one copy after the pattern that makes it', () => {
     source.pattern = { id: 'pattern', axis: 'x', count: 3, spacing: 80 };
     document.partCuts = [
-      { id: 'housing', tools: [cadPartReference(source.id, 'pattern:2')], targets: [document.parts[0]!.id], clearance: 0 },
+      {
+        id: 'housing',
+        operation: 'subtract',
+        tools: [cadPartReference(source.id, 'pattern:2')],
+        targets: [document.parts[0]!.id],
+        clearance: 0,
+      },
     ];
-    expect(designSteps(document).find(step => step.partCutId === 'housing')?.label).toBe('Cut Base with Third divider');
+    expect(designSteps(document).find(step => step.partCutId === 'housing')?.label).toBe('Boolean 1');
     const steps = designSteps(document);
     expect(steps.findIndex(step => step.partCutId === 'housing')).toBeGreaterThan(steps.findIndex(step => step.id === 'pattern'));
   });

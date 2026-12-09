@@ -75,7 +75,7 @@ it('changes nothing and uses up no tools when it can’t join them: copies, cuts
   expect((await refused(copied)).map(([name]) => name)).toContain('Part 2');
   const cut = union([board('Part 1', 100, 40, 10), board('Part 2', 40, 80, 30), board('Peg', 10, 10, 30)]);
   cut.partCuts = [
-    { id: 'c0', tools: ['Peg'], targets: ['Part 2'], clearance: 0 },
+    { id: 'c0', operation: 'subtract', tools: ['Peg'], targets: ['Part 2'], clearance: 0 },
     { ...cut.partCuts![0]!, tools: ['Part 2'] },
   ];
   expect(await refused(cut)).toContainEqual(['Part 1', 10]);

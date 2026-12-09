@@ -70,6 +70,7 @@ const partStudio: ShortcutSection = {
   title: 'Part Studio',
   items: [
     { label: 'Extrude', key: 'Shift+E' },
+    { label: 'Revolve', key: 'Shift+W' },
     { label: 'Fillet', key: 'Shift+F' },
     { label: 'Hide/show sketches', key: 'Shift+H' },
     { label: 'Hide/show planes', key: 'P' },

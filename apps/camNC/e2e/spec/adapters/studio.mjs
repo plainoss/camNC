@@ -2,7 +2,7 @@ import { createAdapter as sketchAdapter } from './sketch.mjs';
 import path from 'node:path';
 import process from 'node:process';
 import { settledSnapshot } from '../settle.mjs';
-import { readFeatures, readParts } from './studioLists.mjs';
+import { readActiveSelection, readDialogFields, readFeatures, readParts, readRollback, readSelection } from './studioLists.mjs';
 import { exportStep, extrudeRegions, parseSketchPick, saveDesign, studioCamera, studioPlanes, viewPick } from './studioPick.mjs';
 import { checkStudio, studioContent, studioState } from './studioModel.mjs';
 
@@ -12,12 +12,13 @@ const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * Part Studio steps use visible feature names and labelled controls; source reads never perform edits. Files a step
  * writes (`exportstep`, `savedesign`) are relative to `baseDir`: the scenario file's folder, or where a session started.
  */
-export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD ?? process.cwd() } = {}) {
-  const base = await sketchAdapter(page, url), checkpoints = new Map();
+export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD ?? process.cwd(), skipNewDesign = false } = {}) {
+  const base = await sketchAdapter(page, url, { skipNewDesign }), checkpoints = new Map();
   const readDocument = () => page.evaluate(async () => {
     const jobId = location.pathname.split('/')[2];
+    if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(jobId))?.design?.draft ?? null;
     const moduleUrl = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/cam/jobDb.ts')).at(-1);
-    if (!moduleUrl) throw new Error('Studio specs require the development server');
+    if (!moduleUrl) throw new Error('Studio specs require the dev server or a VITE_SPEC_HOOKS=1 preview build');
     const { getJob } = await import(moduleUrl);
     return (await getJob(jobId))?.design?.draft ?? null;
   });
@@ -36,7 +37,8 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
     const workspaceLabel = await workspaceHeading.count() === 1 ? await workspaceHeading.locator('..').innerText() : '';
     const workspacePartCount = !workspaceLabel ? null : /\bone part\b/.test(workspaceLabel) ? 1 : Number(/\b(\d+) parts\b/.exec(workspaceLabel)?.[1]);
     const dialogSelections = {};
-    for (const name of ['Tools', 'Targets']) {
+    // A Boolean's boxes, and a Joint's under each style's names.
+    for (const name of ['Tools', 'Targets', 'Tenon parts', 'Mortise parts', 'Parts', 'Crossing parts', 'Mating parts']) {
       const group = dialog.getByRole('group', { name, exact: true });
       if (await group.count()) dialogSelections[name] = await group.getByRole('listitem').evaluateAll(items => items.map(item =>
         [...item.childNodes].filter(node => node.nodeName !== 'BUTTON').map(node => node.textContent).join('').trim()));
@@ -57,11 +59,11 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
         flipped: await sectionDialog.getByRole('button', { name: 'Flip plane', exact: true }).getAttribute('aria-pressed') === 'true',
       } : {}),
     };
-    return { ...studioState(document), content: studioContent(document), listedParts, partIssues, workspacePartCount, dialogSelections, measurements, section, dialog: dialogName, extrudeRegions: await extrudeRegions(page), planes: await studioPlanes(page), camera: await studioCamera(page), features: await readFeatures(page), parts: await readParts(page) };
+    return { ...studioState(document), content: studioContent(document), listedParts, partIssues, workspacePartCount, dialogSelections, measurements, section, dialog: dialogName, extrudeRegions: await extrudeRegions(page), planes: await studioPlanes(page), camera: await studioCamera(page), features: await readFeatures(page), parts: await readParts(page), dialogFields: await readDialogFields(page), activeSelection: await readActiveSelection(page), rollback: await readRollback(page), selection: await readSelection(page) };
   };
   const step = async text => {
     const [verb] = text.split(' '), rest = text.slice(verb.length).trim();
-    if (!['feature', 'dialogfill', 'dialogconfirm', 'dialogcancel', 'checkpoint', 'studiotool', 'selectpart', 'dialogselect', 'dialogcheck', 'featureaction', 'dialogfocus', 'dialogremove', 'pickviewcenter', 'viewpick', 'selectfeature', 'featureeye', 'dialogtab', 'featuremenu', 'partmenu', 'menuitem', 'exportstep', 'savedesign', 'featurefilter', 'panelclose', 'viewmenu', 'searchtool', 'dialogoption'].includes(verb)) return base.step(text);
+    if (!['feature', 'dialogfill', 'dialogconfirm', 'dialogcancel', 'checkpoint', 'studiotool', 'selectpart', 'dialogselect', 'dialogcheck', 'featureaction', 'dialogfocus', 'dialogremove', 'pickviewcenter', 'viewpick', 'selectfeature', 'featureeye', 'dialogtab', 'featuremenu', 'partmenu', 'menuitem', 'exportstep', 'savedesign', 'featurefilter', 'panelclose', 'viewmenu', 'searchtool', 'dialogoption', 'dragfeature', 'rdrag'].includes(verb)) return base.step(text);
     if (!(await base.inDemo())) throw new Error('Studio workflow input requires demo mode');
     const since = await settledSnapshot(page);
     if (verb === 'viewpick') {
@@ -184,6 +186,35 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
         if (pressed === null) await field.setChecked(value === 'true');
         else if ((pressed === 'true') !== (value === 'true')) await field.click();
       }
+    } else if (verb === 'rdrag') {
+      // A real right-button drag on the 3D view, as a person turns it: pressed at x,y px from the canvas's top left
+      // (pick empty canvas, away from the parts and the view cube), moved by dx,dy px in 40 small steps over about
+      // 0.65 s, then released.
+      const match = rest.match(/^(-?[\d.]+),(-?[\d.]+) (-?[\d.]+),(-?[\d.]+)$/);
+      if (!match) throw new Error('rdrag takes x,y dx,dy in pixels');
+      const [x, y, dx, dy] = match.slice(1).map(Number);
+      const canvas = page.getByTestId('workspace-3d').locator('canvas').first();
+      await canvas.waitFor();
+      const box = await canvas.boundingBox();
+      if (!box) throw new Error('The workspace canvas has no visible bounds');
+      const from = { x: box.x + x, y: box.y + y };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down({ button: 'right' });
+      for (let i = 1; i <= 40; i++) {
+        await page.mouse.move(from.x + (dx * i) / 40, from.y + (dy * i) / 40);
+        await page.waitForTimeout(16);
+      }
+      await page.mouse.up({ button: 'right' });
+    } else if (verb === 'dragfeature') {
+      // A row dragged onto another, landing just before it, or onto the free space under the last row with "end".
+      const at = rest.indexOf(' > ');
+      if (at < 0) throw new Error('dragfeature takes Feature name > Feature name or end');
+      const features = page.getByRole('region', { name: 'Features', exact: true });
+      const rowOf = name => features.getByRole('button', { name: new RegExp(`^${escapePattern(name)}(?:\\s|$)`) });
+      const from = rowOf(rest.slice(0, at)), ontoName = rest.slice(at + 3);
+      const onto = ontoName === 'end' ? features.getByRole('listitem', { name: 'End of feature list', exact: true }) : rowOf(ontoName);
+      if (await from.count() !== 1 || await onto.count() !== 1) throw new Error(`dragfeature rows must each identify one row: ${rest}`);
+      await from.dragTo(onto);
     } else if (verb === 'featureaction') {
       const at = rest.indexOf(' = ');
       if (at < 0) throw new Error('featureaction takes Feature name = Action');

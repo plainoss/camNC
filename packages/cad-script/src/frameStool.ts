@@ -167,7 +167,7 @@ export function frameStool(options: FrameStoolOptions = {}): CadScript {
       // Perpendicular footrests are staggered so their mortises never share a height in the leg.
       rail('Left footrest', false, sideFootrestZ, 'legLayer', `${sideFootrestZ} + footrestHeight`, ['front-left', 'back-left']);
       rail('Right footrest', false, sideFootrestZ, 'width - legLayer', `${sideFootrestZ} + footrestHeight`, ['front-right', 'back-right']);
-      d.cutParts(layers, { with: rails, clearance: 'fit' });
+      d.subtract(layers, { with: rails, clearance: 'fit' });
 
       const seat = d.newPart('Seat', { thickness: 'seatBoard' });
       seat.profile.rect({ at: ['-overhang', '-overhang'], w: 'width + 2*overhang', h: 'depth + 2*overhang' });
@@ -239,7 +239,7 @@ export function frameStool(options: FrameStoolOptions = {}): CadScript {
         }
         connections.push({ id: `${role}-seat`, kind: 'seat-attachment', roles: [role, 'seat'], hardwareIds: screws });
       }
-      d.cutParts(sideAprons, { with: cleats, clearance: 'fit' });
+      d.subtract(sideAprons, { with: cleats, clearance: 'fit' });
     });
     const sideRails = (corner: 'left' | 'right') => [`${corner}-apron`, `${corner}-footrest`];
     const side = (corner: 'left' | 'right') => [...legRoles.filter(r => r.includes(`-${corner}-`)), ...sideRails(corner)];

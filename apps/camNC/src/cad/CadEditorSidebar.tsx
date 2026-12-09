@@ -1,6 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { cadCopyName, createCadPart, type CadDocument, type CadPart, type CadSketchSolveStatus, cadVariableProblems } from '@wbcnc/cad';
 import type { CadHistoryMark } from '@wbcnc/cad-editor/session';
+import { useSketchPlaneCleared } from './sketchPlanePick';
 import type { CadEditorProps } from './CadEditor.types';
 import type { SketchEditorInput } from './sketchEditorInput';
 import type { StudioNavigationInput } from './studioNavigation';
@@ -79,6 +80,16 @@ export function CadPartsPanel({
   partPicking,
   showWorkspace,
 }: PartsPanelProps) {
+  // Parts keeping their default names are numbered as listed, so they close up when one is used up, as the reference
+  // numbers them.
+  const listedNames = new Map<string, string>();
+  for (const listed of builtParts) if (/^Part \d+$/.test(listed.name)) listedNames.set(listed.id, `Part ${listedNames.size + 1}`);
+  // Copies and split pieces keep their own names; numbering that would give two rows one name is left alone.
+  const otherNames = builtParts.flatMap(listed => [
+    ...(listedNames.has(listed.id) ? [] : [listed.name]),
+    ...(listed.copies ?? []).map((_, index) => cadCopyName(listed, index)),
+  ]);
+  if ([...listedNames.values()].some(name => otherNames.includes(name))) listedNames.clear();
   return (
     <>
       <div className="cad-panel-heading" hidden={!!faceSketch}>
@@ -111,7 +122,7 @@ export function CadPartsPanel({
         hidden={!!faceSketch}
         studio={studioSession}
         rows={(studioSession ? builtParts : doc.parts).flatMap(p => [
-          { key: p.id, part: p, name: p.name },
+          { key: p.id, part: p, name: studioSession ? (listedNames.get(p.id) ?? p.name) : p.name },
           // In the studio every copy is a part of its own in the list, as the reference lists them, with its own eye.
           ...(studioSession
             ? (p.copies ?? []).map((copy, index) => ({ key: `${p.id}/${copy.id}`, part: p, name: cadCopyName(p, index) }))
@@ -122,7 +133,9 @@ export function CadPartsPanel({
         transparent={studioSession ? [transparentParts, setTransparentParts] : undefined}
         onToggleHidden={key => setHiddenParts(previous => toggledKey(previous, key))}
         trouble={id => partTrouble(doc, variableProblems, sketchStatuses, id)}
-        onPick={(partId, copyId) => {
+        onPick={(partId, copyId, options) => {
+          // Right-clicking a row for its menu must not add the part to, or take it out of, an open dialog's selection.
+          if (options?.fromMenu && partPicking && showWorkspace) return;
           setSelectedFace(null);
           if (partPicking && showWorkspace) return cutSelection.pickForCut(partId, copyId);
           cutSelection.selectPart(partId, copyId);
@@ -245,6 +258,7 @@ export function CadEditorSidebar({
   setRho,
   setConicEditing,
 }: SidebarProps) {
+  const planeCleared = useSketchPlaneCleared();
   return (
     <aside className="cad-sidebar" aria-label="Parts and sketch properties">
       {faceSketch && (
@@ -274,8 +288,10 @@ export function CadEditorSidebar({
           rollback={rollbackStep}
           onRollTo={showWorkspace ? setRolledTo : undefined}
           onHover={entry => setHoveredStepParts(entry?.kind === 'step' ? featureRowParts(doc, entry.step) : null)}
-          {...(showWorkspace && { selectedPlane, onPickPlane: pickPlane, onNewSketch: newSketchOn })}
-          {...{ shown: featureShown, featureProblems, pending: pendingRow(doc, dialog, choosingFace, userRollback) }}
+          {...(showWorkspace ? { selectedPlane, onPickPlane: pickPlane, onNewSketch: newSketchOn } : { onPickPlane: pickPlane })}
+          {...{ shown: featureShown, pending: pendingRow(doc, dialog, choosingFace, userRollback) }}
+          // An open sketch whose plane was cleared shows on its row as missing one.
+          featureProblems={planeCleared ? { ...featureProblems, [`${planeCleared}:sketch`]: 'Select a sketch plane' } : featureProblems}
           preview={dialog?.kind === 'fillet' || dialog?.kind === 'chamfer' ? studioPreview.document : undefined}
           onToggleShown={id => setFeatureVisibility(previous => ({ ...previous, [id]: !featureShown(id) }))}
         />

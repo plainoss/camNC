@@ -27,7 +27,7 @@ export default design(d => {
     const backPanel = f.newPart('Back', { thickness: 'back' });
     backPanel.profile.rect({ at: ['board - housing', 0], w: 'width - 2*board + 2*housing', h: 'height' });
     backPanel.drawOn('front', { offset: '-(depth - back)', inward: true });
-    f.cutParts(side, { with: [top, bottom, backPanel] });
+    f.subtract(side, { with: [top, bottom, backPanel] });
   });
 });
 */`;
@@ -43,6 +43,7 @@ export default design(d => {
     f.variable('board', '3mm');
     f.variable('cutter', '1.5mm');
     f.variable('fit', '0.1mm');
+    f.variable('fingers', '3');
 
     const front = f.newPart('Front', { thickness: 'board' });
     front.profile.rect({ at: [0, 0], w: 'width', h: 'height' });
@@ -64,10 +65,9 @@ export default design(d => {
     base.profile.rect({ at: [0, 0], w: 'width', h: 'depth' });
     base.drawOn('top', { offset: 0 });
 
-    const joint = { split: { fingers: 3 }, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } };
-    f.cutParts(front, { with: [left, right], ...joint });
-    f.cutParts(back, { with: [left, right], ...joint });
-    f.cutParts(base, { with: [front, back, left, right], ...joint });
+    const joint = { style: 'fingers', count: 'fingers', fit: 'fit', cornerRelief: { dogbone: 'cutter' } };
+    f.joint([front, back], [left, right], joint);
+    f.joint([front, back, left, right], base, joint);
   });
 });`;
 

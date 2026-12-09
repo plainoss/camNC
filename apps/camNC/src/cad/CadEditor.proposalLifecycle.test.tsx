@@ -33,7 +33,13 @@ async function checkedProposal(width = 1100) {
     const candidate = structuredClone(options.base);
     candidate.parts[0]!.thickness = 24;
     candidate.partCuts = [
-      { id: 'pending-copy-cut', tools: [candidate.parts[0]!.id], targets: [`${candidate.parts[0]!.id}:missing-copy`], clearance: 0 },
+      {
+        id: 'pending-copy-cut',
+        operation: 'subtract',
+        tools: [candidate.parts[0]!.id],
+        targets: [`${candidate.parts[0]!.id}:missing-copy`],
+        clearance: 0,
+      },
     ];
     const checked = await inspectCadDocument(candidate);
     expect(checked.report.ok).toBe(true);

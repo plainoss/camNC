@@ -185,46 +185,100 @@ export function finalPassPoints(moves: Move[], step = 0.5, tol = 0.01): [number,
   return pts;
 }
 
-/** Nearest point on a point chain (consecutive samples within 1mm = segment) for each query point. */
-export function nearestOnPath(points: [number, number][], path: [number, number][]): { d: number; q: [number, number] }[] {
-  const cell = 5;
-  const grid = new Map<string, number[]>();
-  const key = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+interface PathIndex {
+  path: [number, number][];
+  cell: number;
+  minGx: number;
+  maxGx: number;
+  minGy: number;
+  maxGy: number;
+  width: number;
+  cells: (number[] | undefined)[];
+}
+
+function buildPathIndex(path: [number, number][], cell = 5): PathIndex {
+  let minGx = Infinity,
+    maxGx = -Infinity,
+    minGy = Infinity,
+    maxGy = -Infinity;
+  const segs: { i: number; gx: number; gy: number }[] = [];
   for (let i = 1; i < path.length; i++) {
     const [ax, ay] = path[i - 1],
       [bx, by] = path[i];
     if (Math.hypot(bx - ax, by - ay) > 1) continue;
-    const k = key((ax + bx) / 2, (ay + by) / 2);
-    let l = grid.get(k);
-    if (!l) grid.set(k, (l = []));
-    l.push(i);
+    const gx = Math.floor((ax + bx) / (2 * cell));
+    const gy = Math.floor((ay + by) / (2 * cell));
+    if (gx < minGx) minGx = gx;
+    if (gx > maxGx) maxGx = gx;
+    if (gy < minGy) minGy = gy;
+    if (gy > maxGy) maxGy = gy;
+    segs.push({ i, gx, gy });
   }
+  if (!segs.length) return { path, cell, minGx: 0, maxGx: -1, minGy: 0, maxGy: -1, width: 0, cells: [] };
+  const width = maxGx - minGx + 1;
+  const height = maxGy - minGy + 1;
+  const cells: (number[] | undefined)[] = new Array(width * height);
+  for (let s = 0; s < segs.length; s++) {
+    const { i, gx, gy } = segs[s]!;
+    const idx = (gy - minGy) * width + (gx - minGx);
+    let bucket = cells[idx];
+    if (!bucket) cells[idx] = bucket = [];
+    bucket.push(i);
+  }
+  return { path, cell, minGx, maxGx, minGy, maxGy, width, cells };
+}
+
+function queryPathIndex(points: [number, number][], index: PathIndex): { d: number; q: [number, number] }[] {
+  const { path, cell, minGx, maxGx, minGy, maxGy, width, cells } = index;
+  if (width === 0) return points.map(([x, y]) => ({ d: Infinity, q: [x, y] }));
   return points.map(([x, y]) => {
     let best = Infinity;
     let q: [number, number] = [x, y];
     const cx = Math.floor(x / cell),
       cy = Math.floor(y / cell);
-    for (let ring = 0; ring < 200 && best > (ring - 1) * cell; ring++) {
-      for (let gx = cx - ring; gx <= cx + ring; gx++)
-        for (let gy = cy - ring; gy <= cy + ring; gy++) {
-          if (Math.max(Math.abs(gx - cx), Math.abs(gy - cy)) !== ring) continue;
-          for (const i of grid.get(`${gx},${gy}`) ?? []) {
-            const [ax, ay] = path[i - 1],
-              [bx, by] = path[i];
-            const d = distPointSeg(x, y, ax, ay, bx, by);
-            if (d < best) {
-              best = d;
-              const dx = bx - ax,
-                dy = by - ay,
-                l2 = dx * dx + dy * dy;
-              const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
-              q = [ax + t * dx, ay + t * dy];
-            }
+    const startRing = Math.max(0, minGx - cx, cx - maxGx, minGy - cy, cy - maxGy);
+    const maxRing = Math.min(199, Math.max(cx - minGx, maxGx - cx, cy - minGy, maxGy - cy));
+    for (let ring = startRing; ring <= maxRing && best > (ring - 1) * cell; ring++) {
+      const gxLo = Math.max(minGx, cx - ring),
+        gxHi = Math.min(maxGx, cx + ring);
+      const gyLo = Math.max(minGy, cy - ring),
+        gyHi = Math.min(maxGy, cy + ring);
+      const visit = (gx: number, gy: number) => {
+        const bucket = cells[(gy - minGy) * width + (gx - minGx)];
+        if (!bucket) return;
+        for (let b = 0; b < bucket.length; b++) {
+          const i = bucket[b]!;
+          const [ax, ay] = path[i - 1]!,
+            [bx, by] = path[i]!;
+          const d = distPointSeg(x, y, ax, ay, bx, by);
+          if (d < best) {
+            best = d;
+            const dx = bx - ax,
+              dy = by - ay,
+              l2 = dx * dx + dy * dy;
+            const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+            q = [ax + t * dx, ay + t * dy];
           }
         }
+      };
+      if (ring === 0) {
+        if (cx >= minGx && cx <= maxGx && cy >= minGy && cy <= maxGy) visit(cx, cy);
+      } else {
+        if (cy - ring >= minGy && cy - ring <= maxGy) for (let gx = gxLo; gx <= gxHi; gx++) visit(gx, cy - ring);
+        if (cy + ring >= minGy && cy + ring <= maxGy) for (let gx = gxLo; gx <= gxHi; gx++) visit(gx, cy + ring);
+        const yInnerLo = Math.max(gyLo, cy - ring + 1),
+          yInnerHi = Math.min(gyHi, cy + ring - 1);
+        if (cx - ring >= minGx && cx - ring <= maxGx) for (let gy = yInnerLo; gy <= yInnerHi; gy++) visit(cx - ring, gy);
+        if (cx + ring >= minGx && cx + ring <= maxGx) for (let gy = yInnerLo; gy <= yInnerHi; gy++) visit(cx + ring, gy);
+      }
     }
     return { d: best, q };
   });
+}
+
+/** Nearest point on a point chain (consecutive samples within 1mm = segment) for each query point. */
+export function nearestOnPath(points: [number, number][], path: [number, number][]): { d: number; q: [number, number] }[] {
+  return queryPathIndex(points, buildPathIndex(path));
 }
 
 export const pointsToPathDistances = (points: [number, number][], path: [number, number][]) => nearestOnPath(points, path).map(n => n.d);
@@ -261,6 +315,7 @@ export function transformMoves(moves: Move[], xf: Xf): Move[] {
 export function register(ours: [number, number][], ref: [number, number][], mirrors = false): { xf: Xf; mean: number }[] {
   const bmin = (p: [number, number][]) => [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1]))];
   const [rx, ry] = bmin(ref);
+  const refIndex = buildPathIndex(ref);
   const candidates: { xf: Xf; mean: number }[] = [];
   const sample = ours.filter((_, i) => i % 10 === 0);
   for (const mirror of mirrors ? [false, true] : [false])
@@ -271,9 +326,9 @@ export function register(ours: [number, number][], ref: [number, number][], mirr
       const xf = { ...xf0, dx: rx - mx, dy: ry - my };
       let mean = Infinity;
       for (let it = 0; it < 10; it++) {
-        const near = nearestOnPath(
+        const near = queryPathIndex(
           sample.map(p => applyXf(p, xf)),
-          ref
+          refIndex
         );
         // Trim outliers (lead-ins, features only one side has) before averaging the shift.
         const ds = near.map(n => n.d).sort((a, b) => a - b);

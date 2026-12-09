@@ -9,6 +9,7 @@ import {
   filletLineCorners,
   linearPatternSketchEntities,
   newCadId,
+  originId,
   parseCadValue,
   pointInPolygon,
   polygonArea,
@@ -450,6 +451,23 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
       });
       if (!result.ok) return fail(result.message);
       apply(() => result.sketch);
+    },
+    clear() {
+      // The origin and the edges of the face it's drawn on are where the sketch starts from, so they stay.
+      apply(sketch => {
+        const keep = new Set(sketch.entities.filter(e => e.id === originId(sketch) || e.faceEdge).map(e => e.id));
+        const refs = (constraint: object) =>
+          Object.entries(constraint).flatMap(([key, value]) =>
+            key !== 'id' && /Ids?$/.test(key) ? (Array.isArray(value) ? value : [value]) : []
+          );
+        return {
+          ...sketch,
+          entities: sketch.entities.filter(e => keep.has(e.id)),
+          constraints: sketch.constraints.filter(c => refs(c).every(id => typeof id !== 'string' || keep.has(id))),
+        };
+      });
+      for (let i = closures.length - 1; i >= 0; i--)
+        if (closures[i]!.partId === partId && closures[i]!.sketchId === sketchId) closures.splice(i, 1);
     },
     find: handle => ({
       id: resolveHandle(

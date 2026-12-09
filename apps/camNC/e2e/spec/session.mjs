@@ -7,7 +7,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { openPage, startDevServer } from './harness.mjs';
+import { openPage, resolveServerUrl, startSpecServer } from './harness.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const IDLE_LIMIT_MS = 30 * 60_000;
@@ -17,7 +17,8 @@ export const socketPath = (checkout = root) =>
   path.join(tmpdir(), `camnc-spec-${createHash('sha256').update(checkout).digest('hex').slice(0, 10)}.sock`);
 
 export function assertLocalUrl(url) {
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error(`A session only drives a local dev server, not ${url}`);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname))
+    throw new Error(`A session only drives a local dev server, not ${url}`);
 }
 
 /**
@@ -40,8 +41,13 @@ export function createSession({ open, outDir }) {
     return file;
   };
   const commands = {
-    state: async ({ adapter }) => ({ state: await adapter.state() }),
+    // Read once the app has settled, as a scenario's checks are.
+    state: async ({ adapter }) => {
+      await adapter.settle();
+      return { state: await adapter.state() };
+    },
     expect: async ({ adapter }, rest) => {
+      await adapter.settle();
       const failures = await adapter.check(JSON.parse(rest));
       return { ok: !failures.length, failures };
     },
@@ -114,14 +120,16 @@ function parseArgs(args) {
   return options;
 }
 
-/** A session on a real browser, starting its own dev server unless given `url`. */
+/** A session on a real browser, starting its own server unless given `url` or `SPEC_BASE_URL`. */
 export async function browserSession(options) {
   let server = null;
   let browser = null;
+  let url = resolveServerUrl(options.url);
+  if (url) assertLocalUrl(url);
   const open = async () => {
-    if (!options.url) {
-      server = await startDevServer();
-      options.url = server.url;
+    if (!url) {
+      server = await startSpecServer({ mode: 'auto' });
+      url = server.url;
     }
     browser ??= await createRequire(import.meta.url)('playwright').chromium.launch({ headless: !options.headed });
     // `studio` adds the Part Studio steps and state; `sketch` is lighter, reading no saved studio state per line.
@@ -129,7 +137,7 @@ export async function browserSession(options) {
     const { createAdapter } = await import(`./adapters/${options.domain ?? 'sketch'}.mjs`);
     const { context, page, runtime } = await openPage(browser, options.viewport);
     try {
-      const adapter = await createAdapter(page, options.url);
+      const adapter = await createAdapter(page, url, options.skipNewDesign ? { skipNewDesign: true } : undefined);
       page.setDefaultTimeout(8000);
       return { adapter, page, runtime, close: () => context.close() };
     } catch (error) {
@@ -229,7 +237,8 @@ async function send(lines) {
       const candidate = connect(file);
       candidate.once('connect', () => resolve(candidate));
       candidate.once('error', error => {
-        if (Date.now() - started > 5000) reject(new Error(`No session is running for this checkout (${error.code}). Start one with --listen.`));
+        if (Date.now() - started > 5000)
+          reject(new Error(`No session is running for this checkout (${error.code}). Start one with --listen.`));
         else setTimeout(attempt, 200);
       });
     };

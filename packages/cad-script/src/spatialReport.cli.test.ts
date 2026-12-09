@@ -1,11 +1,10 @@
-import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { expect, it, onTestFinished } from 'vitest';
 import { parseCadDocument } from '@wbcnc/cad';
+import { runCheckCli } from './cliRun';
 import { spatialReportFixture } from './spatialReport.testFixtures';
 
 it('checks imported ordered copies and writes raw source plus the actual physical and CAM drawings', async () => {
@@ -18,26 +17,11 @@ it('checks imported ordered copies and writes raw source plus the actual physica
     views = path.join(directory, 'views');
   const text = `${JSON.stringify(f.source, null, 1)}\n`;
   await writeFile(input, text);
-  const result = await promisify(execFile)(
-    process.execPath,
-    [
-      'node_modules/vite-node/vite-node.mjs',
-      '--config',
-      'vite.config.ts',
-      'src/cli.ts',
-      '--from',
-      input,
-      '--out',
-      out,
-      '--svg',
-      svg,
-      '--views',
-      views,
-      '--report',
-      'full',
-    ],
-    { cwd: fileURLToPath(new URL('../', import.meta.url)), maxBuffer: 2 * 1024 * 1024 }
-  );
+  const result = await runCheckCli(['--from', input, '--out', out, '--svg', svg, '--views', views, '--report', 'full'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    toolpaths: false,
+  });
+  expect(result.code).toBe(0);
   const report = JSON.parse(result.stdout);
   expect(report.ok, JSON.stringify(report.errors)).toBe(true);
   expect(report.spatial.physical.find((body: { id: string }) => body.id === f.reference).placement.position).toEqual([500, 0, 0]);

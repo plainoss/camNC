@@ -11,7 +11,8 @@ export function pickOrbitPivot(raycaster: Raycaster, scene: Object3D, box: Box3)
     if (object.userData.orbitSurface) surfaces.push(object);
   });
   const hits = raycaster.intersectObjects(surfaces, true);
-  // Reference planes give way to actual model geometry, just as they do for face picking.
-  const hit = hits.find(candidate => !onPlane(candidate.object)) ?? hits[0];
+  // The default planes are never the pivot, as in the reference: they're rarely what's meant, and pressing over one
+  // away from the model turns about the model's middle, as over empty space.
+  const hit = hits.find(candidate => !onPlane(candidate.object));
   return hit ? hit.point.clone() : box.isEmpty() ? null : box.getCenter(new Vector3());
 }

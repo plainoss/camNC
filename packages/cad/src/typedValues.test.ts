@@ -56,7 +56,7 @@ function everyTypedValue(): CadDocument {
         targets: ['plain'],
         clearance: 1,
         clearanceExpression: 'size',
-        split: { fingers: 2, fingersExpression: 'many' },
+        joint: { style: 'fingers', count: 2, countExpression: 'many' },
       },
     ],
     variables: [
@@ -87,7 +87,7 @@ describe('typed values', () => {
       features: [{ depth: 12 }],
     });
     expect(part!.sketch.constraints.find(constraint => constraint.label === 'Width')).toMatchObject({ value: 12 });
-    expect(applyCadVariables(everyTypedValue()).partCuts).toMatchObject([{ clearance: 12, split: { fingers: 4 } }]);
+    expect(applyCadVariables(everyTypedValue()).partCuts).toMatchObject([{ clearance: 12, joint: { style: 'fingers', count: 4 } }]);
   });
 
   it('counts and renames every typed value', () => {
@@ -149,8 +149,8 @@ describe('typed values', () => {
       'size: That would flip this line over. It needs to stay above zero.',
       'Cut depth size: A cut can’t be less than nothing deep.',
       // Said on each part the step joins.
-      'Clearance size = -3 mm in Cut Plain with Plate: a clearance can’t be less than nothing.',
-      'Clearance size = -3 mm in Cut Plain with Plate: a clearance can’t be less than nothing.',
+      'Clearance size = -3 mm in Joint 1: a clearance can’t be less than nothing.',
+      'Clearance size = -3 mm in Joint 1: a clearance can’t be less than nothing.',
     ]);
   });
 

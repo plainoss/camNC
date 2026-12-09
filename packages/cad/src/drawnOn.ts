@@ -1,5 +1,6 @@
 import { resolvePartPatterns, cadCopyName } from './partPatterns';
 import { faceSupportPart, faceSupportShape } from './faceSupport';
+import { resolveExtrudeSlants } from './extrudeDirections';
 import { cadThinLine, evaluateCadPart, pointInPolygon } from './geometry';
 import { CAD_IDENTITY_PLACEMENT, placePoint, rotateVector, turnAbout, type Vec3 } from './placement';
 import type { CadDiagnostic, CadDocument, CadDrawnOn, CadPart, CadPlacement, CadPoint, EvaluatedCadPart } from './types';
@@ -138,6 +139,16 @@ export function effectivePlacement(part: CadPart, supports: ReadonlySet<string>)
 export function resolveDrawnPlacements(
   document: CadDocument,
   evaluated: readonly EvaluatedCadPart[] = []
+): { document: CadDocument; diagnostics: CadDiagnostic[] } {
+  const placed = placeDrawnParts(document, evaluated);
+  // A part extruded along a direction goes along it as it is now, from where the part is now.
+  const slanted = resolveExtrudeSlants(placed.document);
+  return { document: slanted.document, diagnostics: [...placed.diagnostics, ...slanted.diagnostics] };
+}
+
+function placeDrawnParts(
+  document: CadDocument,
+  evaluated: readonly EvaluatedCadPart[]
 ): { document: CadDocument; diagnostics: CadDiagnostic[] } {
   if (!document.parts.some(part => part.drawnOn)) return { document, diagnostics: [] };
   const diagnostics: CadDiagnostic[] = [];
@@ -401,6 +412,14 @@ export function cadFaceFrame(document: CadDocument, on: CadDrawnOn['on']): CadFa
     ...(f.length !== undefined && { length: f.length }),
   });
   if ('plane' in on) return frame(kPlanes[on.plane]);
+  const placed = placedFace(document, on);
+  if ('error' in placed) return placed;
+  const aligned = studioAligned(placed);
+  return { ...frame(aligned), ...(aligned.origin !== placed.origin && { anchor: placed.origin.map(tidy) as Vec3 }) };
+}
+
+/** A part's face where it is, in its own axes: a side face's x runs along its edge, the way its outline goes round. */
+function placedFace(document: CadDocument, on: Extract<CadDrawnOn['on'], { partId: string }>): Frame | { error: string } {
   const part = document.parts.find(candidate => candidate.id === on.partId);
   if (!part) return { error: 'That part is gone.' };
   const copy = on.copyId ? part.copies?.find(copy => copy.id === on.copyId) : undefined;
@@ -411,8 +430,24 @@ export function cadFaceFrame(document: CadDocument, on: CadDrawnOn['on']): CadFa
   const face = partFace(facePart, shape, on.face);
   if (typeof face === 'string') return { error: `${part.name}: ${face}` };
   const placed = carried(copy?.placement ?? readingPlacement(document, part), face);
-  const aligned = studioAligned({ ...placed, ...(face.length !== undefined && { length: face.length }) });
-  return { ...frame(aligned), ...(aligned.origin !== placed.origin && { anchor: placed.origin.map(tidy) as Vec3 }) };
+  return face.length === undefined ? placed : { ...placed, length: face.length };
+}
+
+/**
+ * A part's straight edge where it is in the studio, on its top or its underside: from where it starts to where it ends
+ * as the outline goes round, with the side face's outward normal and the part's up.
+ */
+export function cadPartEdge(
+  document: CadDocument,
+  at: { partId: string; copyId?: string; edge: string; side: 'top' | 'underside' }
+): { a: Vec3; b: Vec3; outward: Vec3; up: Vec3 } | { error: string } {
+  const placed = placedFace(document, { partId: at.partId, ...(at.copyId && { copyId: at.copyId }), face: { edge: at.edge } });
+  if ('error' in placed) return placed;
+  const part = document.parts.find(candidate => candidate.id === at.partId)!;
+  const copy = at.copyId ? part.copies?.find(copy => copy.id === at.copyId) : undefined;
+  const height = at.side === 'top' ? faceSupportPart(part, copy).thickness : 0;
+  const a = add(placed.origin, placed.y, height);
+  return { a: a.map(tidy) as Vec3, b: add(a, placed.x, placed.length!).map(tidy) as Vec3, outward: placed.z, up: placed.y };
 }
 
 /** Every flat face of a part a new part can be drawn on, with where it is in the studio. */

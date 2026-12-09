@@ -77,32 +77,32 @@ async function mount(copies: number[]) {
 }
 const row = (name: RegExp) => within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name });
 
-it('lights only the targeted copy while its Cut parts row is hovered, and clears it on leaving', async () => {
+it('lights only the targeted copy while its Boolean row is hovered, and clears it on leaving', async () => {
   const { indexes, chase } = await mount([1]);
   // The studio opens with the first part, the whole shelf family, selected. Select the chase instead, so only the
   // hover can light a shelf.
   act(() => props().onSelect(chase.id, chase.index));
   await waitFor(() => expect(lit()).toEqual([chase.index]));
-  await userEvent.hover(row(/^Cut Shelf 3 with Chase/));
+  await userEvent.hover(row(/^Boolean 1/));
   await waitFor(() => expect(lit()).toEqual([chase.index, ...indexes].sort((a, b) => a - b)));
   await restPointer();
   await waitFor(() => expect(lit()).toEqual([chase.index]));
 }, 30_000);
 
-it('keeps only the targeted copy lit once its Cut parts row is selected under the pointer', async () => {
+it('keeps only the targeted copy lit once its Boolean row is selected under the pointer', async () => {
   const { indexes } = await mount([1]);
-  await userEvent.click(row(/^Cut Shelf 3 with Chase/));
+  await userEvent.click(row(/^Boolean 1/));
   await waitFor(() => expect(props().selectedIndexes).toEqual(indexes));
   expect(lit()).toEqual(indexes);
 }, 30_000);
 
-it('lights every targeted copy, and no others, for a Cut parts row on two copies', async () => {
+it('lights every targeted copy, and no others, for a Boolean row on two copies', async () => {
   const { indexes, chase } = await mount([0, 1]);
   act(() => props().onSelect(chase.id, chase.index));
   await waitFor(() => expect(lit()).toEqual([chase.index]));
-  await userEvent.hover(row(/^Cut Shelf 2, Shelf 3 with Chase/));
+  await userEvent.hover(row(/^Boolean 1/));
   await waitFor(() => expect(lit()).toEqual([chase.index, ...indexes].sort((a, b) => a - b)));
-  await userEvent.click(row(/^Cut Shelf 2, Shelf 3 with Chase/));
+  await userEvent.click(row(/^Boolean 1/));
   await restPointer();
   // With the pointer gone, the selection alone still stands for both targets.
   await waitFor(() => expect(props().selectedIndexes).toEqual(indexes));

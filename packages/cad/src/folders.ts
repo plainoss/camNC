@@ -1,5 +1,6 @@
 import { designSteps, rolledBackTo, type DesignStep } from './designSteps';
 import { newCadId } from './document';
+import { partCutLabel } from './partCutVariables';
 import { cadFolderForStep, cadFolderIssue, cadFolderStepIssue } from './folderModel';
 import type { CadDocument, CadFolder } from './types';
 import { cadVariableUses } from './variables';
@@ -119,7 +120,7 @@ export function cadFolderVariableUses(document: CadDocument, id: string): CadFol
     for (const part of document.parts.filter(part => !folder.partIds.includes(part.id)))
       record(part.id, part.name, { ...empty, parts: [part] });
     for (const cut of document.partCuts?.filter(cut => !folder.partCutIds?.includes(cut.id)) ?? [])
-      record(cut.id, `Cut parts ${cut.id}`, { ...empty, partCuts: [cut] });
+      record(cut.id, partCutLabel(document, cut), { ...empty, partCuts: [cut] });
     for (const plane of document.planes?.filter(plane => !folder.planeIds?.includes(plane.id)) ?? [])
       record(plane.id, plane.name, { ...empty, planes: [plane] });
     for (const move of document.copyTransforms ?? []) record(move.id, 'Copy transform', { ...empty, copyTransforms: [move] });

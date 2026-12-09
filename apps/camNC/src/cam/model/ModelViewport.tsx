@@ -28,7 +28,7 @@ import type { StudioCameraRef } from '@/cad/studioCamera';
 import type { MeasureEntity } from '@/cad/measureGeometry';
 
 import { FitCamera, SketchCamera, type SketchView, type ViewRequest } from './ViewCameras';
-import { kPlane, Plane, Region, type ViewPlane, type ViewRegion } from './ViewPlanes';
+import { kPlane, PickLine, Plane, Region, type ViewLine, type ViewPlane, type ViewRegion } from './ViewPlanes';
 
 export { FitCamera, SketchCamera, type SketchView, type ViewRequest } from './ViewCameras';
 export type { ViewPlane, ViewRegion } from './ViewPlanes';
@@ -110,6 +110,8 @@ export function ModelViewport({
   perspective = false,
   regions = [],
   onPickRegion,
+  lines = [],
+  onPickLine,
   cameraState,
   extrusionDepth,
   onPickSketch,
@@ -166,6 +168,9 @@ export function ModelViewport({
   /** A sketch's regions to pick for an extrude, and picking one. */
   regions?: ViewRegion[];
   onPickRegion?: (id: string) => void;
+  /** Sketch lines to pick one of, as a Revolve's axis, and picking it. */
+  lines?: ViewLine[];
+  onPickLine?: (id: string) => void;
   cameraState?: StudioCameraRef;
   extrusionDepth?: ExtrudeDepthControl | null;
   onPickSketch?: (id: string) => void;
@@ -470,6 +475,9 @@ export function ModelViewport({
       {view === 'assembled' &&
         onPickRegion &&
         regions.map(region => <Region key={region.id} region={region} model={assembled} onPick={() => onPickRegion(region.id)} />)}
+      {view === 'assembled' &&
+        onPickLine &&
+        lines.map(line => <PickLine key={line.id} line={line} model={assembled} onPick={() => onPickLine(line.id)} />)}
       {showOrigin && view === 'assembled' && (
         <group matrixAutoUpdate={false} matrix={assembled}>
           <Html center zIndexRange={[5, 0]} position={[0, 0, 0]} style={{ pointerEvents: 'none' }}>

@@ -22,7 +22,7 @@ it('checks recipe parameters as editable CAD without leaking folder names into e
     recipe: 'pebble-tray',
     parameters: { width: 240, height: 160, blank: 30, pocketDepth: 20, wall: 12, folderName, at: [450, 0, 0] },
   });
-  const checked = await checkScriptInBrowser(base, script.source);
+  const checked = await checkScriptInBrowser(base, script.source, { toolpaths: false });
   expect(checked.scriptError).toBeUndefined();
   expect(checked.ok).toBe(true);
   expect(checked.document.folders?.[0]?.name).toBe(folderName);
@@ -34,7 +34,8 @@ it('checks recipe parameters as editable CAD without leaking folder names into e
   expect(checked.document.parts[0]?.placement?.position).toEqual([450, 0, 0]);
   const resized = await checkScriptInBrowser(
     checked.document,
-    `d => d.existingFolder(${JSON.stringify(folderName)}, s => { s.variable('width', '300mm'); s.variable('wall', '15mm'); })`
+    `d => d.existingFolder(${JSON.stringify(folderName)}, s => { s.variable('width', '300mm'); s.variable('wall', '15mm'); })`,
+    { toolpaths: false }
   );
   expect(resized.ok).toBe(true);
   expect(resized.document.parts[0]?.id).toBe(checked.document.parts[0]?.id);
@@ -51,7 +52,7 @@ it('inserts a cupboard recipe beside saved work and satisfies independent A3 out
     recipe: 'cupboard',
     parameters: { width: 400, height: 900, depth: 300, board: 18, shelves: 3, folderName: 'Second cupboard', at: [800, 0, 0] },
   });
-  const checked = await checkScriptInBrowser(base, script.source);
+  const checked = await checkScriptInBrowser(base, script.source, { toolpaths: false });
   expect(checked.scriptError).toBeUndefined();
   expect(checked.ok).toBe(true);
   const originalIds = new Set(base.parts.map(part => part.id));
@@ -82,14 +83,14 @@ it('repairs a checked script using its hash while every attempt starts from the 
   const base = createPlateDocument();
   const session = createAssistantScriptSession(base);
   const script = await session.resolve({ source: 'd => { d.part("Plate").thickness(30); }' });
-  const first = await checkScriptInBrowser(structuredClone(base), script.source);
+  const first = await checkScriptInBrowser(structuredClone(base), script.source, { toolpaths: false });
   expect(first.ok).toBe(true);
   const repaired = await session.resolve({
     scriptId: script.scriptId,
     expectedHash: script.hash,
     patches: [{ oldText: '.thickness(30)', newText: '.thickness(24)' }],
   });
-  const second = await checkScriptInBrowser(structuredClone(base), repaired.source);
+  const second = await checkScriptInBrowser(structuredClone(base), repaired.source, { toolpaths: false });
   expect(second.ok).toBe(true);
   expect(second.document.parts[0]?.thickness).toBe(24);
   expect(second.document.parts[0]?.id).toBe(base.parts[0]?.id);

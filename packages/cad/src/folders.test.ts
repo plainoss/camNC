@@ -63,7 +63,9 @@ describe('source folders', () => {
   it('groups trailing cut-parts steps and planes while preserving their IDs', () => {
     const before = studio();
     before.parts.pop();
-    before.partCuts = [{ id: 'housings', tools: [before.parts[1]!.id], targets: [before.parts[0]!.id], clearance: 0.2 }];
+    before.partCuts = [
+      { id: 'housings', operation: 'subtract', tools: [before.parts[1]!.id], targets: [before.parts[0]!.id], clearance: 0.2 },
+    ];
     before.planes = [{ id: 'back-plane', name: 'Back plane', on: { plane: 'front' }, offset: 20 }];
     const document = changed(
       createCadFolder(before, { name: 'Box', partIds: before.parts.map(part => part.id), planeIds: ['back-plane'] })
@@ -91,7 +93,9 @@ describe('source folders', () => {
   it('suppresses a folder with a mask and restores every individual source flag', () => {
     const before = studio();
     before.parts[1]!.suppressed = true;
-    before.partCuts = [{ id: 'housings', tools: [before.parts[0]!.id], targets: [before.parts[2]!.id], clearance: 0 }];
+    before.partCuts = [
+      { id: 'housings', operation: 'subtract', tools: [before.parts[0]!.id], targets: [before.parts[2]!.id], clearance: 0 },
+    ];
     let document = grouped(before);
     const source = structuredClone(document.parts);
     document = changed(setCadFolderSuppressed(document, 'cupboard', true));
@@ -107,7 +111,9 @@ describe('source folders', () => {
   });
   it('keeps a suppressed folder with its cut-parts steps valid while another folder is built', () => {
     const before = studio();
-    before.partCuts = [{ id: 'owned-housing', tools: [before.parts[1]!.id], targets: [before.parts[0]!.id], clearance: 0 }];
+    before.partCuts = [
+      { id: 'owned-housing', operation: 'subtract', tools: [before.parts[1]!.id], targets: [before.parts[0]!.id], clearance: 0 },
+    ];
     const document = grouped(before);
     expect(document.folders![0]!.partCutIds).toEqual(['owned-housing']);
     const suppressed = changed(setCadFolderSuppressed(document, 'cupboard', true));

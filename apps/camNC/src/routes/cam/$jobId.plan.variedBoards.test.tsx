@@ -1,4 +1,4 @@
-import { instancesOf, nestBoard, reconcileBoards, suggestFixtures, withLayout } from '@/cam/boards';
+import { instancesOf, nestBoard, reconcileBoards, withLayout } from '@/cam/boards';
 import { wrapCamWorker, camWorker, modelKey } from '@/cam/camQueries';
 import { createJob, getModelBytes, saveJob } from '@/cam/jobDb';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
@@ -9,8 +9,6 @@ import type { ComponentType } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import frameUrl from '../../../../../packages/cam/test/fixtures/varied-boards/frame-01.step?url';
 import gearUrl from '../../../../../packages/cam/test/fixtures/varied-boards/gear-02.step?url';
-import ringsUrl from '../../../../../packages/cam/test/fixtures/varied-boards/round-02.step?url';
-import trayUrl from '../../../../../packages/cam/test/fixtures/varied-boards/tray-02.step?url';
 import { Route } from './$jobId.plan';
 import { camWorkerCache } from '@/test/camWorkerCache';
 
@@ -36,7 +34,7 @@ vi.mock('@/visualize/depthViewStore', () => ({
 
 const PlanStep = (Route as unknown as { options: { component: ComponentType } }).options.component;
 
-// The performance runs and the Plan step open the same models as new jobs: read each once for the file.
+// Read each model once for the file.
 wrapCamWorker(camWorkerCache);
 
 afterEach(() => {
@@ -45,44 +43,9 @@ afterEach(() => {
   localStorage.removeItem('camnc-plan-layout');
 });
 
-/** A board from one STEP fixture, laid out and ready for hold suggestions. */
-async function laidOutBoard(id: string, url: string) {
-  const bytes = await (await fetch(url)).arrayBuffer();
-  const job = await createJob(new File([bytes], `${id}.step`));
-  const stored = (await getModelBytes(job.id))!;
-  const model = await camWorker().importModel(Comlink.transfer(stored, [stored.buffer as ArrayBuffer]), job.fileName, modelKey(job));
-  const instances = instancesOf(model.parts, () => true);
-  const [board] = reconcileBoards(undefined, instances, 'oak');
-  return { laid: withLayout(board, nestBoard(board, instances, 3.175)), instances };
-}
-
-const HOLD_BOARDS = [
-  ['frame-01', frameUrl],
-  ['gear-02', gearUrl],
-  ['round-02', ringsUrl],
-  ['tray-02', trayUrl],
-];
-
 describe('varied STEP boards, end to end', () => {
-  it.each(HOLD_BOARDS)(
-    '[performance] %s gets its holds in under 300 ms',
-    async (id, url) => {
-      const { laid, instances } = await laidOutBoard(id, url);
-      // Best of three: even the performance phase shares a CI machine, and a busy moment is not a slower algorithm.
-      let ms = Infinity;
-      for (let run = 0; run < 3; run++) {
-        const t = performance.now();
-        suggestFixtures(laid, instances, 3.175);
-        ms = Math.min(ms, performance.now() - t);
-      }
-      console.info(`${id}: ${ms.toFixed(0)} ms`);
-      expect(ms).toBeLessThan(300);
-    },
-    120_000
-  );
-
-  // The Plan step's view of a held board and a blocked one. Holds and plans for every model, including the 60-part tray,
-  // are checked in Node (src/cam/variedBoards.test.ts).
+  // The Plan step's view of a held board and a blocked one. Holds, plans, and hold-suggestion performance budgets for
+  // every model (including the 60-part tray) are checked in Node (src/cam/variedBoards.test.ts).
   it.each([
     // Knobs take tabs on their gentle curves. A gear's teeth are all corners: the job is blocked until the board changes.
     ['frame-01', frameUrl, 11, true],

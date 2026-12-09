@@ -33,6 +33,7 @@ import { finalizeBrowserCandidate } from './finalizeCandidate';
 import { checkAssistantSvg } from './svgCheck';
 import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
+import { assistantDebugHistory } from './debugHistory';
 
 export function AssistantDock({
   document,
@@ -296,6 +297,19 @@ export function AssistantDock({
     setImages([]);
     setError('');
   };
+  const copyHistory = async () => {
+    const history = assistantDebugHistory(readConversation(document.id), {
+      document,
+      connection: credentials ? connectionLabel(credentials.config) : undefined,
+      requirements: confirmed.requirements,
+    });
+    try {
+      await navigator.clipboard.writeText(history);
+      if (mounted.current) setActivity('History copied. Paste it into a coding agent to debug this conversation.');
+    } catch {
+      if (mounted.current) setError('The history could not be copied to the clipboard.');
+    }
+  };
   return (
     <aside className="cad-assistant-dock" aria-label="Design assistant" onKeyDown={event => event.stopPropagation()}>
       <header>
@@ -305,6 +319,15 @@ export function AssistantDock({
             ${usage.costUsd.toFixed(3)}
           </span>
         )}
+        <button
+          type="button"
+          className="cad-assistant-icon"
+          aria-label="Copy history for debugging"
+          title="Copy history for debugging: the whole conversation, scripts, check results and the open design as Markdown"
+          disabled={!messages.length}
+          onClick={() => void copyHistory()}>
+          ⧉
+        </button>
         <button
           type="button"
           className="cad-assistant-icon"
@@ -407,7 +430,7 @@ export function AssistantDock({
             onReadingImage={value => {
               if (mounted.current) setReadingImage(value);
             }}
-            context={selection ? `⬚ ${selection.name}` : '⬚ Whole studio'}
+            context={`Working on: ${selection ? selection.name : 'whole studio'}`}
             running={running}
             canSend={!readingImage && !!credentials && (!!text.trim() || !!images.length)}
             onSend={() => void send()}

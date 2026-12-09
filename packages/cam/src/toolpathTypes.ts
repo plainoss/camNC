@@ -75,6 +75,11 @@ export interface CamSettings {
   /** Undefined uses tool-size-based defaults; false disables geometric corner reduction. */
   cornerFeed?: CornerFeedSettings | false;
   profileEntry?: 'plunge' | 'ramp';
+  /**
+   * How closed pockets are entered: `ramp` (default) walks down along the first ring at `rampAngleDeg`, `plunge` goes
+   * straight down at the plunge feed (a center-cutting bit). Pockets open to the edge still enter from the waste.
+   */
+  pocketEntry?: 'plunge' | 'ramp';
   /** Configured feature-to-motion tolerance. Source error is included only when explicitly declared. */
   geometryTolerance?: number;
   sourceTolerance?: number;

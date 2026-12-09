@@ -265,13 +265,25 @@ describe('cutting data', () => {
     expect(toCamSettings({ ...kDefaultPlan, cutting: { wallFinish: 0.2 } }).pocketWallAllowance).toBe(0.2);
   });
 
-  it('outlines keep a light skim by default, and finish in depth steps when asked for more', () => {
-    expect(toCamSettings(kDefaultPlan)).toMatchObject({ leaveStock: 0.1 });
-    expect(toCamSettings(kDefaultPlan).profileFinishStepdown).toBeUndefined();
-    expect(toCamSettings({ ...kDefaultPlan, cutting: { outlineFinish: 0.2 } }).profileFinishStepdown).toBeUndefined();
-    expect(toCamSettings({ ...kDefaultPlan, cutting: { outlineFinish: 1, stepdown: 4 } })).toMatchObject({
+  it('cuts outlines straight to size by default: the finish lap is a switch, off until turned on', () => {
+    expect(toCamSettings(kDefaultPlan)).toMatchObject({ leaveStock: 0 });
+    expect(toCamSettings({ ...kDefaultPlan, cutting: { outlineFinish: 1, stepdown: 4 } })).toMatchObject({ leaveStock: 0 });
+    expect(toCamSettings({ ...kDefaultPlan, cutting: { outlineFinish: 1, stepdown: 4 } }).profileFinishStepdown).toBeUndefined();
+  });
+
+  it('with the finish lap on, outlines keep a light skim, and finish in depth steps when asked for more', () => {
+    const on = { ...kDefaultPlan, finishLap: true };
+    expect(toCamSettings(on)).toMatchObject({ leaveStock: 0.1 });
+    expect(toCamSettings(on).profileFinishStepdown).toBeUndefined();
+    expect(toCamSettings({ ...on, cutting: { outlineFinish: 0.2 } }).profileFinishStepdown).toBeUndefined();
+    expect(toCamSettings({ ...on, cutting: { outlineFinish: 1, stepdown: 4 } })).toMatchObject({
       leaveStock: 1,
       profileFinishStepdown: 4,
     });
+  });
+
+  it('plunges into pockets and outlines by default, and ramps when asked', () => {
+    expect(toCamSettings(kDefaultPlan)).toMatchObject({ profileEntry: 'plunge', pocketEntry: 'plunge' });
+    expect(toCamSettings({ ...kDefaultPlan, entry: 'ramp' })).toMatchObject({ profileEntry: 'ramp', pocketEntry: 'ramp' });
   });
 });

@@ -50,10 +50,8 @@ it.each(['list', 'viewport'] as const)(
     // The lazy viewport must mount before this test exercises physical-instance picks.
     await screen.findByTestId('workspace-3d', {}, { timeout: 20_000 });
     await settled();
-    await userEvent.dblClick(
-      within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Cut Divider with Base/ })
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Cut parts' });
+    await userEvent.dblClick(within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Boolean 1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Boolean 1' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Take Divider out of targets' }));
     await userEvent.click(within(dialog).getByRole('group', { name: 'Targets' }));
     const divider = latest().parts[1]!,
@@ -72,15 +70,15 @@ it.each(['list', 'viewport'] as const)(
     }
     expect(within(within(dialog).getByRole('group', { name: 'Targets' })).getByText('Divider 3')).toBeDefined();
     await waitFor(() => expect(props().selectedIndexes).toEqual([0, props().instanceIds!.indexOf(key)]));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cut parts' })).toBeNull());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Boolean 1' })).toBeNull());
     await settled();
     expect(latest().partCuts![0]!.targets).toEqual([`${divider.id}:${copy.id}`]);
     const evaluated = evaluateCadDocument(latest()).parts.find(part => part.partId === divider.id)!;
     expect(evaluated.cuts ?? []).toEqual([]);
     expect(evaluatedPartCopy(evaluated, divider.copies![0]!).cuts ?? []).toEqual([]);
     expect(evaluated.copyCuts?.[copy.id]?.[0]?.opening).toEqual({ x0: 20, y0: 8, x1: 180, y1: 12 });
-    const feature = within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Cut Divider 3 with Base/ });
+    const feature = within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Boolean 1/ });
     await userEvent.click(feature);
     await waitFor(() => expect(props().selectedIndexes).toEqual([props().instanceIds!.indexOf(key)]));
     await userEvent.dblClick(feature);

@@ -87,15 +87,17 @@ it('retains feature identities by variable, source sketch, pattern and joint slo
     expect(checkStudio(expected, studioState(replacement), snapshots)).toHaveLength(1);
   }
 });
-it('checks linked clearance and independent split snapshots without changing housing expectations', () => {
+it('checks linked clearance and independent joint snapshots without changing housing expectations', () => {
   const design = JSON.parse(readFileSync(new URL('../../../../packages/cad-script/fixtures/designs/fitted-joints.json', import.meta.url)));
   const before = studioState(design);
-  expect(before.cutSettings.map(cut => cut.split)).toEqual(['half', { fingers: 5, fingersExpression: 'fingers' }]);
-  design.partCuts[1].split.fingers = 8;
+  expect(before.cutSettings.map(cut => cut.joint)).toEqual([{ style: 'half' }, { style: 'fingers', count: 5, countExpression: 'fingers' }]);
+  design.partCuts[1].joint.count = 8;
   design.partCuts[0].clearanceExpression = 'unlinked';
   expect(checkStudio({ cutSettings: before.cutSettings, cutExpressions: ['fit', 'fit'] }, studioState(design))).toHaveLength(2);
-  expect(before.cutSettings[1].split.fingers).toBe(5);
-  expect(studioState(cupboard).cutSettings[0]).not.toHaveProperty('split');
+  expect(before.cutSettings[1].joint.count).toBe(5);
+  // A housing is a Subtract, with no joint.
+  expect(studioState(cupboard).cutSettings[0]).toMatchObject({ operation: 'subtract' });
+  expect(studioState(cupboard).cutSettings[0]).not.toHaveProperty('joint');
 });
 it('distinguishes circular sweep, spacing mode and axis from equal copy counts', () => {
   const design = structuredClone(cupboard), shelf = design.parts.find(part => part.name === 'Shelf');

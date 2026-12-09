@@ -44,17 +44,15 @@ it('edits an earlier exact shelf cut after the complete cabinet consumes that sh
   const before = structuredClone(latest()),
     membership = [...viewport().instanceIds!];
   expect(within(screen.getByRole('list', { name: 'Parts' })).queryByRole('button', { name: 'Shelf 3' })).toBeNull();
-  await userEvent.dblClick(
-    within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Cut Shelf 3 with Cable chase/ })
-  );
-  const dialog = await screen.findByRole('dialog', { name: 'Cut parts' });
+  await userEvent.dblClick(within(screen.getByRole('region', { name: 'Features' })).getByRole('button', { name: /^Boolean 2/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Boolean 2' });
   expect(within(within(dialog).getByRole('group', { name: 'Targets' })).getByText('Shelf 3')).toBeDefined();
   const clearance = within(dialog).getByRole('textbox', { name: 'Clearance' });
   await userEvent.clear(clearance);
   await userEvent.type(clearance, '0.4');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
   expect(within(dialog).queryByRole('alert')).toBeNull();
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cut parts' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Boolean 2' })).toBeNull());
   await waitFor(() => expect(latest().partCuts!.find(step => step.id === earlier.id)?.clearance).toBe(0.4));
   expect(latest().partCuts!.find(step => step.id === earlier.id)?.targets).toEqual([target]);
   expect(latest().partCuts!.filter(step => step.id !== earlier.id)).toEqual(before.partCuts!.filter(step => step.id !== earlier.id));

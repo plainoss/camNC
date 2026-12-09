@@ -10,7 +10,7 @@
     "https://github.com/plainoss/camNC/actions/runs/43013912563",
     "https://github.com/plainoss/camNC/actions/runs/43013927658"
   ],
-  "firstShardReserveMs": 300000,
+  "firstShardReserveMs": 80000,
   "weightsMs": {
     "sketch/appearance/constraint-colours": 42997,
     "sketch/appearance/live-length-while-drawing": 18073,

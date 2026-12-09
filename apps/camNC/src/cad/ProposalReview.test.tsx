@@ -52,6 +52,7 @@ describe('proposal preview', () => {
       <ProposalReview proposal={proposal} session={cadSession(base)} currentDocument={base} onApply={() => {}} onClose={() => {}} />
     );
     await expect.element(screen.getByRole('heading', { name: 'Warnings (1)' })).toBeVisible();
+    await screen.getByText("Some cuts wouldn't be machined").click();
     await expect.element(screen.getByText('No tool in the library can cut the 3 mm slot.')).toBeVisible();
     await expect.element(screen.getByText(/⚠ 1 warning/)).toBeVisible();
     expect(screen.container.textContent).not.toContain('Sketch 2');

@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { isCadEditorActive } from '@wbcnc/cad-editor/keyboardOwnership';
+import { kProbePlatePresets } from './probePresets';
 
 function report(promise: Promise<unknown>, what: string) {
   return promise.catch(err => {
@@ -50,17 +51,17 @@ export function PositionLine({ showFeed = false }: { showFeed?: boolean }) {
   const machine = status ? `Machine X ${fmt(status.mpos.x)} Y ${fmt(status.mpos.y)} Z ${fmt(status.mpos.z)}` : '';
   return (
     <div
-      className="flex flex-row flex-wrap gap-x-3 text-xs font-mono tabular-nums text-muted-foreground"
+      className="flex flex-row flex-nowrap items-center gap-x-1.5 whitespace-nowrap text-xs font-mono tabular-nums text-muted-foreground"
       title={machine}
       data-testid="machine-dro">
-      <span>{wcs}</span>
+      <span className="shrink-0">{wcs}</span>
       {(['x', 'y', 'z'] as const).map(axis => (
-        <span key={axis}>
+        <span key={axis} className="inline-block min-w-[3.9rem]">
           <span className="uppercase">{axis}</span> <span className="text-foreground">{fmt(status?.wpos[axis])}</span>
         </span>
       ))}
-      {showFeed && <span>F {status?.feed ?? 0}</span>}
-      {status?.pins && <span>Pn {status.pins}</span>}
+      {showFeed && <span className="shrink-0">F {status?.feed ?? 0}</span>}
+      {status?.pins && <span className="ml-auto shrink-0">Pn {status.pins}</span>}
     </div>
   );
 }
@@ -103,30 +104,82 @@ function useScreenAxes(): ScreenAxes {
   return hasTopView ? kTopViewScreenAxes : kStandardScreenAxes;
 }
 
+type JogDir = { x?: number; y?: number; z?: number };
+
 /**
- * Arrow keys jog X/Y in screen directions, PageUp/PageDown jog Z. Holding a key jogs continuously; releasing it cancels
- * the jog. With Shift, a press is one micro step, and holding it doesn't repeat: repeats would queue up and keep moving.
+ * Resolve keyboard jog direction by physical key `code` (with `key` fallback for synthetic tests) so Shift/CapsLock and
+ * non-US layouts work consistently and notebooks without PageUp/PageDown can jog Z with R/F or Alt+Up/Down.
+ */
+function resolveJogKey(e: KeyboardEvent, axes: ScreenAxes): JogDir | null {
+  if (e.ctrlKey || e.metaKey) return null;
+  const code = e.code;
+  const key = e.key;
+  const lower = key.toLowerCase();
+
+  if (e.altKey) {
+    if (code === 'ArrowUp' || (!code && key === 'ArrowUp')) return { z: 1 };
+    if (code === 'ArrowDown' || (!code && key === 'ArrowDown')) return { z: -1 };
+    return null;
+  }
+
+  if (code === 'ArrowLeft' || code === 'KeyA' || (!code && (key === 'ArrowLeft' || lower === 'a'))) return screenToMachine(axes, -1, 0);
+  if (code === 'ArrowRight' || code === 'KeyD' || (!code && (key === 'ArrowRight' || lower === 'd'))) return screenToMachine(axes, 1, 0);
+  if (code === 'ArrowUp' || code === 'KeyW' || (!code && (key === 'ArrowUp' || lower === 'w'))) return screenToMachine(axes, 0, 1);
+  if (code === 'ArrowDown' || code === 'KeyS' || (!code && (key === 'ArrowDown' || lower === 's'))) return screenToMachine(axes, 0, -1);
+  if (code === 'PageUp' || code === 'KeyR' || (!code && (key === 'PageUp' || lower === 'r'))) return { z: 1 };
+  if (code === 'PageDown' || code === 'KeyF' || (!code && (key === 'PageDown' || lower === 'f'))) return { z: -1 };
+  return null;
+}
+
+/**
+ * Arrow keys or WASD jog X/Y in screen directions; R/F, Alt+Up/Down, or PageUp/PageDown jog Z. Holding a key jogs
+ * continuously; releasing it (or pressing Esc/Space) cancels the jog. With Shift, a press is one micro step.
  */
 function useKeyboardJog(enabled: boolean, axes: ScreenAxes) {
   'use no memo';
   useEffect(() => {
     if (!enabled) return;
     const api = getCncApi();
-    const keys: Record<string, { x?: number; y?: number; z?: number }> = {
-      ArrowLeft: screenToMachine(axes, -1, 0),
-      ArrowRight: screenToMachine(axes, 1, 0),
-      ArrowUp: screenToMachine(axes, 0, 1),
-      ArrowDown: screenToMachine(axes, 0, -1),
-      PageUp: { z: 1 },
-      PageDown: { z: -1 },
-    };
     let active: string | null = null;
+    let activeAlt = false;
     const isTyping = (e: KeyboardEvent) =>
-      e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]');
+      e.target instanceof HTMLElement && !!e.target.closest('input, textarea, select, [contenteditable]');
+    const hasOpenOverlay = () => !!document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]');
+    const isInteractiveTarget = (e: KeyboardEvent) =>
+      e.target instanceof HTMLElement && !!e.target.closest('button, a, [role="button"], [role="checkbox"], [role="menuitem"], summary');
+    const clearActive = () => {
+      active = null;
+      activeAlt = false;
+    };
     const onDown = (e: KeyboardEvent) => {
-      const dir = keys[e.key];
-      if (!dir || isTyping(e) || isCadEditorActive()) return;
+      if (isTyping(e) || isCadEditorActive() || hasOpenOverlay()) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const isSpace = e.code === 'Space' || e.key === ' ';
+        const isEscape = e.code === 'Escape' || e.key === 'Escape';
+        if (isSpace) {
+          if (active === null && isInteractiveTarget(e)) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          clearActive();
+          if (api.isConnected.value) api.jogCancel();
+          return;
+        }
+        if (isEscape) {
+          if (active !== null) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            clearActive();
+            if (api.isConnected.value) api.jogCancel();
+            return;
+          }
+          if (api.isConnected.value) api.jogCancel();
+          return;
+        }
+      }
+      const dir = resolveJogKey(e, axes);
+      if (!dir) return;
       e.preventDefault();
+      e.stopImmediatePropagation();
       if (e.repeat || active || !api.canJog.value) return;
       const prefs = useStore.getState().machinePrefs;
       const feed = dir.z ? prefs.jogFeedZ : prefs.jogFeedXY;
@@ -135,7 +188,8 @@ function useKeyboardJog(enabled: boolean, axes: ScreenAxes) {
         void report(api.jogRelative({ x: dir.x && dir.x * micro, y: dir.y && dir.y * micro, z: dir.z && dir.z * micro }, feed), 'Jog');
         return;
       }
-      active = e.key;
+      active = e.code || e.key.toLowerCase();
+      activeAlt = e.altKey;
       // Continuous jog: a long move that is cancelled on key-up (FluidNC limits it to the configured travel).
       const distance = dir.z ? 300 : 3000;
       void api
@@ -143,19 +197,25 @@ function useKeyboardJog(enabled: boolean, axes: ScreenAxes) {
         .catch(() => {});
     };
     const onUp = (e: KeyboardEvent) => {
-      if (e.key !== active) return;
-      active = null;
+      if (activeAlt && (e.code === 'AltLeft' || e.code === 'AltRight' || e.key === 'Alt')) {
+        clearActive();
+        if (api.isConnected.value) api.jogCancel();
+        return;
+      }
+      const token = e.code || e.key.toLowerCase();
+      if (token !== active) return;
+      clearActive();
       if (api.isConnected.value) api.jogCancel();
     };
     const onBlur = () => {
       if (active && api.isConnected.value) api.jogCancel();
-      active = null;
+      clearActive();
     };
-    window.addEventListener('keydown', onDown);
+    window.addEventListener('keydown', onDown, true);
     window.addEventListener('keyup', onUp);
     window.addEventListener('blur', onBlur);
     return () => {
-      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keydown', onDown, true);
       window.removeEventListener('keyup', onUp);
       window.removeEventListener('blur', onBlur);
       onBlur();
@@ -295,84 +355,92 @@ export function JogPanel() {
   ];
 
   return (
-    <div className="flex flex-row items-start gap-4">
-      <div className={cn('grid grid-cols-3 gap-1', !canJog && 'opacity-50')}>
-        {arrows.map(([sx, sy, icon], i) => {
-          if (sx === 0 && sy === 0) {
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-row items-start gap-4">
+        <div className={cn('grid grid-cols-3 gap-1', !canJog && 'opacity-50')}>
+          {arrows.map(([sx, sy, icon], i) => {
+            if (sx === 0 && sy === 0) {
+              return (
+                <Button
+                  key={i}
+                  size="icon"
+                  variant="outline"
+                  className="size-9 [&_svg]:size-3.5"
+                  title="Cancel jog"
+                  disabled={!api.isConnected.value}
+                  onClick={() => api.jogCancel()}>
+                  {icon}
+                </Button>
+              );
+            }
+            const step = screenToMachine(axes, sx, sy);
+            const label = axisStepLabel(step);
             return (
-              <Button
+              <JogButton
                 key={i}
                 size="icon"
-                variant="outline"
-                className="size-9 [&_svg]:size-3.5"
-                title="Cancel jog"
-                disabled={!api.isConnected.value}
-                onClick={() => api.jogCancel()}>
+                className="size-9 flex-col gap-0 [&_svg]:size-3.5"
+                disabled={!canJog}
+                name={label}
+                steps={kStepsXY}
+                step={prefs.jogStepXY}
+                micro={kMicroStepXY}
+                onMove={distance => jogXY(step.x, step.y, distance)}
+                onSetStep={setStepXY}
+                title={`Jog ${label}. Hold for other sizes, Shift for a micro step.`}
+                aria-label={`Jog ${label}`}>
                 {icon}
-              </Button>
+                {/* Axis buttons only; diagonals keep their label in the tooltip. */}
+                {(sx === 0 || sy === 0) && <span className="text-[10px] leading-none font-mono">{label}</span>}
+              </JogButton>
             );
-          }
-          const step = screenToMachine(axes, sx, sy);
-          const label = axisStepLabel(step);
-          return (
-            <JogButton
-              key={i}
-              size="icon"
-              className="size-9 flex-col gap-0 [&_svg]:size-3.5"
-              disabled={!canJog}
-              name={label}
-              steps={kStepsXY}
-              step={prefs.jogStepXY}
-              micro={kMicroStepXY}
-              onMove={distance => jogXY(step.x, step.y, distance)}
-              onSetStep={setStepXY}
-              title={`Jog ${label}. Hold for other sizes, Shift for a micro step.`}
-              aria-label={`Jog ${label}`}>
-              {icon}
-              {/* Axis buttons only; diagonals keep their label in the tooltip. */}
-              {(sx === 0 || sy === 0) && <span className="text-[10px] leading-none font-mono">{label}</span>}
-            </JogButton>
-          );
-        })}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-row gap-1">
-          <JogButton
-            size="sm"
-            className="flex-1"
-            disabled={!canJog}
-            name="Z+"
-            steps={kStepsZ}
-            step={prefs.jogStepZ}
-            micro={kMicroStepZ}
-            onMove={distance => jogZ(1, distance)}
-            onSetStep={setStepZ}
-            title="Jog Z+. Hold for other sizes, Shift for a micro step.">
-            Z+ <ArrowUp />
-          </JogButton>
-          <JogButton
-            size="sm"
-            className="flex-1"
-            disabled={!canJog}
-            name="Z−"
-            steps={kStepsZ}
-            step={prefs.jogStepZ}
-            micro={kMicroStepZ}
-            onMove={distance => jogZ(-1, distance)}
-            onSetStep={setStepZ}
-            title="Jog Z−. Hold for other sizes, Shift for a micro step.">
-            Z− <ArrowDown />
-          </JogButton>
+          })}
         </div>
-        <StepPicker label="XY" steps={kStepsXY} value={prefs.jogStepXY} onChange={v => setPrefs({ jogStepXY: v })} />
-        <StepPicker label="Z" steps={kStepsZ} value={prefs.jogStepZ} onChange={v => setPrefs({ jogStepZ: v })} />
-        <KeyboardJogToggle />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-row gap-1">
+            <JogButton
+              size="sm"
+              className="flex-1"
+              disabled={!canJog}
+              name="Z+"
+              steps={kStepsZ}
+              step={prefs.jogStepZ}
+              micro={kMicroStepZ}
+              onMove={distance => jogZ(1, distance)}
+              onSetStep={setStepZ}
+              title="Jog Z+. Hold for other sizes, Shift for a micro step.">
+              Z+ <ArrowUp />
+            </JogButton>
+            <JogButton
+              size="sm"
+              className="flex-1"
+              disabled={!canJog}
+              name="Z−"
+              steps={kStepsZ}
+              step={prefs.jogStepZ}
+              micro={kMicroStepZ}
+              onMove={distance => jogZ(-1, distance)}
+              onSetStep={setStepZ}
+              title="Jog Z−. Hold for other sizes, Shift for a micro step.">
+              Z− <ArrowDown />
+            </JogButton>
+          </div>
+          <StepPicker label="XY" steps={kStepsXY} value={prefs.jogStepXY} onChange={v => setPrefs({ jogStepXY: v })} />
+          <StepPicker label="Z" steps={kStepsZ} value={prefs.jogStepZ} onChange={v => setPrefs({ jogStepZ: v })} />
+          <KeyboardJogToggle />
+        </div>
       </div>
+      {prefs.keyboardJog && (
+        <div className="rounded-md border bg-muted/30 px-2 py-1 text-xs text-muted-foreground">
+          <div>XY: ←↑↓→ / WASD · Z: R/F, Alt+↑↓, PgUp/Dn</div>
+          <div>Shift: micro step · Esc / Space: stop</div>
+        </div>
+      )}
     </div>
   );
 }
 
-/** Off whenever the jog panel appears, and says so: with it on, the arrow keys move the machine. */
+/** Off whenever the jog panel appears, and says so: with it on, the arrow/WASD/R/F keys move the machine. */
 function KeyboardJogToggle() {
   const on = useStore(s => s.machinePrefs.keyboardJog);
   const setPrefs = useStore(s => s.setMachinePrefs);
@@ -382,8 +450,12 @@ function KeyboardJogToggle() {
       variant="ghost"
       className={cn('h-6 self-end px-1.5 text-xs font-normal text-muted-foreground', on && 'text-amber-700 dark:text-amber-400')}
       aria-pressed={on}
-      title="Arrow keys jog X and Y as in Top View, PgUp/PgDn jog Z. Hold to move, or hold Shift for one micro step per press."
-      onClick={() => setPrefs({ keyboardJog: !on })}>
+      title="Arrows or WASD jog X/Y as in Top View; R/F, Alt+Up/Down or PgUp/PgDn jog Z. Hold to move, Shift for one micro step, Esc/Space to stop."
+      onClick={e => {
+        // Blur so pressing Space afterwards cancels jog instead of re-toggling this button.
+        e.currentTarget.blur();
+        setPrefs({ keyboardJog: !on });
+      }}>
       <Keyboard /> {on ? 'Keyboard on' : 'Keyboard off'}
     </Button>
   );
@@ -438,27 +510,112 @@ export function SpindleSetting() {
 export function ProbeSettings() {
   const prefs = useStore(s => s.machinePrefs);
   const setPrefs = useStore(s => s.setMachinePrefs);
-  const field = (label: string, key: 'probePlateThickness' | 'probeMaxTravel' | 'probeFeed') => (
-    <Label className="text-xs flex flex-col items-start gap-1">
-      {label}
-      <Input
-        type="number"
-        step="0.01"
-        className="h-7 w-16"
-        value={prefs[key]}
-        onChange={e => {
-          const value = Number(e.target.value);
-          if (!Number.isNaN(value)) setPrefs({ [key]: value });
-        }}
-      />
-    </Label>
-  );
+  const [plateDraft, setPlateDraft] = useState(prefs.probePlateThickness === null ? '' : String(prefs.probePlateThickness));
+  const [travelDraft, setTravelDraft] = useState(String(prefs.probeMaxTravel));
+  const [feedDraft, setFeedDraft] = useState(String(prefs.probeFeed));
+  const plateRef = useRef<HTMLInputElement>(null);
+  const travelRef = useRef<HTMLInputElement>(null);
+  const feedRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (document.activeElement === plateRef.current) return;
+    setPlateDraft(prev => {
+      if (prefs.probePlateThickness === null) return '';
+      if (prev.trim() !== '' && Number(prev) === prefs.probePlateThickness) return prev;
+      return String(prefs.probePlateThickness);
+    });
+  }, [prefs.probePlateThickness]);
+
+  useEffect(() => {
+    if (document.activeElement !== travelRef.current) setTravelDraft(String(prefs.probeMaxTravel));
+  }, [prefs.probeMaxTravel]);
+
+  useEffect(() => {
+    if (document.activeElement !== feedRef.current) setFeedDraft(String(prefs.probeFeed));
+  }, [prefs.probeFeed]);
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-row flex-wrap gap-2 items-end">
-        {field('Plate (mm)', 'probePlateThickness')}
-        {field('Travel (mm)', 'probeMaxTravel')}
-        {field('Feed', 'probeFeed')}
+        <Label className="text-xs flex flex-col items-start gap-1">
+          Plate (mm)
+          <Input
+            ref={plateRef}
+            type="text"
+            inputMode="decimal"
+            placeholder="Not set"
+            className="h-7 w-20 font-mono tabular-nums"
+            value={plateDraft}
+            onChange={e => {
+              const raw = e.target.value;
+              setPlateDraft(raw);
+              const trimmed = raw.trim();
+              if (trimmed === '') {
+                setPrefs({ probePlateThickness: null });
+                return;
+              }
+              const value = Number(trimmed);
+              if (Number.isFinite(value) && value >= 0) setPrefs({ probePlateThickness: value });
+            }}
+            onBlur={() => {
+              const stored = useStore.getState().machinePrefs.probePlateThickness;
+              setPlateDraft(stored === null ? '' : String(stored));
+            }}
+          />
+        </Label>
+        <Label className="text-xs flex flex-col items-start gap-1">
+          Travel (mm)
+          <Input
+            ref={travelRef}
+            type="text"
+            inputMode="decimal"
+            className="h-7 w-16 font-mono tabular-nums"
+            value={travelDraft}
+            onChange={e => {
+              const raw = e.target.value;
+              setTravelDraft(raw);
+              const value = Number(raw);
+              if (raw.trim() !== '' && Number.isFinite(value) && value >= 1) setPrefs({ probeMaxTravel: value });
+            }}
+            onBlur={() => setTravelDraft(String(useStore.getState().machinePrefs.probeMaxTravel))}
+          />
+        </Label>
+        <Label className="text-xs flex flex-col items-start gap-1">
+          Feed
+          <Input
+            ref={feedRef}
+            type="text"
+            inputMode="decimal"
+            className="h-7 w-16 font-mono tabular-nums"
+            value={feedDraft}
+            onChange={e => {
+              const raw = e.target.value;
+              setFeedDraft(raw);
+              const value = Number(raw);
+              if (raw.trim() !== '' && Number.isFinite(value) && value >= 1) setPrefs({ probeFeed: value });
+            }}
+            onBlur={() => setFeedDraft(String(useStore.getState().machinePrefs.probeFeed))}
+          />
+        </Label>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {kProbePlatePresets.map(preset => (
+          <button
+            key={preset.value}
+            type="button"
+            onClick={() => {
+              setPlateDraft(String(preset.value));
+              setPrefs({ probePlateThickness: preset.value });
+            }}
+            className={cn(
+              'rounded border px-2 py-0.5 text-xs transition-colors',
+              prefs.probePlateThickness === preset.value
+                ? 'border-primary bg-primary/10 text-foreground'
+                : 'border-border bg-background text-muted-foreground hover:border-primary hover:text-foreground'
+            )}>
+            {preset.label}
+          </button>
+        ))}
       </div>
       <p className="text-xs text-muted-foreground">
         Clip on, plate under the bit. Probes down with <code>G38.2</code> and sets Z zero to the plate thickness.

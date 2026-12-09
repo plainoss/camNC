@@ -4,7 +4,7 @@ import { activeDesign } from './suppression';
 import type { CadDiagnostic, CadDocument } from './types';
 
 /**
- * Why each Cut parts step that's switched on can't use one of its tools or targets: the part or copy is deleted,
+ * Why each Boolean or Joint step that's switched on can't use one of its tools or targets: the part or copy is deleted,
  * suppressed (by itself, its pattern, its folder or its plane's folder) or only a sketch, so the built design
  * (`activeDesign`) leaves it out and the step cuts less than it says, or nothing. Said on the step's feature row.
  * `copies: false` leaves out single copies that aren't built while their part is: the cut already warns about those
@@ -34,6 +34,9 @@ export function partCutInputErrors(
     // A step that's switched off cuts nothing anyway, so what it uses doesn't matter until it's back on.
     if (step.suppressed || folderCuts.has(step.id)) return [];
     const label = partCutLabel(document, step);
+    // A Boolean › Subtract of a part from itself makes no part, as the reference says.
+    const itself = step.operation === 'subtract' ? step.tools.filter(id => step.targets.includes(id)) : [];
+    if (itself.length) return [{ stepId: step.id, partIds: itself, message: 'Boolean operation failed to return a valid part.' }];
     const missing = [...step.tools.flatMap(id => unbuilt(id, 'tool')), ...step.targets.flatMap(id => unbuilt(id, 'target'))];
     if (!missing.length) return [];
     const message = `${label} can’t use ${missing.join(', or ')}.`;

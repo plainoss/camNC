@@ -32,7 +32,10 @@ function readScene(cursor) {
   };
   const shapes = 'line,path,polyline,polygon,circle,ellipse,rect';
   const preview = [...svg.querySelectorAll('.cad-preview')].flatMap(g => [...g.querySelectorAll(shapes)]).filter(visible);
-  const committed = [...svg.querySelectorAll('[data-entity-id]')].flatMap(g => (g.matches(shapes) ? [g] : [...g.querySelectorAll(shapes)])).filter(visible);
+  // Exclude `[data-curve-hit]` pick bands: they are 12 px wide and show a translucent hover halo, not the curve's own stroke.
+  const committed = [...svg.querySelectorAll('[data-entity-id]')]
+    .flatMap(g => (g.matches(shapes) ? [g] : [...g.querySelectorAll(shapes)]))
+    .filter(el => !el.hasAttribute('data-curve-hit') && visible(el));
   const rgb = el => (getComputedStyle(el).stroke.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
   const colors = { dark: 0, blue: 0, other: 0 };
   const seen = new Set();
@@ -130,16 +133,18 @@ function readFrame() {
 }
 
 /**
- * The first page a fresh dev server serves compiles the whole module graph, and Vite can reload the page midway when
- * it finds new dependencies to pre-bundle. On a busy CI runner that sometimes outlasts the navigation timeout (#1091),
- * so the first load gets a longer timeout and one more try; the second load is served from Vite's warm cache.
+ * Opens `/cam` directly in no-camera demo mode (demo flags are primed via `addInitScript` in `sessionStorage`, avoiding
+ * a throwaway `/demo?camera=off` -> `/visualize/2DView` render on every scenario). The first load against a cold Vite
+ * dev server can still outlast a single navigation timeout (#1091), so keep one retry.
  */
-async function openDemo(page, url) {
-  const demo = new URL('/demo?camera=off', url).href;
+async function openDemoCam(page, url) {
+  const camUrl = new URL('/cam', url).href;
   for (let attempt = 1; ; attempt++) {
     try {
-      await page.goto(demo, { waitUntil: 'domcontentloaded', timeout: 90000 });
-      await page.getByRole('region', { name: 'Demo mode', exact: true }).waitFor({ timeout: 90000 });
+      await page.goto(camUrl, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await page.getByRole('button', { name: /^New design/ }).waitFor({ timeout: 90000 });
+      const demo = await page.evaluate(() => sessionStorage.getItem('camnc-demo') === '1');
+      if (!demo) throw new Error('Demo mode was not active on /cam');
       return;
     } catch (error) {
       if (attempt >= 2) throw error;
@@ -148,9 +153,13 @@ async function openDemo(page, url) {
   }
 }
 
-export async function createAdapter(page, url) {
-  // The dev server's type-check overlay would swallow every click; type errors have their own check.
+export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
+  // Prime demo mode without camera before app modules evaluate, and hide any dev-server type-check overlay.
   await page.addInitScript(() => {
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      sessionStorage.setItem('camnc-demo', '1');
+      sessionStorage.setItem('camnc-demo-no-camera', '1');
+    }
     addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
       style.textContent = 'vite-plugin-checker-error-overlay{display:none!important}';
@@ -158,39 +167,50 @@ export async function createAdapter(page, url) {
     });
   });
   page.setDefaultNavigationTimeout(45000);
-  await openDemo(page, url);
-  await page.goto(new URL('/cam', url).href, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /^New design/ }).click();
-  await page.getByTestId('model-origin').waitFor();
-  await waitSettled(page);
-  // This coordinate corpus is authored in mm, matching the headless adapter. Keep its fixture unit explicit when
-  // the app's new-design default changes, so the existing geometry and label assertions retain their meaning.
-  await page.getByRole('button', { name: 'Design settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Design settings', exact: true });
-  await settings.getByRole('combobox', { name: 'Length unit' }).selectOption('mm');
-  await settings.getByRole('button', { name: 'Save settings', exact: true }).click();
-  await settings.waitFor({ state: 'hidden' });
-  await waitSettled(page);
+  await openDemoCam(page, url);
   const canvas = page.getByTestId('cad-canvas');
   const studioToolbar = page.getByRole('toolbar', { name: 'Part Studio toolbar' });
-  // A new design opens in the Part Studio with no parts: scenarios start a sketch on the top plane.
-  await studioToolbar.getByRole('button', { name: /Sketch/ }).click();
-  await page.getByRole('list', { name: 'Default geometry' }).getByRole('button', { name: 'Top', exact: true }).click();
-  await canvas.waitFor();
-  // These coordinate specs ask for a normal drawing view explicitly; opening a sketch preserves the studio camera.
-  await canvas.press('n');
-  await waitSettled(page);
-  const pan = await canvas.evaluate(svg => {
-    const view = svg.viewBox.baseVal, matrix = svg.getScreenCTM();
-    const center = new DOMPoint(view.x + view.width / 2, view.y + view.height / 2).matrixTransform(matrix);
-    const wanted = new DOMPoint(115, -70).matrixTransform(matrix);
-    return { x: center.x, y: center.y, dx: center.x - wanted.x, dy: center.y - wanted.y };
-  });
-  await page.mouse.move(pan.x, pan.y);
-  await page.mouse.down({ button: 'middle' });
-  await page.mouse.move(pan.x + pan.dx, pan.y + pan.dy, { steps: 4 });
-  await page.mouse.up({ button: 'middle' });
-  await waitSettled(page);
+  if (skipNewDesign) {
+    // Scenarios whose first step is `open <file>` open a saved design from `/cam` directly; skip creating a throwaway sketch.
+    await page.getByRole('button', { name: /Open model/ }).waitFor();
+    await waitSettled(page);
+  } else {
+    // This coordinate corpus is authored in mm, matching the headless adapter. Use the spec hook when available to create
+    // a mm design directly and skip the Design settings dialog dance; fall back to clicking through the UI otherwise.
+    const createdJobId = await page.evaluate(() => window.__camncSpecHooks?.createDesign?.('mm') ?? null);
+    if (createdJobId) {
+      await page.getByTestId('model-origin').waitFor();
+      await waitSettled(page);
+    } else {
+      await page.getByRole('button', { name: /^New design/ }).click();
+      await page.getByTestId('model-origin').waitFor();
+      await waitSettled(page);
+      await page.getByRole('button', { name: 'Design settings', exact: true }).click();
+      const settings = page.getByRole('dialog', { name: 'Design settings', exact: true });
+      await settings.getByRole('combobox', { name: 'Length unit' }).selectOption('mm');
+      await settings.getByRole('button', { name: 'Save settings', exact: true }).click();
+      await settings.waitFor({ state: 'hidden' });
+      await waitSettled(page);
+    }
+    // A new design opens in the Part Studio with no parts: scenarios start a sketch on the top plane.
+    await studioToolbar.getByRole('button', { name: /Sketch/ }).click();
+    await page.getByRole('list', { name: 'Default geometry' }).getByRole('button', { name: 'Top', exact: true }).click();
+    await canvas.waitFor();
+    // These coordinate specs ask for a normal drawing view explicitly; opening a sketch preserves the studio camera.
+    await canvas.press('n');
+    await waitSettled(page);
+    const pan = await canvas.evaluate(svg => {
+      const view = svg.viewBox.baseVal, matrix = svg.getScreenCTM();
+      const center = new DOMPoint(view.x + view.width / 2, view.y + view.height / 2).matrixTransform(matrix);
+      const wanted = new DOMPoint(115, -70).matrixTransform(matrix);
+      return { x: center.x, y: center.y, dx: center.x - wanted.x, dy: center.y - wanted.y };
+    });
+    await page.mouse.move(pan.x, pan.y);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(pan.x + pan.dx, pan.y + pan.dy, { steps: 4 });
+    await page.mouse.up({ button: 'middle' });
+    await waitSettled(page);
+  }
   // Existing designs open in the Part Studio, and most steps work on the first part's sketch.
   const flatView = async () => {
     await page.getByRole('toolbar', { name: /^(Part Studio|Sketch) toolbar$/ }).first().waitFor();
@@ -305,8 +325,9 @@ export async function createAdapter(page, url) {
   };
   const readDesign = (which = 'draft') =>
     page.evaluate(async ([id, key]) => {
+      if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(id))?.design?.[key] ?? null;
       const url = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/cam/jobDb.ts')).at(-1);
-      if (!url) throw new Error('Specs need the Vite development server');
+      if (!url) throw new Error('Specs need the Vite dev server or a VITE_SPEC_HOOKS=1 preview build');
       const { getJob } = await import(url);
       return (await getJob(id))?.design?.[key] ?? null;
     }, [jobId, which]);
@@ -314,7 +335,7 @@ export async function createAdapter(page, url) {
   /**
    * Runs a machine step and, when it fails, adds the controller's state and its last console lines to the error, which
    * the runner writes to results.json. Only its first lines are kept there, so all of this goes on two lines after the
-   * first. The module is imported by its path: the resource timing list stops at 250 entries.
+   * first.
    */
   const withMachineState = async fn => {
     try {
@@ -322,7 +343,7 @@ export async function createAdapter(page, url) {
     } catch (error) {
       const summary = await page
         .evaluate(async () => {
-          const { getCncApi } = await import('/src/lib/fluidnc/machine.ts');
+          const getCncApi = window.__camncSpecHooks?.getCncApi ?? (await import('/src/lib/fluidnc/machine.ts')).getCncApi;
           const api = getCncApi();
           const lines = api.consoleLines.value.slice(-40).map(line => `${line.kind} ${line.text}`);
           const state = { connected: api.isConnected.value, state: api.state.value, homed: api.homed.value, zZeroedAt: api.zZeroedAt.value };
@@ -372,9 +393,13 @@ export async function createAdapter(page, url) {
     const args = rest.split(' ');
     switch (verb) {
       // The step before has settled, so a value field it opened (after the solver checked a dimension) has focus.
-      case 'key':
+      case 'key': {
+        // Playwright's names for the arrows are ArrowLeft and so on; a bare Right would press nothing and pass.
+        const wrong = rest.split('+').find(part => /^(Up|Down|Left|Right)$/.test(part));
+        if (wrong) throw new Error(`Unknown key ${wrong}: use Arrow${wrong}`);
         await page.keyboard.press(rest);
         return;
+      }
       case 'type':
         await page.keyboard.type(rest);
         return;
@@ -674,11 +699,22 @@ export async function createAdapter(page, url) {
           await page.getByRole('dialog', { name: /^Sketch( ·| \d)/ }).getByRole('button', { name: 'Cancel', exact: true }).click();
           await studioToolbar.waitFor();
         }
-        await studioToolbar.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await studioToolbar.getByRole('button', { name: 'Close design', exact: true }).click();
+        {
+          // Closing asks first when it would discard changes; an unchanged design leaves straight away.
+          const asked = page.getByRole('alertdialog', { name: 'Close this design?' });
+          await Promise.race([
+            asked.waitFor({ timeout: 8000 }),
+            page.waitForURL(u => !u.pathname.endsWith('/design'), { timeout: 8000 }),
+          ]).catch(() => {});
+          if (await asked.isVisible()) await asked.getByRole('button', { name: 'Discard changes' }).click();
+        }
         return;
       case 'open': {
         // A saved design file (Save to file in the design's top bar), opened as a new project the way a person opens it.
-        await page.goto(new URL('/cam', page.url()).href, { waitUntil: 'domcontentloaded' });
+        if (new URL(page.url()).pathname !== '/cam') {
+          await page.goto(new URL('/cam', page.url()).href, { waitUntil: 'domcontentloaded' });
+        }
         const openButton = page.getByRole('button', { name: /Open model/ });
         await openButton.waitFor({ timeout: 30000 });
         const chooser = page.waitForEvent('filechooser', { timeout: 15000 });
@@ -726,7 +762,9 @@ export async function createAdapter(page, url) {
     }
     if (expect.savedBoards) {
       const boards = await page.evaluate(async id => {
+        if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(id))?.boards ?? [];
         const url = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/cam/jobDb.ts')).at(-1);
+        if (!url) throw new Error('Specs need the Vite dev server or a VITE_SPEC_HOOKS=1 preview build');
         const { getJob } = await import(url);
         return (await getJob(id))?.boards ?? [];
       }, jobId);

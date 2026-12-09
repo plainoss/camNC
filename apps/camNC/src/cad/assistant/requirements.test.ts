@@ -203,7 +203,7 @@ it('ignores suppressed parts, suppressed folders, unextruded sketches, remove st
         const cutout = f.newPart('Arch cutout', { thickness: 10 });
         cutout.profile.rect({ at: [20, 20], w: 20, h: 20 });
         cutout.drawOn('front', { offset: '3mm', inward: true });
-        f.cutParts(head, { with: cutout });
+        f.subtract(head, { with: cutout, keepTools: false });
       });
       d.folder('Archived', f => {
         const old = f.newPart('Old board', { thickness: 18 });
@@ -219,7 +219,6 @@ it('ignores suppressed parts, suppressed folders, unextruded sketches, remove st
   );
   expect(built.ok).toBe(true);
   let doc = structuredClone(built.document);
-  doc.partCuts![0]!.consumeTools = true;
   const archived = doc.folders!.find(folder => folder.name === 'Archived')!;
   const suppressedFolder = setCadFolderSuppressed(doc, archived.id, true);
   if ('error' in suppressedFolder) throw new Error(suppressedFolder.error);

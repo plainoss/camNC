@@ -53,8 +53,13 @@
 .cad-command-results button span {
   flex: 1;
 }
+.cad-command-results button[aria-disabled='true'] {
+  color: var(--cad-disabled);
+  cursor: default;
+}
 .cad-command-results button[aria-selected='true'] {
-  background: #e6f0ff;
+  background: #dfeaf8;
+  box-shadow: inset 3px 0 #2563eb;
 }
 .cad-command-description {
   border-top: 1px solid #c8d3e1;
@@ -69,4 +74,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* The box has its own clear button; the browser's search cross would be a second one. */
+.cad-command-palette input::-webkit-search-cancel-button {
+  display: none;
 }

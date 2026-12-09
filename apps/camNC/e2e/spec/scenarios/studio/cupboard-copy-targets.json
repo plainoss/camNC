@@ -72,8 +72,9 @@
           }
         }
       },
+      "studiotool Boolean",
+      "dialogtab Subtract",
       "selectpart Cable chase",
-      "studiotool Cut parts",
       "dialogfill Clearance = 0",
       "dialogcheck Keep tools = false",
       "selectpart Shelf 3",
@@ -141,8 +142,9 @@
           }
         }
       },
+      "studiotool Boolean",
+      "dialogtab Subtract",
       "selectpart Cable chase",
-      "studiotool Cut parts",
       "dialogfill Clearance = 0",
       "dialogcheck Keep tools = false",
       "selectpart Shelf 3",
@@ -182,6 +184,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -195,6 +198,7 @@
                 ]
               },
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": false,
@@ -247,7 +251,7 @@
           }
         }
       },
-      "feature Cut Shelf 3 with Cable chase",
+      "feature Boolean 2",
       {
         "expect": {
           "studio": {
@@ -282,6 +286,7 @@
             "sameCutReferencesSince": "accepted",
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -295,6 +300,7 @@
                 ]
               },
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": false,
@@ -363,6 +369,7 @@
             "sameCutReferencesSince": "accepted",
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -376,6 +383,7 @@
                 ]
               },
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": false,
@@ -441,6 +449,7 @@
             "sameCutReferencesSince": "accepted",
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -454,6 +463,7 @@
                 ]
               },
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": false,
@@ -554,6 +564,7 @@
             },
             "cutSettings": [
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": true,
@@ -567,6 +578,7 @@
                 ]
               },
               {
+                "operation": "subtract",
                 "clearance": 0,
                 "suppressed": false,
                 "keepTools": false,
@@ -582,7 +594,7 @@
           }
         }
       },
-      "feature Cut Shelf 3 with Cable chase",
+      "feature Boolean 2",
       {
         "expect": {
           "studio": {

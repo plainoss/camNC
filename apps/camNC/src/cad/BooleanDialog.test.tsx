@@ -1,14 +1,21 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createCadPart, createPlateDocument, type CadDocument } from '@wbcnc/cad';
+import { addRectangle, createCadPart, createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BooleanDialog } from './BooleanDialog';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 function design(): CadDocument {
   const document = createPlateDocument({ width: 100, height: 40, thickness: 10 });
   document.parts[0]!.id = 'one';
-  return { ...document, parts: [...document.parts, { ...createCadPart('Part 2', 30), id: 'two' }] };
+  document.parts[0]!.drawnOn = { on: { plane: 'top' }, offset: 0 };
+  // A second board overlapping the first, so a union of the two joins something.
+  const two = { ...createCadPart('Part 2', 30), id: 'two', drawnOn: { on: { plane: 'top' as const }, offset: 0 } };
+  two.sketch = addRectangle(two.sketch, { x: 50, y: 0, width: 100, height: 40 });
+  return { ...document, parts: [...document.parts, two] };
 }
 
 it('opens on Union with nothing picked, joins the picked parts into the first, and accepts with Enter on a Parts list row', async () => {
@@ -45,8 +52,9 @@ it('subtracts tools from targets, and intersects at least two parts', async () =
   );
   const { rerender } = render(view(null));
   fireEvent.click(screen.getByRole('tab', { name: 'Intersect' }));
-  fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/at least two parts/));
+  // OK waits for the parts, and says what it waits for.
+  expect(screen.getByRole('button', { name: 'OK' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'OK' })).toHaveAttribute('aria-description', 'Pick at least two parts.');
   fireEvent.click(screen.getByRole('tab', { name: 'Subtract' }));
   fireEvent.click(screen.getByRole('group', { name: 'Targets' }));
   rerender(view({ partId: 'one', seq: 1 }));
@@ -54,7 +62,16 @@ it('subtracts tools from targets, and intersects at least two parts', async () =
   rerender(view({ partId: 'two', seq: 2 }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Keep tools' }));
   fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+  // A Subtract leaves a clearance around its tools and bones for the planned bit, as a Joint does.
   await waitFor(() =>
-    expect(onSave).toHaveBeenCalledWith({ operation: 'subtract', targets: ['one'], tools: ['two'], consumeTools: undefined })
+    expect(onSave).toHaveBeenCalledWith({
+      operation: 'subtract',
+      targets: ['one'],
+      tools: ['two'],
+      consumeTools: undefined,
+      clearance: 0.2,
+      clearanceExpression: undefined,
+      cornerRelief: { diameter: 3.175 },
+    })
   );
 });
