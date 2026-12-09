@@ -65,7 +65,7 @@ export interface MachinePrefs {
   jogFeedXY: number;
   jogFeedZ: number;
   keyboardJog: boolean;
-  probePlateThickness: number;
+  probePlateThickness: number | null;
   probeMaxTravel: number;
   probeFeed: number;
   /** Who switches the spindle: by hand (a router; a CAM program's pauses say when), or the controller (M3/M5). */
@@ -79,7 +79,7 @@ export const kDefaultMachinePrefs: MachinePrefs = {
   jogFeedXY: 3000,
   jogFeedZ: 600,
   keyboardJog: false,
-  probePlateThickness: 0,
+  probePlateThickness: null,
   probeMaxTravel: 50,
   probeFeed: 100,
   spindleSwitch: 'hand',

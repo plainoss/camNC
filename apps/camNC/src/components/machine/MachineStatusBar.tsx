@@ -57,7 +57,10 @@ export function MachineStateBadge() {
   if (!status) return null;
   const badge = (
     <span
-      className={cn('px-2 py-0.5 rounded-full text-xs font-semibold', kStateColors[status.state] ?? kStateColors.Check)}
+      className={cn(
+        'inline-flex min-w-[3.25rem] justify-center px-2 py-0.5 rounded-full text-xs font-semibold',
+        kStateColors[status.state] ?? kStateColors.Check
+      )}
       data-testid="machine-state">
       {status.state}
       {status.subState !== undefined ? `:${status.subState}` : ''}
@@ -87,8 +90,9 @@ export function RealtimeButtons({ compact = false }: { compact?: boolean }) {
   const holding = state === 'Hold' || state === 'Door';
   const notHomed = state === 'Idle' && !api.homed.value;
   const size = compact ? 'icon' : 'sm';
+  const canHome = state === 'Alarm' || state === 'Idle';
   return (
-    <div className="flex flex-row flex-wrap gap-1 items-center">
+    <div className={cn('flex flex-row gap-1 items-center', state === 'Alarm' ? 'flex-wrap' : 'flex-nowrap')}>
       {holding ? (
         <Button size={size} variant="outline" title="Resume (~)" onClick={() => report(api.resume(), 'Resume')}>
           <Play /> {!compact && 'Resume'}
@@ -106,16 +110,16 @@ export function RealtimeButtons({ compact = false }: { compact?: boolean }) {
           <LockOpen /> {!compact && 'Unlock'}
         </Button>
       )}
-      {(state === 'Alarm' || state === 'Idle') && (
-        <Button
-          size={size}
-          variant="outline"
-          className={cn(notHomed && 'border-amber-500/60 text-amber-700 dark:text-amber-400')}
-          title={notHomed ? 'Not homed since connecting. Home all axes ($H)' : 'Home all axes ($H)'}
-          onClick={() => report(api.home(), 'Homing')}>
-          <Home /> {!compact && 'Home'}
-        </Button>
-      )}
+      {/* Keep Home mounted while moving/jogging so the panel header doesn't reflow and jump under the pointer. */}
+      <Button
+        size={size}
+        variant="outline"
+        disabled={!canHome}
+        className={cn(notHomed && 'border-amber-500/60 text-amber-700 dark:text-amber-400')}
+        title={notHomed ? 'Not homed since connecting. Home all axes ($H)' : 'Home all axes ($H)'}
+        onClick={() => report(api.home(), 'Homing')}>
+        <Home /> {!compact && 'Home'}
+      </Button>
     </div>
   );
 }

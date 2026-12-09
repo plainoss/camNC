@@ -1,5 +1,5 @@
 import { MachineConnectionForm } from '@/components/machine/MachineConnectionForm';
-import { SpindleSetting } from '@/components/machine/controls';
+import { ProbeSettings, SpindleSetting } from '@/components/machine/controls';
 import { PageHeader } from '@/components/page-header';
 import { ICamSource, isCameraReady, useCamSource, useMachineBoundsOrNull } from '@/store/store';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -57,6 +57,19 @@ function RouteComponent() {
           </CardHeader>
           <CardContent>
             <SpindleSetting />
+          </CardContent>
+        </Card>
+      </div>
+      <div className="flex justify-center p-1 flex-row">
+        <Card className="w-full max-w-xl">
+          <CardHeader>
+            <CardTitle>Z Probe</CardTitle>
+            <CardDescription>
+              Measure your touch plate thickness once. Used by Probe Z (G38.2) to set Z zero on top of the stock.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ProbeSettings />
           </CardContent>
         </Card>
       </div>
