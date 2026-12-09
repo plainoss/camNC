@@ -28,7 +28,7 @@ d.folder('Stool', f => { ... }) groups a piece; d.existingFolder(nameOrHandle, f
 Geometry: const p = d.newPart('Plate', { thickness: 'board' }); const r = p.profile.rect({ at: [0, 0], w: 400, h: 300 });
 p.profile.circle({ at: [30, 30], d: 8 }) makes a through-hole. Sketch coords are local, Y up.
 rect/polygon/path.close() return { edges, corners } (e.g. r.corners; no p.profile.corners or corners.find()). Use path(...).close({ straight: true }) when closing with a straight line (avoids close-straight warning).
-fillet(corners, r) needs two straight segments meeting; use path.cubicTo(to, { control1, control2 }) or quadTo for curved shoulders.
+fillet(corners, r) needs two straight lines (2*r < adjacentEdgeLen); use arcTo (clockwise matches travel direction, e.g. true for right-to-left top notches) or cubicTo/quadTo for curves.
 Curves: sketch.bezier({points:[[0,0],[40,80],[100,0]]}), sketch.spline({points:[[0,0],[50,30],[100,0]],closed:false}), sketch.ellipse({at:[50,40],rx:50,ry:40,angle:0}); coords/radii accept expressions.
 sketch.offset(items,{distance:'wall',wholeLoop:true}) offsets line/circle/arc loops. sketch.fitBounds(items,{w:'width',h:'height',at:[0,0],preserveAspect:true}) fits curve bounds.
 const top = p.sketchOn('top'); top.circle({ at: [100, 80], d: 20 }); p.cut(top.regionAt(d.value('x'), 80), { depth: 6 }); regionAt(x, y) needs numbers (use d.value(expr)).
@@ -37,7 +37,7 @@ const s = d.existingCopy('Shelf 2'); const f = s.sketchOn('top'); f.circle({ at:
 p.thickness(24); p.existingCut(handle).depth(6); p.profile.fillet([p.profile.find(cornerHandle)], 12) edit existing geometry.
 d.step(handle).set edits thickness, depth, tools/targets/clearance, Joint style/count/width/shoulder, pattern count/spacing/axis, fillet radius, suppression.
 Studio axes: X right, Y back, Z up. Draw profile BEFORE drawOn(plane, { offset, inward? }): 'top' (Z=offset, +Z), 'front' (Y=-offset, -Y or +Y with inward:true), 'right' (X=offset, +X or -X with inward:true).
-p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face: face('+z')/'top' is studio-aligned (u=+X, v=+Y, +Z from studio origin at face Z); face('underside') flips V (u=+X, v=-Y, -Z), so prefer drawOn('top', { offset }) for horizontal/upright panels.
+p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face: face('+z')/'top' is studio-aligned (u=+X, v=+Y, +Z); face('underside') flips V (u=+X, v=-Y, -Z); edge faces run CCW so face('+y') has u=-X (prefer drawOn('front', { offset: '-y', inward: true }) for u=+X).
 p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a copy.
 p.rotate({ about: [x, y, z], axis: 'x'|'y'|'z', degrees }) tilts roofs/stands; p.move({ by: [dx, dy, dz], turn }) turns then moves. Never float parts with a 0.05mm gap; seat flush (0mm) with joinery.
 d.subtract(target, { with: [tools], clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) houses tools (source includes copies; 'off' keeps square).
@@ -48,7 +48,7 @@ cupboard({ name?, width?, height?, depth?, board?, shelves?, at? })(d) inserts a
 stepStool({ name?, width?, depth?, height?, board?, cutter?, fit?, at? })(d): low step stool (160-350mm tall).
 frameStool({ name?, width?, depth?, height?, overhang?, board?, legLayer?, seatBoard?, cutter?, fit?, at? })(d): glued leg-and-rail stool (>=360mm tall).
 panelChair({ name?, width?, depth?, seatWidth?, seatDepth?, height?, seatHeight?, board?, cutter?, fit?, at? })(d): sheet-stock chair (width = seatWidth + 6*board, height - seatHeight >= 330mm).
-Seating patterns save a construction plan; on construction-check errors adjust options, don't redraw joints.
+Seating patterns save a construction plan; on errors adjust options, don't redraw joints (editing d.part('Seat').profile.clear() to fillet corners keeps the plan & underside pilot holes).
 p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }) checks geometry facts (not hole positions/diameters).
 Inspect report cuts, placements, diagnostics, and lost-cut/joint costs; a passing check alone does not prove visual match or machining.
 Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for details. Read worked examples (e.g. pitched-dollhouse, angled-stand) before complex builds. Do not invent API methods.`;

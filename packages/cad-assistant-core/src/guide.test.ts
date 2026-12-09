@@ -33,6 +33,9 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(assistantGuide).toContain("face('underside')");
   expect(assistantGuide).toContain('edge - 2*shoulder >= 3*cutter');
   expect(assistantGuide).toContain('cubicTo');
+  expect(assistantGuide).toContain('2*r < adjacentEdgeLen');
+  expect(assistantGuide).toContain("face('+y') has u=-X");
+  expect(assistantGuide).toContain("d.part('Seat').profile.clear()");
   expect(assistantGuide).toContain('frameStool');
   expect(assistantGuide).toContain('panelChair');
   expect(readAssistantGuide('joints')).toContain("d.step('Boolean 1').set({ style: 'tabs'");
