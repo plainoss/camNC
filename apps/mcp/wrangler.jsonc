@@ -48,6 +48,7 @@
   "env": {
     "preview": {
       "name": "camnc-mcp-preview",
+      "routes": [],
       "d1_databases": [
         {
           "binding": "DB",
