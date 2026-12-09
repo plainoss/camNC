@@ -20,7 +20,7 @@ import { typeErrors, typeErrorsBatch } from './typecheck';
 const edit = (start: CadDocument | null, script: CadScript) => editCad(start, script, { toolpaths: false });
 
 const examples = fileURLToPath(new URL('../examples/', import.meta.url));
-const exampleNames = ['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray'] as const;
+const exampleNames = ['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray', 'pitched-dollhouse'] as const;
 const exampleResults = new Map<string, Promise<CadEditResult>>();
 const builtExample = (name: (typeof exampleNames)[number]) => {
   let pending = exampleResults.get(name);
@@ -54,6 +54,7 @@ describe('example parts', () => {
       'bracket.cad.ts',
       'cupboard.cad.ts',
       'pebble-tray.cad.ts',
+      'pitched-dollhouse.cad.ts',
       'plate.cad.ts',
       'shelf-side.cad.ts',
       'tray.cad.ts',

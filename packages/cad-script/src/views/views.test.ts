@@ -4,6 +4,7 @@ import { fullCadReport } from '../fullReport';
 import { cadViewBodies, cadViewLines } from './geometry';
 import { renderCadViews } from './render';
 import { renderCadSection } from './section';
+import { normalizeCadViewSelection } from './selection';
 
 let result: CadEditResult;
 beforeAll(async () => {
@@ -61,14 +62,43 @@ describe('evaluated assembly drawings', () => {
     expect(renderCadViews(result.document, result.parts, ['right', 'top'])).toEqual([all[2], all[0]]);
     expect(renderCadViews(result.document, result.parts, false)).toEqual([]);
     expect(renderCadViews(result.document, result.parts, [])).toEqual([]);
+    expect(normalizeCadViewSelection(true)).toEqual(['top', 'front', 'right']);
+    expect(normalizeCadViewSelection(['iso', 'top', 'front', 'right'])).toEqual(['iso', 'top', 'front', 'right']);
+    expect(() => normalizeCadViewSelection(['iso', 'iso'])).toThrow(/Duplicate/);
   });
+
+  it('renders a shaded 3D isometric view with holes and escaped body titles', async () => {
+    const [iso] = renderCadViews(result.document, result.parts, ['iso']);
+    expect(iso?.name).toBe('iso');
+    expect(iso?.svg).toContain('ISO · 200 × 100 × 18 mm');
+    expect(iso?.svg).toContain('class="iso-face');
+    expect(iso?.svg).toContain('fill-rule="evenodd"');
+    expect(iso?.svg).toContain('data-body="Mirror"');
+    expect(iso?.svg).toContain('Panel &lt;&amp;&gt;');
+    expect(iso?.svg).not.toMatch(/NaN|Infinity/);
+
+    const holed = await editCad(
+      null,
+      d => {
+        const plate = d.newPart('Plate', { thickness: 12 });
+        plate.profile.rect({ at: [0, 0], w: 80, h: 60 });
+        plate.profile.circle({ at: [40, 30], d: 20 });
+      },
+      { toolpaths: false }
+    );
+    expect(holed.ok).toBe(true);
+    const [holedIso] = renderCadViews(holed.document, holed.parts, ['iso'], holed.evaluation);
+    expect(holedIso?.svg).toContain('ISO · 80 × 60 × 12 mm');
+    // Top and bottom caps carrying holes contain outer M...Z plus hole M...Z subpaths with evenodd fill rule.
+    expect(holedIso?.svg).toMatch(/class="iso-face iso-cap" d="M[^"]+Z M[^"]+Z" fill="[^"]+" fill-rule="evenodd"/);
+  }, 60_000);
 
   it('does not emit suppressed folders or their physical copies', () => {
     const source = result.document.parts[0];
     const document = { ...result.document, parts: [{ ...source, suppressed: true as const }] };
     expect(cadViewBodies(document, result.parts)).toEqual([]);
-    for (const view of renderCadViews(document, result.parts)) {
-      expect(view.svg).not.toMatch(/class="outline"|NaN|Infinity/);
+    for (const view of renderCadViews(document, result.parts, ['iso', 'top', 'front', 'right'])) {
+      expect(view.svg).not.toMatch(/class="(?:outline|iso-face)"|NaN|Infinity/);
     }
   });
 

@@ -400,6 +400,17 @@ and joints cut by the parts that fit them.
   part itself as the tool, the part and every copy cut.
 - `part.place({ at, x: '+y', y: '+z' })` places a part by hand when it isn't drawn on a
   plane or face.
+- `part.rotate({ about: [x, y, z], axis: 'x' | 'y' | 'z' | [nx, ny, nz], degrees })` tilts
+  or turns a part in 3D about the line through `about` along `axis` (counterclockwise
+  looking against `axis`), setting `part.moved.turn` so a part drawn with `drawOn` keeps
+  following its plane or face. `part.move({ by?, turn? })` sets both a rotation (`turn`)
+  and a translation (`by`, applied after turning). Both accept coordinate/angle expressions:
+  ```ts
+  const roof = d.newPart('Front roof', { thickness: 'board' });
+  roof.profile.rect({ at: [0, 'eaveY'], w: 'width', h: 'roofLen' });
+  roof.drawOn(frontWall.face('top'), { offset: 0 });
+  roof.rotate({ about: [0, 'eaveY', 'eaveZ'], axis: 'x', degrees: 'pitchDeg' });
+  ```
 - The report's `assembly` lists each part's box, and an error `parts-collide` says where
   two parts need the same material. Openings count as empty.
 - For mortise and tenon or tabs and slots, use a Joint step, `d.joint` (below), rather than
