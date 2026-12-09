@@ -762,3 +762,68 @@ it('does not pollute persisted scriptSession or read_design on invalid views, th
   expect(turn4Tools[0]!.text).toBe('d => { /* v1 */ }');
   expect(JSON.parse(turn4Tools[1]!.text).ok).toBe(true);
 });
+
+it('rolls back resolved script and frees maxScripts slot when runSignal deadline expires mid-check', async () => {
+  const base = createPlateDocument();
+  const scripts = createAssistantScriptSession(base, { maxScripts: 2 });
+  const callTool = (name: string, args: Record<string, unknown>): AssistantMessage => ({
+    role: 'assistant',
+    text: '',
+    calls: [{ id: crypto.randomUUID(), name, arguments: args }],
+  });
+
+  // Turn 1: check v1 successfully (uses 1 of 2 maxScripts slots).
+  const turn1 = setup();
+  turn1.base = base;
+  turn1.scripts = scripts;
+  const turn1Replies: AssistantMessage[] = [
+    callTool('check_design', { source: 'd => { /* v1 */ }' }),
+    { role: 'assistant', text: 'Proposal: v1.' },
+  ];
+  turn1.request = vi.fn(async () => turn1Replies.shift()!);
+  const result1 = await runDesignAssistant(turn1);
+  expect(result1.status).toBe('proposal');
+  const firstCheck = JSON.parse(result1.messages.find(message => message.role === 'tool')!.text) as { scriptId: string; hash: string };
+
+  // Turn 2: maxRunMs expires while check resolves cleanly (not throwing) -> must roll back resolved script and exhaust.
+  const turn2 = setup();
+  turn2.base = structuredClone(base);
+  turn2.scripts = scripts;
+  turn2.limits = { maxRunMs: 15 };
+  turn2.messages = [...result1.messages, { role: 'user', text: 'Slow check.' }];
+  turn2.check = vi.fn(async (_source, _doc, signal) => {
+    await new Promise<void>(resolve => {
+      if (signal.aborted) resolve();
+      else signal.addEventListener('abort', () => resolve(), { once: true });
+    });
+    return { ok: true, document: base, report: {} };
+  });
+  turn2.request = vi.fn(async () =>
+    callTool('check_design', {
+      scriptId: firstCheck.scriptId,
+      expectedHash: firstCheck.hash,
+      patches: [{ oldText: 'v1', newText: 'v-deadline' }],
+    })
+  );
+  const result2 = await runDesignAssistant(turn2);
+  expect(result2.status).toBe('exhausted');
+  expect(result2.stopReason).toBe('Run deadline reached.');
+  expect(scripts.latest(base)?.source).toBe('d => { /* v1 */ }');
+
+  // Turn 3: the remaining maxScripts slot was rolled back so v2 still succeeds.
+  const turn3 = setup();
+  turn3.base = structuredClone(base);
+  turn3.scripts = scripts;
+  turn3.messages = [...result1.messages, { role: 'user', text: 'Patch cleanly.' }];
+  const turn3Replies: AssistantMessage[] = [
+    callTool('check_design', {
+      scriptId: firstCheck.scriptId,
+      expectedHash: firstCheck.hash,
+      patches: [{ oldText: 'v1', newText: 'v2' }],
+    }),
+    { role: 'assistant', text: 'Proposal: v2.' },
+  ];
+  turn3.request = vi.fn(async () => turn3Replies.shift()!);
+  const result3 = await runDesignAssistant(turn3);
+  expect(result3.status).toBe('proposal');
+});

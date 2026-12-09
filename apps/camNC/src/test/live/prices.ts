@@ -6,7 +6,8 @@ export const kLivePrices: Record<string, { input: number; cached: number; output
   'claude-sonnet-4-6': { input: 3, cached: 0.3, output: 15 },
   'claude-sonnet-4-5-20250929': { input: 3, cached: 0.3, output: 15 },
   'claude-haiku-5-5': { input: 1, cached: 0.1, output: 5 },
+  'claude-opus-5-5': { input: 15, cached: 1.5, output: 75 },
 };
 
 /** Models without a listed price are booked at this deliberately high rate. */
-export const livePrice = (model: string) => kLivePrices[model] ?? { input: 2, cached: 2, output: 12 };
+export const livePrice = (model: string) => kLivePrices[model] ?? { input: 5, cached: 2, output: 25 };

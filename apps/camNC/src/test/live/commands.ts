@@ -2,7 +2,7 @@
  * Node-side Vitest browser commands shared by the opt-in live assistant harnesses (see README.md).
  *
  * Provider keys never enter the test page: the page sends requests with a placeholder key, and liveProviderFetch
- * drops every page header and adds the real key from OPENAI_API_KEY / GEMINI_API_KEY here, in the Node process.
+ * drops every page header and adds the real key from OPENAI_API_KEY / GEMINI_API_KEY / ANTHROPIC_API_KEY here, in the Node process.
  * Every call is priced from its reported usage into a ledger in the output directory, and a call that could take
  * the ledger past the budget is refused before it is sent.
  */
@@ -176,11 +176,6 @@ export function liveCommands({ outDir, budgetUsd, reserveUsd }: LiveCommandOptio
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);
   };
-  const liveSaveBase64: BrowserCommand<[string, string]> = async (_context, relative, base64) => {
-    const file = inside(relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, Buffer.from(base64, 'base64'));
-  };
   const liveRead: BrowserCommand<[string]> = async (_context, relative) => {
     try {
       return fs.readFileSync(inside(relative), 'utf8');
@@ -189,5 +184,5 @@ export function liveCommands({ outDir, budgetUsd, reserveUsd }: LiveCommandOptio
     }
   };
   const liveSpent: BrowserCommand<[]> = async (): Promise<LiveSpend> => ({ spentUsd: readLedger().spentUsd, budgetUsd });
-  return { liveProviderFetch, liveSave, liveSaveBase64, liveRead, liveSpent };
+  return { liveProviderFetch, liveSave, liveRead, liveSpent };
 }

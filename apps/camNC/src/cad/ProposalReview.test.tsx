@@ -160,4 +160,49 @@ describe('proposal preview', () => {
     await expect.element(screen.getByText('Candidate 2', { exact: true })).toBeVisible();
     endCadSession(base.id);
   });
+
+  it('does not steal focus from the assistant dock when autoOpened mounts with focusSeq > 0, and focuses on later bumps', async () => {
+    const base = createPlateDocument({ name: 'Original' });
+    const session = cadSession(base);
+    const proposal = cadProposal(base, { ...base, name: 'Candidate' });
+    const dock = document.createElement('div');
+    dock.className = 'cad-assistant-dock';
+    const textarea = document.createElement('textarea');
+    dock.appendChild(textarea);
+    document.body.appendChild(dock);
+    textarea.focus();
+    expect(document.activeElement).toBe(textarea);
+
+    try {
+      const screen = render(
+        <ProposalReview
+          proposal={proposal}
+          session={session}
+          currentDocument={base}
+          autoOpened
+          focusSeq={2}
+          onApply={vi.fn()}
+          onClose={vi.fn()}
+        />
+      );
+      await expect.element(screen.getByText('Candidate', { exact: true })).toBeVisible();
+      expect(document.activeElement).toBe(textarea);
+
+      screen.rerender(
+        <ProposalReview
+          proposal={proposal}
+          session={session}
+          currentDocument={base}
+          autoOpened
+          focusSeq={3}
+          onApply={vi.fn()}
+          onClose={vi.fn()}
+        />
+      );
+      await expect.element(screen.getByRole('dialog')).toHaveFocus();
+    } finally {
+      dock.remove();
+      endCadSession(base.id);
+    }
+  });
 });

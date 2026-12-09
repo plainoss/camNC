@@ -9,7 +9,6 @@ declare module '@vitest/browser/context' {
   interface BrowserCommands {
     liveProviderFetch(request: LiveFetchRequest): Promise<LiveFetchResponse>;
     liveSave(relative: string, content: string): Promise<void>;
-    liveSaveBase64(relative: string, base64: string): Promise<void>;
     liveRead(relative: string): Promise<string | null>;
     liveSpent(): Promise<LiveSpend>;
   }
@@ -34,7 +33,7 @@ export function liveProvider(model: string): { config: ProviderConfig; pricing: 
         model,
         protocol: 'chat',
         tools: true,
-        images: true,
+        images: false,
       }
     : model.startsWith('gemini')
       ? {

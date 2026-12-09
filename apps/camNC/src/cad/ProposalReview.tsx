@@ -103,17 +103,22 @@ export function ProposalReview({
     : (requirementProposalRefusal(proposal) ?? cadProposalRefusal(session, proposal));
   useEffect(() => {
     const element = dialog.current!;
-    // Not modal: the toolbar and the assistant stay in view while the person decides.
-    element.show();
     const active = document.activeElement as HTMLElement | null;
     const typingInDock =
       autoOpened && !!active?.closest?.('.cad-assistant-dock') && !!active.matches?.('input, textarea, select, [contenteditable="true"]');
-    if (!typingInDock) element.focus();
+    // Not modal: the toolbar and the assistant stay in view while the person decides.
+    element.show();
+    if (typingInDock && active) {
+      if (document.activeElement !== active) active.focus({ preventScroll: true });
+    } else if (!typingInDock) element.focus();
     return () => element.close();
     // Initial dialog show/focus runs once on mount; explicit re-focus uses focusSeq below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const seenFocusSeq = useRef(focusSeq);
   useEffect(() => {
+    if (focusSeq === seenFocusSeq.current) return;
+    seenFocusSeq.current = focusSeq;
     if (focusSeq) dialog.current?.focus();
   }, [focusSeq]);
   useEffect(() => setError(null), [proposal]);

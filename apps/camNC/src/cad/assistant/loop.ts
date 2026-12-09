@@ -488,8 +488,12 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
       let text: string,
         images: AssistantImage[] | undefined,
         isError = false;
-      if (options.signal.aborted) {
-        emit({ role: 'tool', callId: call.id, text: 'Stopped by the user; this tool was not run.' });
+      if (runSignal.aborted) {
+        emit({
+          role: 'tool',
+          callId: call.id,
+          text: options.signal.aborted ? 'Stopped by the user; this tool was not run.' : 'Run deadline reached; this tool was not run.',
+        });
         continue;
       }
       try {
@@ -581,13 +585,15 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
                   : await options.svg!.check(scriptInput, runSignal, { views });
                 // finalize_design plans toolpaths for this candidate, with the bit it was checked for.
                 if (bit !== undefined) checked = { ...checked, bit };
-                if (!options.signal.aborted) cache.set(cacheKey, checked);
+                if (!runSignal.aborted) cache.set(cacheKey, checked);
               }
               latestReport = checked.detailReport ?? checked.report;
               options.onUsage?.({ ...usage });
-              if (options.signal.aborted) {
+              if (runSignal.aborted) {
                 rollbackResolved();
-                text = 'Stopped by the user. No proposal was offered.';
+                text = options.signal.aborted
+                  ? 'Stopped by the user. No proposal was offered.'
+                  : 'Run deadline reached. No proposal was offered.';
               } else {
                 const acceptance = acceptanceOf(checked);
                 if (checked.ok && acceptance.ok) {
@@ -634,6 +640,10 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
       emit({ role: 'tool', callId: call.id, text, ...(images?.length && { images }), ...(isError && { isError }) });
     }
     if (options.signal.aborted) return finish('stopped');
+    if (runSignal.aborted) {
+      stopReason = 'Run deadline reached.';
+      return finish('exhausted');
+    }
   }
   return finish('exhausted');
 }
