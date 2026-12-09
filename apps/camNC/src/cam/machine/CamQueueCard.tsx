@@ -35,6 +35,12 @@ const fmt = (v: number) => `${+v.toFixed(2)}`;
 /** "Clamp it", "Screw it down": what the board is held with. */
 const holdKindName = (e: QueueEntry) => (e.board.request?.holdPoints?.[0]?.kind === 'clamp' ? 'Clamp it' : 'Screw it down');
 
+function invalidateBitSwapZ() {
+  const api = getCncApi();
+  if (typeof api.invalidateZZero === 'function') api.invalidateZZero('bit-swap');
+  else api.zZeroedAt.value = null;
+}
+
 /**
  * The CAM job at the machine, in the machine panel: one line for the current entry of the queue of programs (boards in
  * an order that keeps the bit in the collet, one program per bit, guided tab removal) with the whole queue behind it,
@@ -71,7 +77,7 @@ export function CamQueueCard() {
       if (force || useStore.getState().toolpath?.gcode !== gcode) {
         // This branch can load the next ready entry automatically, without the Load button.
         if (program.diameter !== useStore.getState().toolDiameter || (e.key !== active && program.diameter !== e.bitBefore))
-          getCncApi().zZeroedAt.value = null;
+          invalidateBitSwapZ();
         loadIntoMachineView({ gcode, size: e.plan!.size, bits: [program.diameter] }, `${job?.name} ${entryTitle(e)}.gcode`);
       }
     } else clearMachineView();
@@ -116,7 +122,7 @@ export function CamQueueCard() {
   const load = (e: QueueEntry) => {
     if (isManufacturingLocked()) return;
     const bit = entryProgram(e)?.diameter;
-    if (e.key !== active && bit !== undefined && bit !== e.bitBefore) getCncApi().zZeroedAt.value = null;
+    if (e.key !== active && bit !== undefined && bit !== e.bitBefore) invalidateBitSwapZ();
     setActive(e.key);
     show(e, true);
   };
