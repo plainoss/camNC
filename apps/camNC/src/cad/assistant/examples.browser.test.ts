@@ -7,6 +7,7 @@ describe('assistant worked examples', () => {
   it('includes a valid glue-free multi-part slotted-box example and cupboard construction guidance', async () => {
     expect(assistantExamples.cupboard).toContain("drawOn('front'");
     expect(assistantExamples.cupboard).toContain('inward: true');
+    expect(assistantExamples['pitched-dollhouse']).toContain('.rotate(');
 
     const result = await checkScriptInBrowser(createCadDocument(), assistantExamples['slotted-box']!, { bit: 1.5 });
     expect(result.scriptError).toBeUndefined();

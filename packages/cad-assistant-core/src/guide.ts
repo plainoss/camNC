@@ -50,7 +50,7 @@ Seating patterns save a construction plan; on construction-check errors adjust o
 p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }) checks those facts, not hole diameters/positions.
 Read report cuts, placements, diagnostics, and lost-cut/joint costs; a valid check alone does not prove visual match, strength, or machining.
 Use a supplied example for curves; keep agreed sizes checked with expect and derive editable coordinates from expressions.
-Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for exact detailed options. Read a relevant worked example before complex construction. Do not invent API methods.`;
+Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for exact detailed options. Read a relevant worked example (e.g. pitched-dollhouse for sloped roofs) before complex construction. Do not invent API methods.`;
 
 export function readAssistantGuide(section?: string): string {
   if (!section) return assistantGuide;

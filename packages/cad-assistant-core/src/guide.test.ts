@@ -27,6 +27,7 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(assistantGuide).toContain('inward:true');
   expect(assistantGuide).toContain('p.rotate({');
   expect(assistantGuide).toContain('p.move({');
+  expect(assistantGuide).toContain('pitched-dollhouse');
   expect(readAssistantGuide('joints')).toContain("d.step('Boolean 1').set({ style: 'tabs'");
   expect(readAssistantGuide('joints')).toContain('rail.profile.clear()');
   expect(readAssistantGuide('assembly')).not.toContain('## Joint steps');
