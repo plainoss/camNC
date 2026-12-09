@@ -68,6 +68,7 @@ describe('demo preset', () => {
     expect(state.toolpath?.gcode).toContain('G3');
     expect(state.toolpathName).toMatch(/demo/);
     expect(state.toolDiameter).toBe(6);
+    expect(state.machinePrefs.probePlateThickness).toBe(0.5);
     const bounds = state.toolpath!.getBounds();
     expect(bounds.max.x - bounds.min.x).toBeGreaterThan(190);
   });
