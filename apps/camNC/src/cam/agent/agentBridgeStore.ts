@@ -8,6 +8,8 @@ export type AgentBridgeStatus = 'disconnected' | 'connecting' | 'connected' | 'u
 export interface ActiveBridgeDesign {
   jobId: string;
   sessionId?: string;
+  /** True for jobs created/opened from Chat (`job.origin?.kind === 'agent'`). */
+  isAgentOrigin?: boolean;
   document: CadDocument;
   isBlank: boolean;
   getSnapshot: () => CadDocument;
@@ -20,6 +22,8 @@ const tabId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.r
 let activeDesign: ActiveBridgeDesign | null = null;
 let bridgeStatus: AgentBridgeStatus = 'disconnected';
 const linkedDocIds = new Set<string>();
+const explicitJobOverrides = new Map<string, boolean>();
+const explicitDocOverrides = new Map<string, boolean>();
 const proposalHandlers = new Map<string, IncomingProposalHandler>();
 const statusListeners = new Set<() => void>();
 const linkListeners = new Set<() => void>();
@@ -38,7 +42,23 @@ export function getActiveBridgeDesign(): ActiveBridgeDesign | null {
 }
 
 export function setActiveBridgeDesign(next: ActiveBridgeDesign | null): void {
+  let linkChanged = false;
+  if (next) {
+    // Respect explicit per-job (or standalone per-doc) toggles; otherwise auto-link agent-origin jobs only.
+    const shouldLink = explicitJobOverrides.has(next.jobId)
+      ? explicitJobOverrides.get(next.jobId)!
+      : explicitDocOverrides.has(next.document.id)
+        ? explicitDocOverrides.get(next.document.id)!
+        : !!(next.isAgentOrigin ?? next.sessionId);
+    const had = linkedDocIds.has(next.document.id);
+    if (shouldLink !== had) {
+      if (shouldLink) linkedDocIds.add(next.document.id);
+      else linkedDocIds.delete(next.document.id);
+      linkChanged = true;
+    }
+  }
   activeDesign = next;
+  if (linkChanged) emit(linkListeners);
   emit(designStateListeners);
 }
 
@@ -47,6 +67,11 @@ export function isChatLinkEnabled(documentId: string | undefined): boolean {
 }
 
 export function setChatLinkEnabled(documentId: string, enabled: boolean): void {
+  if (activeDesign?.document.id === documentId) {
+    explicitJobOverrides.set(activeDesign.jobId, enabled);
+  } else {
+    explicitDocOverrides.set(documentId, enabled);
+  }
   const had = linkedDocIds.has(documentId);
   if (had === enabled) return;
   if (enabled) linkedDocIds.add(documentId);
@@ -110,6 +135,8 @@ export function resetAgentBridgeStore(): void {
   activeDesign = null;
   bridgeStatus = 'disconnected';
   linkedDocIds.clear();
+  explicitJobOverrides.clear();
+  explicitDocOverrides.clear();
   proposalHandlers.clear();
   emit(statusListeners);
   emit(linkListeners);

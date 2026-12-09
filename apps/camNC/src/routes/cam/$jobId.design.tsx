@@ -251,6 +251,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
     setActiveBridgeDesign({
       jobId: initialJob.id,
       sessionId: initialJob.origin?.kind === 'agent' ? initialJob.origin.sessionId : undefined,
+      isAgentOrigin: initialJob.origin?.kind === 'agent',
       document: doc,
       isBlank: session.past.length === 0 && !initialJob.design?.accepted && isBlankDesign(doc),
       getSnapshot: () => snapshotGetter.current(),

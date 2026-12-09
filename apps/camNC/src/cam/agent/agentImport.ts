@@ -9,6 +9,17 @@ export interface ImportedAgentDraft {
   created: boolean;
 }
 
+const kUntitledNames = new Set(['untitled', 'untitled design']);
+
+/** Resolves the display title for a chat draft, preferring `draft.title` when `document.name` is missing or untitled. */
+export function resolveAgentDraftTitle(documentName: string | undefined, draftTitle: string | undefined): string {
+  const docName = documentName?.trim() ?? '';
+  const fallbackTitle = draftTitle?.trim() ?? '';
+  const isUntitled = !docName || kUntitledNames.has(docName.toLowerCase());
+  if (isUntitled && fallbackTitle) return fallbackTitle;
+  return docName || fallbackTitle || 'Chat design';
+}
+
 /** Validates an untrusted agent draft document with the app's trusted CAD parser and solver. */
 export async function validateAgentDraftDocument(rawDocument: unknown): Promise<CadInspection> {
   const parsed = parseCadDocument(structuredClone(rawDocument));
@@ -29,7 +40,7 @@ export async function importAgentDraftJob(
   options: { client?: AgentApiClient; markOpened?: boolean } = {}
 ): Promise<ImportedAgentDraft> {
   const inspected = await validateAgentDraftDocument(draft.document);
-  const title = inspected.document.name.trim() || draft.title.trim() || 'Chat design';
+  const title = resolveAgentDraftTitle(inspected.document.name, draft.title);
   const existing = (await listJobs()).find(job => job.origin?.kind === 'agent' && job.origin.sessionId === draft.sessionId);
 
   let job: CamJobV1;

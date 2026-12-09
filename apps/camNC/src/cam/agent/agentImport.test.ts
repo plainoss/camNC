@@ -113,4 +113,32 @@ describe('agentImport', () => {
     await expect(importAgentDraftJob(bad, { markOpened: false })).rejects.toThrow();
     expect(await listJobs()).toHaveLength(before);
   });
+
+  it('uses draft.title for document.name and job.name when document.name is empty, Untitled, or Untitled design', async () => {
+    for (const rawName of ['', 'Untitled', 'Untitled design']) {
+      const sessionId = `sess-${crypto.randomUUID()}`;
+      const doc = createPlateDocument({ name: rawName, width: 100, height: 100 });
+      const created = await importAgentDraftJob(sampleDraft({ sessionId, title: '10cm Dollhouse', document: doc }), { markOpened: false });
+      createdJobIds.push(created.job.id);
+
+      expect(created.job.name).toBe('10cm Dollhouse');
+      expect(created.job.fileName).toBe('10cm Dollhouse');
+      expect(created.job.design?.draft.name).toBe('10cm Dollhouse');
+
+      const updatedDoc = createPlateDocument({ name: 'Untitled design', width: 120, height: 100 });
+      const updated = await importAgentDraftJob(
+        sampleDraft({ id: 'draft-v2', sessionId, title: '12cm Dollhouse', revisionSeq: 2, document: updatedDoc }),
+        { markOpened: false }
+      );
+      expect(updated.job.id).toBe(created.job.id);
+      expect(updated.job.name).toBe('12cm Dollhouse');
+      expect(updated.job.design?.draft.name).toBe('12cm Dollhouse');
+    }
+
+    const namedDoc = createPlateDocument({ name: 'Explicit Part Name', width: 100, height: 100 });
+    const preserved = await importAgentDraftJob(sampleDraft({ title: 'Fallback Draft Title', document: namedDoc }), { markOpened: false });
+    createdJobIds.push(preserved.job.id);
+    expect(preserved.job.name).toBe('Explicit Part Name');
+    expect(preserved.job.design?.draft.name).toBe('Explicit Part Name');
+  }, 30_000);
 });

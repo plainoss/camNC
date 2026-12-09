@@ -130,4 +130,35 @@ describe('/cam/open/$draftId', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to Projects' }).getAttribute('href')).toBe('/cam');
   });
+
+  it('uses draft.title for job.name and document.name when the draft document is Untitled design', async () => {
+    authState.isSignedIn = true;
+    const doc = createPlateDocument({ name: 'Untitled design' });
+    getDraftMock.mockResolvedValue({
+      id: 'draft-dollhouse',
+      sessionId: 'sess-dollhouse',
+      mode: 'new',
+      targetDocId: null,
+      baseRevision: null,
+      revisionSeq: 1,
+      title: '10cm Dollhouse',
+      summary: 'Dollhouse',
+      warnings: [],
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      document: doc,
+      scriptSource: 'd => {}',
+    });
+
+    renderRoute();
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    const navCall = navigateMock.mock.calls[0]![0] as { params: { jobId: string } };
+    createdIds.push(navCall.params.jobId);
+    const saved = await getJob(navCall.params.jobId);
+    expect(saved?.name).toBe('10cm Dollhouse');
+    expect(saved?.design?.draft.name).toBe('10cm Dollhouse');
+  }, 30_000);
 });

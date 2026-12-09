@@ -431,4 +431,50 @@ describe('useAgentBridge', () => {
     await httpClient.updateDraftStatus('draft-dedup', 'opened');
     expect(fetchMock).toHaveBeenCalledWith('/api/agent/drafts/draft-dedup', expect.objectContaining({ method: 'PATCH', keepalive: true }));
   }, 30_000);
+
+  it('auto-links agent-origin jobs, pushes tab_state promptly on switch, and resets to false on non-agent jobs', async () => {
+    const { sockets } = mountBridge({ pathname: '/cam/' });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const ws = sockets[0]!;
+    ws.open();
+
+    const agentDoc = createPlateDocument({ name: '10cm Dollhouse' });
+    sessionIdsToCleanup.push(agentDoc.id);
+    setActiveBridgeDesign({
+      jobId: 'job-agent-1',
+      sessionId: 'sess-agent-1',
+      isAgentOrigin: true,
+      document: agentDoc,
+      isBlank: false,
+      getSnapshot: () => agentDoc,
+    });
+
+    await waitFor(() =>
+      expect(ws.sentJson().some(m => m.t === 'tab_state' && m.documentId === agentDoc.id && m.chatLinkEnabled === true)).toBe(true)
+    );
+
+    ws.receive({ t: 'snapshot_request', requestId: 'req-agent' });
+    await waitFor(() =>
+      expect(ws.sentJson().some(m => m.t === 'snapshot_response' && m.requestId === 'req-agent' && m.ok === true)).toBe(true)
+    );
+
+    const normalDoc = createPlateDocument({ name: 'Manual Bracket' });
+    sessionIdsToCleanup.push(normalDoc.id);
+    setActiveBridgeDesign({
+      jobId: 'job-manual-1',
+      isAgentOrigin: false,
+      document: normalDoc,
+      isBlank: false,
+      getSnapshot: () => normalDoc,
+    });
+
+    await waitFor(() =>
+      expect(ws.sentJson().some(m => m.t === 'tab_state' && m.documentId === normalDoc.id && m.chatLinkEnabled === false)).toBe(true)
+    );
+
+    ws.receive({ t: 'snapshot_request', requestId: 'req-manual' });
+    await waitFor(() =>
+      expect(ws.sentJson().some(m => m.t === 'snapshot_response' && m.requestId === 'req-manual' && m.ok === false)).toBe(true)
+    );
+  }, 30_000);
 });

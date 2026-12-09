@@ -25,7 +25,7 @@ import {
   setAgentBridgeStatus,
   subscribeBridgeDesignState,
 } from './agentBridgeStore';
-import { importAgentDraftJob, validateAgentDraftDocument } from './agentImport';
+import { importAgentDraftJob, resolveAgentDraftTitle, validateAgentDraftDocument } from './agentImport';
 
 const kKeepalivePing = 'ping';
 const kKeepalivePong = 'pong';
@@ -191,7 +191,11 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
         if (active?.sessionId && active.sessionId === draft.sessionId) {
           try {
             const inspected = await validateAgentDraftDocument(draft.document);
-            const nextDocument = { ...structuredClone(inspected.document), id: active.document.id };
+            const nextDocument = {
+              ...structuredClone(inspected.document),
+              id: active.document.id,
+              name: resolveAgentDraftTitle(inspected.document.name, draft.title),
+            };
             const proposal = cadProposal(active.document, nextDocument);
             bindProposalWarnings(proposal, inspected.report);
             if (dispatchBridgeProposal(active.document.id, proposal, draft)) {
