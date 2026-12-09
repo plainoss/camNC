@@ -2,13 +2,15 @@ import { initializeCadSolver, parseCadDocument, type CadDocument, type Evaluated
 import planegcsWasmModule from './generated/planegcs.wasm';
 import {
   finalizeBrowserCandidate,
+  fixedSizeWarnings,
   renderAssistantViews,
+  structuralWarnings,
   type CadSandbox,
   type CadSandboxCheckOptions,
   type CadSandboxFinalizeOptions,
   type CadSandboxRenderViewsOptions,
 } from '@wbcnc/cad-assistant-core';
-import { inspectCadDocument, type CadDrawing, type CadEditResult } from '@wbcnc/cad-script';
+import { inspectCadDocument, type CadDrawing, type CadEditResult, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
 import type { Env, WorkerLoader } from './env';
 import planegcsWasmBytes from './generated/planegcs.bin';
 import sandboxWorkerCode from './generated/sandbox-worker.txt';
@@ -55,6 +57,19 @@ export function prepareUntrustedScriptModule(source: string): string {
     throw new Error(`Scripts may only import design, ${kAllowedPatterns.join(', ')} from @wbcnc/cad-script.`);
   }
   return `export default (design, ${kAllowedPatterns.join(', ')}) => (\n${expression}\n);\n`;
+}
+
+const kFixedWarningCodes = new Set(['fixed-thickness', 'fixed-offset', 'fixed-board-size', 'fixed-clearance', 'fixed-bit']);
+
+export function appendUniqueWarnings(report: CadReport, warnings: readonly CadReportIssue[]): void {
+  const known = new Set(report.warnings.map(warning => JSON.stringify(warning)));
+  for (const warning of warnings) {
+    const key = JSON.stringify(warning);
+    if (!known.has(key)) {
+      known.add(key);
+      report.warnings.push(warning);
+    }
+  }
 }
 
 function failedEditResult(document: CadDocument, message: string): CadEditResult {
@@ -187,19 +202,28 @@ export class DynamicWorkerSandbox implements CadSandbox {
         bit: options.bit,
       });
       const retained = (raw.report.warnings ?? []).filter(warning => warning.code === 'close-straight');
-      const known = new Set(trusted.report.warnings.map(warning => JSON.stringify(warning)));
-      trusted.report.warnings.push(...retained.filter(warning => !known.has(JSON.stringify(warning))));
+      appendUniqueWarnings(trusted.report, [
+        ...retained,
+        ...structuralWarnings(trusted.report, candidate),
+        ...fixedSizeWarnings(base, candidate),
+      ]);
       return { ...trusted, ok: trusted.report.ok };
     } catch (error) {
       return failedEditResult(base, error instanceof Error ? error.message : 'Invalid design result.');
     }
   }
 
-  async finalize(checked: CadEditResult, options: CadSandboxFinalizeOptions = {}): Promise<CadEditResult> {
+  async finalize(checked: CadEditResult, options: CadSandboxFinalizeOptions & { base?: CadDocument } = {}): Promise<CadEditResult> {
     throwIfAborted(options.signal);
     await initializeCadSolver({ wasmModule: this.hostWasmModule });
     const signal = options.signal ?? new AbortController().signal;
-    return finalizeBrowserCandidate(checked, signal, { ...(options.bit !== undefined && { bit: options.bit }) });
+    const finalized = await finalizeBrowserCandidate(checked, signal, { ...(options.bit !== undefined && { bit: options.bit }) });
+    if (!finalized.ok || finalized.scriptError) return finalized;
+    const retainedFixed = options.base
+      ? fixedSizeWarnings(options.base, finalized.document)
+      : (checked.report.warnings ?? []).filter(warning => kFixedWarningCodes.has(warning.code));
+    appendUniqueWarnings(finalized.report, [...structuralWarnings(finalized.report, finalized.document), ...retainedFixed]);
+    return finalized;
   }
 
   async renderViews(

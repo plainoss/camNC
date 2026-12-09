@@ -1,9 +1,11 @@
 import { env, SELF } from 'cloudflare:test';
-import { addRectangle, createCadDocument, createCadPart } from '@wbcnc/cad';
+import { addRectangle, createCadDocument, createCadPart, initializeCadSolver } from '@wbcnc/cad';
+import { cadScriptExamples, editCad } from '@wbcnc/cad-script';
 import { describe, expect, it } from 'vitest';
 import { clerkMcpAuth } from '../src/auth';
 import { BRIDGE_KEEPALIVE_PING, BRIDGE_KEEPALIVE_PONG, decodeBridgeTicket, encodeBridgeTicket } from '../src/bridge';
 import type { DynamicWorkerCode, WorkerLoader } from '../src/env';
+import planegcsWasmModule from '../src/generated/planegcs.wasm';
 import { createHandler } from '../src/index';
 import { DynamicWorkerSandbox, prepareUntrustedScriptModule } from '../src/sandbox';
 
@@ -399,5 +401,77 @@ describe('DynamicWorkerSandbox (env.LOADER)', () => {
     );
     expect(netAttempt.ok).toBe(false);
     expect(netAttempt.scriptError).toBeTruthy();
+  }, 20_000);
+
+  it('executes pitched-dollhouse (part.rotate + part.move) and renders shaded iso PNG inside env.LOADER', async () => {
+    if (!env.LOADER) return;
+    const sandbox = new DynamicWorkerSandbox({ loader: env.LOADER });
+    const dollhouseJs = cadScriptExamples['pitched-dollhouse']!.replace(
+      /\(\s*name:\s*string,\s*offset:\s*string\s*\)/g,
+      '(name, offset)'
+    ).replace(/\s+as const/g, '');
+    const dollhouse = await sandbox.check(dollhouseJs, createCadDocument());
+    expect(dollhouse.scriptError).toBeUndefined();
+    expect(dollhouse.ok).toBe(true);
+    const isoDrawings = await sandbox.renderViews(dollhouse.document, dollhouse.parts, { views: ['iso'] });
+    expect(isoDrawings).toHaveLength(1);
+    expect(isoDrawings[0]!.name).toBe('iso');
+    expect(isoDrawings[0]!.pngBase64?.startsWith('iVBORw0KGgo')).toBe(true);
+  }, 20_000);
+
+  it('surfaces structuralWarnings (unjoined-part) and fixedSizeWarnings in check & finalize, and renders shaded iso PNG for part.rotate/move', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const base = createCadDocument();
+    const unjoinedEdited = await editCad(base, d => {
+      const floor = d.newPart('Base', { thickness: 6 });
+      floor.profile.rect({ at: [0, 0], w: 100, h: 80 });
+      floor.drawOn('top', { offset: 0 });
+
+      const loft = d.newPart('Loft', { thickness: 6 });
+      loft.profile.rect({ at: [6, 6], w: 88, h: 68 });
+      loft.drawOn('top', { offset: 30 });
+
+      const roof = d.newPart('Roof', { thickness: 6 });
+      roof.profile.rect({ at: [0, 0], w: 100, h: 50 });
+      roof.drawOn('top', { offset: 60 });
+      roof.rotate({ about: [0, 0, 60], axis: 'x', degrees: 36.87 });
+      roof.move({ by: [0, 2, 0] });
+    });
+    expect(unjoinedEdited.ok).toBe(true);
+
+    const mockLoader: WorkerLoader = {
+      get() {
+        return {
+          getEntrypoint() {
+            return {
+              async fetch() {
+                return Response.json(unjoinedEdited);
+              },
+            } as unknown as Fetcher;
+          },
+        };
+      },
+    };
+
+    const sandbox = new DynamicWorkerSandbox({
+      loader: mockLoader,
+      workerCode: 'export default {}',
+    });
+
+    const checked = await sandbox.check('d => {}', base, { toolpaths: false });
+    expect(checked.ok).toBe(true);
+    expect(checked.report.warnings.some(w => w.code === 'unjoined-part' && w.part === 'Loft')).toBe(true);
+    expect(checked.report.warnings.some(w => w.code === 'fixed-thickness')).toBe(true);
+
+    const iso = await sandbox.renderViews(checked.document, checked.parts, { views: ['iso'] });
+    expect(iso).toHaveLength(1);
+    expect(iso[0]!.name).toBe('iso');
+    expect(iso[0]!.svg).toContain('ISO ·');
+    expect(iso[0]!.pngBase64?.startsWith('iVBORw0KGgo')).toBe(true);
+
+    const finalized = await sandbox.finalize(checked, { bit: 3.175 });
+    expect(finalized.ok).toBe(true);
+    expect(finalized.report.warnings.some(w => w.code === 'unjoined-part' && w.part === 'Loft')).toBe(true);
+    expect(finalized.report.warnings.some(w => w.code === 'fixed-thickness')).toBe(true);
   });
 });

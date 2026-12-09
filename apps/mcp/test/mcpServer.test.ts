@@ -37,7 +37,13 @@ function validReport(doc: CadDocument, width = 400, height = 300, thickness = 18
   };
 }
 
-function makeSandboxFactory(options: { onCheck?: (source: string) => void; onFinalize?: () => void } = {}) {
+function makeSandboxFactory(
+  options: {
+    onCheck?: (source: string) => void;
+    onFinalize?: (bit: number | undefined) => void;
+    onRenderViews?: (views: unknown) => void;
+  } = {}
+) {
   return (): CadSandbox => ({
     async check(source, base): Promise<CadEditResult> {
       options.onCheck?.(source);
@@ -59,6 +65,9 @@ function makeSandboxFactory(options: { onCheck?: (source: string) => void; onFin
             clearance: 0.2,
           },
         ];
+      } else if (source.includes('// named-plate')) {
+        const plate = createCadPart('Dollhouse Base', 6);
+        doc.parts.push(plate);
       }
 
       const part = doc.parts[0]!;
@@ -84,22 +93,22 @@ function makeSandboxFactory(options: { onCheck?: (source: string) => void; onFin
         report: validReport(doc, width, height, 18),
       };
     },
-    async finalize(checked): Promise<CadEditResult> {
-      options.onFinalize?.();
+    async finalize(checked, finalizeOptions): Promise<CadEditResult> {
+      options.onFinalize?.(finalizeOptions?.bit);
       return {
         ...checked,
         ok: true,
       };
     },
-    renderViews(): CadDrawing[] {
-      return [
-        {
-          name: 'top',
-          axes: ['X', 'Y'],
-          bounds: { at: [0, 0], size: [400, 300] },
-          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect x="10" y="10" width="380" height="280" fill="none" stroke="#222" stroke-width="2"/></svg>',
-        },
-      ];
+    renderViews(_document, _parts, viewOptions): CadDrawing[] {
+      options.onRenderViews?.(viewOptions?.views);
+      const selected = Array.isArray(viewOptions?.views) ? viewOptions.views : ['top'];
+      return selected.map(name => ({
+        name,
+        axes: name === 'iso' ? ['ISO', 'Z'] : ['X', 'Y'],
+        bounds: { at: [0, 0], size: [400, 300] },
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect x="10" y="10" width="380" height="280" fill="none" stroke="#222" stroke-width="2"/><text x="20" y="30">${name.toUpperCase()}</text></svg>`,
+      }));
     },
   });
 }
@@ -493,5 +502,140 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     expect(JSON.parse(firstText(dollhouseChairRes)).ok).toBe(true);
 
     wsClient.ws.close(1000);
+  });
+
+  it('auto-renders iso PNG when views omitted on passing check, honors views:false, accepts 4 views, enforces default bit 3.175mm, sets non-Untitled document.name, and preserves refinement IDs', async () => {
+    const userId = `user-quality-${crypto.randomUUID()}`;
+    const renderedCalls: unknown[] = [];
+    const finalizeBits: Array<number | undefined> = [];
+    const handler = createAuthedHandler({
+      createSandbox: makeSandboxFactory({
+        onRenderViews: views => renderedCalls.push(views),
+        onFinalize: bit => finalizeBits.push(bit),
+      }),
+    });
+
+    // 1. Passing check_design with views omitted automatically renders ['iso'] PNG
+    const passAutoIso = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: { source: '// named-plate\nexport default d => {};' },
+    });
+    const contentAuto = passAutoIso.result?.content as Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+    const parsedAuto = JSON.parse(contentAuto[0]!.text!) as { ok: boolean; sessionId: string };
+    expect(parsedAuto.ok).toBe(true);
+    expect(renderedCalls).toEqual([['iso']]);
+    expect(contentAuto.filter(b => b.type === 'image')).toHaveLength(1);
+    expect(contentAuto[1]!.mimeType).toBe('image/png');
+    expect(contentAuto[1]!.data?.startsWith('iVBORw0KGgo')).toBe(true);
+
+    // 2. views: false suppresses rendering even when passing
+    renderedCalls.length = 0;
+    const passNoViews = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: parsedAuto.sessionId,
+        source: '// named-plate\nexport default d => {};',
+        views: false,
+      },
+    });
+    const contentNoViews = passNoViews.result?.content as Array<{ type: string }>;
+    expect(renderedCalls).toEqual([]);
+    expect(contentNoViews.filter(b => b.type === 'image')).toHaveLength(0);
+
+    // 3. Failed check with views omitted does NOT auto-render iso
+    const failNoIso = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// size: 200x150\nexport default d => {};',
+        requirements: { width: 400 },
+      },
+    });
+    expect(JSON.parse(firstText(failNoIso)).ok).toBe(false);
+    expect(renderedCalls).toEqual([]);
+
+    // 4. Schema allows all 4 views ['iso', 'top', 'front', 'right']
+    const allFour = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: parsedAuto.sessionId,
+        source: '// named-plate\nexport default d => {};',
+        views: ['iso', 'top', 'front', 'right'],
+      },
+    });
+    const allFourContent = allFour.result?.content as Array<{ type: string }>;
+    expect(renderedCalls).toEqual([['iso', 'top', 'front', 'right']]);
+    expect(allFourContent.filter(b => b.type === 'image')).toHaveLength(4);
+
+    // 5. finalize_design passes kDefaultCheckBit (3.175) when candidate.bit is undefined,
+    //    sets non-"Untitled" document.name, and stores fixedSizeWarnings
+    const finDefault = await rpc(handler, userId, 'tools/call', {
+      name: 'finalize_design',
+      arguments: { sessionId: parsedAuto.sessionId },
+    });
+    const finDefaultParsed = JSON.parse(firstText(finDefault)) as {
+      ok: boolean;
+      draftId: string;
+      title: string;
+      warnings: Array<{ code?: string; message: string }>;
+    };
+    expect(finDefaultParsed.ok).toBe(true);
+    expect(finDefaultParsed.title).toBe('Dollhouse Base');
+    expect(finalizeBits).toEqual([3.175]);
+    expect(finDefaultParsed.warnings.some(w => w.code === 'fixed-thickness')).toBe(true);
+
+    const storedDraft1 = await env.DB.prepare('SELECT title, document_json FROM agent_drafts WHERE id = ?')
+      .bind(finDefaultParsed.draftId)
+      .first<{ title: string; document_json: string }>();
+    const storedDoc1 = JSON.parse(storedDraft1!.document_json) as CadDocument;
+    expect(storedDoc1.name).toBe('Dollhouse Base');
+    const firstPassPlateId = storedDoc1.parts.find(p => p.name === 'Dollhouse Base')!.id;
+
+    // 6. Same-session mode:'new' refinement with fresh source preserves stable part IDs across finalize_design
+    await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: parsedAuto.sessionId,
+        source: '// named-plate\n// refined\nexport default d => {};',
+        views: false,
+      },
+    });
+    const finRefined = await rpc(handler, userId, 'tools/call', {
+      name: 'finalize_design',
+      arguments: { sessionId: parsedAuto.sessionId },
+    });
+    const finRefinedParsed = JSON.parse(firstText(finRefined)) as { draftId: string; revisionSeq: number };
+    expect(finRefinedParsed.revisionSeq).toBe(2);
+
+    const storedDraft2 = await env.DB.prepare('SELECT document_json FROM agent_drafts WHERE id = ?')
+      .bind(finRefinedParsed.draftId)
+      .first<{ document_json: string }>();
+    const storedDoc2 = JSON.parse(storedDraft2!.document_json) as CadDocument;
+    expect(storedDoc2.parts.find(p => p.name === 'Dollhouse Base')!.id).toBe(firstPassPlateId);
+
+    // 7. Custom bit is preserved in finalize_design and noted in summary & warnings
+    const customBitCheck = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// named-plate\nexport default d => {};',
+        bit: 6,
+        views: false,
+      },
+    });
+    const customSessionId = (JSON.parse(firstText(customBitCheck)) as { sessionId: string }).sessionId;
+    const finCustom = await rpc(handler, userId, 'tools/call', {
+      name: 'finalize_design',
+      arguments: { sessionId: customSessionId, title: 'Custom Bit Piece' },
+    });
+    const finCustomParsed = JSON.parse(firstText(finCustom)) as {
+      ok: boolean;
+      summary: string;
+      warnings: Array<{ code?: string; message: string }>;
+      cutterFitNotes?: string[];
+    };
+    expect(finCustomParsed.ok).toBe(true);
+    expect(finalizeBits).toEqual([3.175, 3.175, 6]);
+    expect(finCustomParsed.summary).toContain('6 mm');
+    expect(finCustomParsed.warnings.some(w => w.message.includes('6 mm'))).toBe(true);
+    expect(finCustomParsed.cutterFitNotes?.some(n => n.includes('6 mm'))).toBe(true);
   });
 });

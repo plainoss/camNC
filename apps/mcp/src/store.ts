@@ -212,6 +212,26 @@ export async function updateAgentSession(
     .run();
 }
 
+export async function getLatestAgentDraftDocument(db: D1Database, sessionId: string, userId: string): Promise<CadDocument | null> {
+  const now = new Date().toISOString();
+  const row = await db
+    .prepare(
+      `SELECT document_json
+       FROM agent_drafts
+       WHERE session_id = ? AND user_id = ? AND expires_at > ?
+       ORDER BY revision_seq DESC, updated_at DESC
+       LIMIT 1`
+    )
+    .bind(sessionId, userId, now)
+    .first<{ document_json: string }>();
+  if (!row) return null;
+  try {
+    return JSON.parse(row.document_json) as CadDocument;
+  } catch {
+    return null;
+  }
+}
+
 export async function upsertAgentDraft(
   db: D1Database,
   params: {

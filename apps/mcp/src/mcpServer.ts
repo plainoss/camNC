@@ -12,10 +12,13 @@ import {
   createAssistantScriptSession,
   cutterCheck,
   cutterFitNotes,
+  fixedSizeWarnings,
+  kDefaultCheckBit,
   normalizeAssistantViews,
   readAssistantGuide,
   readAssistantReport,
   seatingConstructionCheck,
+  structuralWarnings,
   validateAssistantRequirements,
   type AssistantRequirementCheck,
   type AssistantRequirements,
@@ -27,10 +30,12 @@ import type { BridgeOpenDesignResponse } from './bridge';
 import type { Env } from './env';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI, renderPreviewWidgetHtml } from './previewWidget';
 import { rasterizeSvgToPngBase64 } from './rasterize';
-import { createCadSandbox, type CadSandboxFactoryOptions, type SandboxDrawing } from './sandbox';
+import { appendUniqueWarnings, createCadSandbox, type CadSandboxFactoryOptions, type SandboxDrawing } from './sandbox';
+import { preserveStableIdsByName } from './stableIds';
 import {
   createAgentSession,
   getAgentSession,
+  getLatestAgentDraftDocument,
   updateAgentSession,
   upsertAgentDraft,
   type AgentSessionRow,
@@ -171,19 +176,25 @@ function evaluateAcceptance(params: {
   return { ok: confirmed.ok && extra.every(item => item.passed), checks };
 }
 
+const isUntitledName = (name: string | undefined): boolean => {
+  const trimmed = name?.trim() ?? '';
+  return !trimmed || trimmed === 'Untitled' || trimmed === 'Untitled design';
+};
+
 function autoTitle(doc: CadDocument): string {
   const folderName = doc.folders?.[0]?.name;
   if (folderName) return folderName;
   const namedPart = doc.parts.find(part => part.extrude !== false && part.name !== 'Part 1');
   if (namedPart) return namedPart.name;
-  return doc.name && doc.name !== 'Untitled' ? doc.name : 'camNC Design';
+  return !isUntitledName(doc.name) ? doc.name.trim() : 'camNC Design';
 }
 
-function autoSummary(doc: CadDocument, report: CadReport): string {
+function autoSummary(doc: CadDocument, report: CadReport, bit?: number): string {
   const activeParts = report.parts.filter(part => part.outline);
   const size = overallAssemblySize(report);
   const sizeText = size ? ` (${size.join(' × ')} mm)` : '';
-  return `${activeParts.length} part${activeParts.length === 1 ? '' : 's'}${sizeText} in ${autoTitle(doc)}.`;
+  const bitText = bit !== undefined && Math.abs(bit - kDefaultCheckBit) >= 1e-3 ? ` Checked with ⌀${bit} mm bit.` : '';
+  return `${activeParts.length} part${activeParts.length === 1 ? '' : 's'}${sizeText} in ${autoTitle(doc)}.${bitText}`;
 }
 
 export function createMcpServer(env: Env, userId: string, deps: McpServerDependencies = {}): McpServer {
@@ -327,9 +338,11 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           .max(20)
           .optional(),
         views: z
-          .union([z.boolean(), z.array(z.enum(['top', 'front', 'right'])).max(3)])
+          .union([z.boolean(), z.array(z.enum(['iso', 'top', 'front', 'right'])).max(4)])
           .optional()
-          .describe('Orthographic views to render as PNGs (e.g. ["top"] or true).'),
+          .describe(
+            'Views to render as PNGs: "iso" for 3D shaded isometric, "top"/"front"/"right" for orthographic, true for top/front/right, false for none. Passing checks automatically render ["iso"] when omitted.'
+          ),
         bit: z.number().min(0.5).max(25).optional().describe('Flat cutter diameter in mm (0.5–25).'),
         requirements: z.record(z.unknown()).optional().describe('Confirmed dimensional/count requirements in mm.'),
         requestText: z.string().optional().describe('User request summary for seating and cutter-fit checks.'),
@@ -396,6 +409,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           nextState.scripts.push(record);
         }
 
+        const explicitViews = args.views !== undefined;
         const requestedViews = normalizeAssistantViews(args.views ?? false);
         const checked = await sandbox.check(record.source, structuredClone(session.baseDoc), {
           views: requestedViews.length ? requestedViews : false,
@@ -459,9 +473,10 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           { type: 'text', text: JSON.stringify(payload) },
         ];
 
-        if (requestedViews.length > 0 && checked.parts?.length) {
+        const viewsToRender = !explicitViews && passed ? normalizeAssistantViews(['iso']) : requestedViews;
+        if (viewsToRender.length > 0 && checked.parts?.length) {
           const drawings: SandboxDrawing[] = await sandbox.renderViews(checked.document, checked.parts, {
-            views: requestedViews,
+            views: viewsToRender,
           });
           for (const drawing of drawings) {
             const png = drawing.pngBase64 ?? (await rasterize(drawing.svg));
@@ -564,6 +579,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           return textResult('Check passing geometry with check_design before calling finalize_design.', true);
         }
 
+        const checkBit = candidate.bit ?? kDefaultCheckBit;
         const expectedSnapshot = JSON.stringify(candidate.document);
         const full = await sandbox.finalize(
           {
@@ -572,11 +588,18 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
             parts: candidate.parts ?? [],
             report: candidate.report,
           },
-          { ...(candidate.bit !== undefined && { bit: candidate.bit }) }
+          { bit: checkBit }
         );
 
         if (JSON.stringify(full.document) !== expectedSnapshot) {
           return textResult('Final verification changed the candidate geometry. Run check_design again.', true);
+        }
+
+        if (full.report) {
+          appendUniqueWarnings(full.report, [
+            ...structuralWarnings(full.report, full.document),
+            ...fixedSizeWarnings(session.baseDoc, full.document),
+          ]);
         }
 
         const requests = session.state.requests ?? [];
@@ -631,8 +654,27 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
 
         const mode: 'new' | 'proposal' = session.targetDocId ? 'proposal' : 'new';
         const resolvedTitle = title?.trim() || autoTitle(full.document);
-        const resolvedSummary = summary?.trim() || autoSummary(full.document, full.report);
-        const fitNotes = cutterFitNotes(requests, session.baseDoc, full.document, full.report);
+        let documentToSave = structuredClone(full.document);
+        if (isUntitledName(documentToSave.name)) {
+          documentToSave.name = resolvedTitle;
+        }
+        if (session.targetDocId === null) {
+          const previousDoc = await getLatestAgentDraftDocument(env.DB, session.id, userId);
+          if (previousDoc) {
+            documentToSave = preserveStableIdsByName(previousDoc, documentToSave);
+          }
+        }
+
+        const resolvedSummary = summary?.trim() || autoSummary(documentToSave, full.report, candidate.bit);
+        const customBit = candidate.bit !== undefined && Math.abs(candidate.bit - kDefaultCheckBit) >= 1e-3 ? candidate.bit : undefined;
+        const rawFitNotes = cutterFitNotes(requests, session.baseDoc, documentToSave, full.report);
+        const customBitNote = customBit !== undefined ? `Toolpaths and corner reach checked with custom ⌀${customBit} mm bit.` : undefined;
+        const fitNotes = customBitNote
+          ? [
+              ...rawFitNotes.map(note => (note.includes(`default ⌀${kDefaultCheckBit} mm`) ? customBitNote : note)),
+              ...(rawFitNotes.some(note => note.includes(`⌀${customBit} mm`)) ? [] : [customBitNote]),
+            ]
+          : rawFitNotes;
         const allWarnings: Array<CadReportIssue | { code?: string; message: string }> = [
           ...(full.report.warnings ?? []),
           ...fitNotes.map(note => ({ code: 'cutter-fit', message: note })),
@@ -646,7 +688,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           baseRevision: session.targetDocId ? session.baseRevision : null,
           title: resolvedTitle,
           summary: resolvedSummary,
-          document: full.document,
+          document: documentToSave,
           scriptSource: candidate.source,
           warnings: allWarnings,
         });
@@ -681,7 +723,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           })
           .catch(() => {});
 
-        const compactReport = compactCadReport(full.document, full.report);
+        const compactReport = compactCadReport(documentToSave, full.report);
         const overallSize = overallAssemblySize(full.report);
         const partSummaries = compactReport.parts
           .filter(part => part.outline)
