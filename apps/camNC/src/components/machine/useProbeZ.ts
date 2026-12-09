@@ -10,12 +10,16 @@ export function useProbeZ() {
   const prefs = useStore(s => s.machinePrefs);
   const [busy, setBusy] = useState(false);
   const idle = api.state.value === 'Idle';
-  async function probe() {
+  async function probe(plateThicknessOverride?: number) {
+    const plateThickness = plateThicknessOverride ?? prefs.probePlateThickness;
+    if (plateThickness === null || plateThickness === undefined || !Number.isFinite(plateThickness) || plateThickness < 0) {
+      return;
+    }
     setBusy(true);
-    const promise = api.probeZ({ plateThickness: prefs.probePlateThickness, maxTravel: prefs.probeMaxTravel, feed: prefs.probeFeed });
+    const promise = api.probeZ({ plateThickness, maxTravel: prefs.probeMaxTravel, feed: prefs.probeFeed });
     toast.promise(promise, {
       loading: 'Probing Z…',
-      success: `Z zero set (plate ${prefs.probePlateThickness} mm)`,
+      success: `Z zero set (plate ${plateThickness} mm)`,
       error: err => `Probe failed: ${err instanceof Error ? err.message : err}`,
     });
     await promise.catch(() => {});

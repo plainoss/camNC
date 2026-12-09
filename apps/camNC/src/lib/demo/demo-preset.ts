@@ -66,6 +66,7 @@ export function applyDemoPreset(origin = location.origin, { camera = true } = {}
     activeCamId: camera ? id : null,
     machineBounds: new Box2(new Vector2(3, 3), new Vector2(621, 1241)),
     machine: { host: kDemoMachineHost, variant: 'v4' },
+    machinePrefs: { ...useStore.getInitialState().machinePrefs, probePlateThickness: 0.5 },
   });
   useStore.getState().updateToolpath(demoGcode(), kDemoGcodeName);
   useStore.setState({ toolDiameter: 6, stockHeight: kDemoStockHeight, stockHeightCheck: null });
