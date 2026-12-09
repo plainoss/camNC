@@ -26,6 +26,8 @@ import {
 import type { Macro } from './macros';
 import { buildResumeProgram, parseProgram, programBounds } from './resume';
 import { checkPosition, checkTravel, getJobChecklist } from './workflow';
+import { resolveZZeroTier } from './zZero';
+import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
 import { isManufacturingLocked, pinManufacturingRun, useCamMachine } from '@/cam/machine/camMachine';
 import { recordNativeRun } from '@/cam/machine/nativeRunHistory';
 import {
@@ -593,7 +595,9 @@ export function useJobChecklist() {
   const homed = api.homed.value;
   const zZeroed = api.zZeroedAt.value !== null;
   const machineZero = api.currentZero.value;
-  const workOffset = api.status.value?.wco ?? null;
+  const rawWco = api.status.value?.wco ?? null;
+  const workKnown = api.status.value?.workKnown ?? rawWco !== null;
+  const workOffset = workKnown ? rawWco : null;
   const travel = api.travel.value;
   const idle = api.isConnected.value && api.state.value === 'Idle';
   // Read the travel once per connection, while idle.
@@ -602,10 +606,18 @@ export function useJobChecklist() {
   }, [api, toolpath, idle]);
   if (!toolpath) return [];
   const bounds = toolpath.getBounds();
+  const zTier = resolveZZeroTier({
+    zZeroedAt: api.zZeroedAt.value,
+    gcodeSetsZ: hasProbeOrZeroCommand(toolpath.gcode),
+    wcoZ: workOffset?.z ?? null,
+    workKnown,
+    invalidatedReason: api.zInvalidatedReason?.value ?? null,
+  });
   return getJobChecklist({
     gcode: toolpath.gcode,
     homed,
     zZeroed,
+    zTier,
     toolpathBounds: { min: bounds.min, max: bounds.max },
     toolpathOffset: offset,
     machineZero,

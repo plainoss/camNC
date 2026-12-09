@@ -388,7 +388,7 @@ export function StudioProposals({
                   else if (assistantProposal.current === proposal) checkedProposal.markApplied(proposal);
                 }}
                 onDiscard={
-                  assistantProposal.current === proposal
+                  assistantProposal.current === proposal && proposal !== draftProposal
                     ? () => {
                         checkedProposal.discard();
                         assistantProposal.current = null;
@@ -401,7 +401,7 @@ export function StudioProposals({
                   setProposal(null);
                 }}
                 onReplace={
-                  assistantProposal.current === proposal
+                  assistantProposal.current === proposal && proposal !== draftProposal
                     ? next => {
                         // A tweak re-checked in review becomes the assistant's proposal, kept after closing as before,
                         // unless the dock has offered a newer one meanwhile.

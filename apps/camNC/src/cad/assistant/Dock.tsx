@@ -17,7 +17,7 @@ import { readAssistantCredentials, redactAssistantText, type AssistantCredential
 import type { AssistantImage, AssistantMessage } from './provider';
 import { ProviderSettings } from './ProviderSettings';
 import { rasterizeAssistantView } from './images';
-import { assistantQuestion, resumeAssistantMessages, runDesignAssistant } from './loop';
+import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
 import { BriefChips } from './BriefChips';
 import { Composer } from './Composer';
 import { Transcript } from './Transcript';
@@ -189,7 +189,7 @@ export function AssistantDock({
       setActivity('Reading the open design…');
       const inspected = await inspectCadDocument(start);
       if (abort.signal.aborted) return;
-      const result = await runDesignAssistant({
+      const runOptions: AssistantRunOptions = {
         base: start,
         scripts: scriptSessionForDocument(start),
         config: credentials.config,
@@ -269,7 +269,8 @@ export function AssistantDock({
             report: summarizeAssistantReport(detailReport, { partId: selection?.partId, partName: selection?.name }),
           };
         },
-      });
+      };
+      const result = await runDesignAssistant(runOptions);
       if (!mounted.current) return;
       setStreamText('');
       if (result.proposal && !abort.signal.aborted) {
