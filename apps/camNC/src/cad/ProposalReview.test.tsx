@@ -134,4 +134,29 @@ describe('proposal preview', () => {
     expect(views.at(-1)?.viewRequest).toMatchObject({ name: 'iso', direction: [0.77, -1, 0.17] });
     endCadSession(base.id);
   });
+
+  it('resets mode back to Changes when a refined proposal arrives in place, without disrupting local slider tweaks', async () => {
+    const base = createPlateDocument({ name: 'Original' });
+    const session = cadSession(base);
+    const first = cadProposal(base, { ...base, name: 'Candidate 1' });
+    const tweaked = cadProposal(base, { ...base, name: 'Tweaked 1' });
+    const refined = cadProposal(base, { ...base, name: 'Candidate 2' });
+    const props = { session, currentDocument: base, onApply: () => {}, onClose: () => {} };
+    const screen = render(<ProposalReview {...props} proposal={first} tweaksKey={1} />);
+    await expect.element(screen.getByText('Candidate 1', { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole('radio', { name: 'Changes' })).toHaveAttribute('aria-checked', 'true');
+
+    // Switch to Before, then simulate a local slider tweak (same tweaksKey): user's chosen mode stays intact.
+    await screen.getByRole('radio', { name: 'Before' }).click();
+    await expect.element(screen.getByText('Original', { exact: true })).toBeVisible();
+    screen.rerender(<ProposalReview {...props} proposal={tweaked} tweaksKey={1} />);
+    await expect.element(screen.getByRole('radio', { name: 'Before' })).toHaveAttribute('aria-checked', 'true');
+    await expect.element(screen.getByText('Original', { exact: true })).toBeVisible();
+
+    // A refined proposal arrives in place (tweaksKey bumps): mode resets to Changes and shows the new candidate.
+    screen.rerender(<ProposalReview {...props} proposal={refined} tweaksKey={2} />);
+    await expect.element(screen.getByRole('radio', { name: 'Changes' })).toHaveAttribute('aria-checked', 'true');
+    await expect.element(screen.getByText('Candidate 2', { exact: true })).toBeVisible();
+    endCadSession(base.id);
+  });
 });

@@ -349,14 +349,20 @@ script editing also trims its membership so the document can still be saved and 
 
 ## Building a piece in the studio
 
-See `examples/cupboard.cad.ts`. The studio's X runs left to right, Y front to back and Z
-up. Build a piece the way it goes together: each part drawn where it sits, and joints cut
-by the parts that fit them.
+See `examples/cupboard.cad.ts` (and the `slotted-box` assistant example for finger-jointed
+boards on `top`, `front`, and `right` planes). The studio's X runs left to right, Y front
+to back and Z up. Build a piece the way it goes together: each part drawn where it sits,
+and joints cut by the parts that fit them.
 
-- `part.drawOn('top' | 'front' | 'right', { offset })` draws a part on a base plane. The
-  top plane's sketch x and y are X and Y; the front plane's are X and Z, looking -y; the
-  right plane's are Y and Z, looking +x. The thickness grows along the plane's normal, or
-  the other way with `inward: true`, and `offset` moves the part along that normal.
+- `part.drawOn('top' | 'front' | 'right', { offset, inward? })` draws a part on a base
+  plane (draw the profile before calling `drawOn`). The top plane's sketch x and y are X
+  and Y (normal `+Z`); the front plane's are X and Z, looking `-Y`; the right plane's are
+  Y and Z, looking `+X`. The thickness grows along the plane's normal, or the other way
+  with `inward: true`, and `offset` moves the part along that normal. Because `'front'`
+  has normal `-Y`, the plane sits at `Y = -offset` and extrudes along `-Y` (or `+Y` with
+  `inward: true`): to place a front/back board spanning `Y ∈ [y, y + board]`, use
+  `drawOn('front', { offset: '-y', inward: true })` (for example `offset: 0, inward: true`
+  at the front and `offset: '-(depth - board)', inward: true` at the back).
 - `part.drawOn(other.face('+x'), { offset })` draws it on another part's face, so it moves
   with that part. `face` takes `'top'`, `'underside'`, or the direction an edge face looks
   in the studio. If no face looks that way, the error lists the ones there are.

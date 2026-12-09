@@ -1,6 +1,8 @@
-import { createPlateDocument } from '@wbcnc/cad';
+import { createCadDocument, createPlateDocument } from '@wbcnc/cad';
+import { editCad } from '@wbcnc/cad-script';
 import { describe, expect, it, vi } from 'vitest';
 import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
+import { createAssistantScriptSession } from './scriptSession';
 import { defaultProvider } from './keyStore';
 import type { AssistantMessage } from './provider';
 
@@ -536,4 +538,227 @@ it('budgets the final note before keeping history verbatim, compacting instead o
   // The final turn compacted the superseded long script instead of ending with "Input character budget exceeded".
   expect(JSON.stringify(sent[1])).not.toContain(script);
   expect(sent[1]!.at(-1)?.text).toContain('final response');
+});
+
+it('finalizes a multi-part assembly with assembly dimensions and shared board thickness requirements', async () => {
+  const base = createCadDocument();
+  const built = await editCad(
+    base,
+    d => {
+      d.folder('Dollhouse bed', f => {
+        f.variable('board', '3mm');
+        const head = f.newPart('Headboard', { thickness: 'board' });
+        head.profile.rect({ at: [0, 0], w: 60, h: 50 });
+        head.drawOn('front', { offset: '-board' });
+        const foot = f.newPart('Footboard', { thickness: 'board' });
+        foot.profile.rect({ at: [0, 0], w: 60, h: 30 });
+        foot.drawOn('front', { offset: '-100mm' });
+      });
+    },
+    { toolpaths: false }
+  );
+  expect(built.ok).toBe(true);
+  const options = setup();
+  options.base = base;
+  options.requirements = { assemblyWidth: 60, assemblyDepth: 100, assemblyHeight: 50, thickness: 3 };
+  options.check = vi.fn(async () => ({
+    ok: true,
+    document: built.document,
+    report: built.report,
+    trustedReport: built.report,
+    parts: built.parts,
+  }));
+  options.finalize = vi.fn(async checked => checked);
+  const replies: AssistantMessage[] = [
+    answer('check_design', 'd => {}'),
+    answer('finalize_design'),
+    { role: 'assistant', text: 'Proposal: 3 mm dollhouse bed ready to review.' },
+  ];
+  options.request = vi.fn(async () => replies.shift()!);
+  const result = await runDesignAssistant(options);
+  expect(result.status).toBe('proposal');
+  expect(result.proposal).toBeDefined();
+  expect(options.finalize).toHaveBeenCalledTimes(1);
+});
+
+it('persists scriptId and read_design across refinement turns on an unchanged base and invalidates when the base changes', async () => {
+  const base = createPlateDocument();
+  const scripts = createAssistantScriptSession(base);
+  const callTool = (name: string, args: Record<string, unknown>): AssistantMessage => ({
+    role: 'assistant',
+    text: '',
+    calls: [{ id: crypto.randomUUID(), name, arguments: args }],
+  });
+
+  // Turn 1: initial check on base.
+  const turn1 = setup();
+  turn1.base = base;
+  turn1.scripts = scripts;
+  const turn1Replies: AssistantMessage[] = [
+    callTool('check_design', { source: 'd => { /* v1 */ }' }),
+    { role: 'assistant', text: 'Proposal: initial draft.' },
+  ];
+  turn1.request = vi.fn(async () => turn1Replies.shift()!);
+  const result1 = await runDesignAssistant(turn1);
+  expect(result1.status).toBe('proposal');
+  const firstCheck = JSON.parse(result1.messages.find(message => message.role === 'tool')!.text) as { scriptId: string; hash: string };
+  expect(firstCheck.scriptId).toMatch(/^script-/);
+
+  // Turn 2: follow-up refinement on the unchanged base can read_design({}) and patch scriptId directly.
+  const turn2 = setup();
+  turn2.base = structuredClone(base);
+  turn2.scripts = scripts;
+  turn2.messages = [...result1.messages, { role: 'user', text: 'Refine it to v2.' }];
+  const turn2Replies: AssistantMessage[] = [
+    callTool('read_design', {}),
+    callTool('read_design', { scriptId: firstCheck.scriptId }),
+    callTool('check_design', {
+      scriptId: firstCheck.scriptId,
+      expectedHash: firstCheck.hash,
+      patches: [{ oldText: 'v1', newText: 'v2' }],
+    }),
+    callTool('read_design', {}),
+    { role: 'assistant', text: 'Proposal: refined to v2.' },
+  ];
+  turn2.request = vi.fn(async () => turn2Replies.shift()!);
+  const result2 = await runDesignAssistant(turn2);
+  expect(result2.status).toBe('proposal');
+  const turn2Tools = result2.messages.slice(turn2.messages.length).filter(message => message.role === 'tool');
+  expect(turn2Tools[0]!.text).toBe('d => { /* v1 */ }');
+  expect(turn2Tools[1]!.text).toBe('d => { /* v1 */ }');
+  const secondCheck = JSON.parse(turn2Tools[2]!.text) as { ok: boolean; scriptId: string; hash: string };
+  expect(secondCheck.ok).toBe(true);
+  expect(secondCheck.scriptId).not.toBe(firstCheck.scriptId);
+  expect(turn2Tools[3]!.text).toBe('d => { /* v2 */ }');
+  expect(vi.mocked(turn2.check)).toHaveBeenCalledWith('d => { /* v2 */ }', expect.anything(), expect.anything(), expect.anything());
+
+  // Turn 3: after the design revision changes (edit/apply/undo), stale scriptIds and read_design({}) are rejected,
+  // even if the caller passes the previous session object; a fresh script still works on the new revision.
+  const edited = { ...structuredClone(base), revision: base.revision + 1 };
+  const turn3 = setup();
+  turn3.base = edited;
+  turn3.scripts = scripts;
+  turn3.messages = [...result2.messages, { role: 'user', text: 'Adjust after applying.' }];
+  const turn3Replies: AssistantMessage[] = [
+    callTool('read_design', {}),
+    callTool('read_design', { scriptId: secondCheck.scriptId }),
+    callTool('check_design', {
+      scriptId: secondCheck.scriptId,
+      expectedHash: secondCheck.hash,
+      patches: [{ oldText: 'v2', newText: 'v3' }],
+    }),
+    callTool('check_design', { source: 'd => { /* fresh */ }' }),
+    { role: 'assistant', text: 'Proposal: updated on new revision.' },
+  ];
+  turn3.request = vi.fn(async () => turn3Replies.shift()!);
+  const result3 = await runDesignAssistant(turn3);
+  expect(result3.status).toBe('proposal');
+  const turn3Tools = result3.messages.slice(turn3.messages.length).filter(message => message.role === 'tool');
+  expect(turn3Tools[0]!.text).toContain('No script has been checked');
+  expect(turn3Tools[1]!.text).toContain('Unknown scriptId');
+  expect(turn3Tools[1]!.isError).toBe(true);
+  expect(turn3Tools[2]!.text).toContain('Unknown scriptId');
+  expect(turn3Tools[2]!.isError).toBe(true);
+  expect(JSON.parse(turn3Tools[3]!.text).ok).toBe(true);
+  expect(vi.mocked(turn3.check)).toHaveBeenCalledWith('d => { /* fresh */ }', expect.anything(), expect.anything(), expect.anything());
+});
+
+it('does not pollute persisted scriptSession or read_design on invalid views, throwing checks or user abort', async () => {
+  const base = createPlateDocument();
+  const scripts = createAssistantScriptSession(base, { maxScripts: 2 });
+  const callTool = (name: string, args: Record<string, unknown>): AssistantMessage => ({
+    role: 'assistant',
+    text: '',
+    calls: [{ id: crypto.randomUUID(), name, arguments: args }],
+  });
+
+  // Turn 1: check v1 successfully (uses 1 of 2 maxScripts slots).
+  const turn1 = setup();
+  turn1.base = base;
+  turn1.scripts = scripts;
+  const turn1Replies: AssistantMessage[] = [
+    callTool('check_design', { source: 'd => { /* v1 */ }' }),
+    { role: 'assistant', text: 'Proposal: v1.' },
+  ];
+  turn1.request = vi.fn(async () => turn1Replies.shift()!);
+  const result1 = await runDesignAssistant(turn1);
+  expect(result1.status).toBe('proposal');
+  const firstCheck = JSON.parse(result1.messages.find(message => message.role === 'tool')!.text) as { scriptId: string; hash: string };
+
+  // Turn 2: invalid views and throwing check must leave read_design({}) at v1 and not burn the remaining maxScripts slot.
+  const turn2 = setup();
+  turn2.base = structuredClone(base);
+  turn2.scripts = scripts;
+  turn2.messages = [...result1.messages, { role: 'user', text: 'Try bad views and crashing check.' }];
+  turn2.check = vi.fn(async () => {
+    throw new Error('Sandbox crashed');
+  });
+  const turn2Replies: AssistantMessage[] = [
+    callTool('check_design', {
+      scriptId: firstCheck.scriptId,
+      expectedHash: firstCheck.hash,
+      patches: [{ oldText: 'v1', newText: 'v-bad-views' }],
+      views: ['bogus'],
+    }),
+    callTool('read_design', {}),
+    callTool('check_design', {
+      scriptId: firstCheck.scriptId,
+      expectedHash: firstCheck.hash,
+      patches: [{ oldText: 'v1', newText: 'v-crashed' }],
+    }),
+    callTool('read_design', {}),
+    { role: 'assistant', text: 'Question: Retry?' },
+  ];
+  turn2.request = vi.fn(async () => turn2Replies.shift()!);
+  const result2 = await runDesignAssistant(turn2);
+  expect(result2.status).toBe('question');
+  const turn2Tools = result2.messages.slice(turn2.messages.length).filter(message => message.role === 'tool');
+  expect(turn2Tools[0]!.isError).toBe(true);
+  expect(turn2Tools[1]!.text).toBe('d => { /* v1 */ }');
+  expect(turn2Tools[2]!.isError).toBe(true);
+  expect(turn2Tools[2]!.text).toContain('Sandbox crashed');
+  expect(turn2Tools[3]!.text).toBe('d => { /* v1 */ }');
+
+  // Turn 3: user aborts during options.check — scriptId is never returned, so rollback restores latest() to v1 and frees the slot.
+  const abort = new AbortController();
+  const turn3 = setup();
+  turn3.base = structuredClone(base);
+  turn3.scripts = scripts;
+  turn3.signal = abort.signal;
+  turn3.messages = [...result2.messages, { role: 'user', text: 'Abort mid-check.' }];
+  turn3.check = vi.fn(async () => {
+    abort.abort();
+    return { ok: false, document: base, report: {} };
+  });
+  turn3.request = vi.fn(async () =>
+    callTool('check_design', {
+      scriptId: firstCheck.scriptId,
+      expectedHash: firstCheck.hash,
+      patches: [{ oldText: 'v1', newText: 'v-aborted' }],
+    })
+  );
+  const result3 = await runDesignAssistant(turn3);
+  expect(result3.status).toBe('stopped');
+  expect(scripts.latest(base)?.source).toBe('d => { /* v1 */ }');
+
+  // Turn 4: the second (and final) maxScripts slot is still available and patches v1 cleanly.
+  const turn4 = setup();
+  turn4.base = structuredClone(base);
+  turn4.scripts = scripts;
+  turn4.messages = [...result2.messages, { role: 'user', text: 'Patch cleanly.' }];
+  const turn4Replies: AssistantMessage[] = [
+    callTool('read_design', {}),
+    callTool('check_design', {
+      scriptId: firstCheck.scriptId,
+      expectedHash: firstCheck.hash,
+      patches: [{ oldText: 'v1', newText: 'v2' }],
+    }),
+    { role: 'assistant', text: 'Proposal: v2.' },
+  ];
+  turn4.request = vi.fn(async () => turn4Replies.shift()!);
+  const result4 = await runDesignAssistant(turn4);
+  expect(result4.status).toBe('proposal');
+  const turn4Tools = result4.messages.slice(turn4.messages.length).filter(message => message.role === 'tool');
+  expect(turn4Tools[0]!.text).toBe('d => { /* v1 */ }');
+  expect(JSON.parse(turn4Tools[1]!.text).ok).toBe(true);
 });

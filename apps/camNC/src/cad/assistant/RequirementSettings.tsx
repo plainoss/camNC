@@ -34,7 +34,7 @@ export function Requirements({
       <h3>Confirmed requirements{Object.keys(value).length ? ' · active' : ' · optional'}</h3>
       <p>
         These application checks stay outside generated scripts. Enter agreed values in mm; blank fields add no requirement. Outline checks
-        use one unambiguous part. Appearance and strength still need review.
+        use one unambiguous part; thickness without a part checks every outlined part. Appearance and strength still need review.
       </p>
       <fieldset disabled={disabled}>
         <legend>Design requirements</legend>

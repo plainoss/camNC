@@ -17,16 +17,13 @@ import { bindProposalWarnings } from './proposalWarnings';
 import { connectionLabel } from './connectionPresets';
 import type { AssistantRequirements } from './requirements';
 import { checkScriptInBrowser } from './scriptCheck';
+import { clearScriptSession, scriptSessionForDocument } from './scriptSession';
 import { assistantGuide, guideSections } from './guide';
 import { summarizeAssistantReport } from './report';
 import { appendConversation, readConversation, recordAssistantEvent, subscribeConversation, writeConversation } from './conversationStore';
 import { RunSettings, type AssistantRunSettings } from './RunSettings';
 import type { AssistantRunUsage } from './runBudget';
-import cupboardExample from '../../../../../packages/cad-script/examples/cupboard.cad.ts?raw';
-import plateExample from '../../../../../packages/cad-script/examples/plate.cad.ts?raw';
-import trayExample from '../../../../../packages/cad-script/examples/tray.cad.ts?raw';
-import shelfExample from '../../../../../packages/cad-script/examples/shelf-side.cad.ts?raw';
-import pebbleExample from '../../../../../packages/cad-script/examples/pebble-tray.cad.ts?raw';
+import { assistantExamples } from './examples';
 import './dock.css';
 import type { AssistantSelection } from './selection';
 import { Requirements } from './RequirementSettings';
@@ -36,14 +33,6 @@ import { finalizeBrowserCandidate } from './finalizeCandidate';
 import { checkAssistantSvg } from './svgCheck';
 import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
-
-const examples = {
-  cupboard: cupboardExample,
-  plate: plateExample,
-  tray: trayExample,
-  'shelf-side': shelfExample,
-  'pebble-tray': pebbleExample,
-};
 
 export function AssistantDock({
   document,
@@ -90,6 +79,7 @@ export function AssistantDock({
   const activeBase = useRef<string | null>(null);
   const stopReason = useRef('Stopped. The design is unchanged.');
   const previousDocument = useRef(JSON.stringify(document));
+  const previousDocumentId = useRef(document.id);
   const mounted = useRef(true);
   // The last proposal and, once applied, its before and after: applying, undoing and redoing it are the proposal's own
   // changes, reported as such rather than as a generic design change.
@@ -101,6 +91,7 @@ export function AssistantDock({
       subscribeConversation(document.id, () => {
         const next = readConversation(document.id);
         setMessages(next);
+        if (!next.length) clearScriptSession(document.id);
         const outcome = next.at(-1)?.proposalOutcome;
         if (outcome === 'applied' && latestProposal.current)
           applied.current = { before: contentOf(latestProposal.current.base), after: contentOf(latestProposal.current.document) };
@@ -114,7 +105,10 @@ export function AssistantDock({
   useEffect(() => {
     const snapshot = JSON.stringify(document);
     if (previousDocument.current === snapshot) return;
+    const sameDocument = previousDocumentId.current === document.id;
     previousDocument.current = snapshot;
+    previousDocumentId.current = document.id;
+    if (sameDocument) clearScriptSession(document.id);
     if (activeBase.current && activeBase.current !== snapshot) {
       stopReason.current = 'The design changed. Send again to work from the current design.';
       controller.current?.abort();
@@ -159,7 +153,10 @@ export function AssistantDock({
     // Read here, not from state: a typed answer confirms requirements in the same click that sends it.
     const brief = readRequirements(document.id);
     const user: AssistantMessage = { role: 'user', text: reply.trim(), ...(images.length && { images }) };
-    const transcript = [...resumeAssistantMessages(readConversation(document.id)), user];
+    const prior = readConversation(document.id);
+    // Starting from an empty conversation (including after clearing while closed) must never inherit earlier scripts.
+    if (!prior.length) clearScriptSession(start.id);
+    const transcript = [...resumeAssistantMessages(prior), user];
     const abort = new AbortController();
     controller.current = abort;
     activeBase.current = JSON.stringify(start);
@@ -177,12 +174,13 @@ export function AssistantDock({
       if (abort.signal.aborted) return;
       const result = await runDesignAssistant({
         base: start,
+        scripts: scriptSessionForDocument(start),
         config: credentials.config,
         key: credentials.key,
         messages: transcript,
         guide: assistantGuide,
         guideSections,
-        examples,
+        examples: assistantExamples,
         requirements: brief.requirements,
         svg: {
           assets: svgAssetsForDocument(start.id).list(),
@@ -290,6 +288,7 @@ export function AssistantDock({
     );
   };
   const newConversation = () => {
+    clearScriptSession(document.id);
     writeConversation(document.id, []);
     setActivity('');
     setUsage(null);

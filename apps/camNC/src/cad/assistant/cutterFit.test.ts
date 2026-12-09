@@ -42,6 +42,8 @@ describe('cutter fit for mortise requests', () => {
     expect(requestedCutter(['Mortise the seat; 6 mm end mill.', 'Make the tenon a bit 2 mm longer.'])).toBe(6);
     expect(requestedCutter(['Make the mortises a bit 1 mm wider'])).toBeUndefined();
     expect(requestedCutter(['The bit ⌀6 mm.', 'Use a bit of 4 mm.'])).toBe(4);
+    expect(requestedCutter(['Bed length: 100 mm, Board thickness: 3 mm, Cutter diameter: 1.5 mm'])).toBe(1.5);
+    expect(requestedCutter(['cutter diameter = 3 mm'])).toBe(3);
   });
 
   it('counts a mortise check only when it was made with the named cutter', () => {

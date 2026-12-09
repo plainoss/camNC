@@ -334,3 +334,65 @@ it("hands the proposal to the review with its final check's warnings", async () 
   await waitFor(() => expect(onCheckedProposal).toHaveBeenCalledWith(proposal));
   expect(proposalCheckWarnings(proposal)).toEqual(['No tool can cut the 3 mm slot.']);
 });
+
+it('reuses the script session across refinement turns and clears it on document change or new conversation', async () => {
+  const source = createPlateDocument();
+  const props = { proposal: null, onCheckedProposal: () => {}, onDiscardProposal: () => {}, onProposal: () => {}, onClose: () => {} };
+  const view = render(<AssistantDock {...props} document={source} />);
+
+  const sendMessage = async (message: string, expectedCalls: number) => {
+    await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), message);
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(runDesignAssistant).toHaveBeenCalledTimes(expectedCalls));
+  };
+
+  // Turn 1 and Turn 2 on the unchanged document share the same script session.
+  await sendMessage('Build a bed.', 1);
+  const firstSession = vi.mocked(runDesignAssistant).mock.calls[0]![0].scripts;
+  expect(firstSession).toBeDefined();
+  await sendMessage('Make the headboard taller.', 2);
+  expect(vi.mocked(runDesignAssistant).mock.calls[1]![0].scripts).toBe(firstSession);
+
+  // Closing and reopening the dock while the document is unchanged keeps the same script session.
+  view.unmount();
+  const reopened = render(<AssistantDock {...props} document={source} />);
+  await sendMessage('Add a footboard.', 3);
+  expect(vi.mocked(runDesignAssistant).mock.calls[2]![0].scripts).toBe(firstSession);
+
+  // Starting a new conversation clears the script session even though the document is unchanged.
+  await userEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+  await sendMessage('Start fresh with a shelf.', 4);
+  const afterNewConversation = vi.mocked(runDesignAssistant).mock.calls[3]![0].scripts;
+  expect(afterNewConversation).toBeDefined();
+  expect(afterNewConversation).not.toBe(firstSession);
+
+  // Clearing the conversation while the dock is closed also starts a fresh script session on reopen.
+  reopened.unmount();
+  writeConversation(source.id, []);
+  const reopenedFresh = render(<AssistantDock {...props} document={source} />);
+  await sendMessage('Fresh after closed clear.', 5);
+  const afterClosedClear = vi.mocked(runDesignAssistant).mock.calls[4]![0].scripts;
+  expect(afterClosedClear).toBeDefined();
+  expect(afterClosedClear).not.toBe(afterNewConversation);
+
+  // Editing or applying a change to the document invalidates the script session.
+  const edited = { ...structuredClone(source), name: 'Edited plate', revision: source.revision + 1 };
+  reopenedFresh.rerender(<AssistantDock {...props} document={edited} />);
+  await sendMessage('Adjust after edit.', 6);
+  const afterEdit = vi.mocked(runDesignAssistant).mock.calls[5]![0].scripts;
+  expect(afterEdit).toBeDefined();
+  expect(afterEdit).not.toBe(afterClosedClear);
+  expect(afterEdit!.matches(edited)).toBe(true);
+  expect(afterEdit!.matches(source)).toBe(false);
+
+  // Switching to a different document uses a separate script session.
+  const other = createPlateDocument({ name: 'Other design' });
+  reopenedFresh.rerender(<AssistantDock {...props} document={other} />);
+  await sendMessage('Work on the other design.', 7);
+  const otherSession = vi.mocked(runDesignAssistant).mock.calls[6]![0].scripts;
+  expect(otherSession).toBeDefined();
+  expect(otherSession).not.toBe(afterEdit);
+  expect(otherSession!.matches(other)).toBe(true);
+  writeConversation(source.id, []);
+  writeConversation(other.id, []);
+});
