@@ -36,6 +36,10 @@ describe('ConnectAgentsDialog', () => {
       await userEvent.click(within(dialog).getByRole('tab', { name: client }));
       const steps = within(dialog).getByRole('list', { name: `${client} setup steps` });
       expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
+      if (client === 'Gemini') {
+        expect(steps.textContent).toContain('@camNC');
+        expect(steps.textContent).toContain('Always allow');
+      }
     }
   });
 });

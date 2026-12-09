@@ -124,6 +124,7 @@ export function createAgentApiClient(
     async updateDraftStatus(id: string, status: Exclude<AgentDraftStatus, 'pending'>) {
       await authedFetch(`/api/agent/drafts/${encodeURIComponent(id)}`, {
         method: 'PATCH',
+        keepalive: true,
         body: JSON.stringify({ status }),
       });
     },

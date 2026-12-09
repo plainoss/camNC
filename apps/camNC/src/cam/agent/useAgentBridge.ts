@@ -130,6 +130,10 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let keepaliveTimer: ReturnType<typeof setInterval> | undefined;
     let attempt = 0;
+    const inFlightRevisions = new Set<string>();
+    const handledRevisions = new Set<string>();
+
+    const revisionKey = (incoming: { id: string; revisionSeq?: number }) => `${incoming.id}:${incoming.revisionSeq ?? ''}`;
 
     const clearTimers = () => {
       if (reconnectTimer) {
@@ -166,87 +170,103 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
     };
 
     const handleDraftReady = async (incoming: AgentDraftDetail | AgentDraftSummary) => {
-      const { client = agentApiClient, pathname = '/', queryClient } = optionsRef.current;
-      void queryClient?.invalidateQueries({ queryKey: agentDraftsQueryKey });
-
-      let draft: AgentDraftDetail;
+      const key = `draft:${revisionKey(incoming)}`;
+      if (inFlightRevisions.has(key) || handledRevisions.has(key)) return;
+      inFlightRevisions.add(key);
       try {
-        draft = await resolveDraft(incoming, client);
-      } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : 'Unable to load chat draft.');
-        return;
-      }
-      const active = getActiveBridgeDesign();
+        const { client = agentApiClient, pathname = '/', queryClient } = optionsRef.current;
+        void queryClient?.invalidateQueries({ queryKey: agentDraftsQueryKey });
 
-      // Already viewing this session in Part Studio: update ProposalReview live without remounting WebGL.
-      if (active?.sessionId && active.sessionId === draft.sessionId) {
+        let draft: AgentDraftDetail;
         try {
-          const inspected = await validateAgentDraftDocument(draft.document);
-          const nextDocument = { ...structuredClone(inspected.document), id: active.document.id };
-          const proposal = cadProposal(active.document, nextDocument);
-          bindProposalWarnings(proposal, inspected.report);
-          if (dispatchBridgeProposal(active.document.id, proposal, draft)) {
-            void client.updateDraftStatus(draft.id, 'opened').catch(() => {});
-            return;
-          }
+          draft = await resolveDraft(incoming, client);
         } catch (cause) {
-          toast.error(cause instanceof Error ? cause.message : 'Could not validate updated draft from Chat.');
+          toast.error(cause instanceof Error ? cause.message : 'Unable to load chat draft.');
           return;
         }
-      }
+        handledRevisions.add(key);
+        const active = getActiveBridgeDesign();
 
-      if (isProjectsHome(pathname) || active?.isBlank) {
-        try {
-          await openDraftInEditor(draft, client);
-        } catch (cause) {
-          toast.error(cause instanceof Error ? cause.message : 'Unable to open chat draft.');
+        // Already viewing this session in Part Studio: update ProposalReview live without remounting WebGL.
+        if (active?.sessionId && active.sessionId === draft.sessionId) {
+          try {
+            const inspected = await validateAgentDraftDocument(draft.document);
+            const nextDocument = { ...structuredClone(inspected.document), id: active.document.id };
+            const proposal = cadProposal(active.document, nextDocument);
+            bindProposalWarnings(proposal, inspected.report);
+            if (dispatchBridgeProposal(active.document.id, proposal, draft)) {
+              void client.updateDraftStatus(draft.id, 'opened').catch(() => {});
+              return;
+            }
+          } catch (cause) {
+            toast.error(cause instanceof Error ? cause.message : 'Could not validate updated draft from Chat.');
+            return;
+          }
         }
-        return;
-      }
 
-      toast(`${draft.title || 'Design'} ready from Chat`, {
-        action: {
-          label: 'Open',
-          onClick: () => {
-            void openDraftInEditor(draft, client).catch(cause => {
-              toast.error(cause instanceof Error ? cause.message : 'Unable to open chat draft.');
-            });
+        if (isProjectsHome(pathname) || active?.isBlank) {
+          try {
+            await openDraftInEditor(draft, client);
+          } catch (cause) {
+            toast.error(cause instanceof Error ? cause.message : 'Unable to open chat draft.');
+          }
+          return;
+        }
+
+        toast(`${draft.title || 'Design'} ready from Chat`, {
+          action: {
+            label: 'Open',
+            onClick: () => {
+              void openDraftInEditor(draft, client).catch(cause => {
+                toast.error(cause instanceof Error ? cause.message : 'Unable to open chat draft.');
+              });
+            },
           },
-        },
-      });
+        });
+      } finally {
+        inFlightRevisions.delete(key);
+      }
     };
 
     const handleProposalReady = async (incoming: AgentDraftDetail | AgentDraftSummary) => {
-      const { client = agentApiClient, queryClient } = optionsRef.current;
-      void queryClient?.invalidateQueries({ queryKey: agentDraftsQueryKey });
-
-      let draft: AgentDraftDetail;
+      const key = `proposal:${revisionKey(incoming)}`;
+      if (inFlightRevisions.has(key) || handledRevisions.has(key)) return;
+      inFlightRevisions.add(key);
       try {
-        draft = await resolveDraft(incoming, client);
-      } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : 'Unable to load proposal from Chat.');
-        return;
-      }
-      const active = getActiveBridgeDesign();
-      if (!active || !draft.targetDocId || active.document.id !== draft.targetDocId) return;
+        const { client = agentApiClient, queryClient } = optionsRef.current;
+        void queryClient?.invalidateQueries({ queryKey: agentDraftsQueryKey });
 
-      try {
-        const inspected = await validateAgentDraftDocument(draft.document);
-        if (inspected.document.id !== active.document.id) {
-          throw new Error('Proposal document ID does not match the open design.');
+        let draft: AgentDraftDetail;
+        try {
+          draft = await resolveDraft(incoming, client);
+        } catch (cause) {
+          toast.error(cause instanceof Error ? cause.message : 'Unable to load proposal from Chat.');
+          return;
         }
-        // Preserve baseRevision mismatch so ProposalReview's stale-revision guard refuses Apply automatically.
-        const baseDocument =
-          draft.baseRevision !== null && draft.baseRevision !== active.document.revision
-            ? { ...structuredClone(active.document), revision: draft.baseRevision }
-            : active.document;
-        const proposal = cadProposal(baseDocument, inspected.document);
-        bindProposalWarnings(proposal, inspected.report);
-        if (dispatchBridgeProposal(active.document.id, proposal, draft)) {
-          void client.updateDraftStatus(draft.id, 'opened').catch(() => {});
+        handledRevisions.add(key);
+        const active = getActiveBridgeDesign();
+        if (!active || !draft.targetDocId || active.document.id !== draft.targetDocId) return;
+
+        try {
+          const inspected = await validateAgentDraftDocument(draft.document);
+          if (inspected.document.id !== active.document.id) {
+            throw new Error('Proposal document ID does not match the open design.');
+          }
+          // Preserve baseRevision mismatch so ProposalReview's stale-revision guard refuses Apply automatically.
+          const baseDocument =
+            draft.baseRevision !== null && draft.baseRevision !== active.document.revision
+              ? { ...structuredClone(active.document), revision: draft.baseRevision }
+              : active.document;
+          const proposal = cadProposal(baseDocument, inspected.document);
+          bindProposalWarnings(proposal, inspected.report);
+          if (dispatchBridgeProposal(active.document.id, proposal, draft)) {
+            void client.updateDraftStatus(draft.id, 'opened').catch(() => {});
+          }
+        } catch (cause) {
+          toast.error(cause instanceof Error ? cause.message : 'Unable to preview proposal from Chat.');
         }
-      } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : 'Unable to preview proposal from Chat.');
+      } finally {
+        inFlightRevisions.delete(key);
       }
     };
 

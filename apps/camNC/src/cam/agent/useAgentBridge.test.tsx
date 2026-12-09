@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StudioProposals } from '@/cad/StudioProposals';
 import { useAssistantProposal } from '@/cad/assistant/useAssistantProposal';
 import { deleteJob, listJobs } from '../jobDb';
-import { BridgeUnavailableError, type AgentApiClient, type AgentDraftDetail } from './agentApiClient';
+import { BridgeUnavailableError, createAgentApiClient, type AgentApiClient, type AgentDraftDetail } from './agentApiClient';
 import { getAgentBridgeStatus, resetAgentBridgeStore, setActiveBridgeDesign } from './agentBridgeStore';
 import { resolveBridgeUrl, useAgentBridge, type WebSocketLike } from './useAgentBridge';
 
@@ -399,5 +399,36 @@ describe('useAgentBridge', () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const navCall = navigate.mock.calls[0]![0] as { params: { jobId: string } };
     jobIdsToCleanup.push(navCall.params.jobId);
+  }, 30_000);
+
+  it('deduplicates repeated (draftId, revisionSeq) bridge events and sets keepalive on PATCH status updates', async () => {
+    const doc = createPlateDocument({ name: 'Dedup Plate' });
+    const draft = makeDraft(doc, { id: 'draft-dedup', revisionSeq: 1, title: 'Dedup Plate' });
+    const client = makeClient();
+    const { sockets, navigate } = mountBridge({ client, pathname: '/cam/' });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const ws = sockets[0]!;
+    ws.open();
+
+    // Send the same (draftId, revisionSeq) twice concurrently; only one import/PATCH/navigate runs.
+    ws.receive({ t: 'draft_ready', draft });
+    ws.receive({ t: 'draft_ready', draft });
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    expect(client.updateDraftStatus).toHaveBeenCalledTimes(1);
+    const firstNav = navigate.mock.calls[0]![0] as { params: { jobId: string } };
+    jobIdsToCleanup.push(firstNav.params.jobId);
+
+    // Newer revisionSeq on the same draftId is processed normally.
+    ws.receive({ t: 'draft_ready', draft: { ...draft, revisionSeq: 2 } });
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2), { timeout: 10_000 });
+    expect(client.updateDraftStatus).toHaveBeenCalledTimes(2);
+    const secondNav = navigate.mock.calls[1]![0] as { params: { jobId: string } };
+    jobIdsToCleanup.push(secondNav.params.jobId);
+
+    // HTTP client passes keepalive: true so PATCH survives navigation transitions.
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    const httpClient = createAgentApiClient(async () => 'tok', fetchMock as unknown as typeof fetch);
+    await httpClient.updateDraftStatus('draft-dedup', 'opened');
+    expect(fetchMock).toHaveBeenCalledWith('/api/agent/drafts/draft-dedup', expect.objectContaining({ method: 'PATCH', keepalive: true }));
   }, 30_000);
 });

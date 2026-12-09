@@ -31,9 +31,9 @@ export const kChatAgentGuides: readonly ChatAgentGuide[] = [
     id: 'gemini',
     label: 'Gemini',
     steps: [
-      'Open your Gemini MCP settings or CLI MCP configuration.',
-      'Add a remote Streamable HTTP server pointing to the camNC MCP URL above.',
-      'Complete OAuth sign-in with your camNC account to start designing.',
+      'Open your Gemini MCP connector settings and add the camNC MCP URL above with OAuth.',
+      'Set read-only tools on the connector page to Always allow so multi-step checks run without repeated prompts.',
+      'Complete OAuth sign-in, then mention @camNC (or your connector name) in chat to start designing.',
     ],
   },
   {
