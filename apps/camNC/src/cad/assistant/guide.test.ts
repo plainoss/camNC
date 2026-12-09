@@ -13,6 +13,9 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(readAssistantGuide('assembly')).toContain("d.joint(b, a, { style: 'half' })");
   expect(readAssistantGuide('joints')).toContain("style: 'fingers', count: 'fingers'");
   expect(readAssistantGuide('assembly')).toContain("cornerRelief: { dogbone: 'cutter' }");
+  expect(readAssistantGuide('assembly')).toContain('Y = -offset');
+  expect(readAssistantGuide('assembly')).toContain('inward: true');
+  expect(readAssistantGuide('assembly')).toContain('slotted-box');
   expect(assistantGuide).toContain("cornerRelief: { dogbone: 'cutter' }");
   expect(readAssistantGuide('folders')).toContain('globally unique');
   // The Joint feature is in the quick reference, and its section says how to turn a Subtract into a joint.

@@ -1,8 +1,16 @@
 import { assemblyReport, createCadDocument, createPlateDocument, evaluateCadDocument, parseCadDocument } from '@wbcnc/cad';
+import { compactCadReport } from '@wbcnc/cad-script';
+import { applyCadProposal } from '@wbcnc/cad-editor/proposal';
+import { cadSession, endCadSession } from '@wbcnc/cad-editor/session';
 import { expect, it } from 'vitest';
 import { cadTaskFamilyMaterial } from '../../../../../packages/cad-script/src/tasks/material';
 import cupboardJson from '../../../../../packages/cad-script/fixtures/designs/task-start-cupboard-three-shelves.json?raw';
-import { createAssistantScriptSession } from './scriptSession';
+import { finalizeBrowserCandidate } from './finalizeCandidate';
+import { defaultProvider } from './keyStore';
+import { runDesignAssistant, type AssistantRunOptions } from './loop';
+import type { AssistantMessage } from './provider';
+import { summarizeAssistantReport } from './report';
+import { clearScriptSession, createAssistantScriptSession, scriptSessionForDocument } from './scriptSession';
 import { checkScriptInBrowser } from './scriptCheck';
 
 it('checks recipe parameters as editable CAD without leaking folder names into executable code', async () => {
@@ -89,3 +97,119 @@ it('repairs a checked script using its hash while every attempt starts from the 
   expect(base.parts[0]?.thickness).toBe(18);
   expect(first.document.parts[0]?.thickness).toBe(30);
 }, 30_000);
+
+it('runs multi-turn scriptId patching and finalize_design in the real browser sandbox, then invalidates after apply', async () => {
+  const base = createPlateDocument();
+  const session = cadSession(base);
+  const callTool = (name: string, args: Record<string, unknown>): AssistantMessage => ({
+    role: 'assistant',
+    text: '',
+    calls: [{ id: crypto.randomUUID(), name, arguments: args }],
+  });
+  const sharedOptions = (document: typeof base, messages: AssistantMessage[], replies: AssistantMessage[]): AssistantRunOptions => ({
+    base: document,
+    scripts: scriptSessionForDocument(document),
+    config: { ...defaultProvider, model: 'recorded', images: false },
+    key: 'recorded-key',
+    messages,
+    context: '{}',
+    guide: 'guide',
+    examples: {},
+    signal: new AbortController().signal,
+    request: async () => replies.shift()!,
+    check: async (source, candidateBase, signal) => {
+      const checked = await checkScriptInBrowser(candidateBase, source, { signal, toolpaths: false });
+      const detailReport = compactCadReport(checked.document, checked.report);
+      return { ...checked, trustedReport: checked.report, detailReport, report: summarizeAssistantReport(detailReport) };
+    },
+    finalize: async (candidate, signal) => {
+      const checked = await finalizeBrowserCandidate(
+        { ...candidate, report: candidate.trustedReport!, parts: candidate.parts ?? [] },
+        signal,
+        { bit: candidate.bit }
+      );
+      const detailReport = compactCadReport(checked.document, checked.report);
+      return { ...checked, trustedReport: checked.report, detailReport, report: summarizeAssistantReport(detailReport) };
+    },
+  });
+
+  try {
+    // Turn 1: initial real sandbox check + finalize -> Proposal 1 (24 mm).
+    const turn1 = await runDesignAssistant(
+      sharedOptions(
+        session.document,
+        [{ role: 'user', text: 'Make the plate 24 mm thick.' }],
+        [
+          callTool('check_design', { source: 'd => { d.part("Plate").thickness(24); }' }),
+          callTool('finalize_design', {}),
+          { role: 'assistant', text: 'Proposal: plate is now 24 mm thick.' },
+        ]
+      )
+    );
+    expect(turn1.status).toBe('proposal');
+    expect(turn1.proposal?.document.parts[0]?.thickness).toBe(24);
+    const firstCheck = JSON.parse(turn1.messages.find(message => message.role === 'tool')!.text) as {
+      ok: boolean;
+      scriptId: string;
+      hash: string;
+    };
+    expect(firstCheck.ok).toBe(true);
+
+    // Turn 2: unchanged base -> read_design({}) + patch by scriptId/expectedHash + finalize -> Proposal 2 (30 mm).
+    const turn2 = await runDesignAssistant(
+      sharedOptions(
+        session.document,
+        [...turn1.messages, { role: 'user', text: 'Make it 30 mm thick instead.' }],
+        [
+          callTool('read_design', {}),
+          callTool('check_design', {
+            scriptId: firstCheck.scriptId,
+            expectedHash: firstCheck.hash,
+            patches: [{ oldText: '.thickness(24)', newText: '.thickness(30)' }],
+          }),
+          callTool('finalize_design', {}),
+          { role: 'assistant', text: 'Proposal: refined to 30 mm thick.' },
+        ]
+      )
+    );
+    expect(turn2.status).toBe('proposal');
+    expect(turn2.proposal?.document.parts[0]?.thickness).toBe(30);
+    const turn2Tools = turn2.messages.slice(turn1.messages.length + 1).filter(message => message.role === 'tool');
+    expect(turn2Tools[0]!.text).toBe('d => { d.part("Plate").thickness(24); }');
+    const secondCheck = JSON.parse(turn2Tools[1]!.text) as { ok: boolean; scriptId: string; hash: string };
+    expect(secondCheck.ok).toBe(true);
+    expect(secondCheck.scriptId).not.toBe(firstCheck.scriptId);
+
+    // Apply Proposal 2 -> revision increments; Turn 3 must reject stale scriptId and reset read_design({}).
+    const applied = applyCadProposal(session, turn2.proposal!);
+    expect(applied.revision).toBe(base.revision + 1);
+    expect(applied.parts[0]?.thickness).toBe(30);
+    const turn3 = await runDesignAssistant(
+      sharedOptions(
+        applied,
+        [...turn2.messages, { role: 'user', text: 'Now make it 36 mm thick.' }],
+        [
+          callTool('read_design', {}),
+          callTool('check_design', {
+            scriptId: secondCheck.scriptId,
+            expectedHash: secondCheck.hash,
+            patches: [{ oldText: '.thickness(30)', newText: '.thickness(36)' }],
+          }),
+          callTool('check_design', { source: 'd => { d.part("Plate").thickness(36); }' }),
+          callTool('finalize_design', {}),
+          { role: 'assistant', text: 'Proposal: updated applied plate to 36 mm thick.' },
+        ]
+      )
+    );
+    expect(turn3.status).toBe('proposal');
+    expect(turn3.proposal?.document.parts[0]?.thickness).toBe(36);
+    const turn3Tools = turn3.messages.slice(turn2.messages.length + 1).filter(message => message.role === 'tool');
+    expect(turn3Tools[0]!.text).toContain('No script has been checked');
+    expect(turn3Tools[1]!.text).toContain('Unknown scriptId');
+    expect(turn3Tools[1]!.isError).toBe(true);
+    expect(JSON.parse(turn3Tools[2]!.text).ok).toBe(true);
+  } finally {
+    clearScriptSession(base.id);
+    endCadSession(base.id);
+  }
+}, 60_000);

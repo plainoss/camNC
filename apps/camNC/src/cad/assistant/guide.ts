@@ -22,7 +22,7 @@ export const assistantGuide = `CAD script quick reference (plain JavaScript; len
 Use d => { ... } or import { design, cupboard, panelChair, frameStool } from '@wbcnc/cad-script'; export default design(d => { ... });
 Each check starts from the original open design, not the previous checked candidate. Report handles apply only to that revision.
 Edit existing identities: d.part(nameOrHandle), d.existingCopy(nameOrHandle), d.step(handleOrExactLabel).set(settings).
-d.part never creates. d.newPart(name, { thickness: 'board' }) creates; duplicate names fail.
+d.part never creates; d.newPart(name, { thickness: 'board' }) creates; d.removePart(name) removes (empty Part 1 can stay).
 d.variable('board', '18mm') adds/updates a variable. Expressions such as 'width - 2*board' stay editable; d.value(expression) evaluates one now.
 Create a whole piece in d.folder('Stool', scoped => { ... }); edit with d.existingFolder(nameOrHandle, scoped => { ... }). Scoped names/expressions refer to that folder; folders cannot nest.
 Geometry: const p = d.newPart('Plate', { thickness: 'board' }); p.profile.rect({ at: [0, 0], w: 400, h: 300 });
@@ -34,7 +34,7 @@ depth: 'through' makes a hole; through cuts cannot reach the part edge. Change t
 const s = d.existingCopy('Shelf 2'); const face = s.sketchOn('top'); face.circle({ at: [100, 80], d: 60 }); s.cut(face.regionAt(100, 80), { depth: 'through' }); changes only that physical copy.
 p.thickness(24); p.existingCut(handle).depth(6); p.profile.fillet([p.profile.find(cornerHandle)], 12) edit existing geometry.
 d.step(handle).set accepts thickness on extrudes; depth on cuts; tools/targets/clearance on Booleans and joints, plus style/count/width/shoulder on joints; count/spacing/axis on linear part patterns; radius on fillets; suppression where supported.
-Studio axes: X left/right, Y front/back, Z up. Draw a part's profile BEFORE calling drawOn. p.drawOn('front', { offset: 'board' }) places it on a plane ('top', 'front', 'right'); p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face.
+Studio axes: X right, Y back, Z up. Draw profile BEFORE drawOn(plane, { offset, inward? }): 'top' (+Z), 'front' (Y=-offset, extrudes -Y or +Y with inward:true), 'right' (+X); p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face.
 p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a placed copy.
 d.subtract(target, { with: [tools], clearance: 'fit' }) houses intersecting rectangular tools, keeping them. A source tool includes its copies.
 d.subtract(target, { with: tenon, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) puts bones for that cutter in only this step's openings; 'off' keeps them square.

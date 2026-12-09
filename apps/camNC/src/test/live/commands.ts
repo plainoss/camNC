@@ -2,7 +2,7 @@
  * Node-side Vitest browser commands shared by the opt-in live assistant harnesses (see README.md).
  *
  * Provider keys never enter the test page: the page sends requests with a placeholder key, and liveProviderFetch
- * drops every page header and adds the real key from OPENAI_API_KEY / GEMINI_API_KEY here, in the Node process.
+ * drops every page header and adds the real key from OPENAI_API_KEY / GEMINI_API_KEY / ANTHROPIC_API_KEY here, in the Node process.
  * Every call is priced from its reported usage into a ledger in the output directory, and a call that could take
  * the ledger past the budget is refused before it is sent.
  */
@@ -39,6 +39,7 @@ export interface LiveCommandOptions {
 const kKeyEnv: Record<string, string> = {
   'api.openai.com': 'OPENAI_API_KEY',
   'generativelanguage.googleapis.com': 'GEMINI_API_KEY',
+  'api.anthropic.com': 'ANTHROPIC_API_KEY',
 };
 
 interface LedgerCall {
@@ -58,11 +59,22 @@ interface Ledger {
 type Usage = Record<string, unknown> & {
   input_tokens_details?: { cached_tokens?: number };
   prompt_tokens_details?: { cached_tokens?: number };
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 };
 
 export function liveCostUsd(model: string, usage: Usage): number {
   const price = livePrice(model);
   const n = (value: unknown) => (typeof value === 'number' ? value : 0);
+  const isAnthropic =
+    usage.cache_read_input_tokens !== undefined || usage.cache_creation_input_tokens !== undefined || model.startsWith('claude');
+  if (isAnthropic) {
+    const uncachedInput = n(usage.input_tokens);
+    const cacheRead = n(usage.cache_read_input_tokens);
+    const cacheWrite = n(usage.cache_creation_input_tokens);
+    const output = n(usage.output_tokens);
+    return (uncachedInput * price.input + cacheWrite * price.input * 1.25 + cacheRead * price.cached + output * price.output) / 1e6;
+  }
   const input = n(usage.input_tokens ?? usage.prompt_tokens);
   const cached = n((usage.input_tokens_details ?? usage.prompt_tokens_details)?.cached_tokens);
   // Gemini's compatible endpoint leaves thinking out of completion_tokens but bills it: count the total's remainder.
@@ -119,9 +131,17 @@ export function liveCommands({ outDir, budgetUsd, reserveUsd }: LiveCommandOptio
         return { status: 402, body: { error: `live budget: spent ${spentUsd.toFixed(4)} of ${budgetUsd} USD` }, costUsd };
       pending += reserveUsd;
       try {
+        const headers: Record<string, string> =
+          target.hostname === 'api.anthropic.com'
+            ? {
+                'content-type': 'application/json',
+                'x-api-key': key,
+                'anthropic-version': process.env.ANTHROPIC_VERSION ?? '2026-10-21',
+              }
+            : { 'content-type': 'application/json', authorization: `Bearer ${key}` };
         const response = await fetch(url, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+          headers,
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(170_000),
         });

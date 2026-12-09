@@ -47,6 +47,9 @@ export function ProposalReview({
   session,
   currentDocument,
   disabled,
+  tweaksKey,
+  focusSeq,
+  autoOpened,
   onApply,
   onClose,
   onDiscard,
@@ -56,6 +59,12 @@ export function ProposalReview({
   session: CadSession;
   currentDocument: CadDocument;
   disabled?: boolean;
+  /** Bumped for a new proposal (not a local slider re-check) so ProposalTweaks resets its slider midpoints without remounting 3D. */
+  tweaksKey?: number;
+  /** Bumped on an explicit open/focus request so an already-open review takes keyboard focus for Escape without remounting. */
+  focusSeq?: number;
+  /** True when opened automatically by the assistant; avoids stealing focus if the user is already typing in the dock. */
+  autoOpened?: boolean;
   onApply: (document: CadDocument) => void;
   onClose: () => void;
   onDiscard?: () => void;
@@ -64,6 +73,13 @@ export function ProposalReview({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>('changes');
+  // A fresh proposal arriving in place (new tweaksKey) should show its Changes view rather than staying stuck on Before;
+  // local slider tweaks keep the same tweaksKey so they preserve the user's chosen view mode.
+  const [prevTweaksKey, setPrevTweaksKey] = useState(tweaksKey);
+  if (tweaksKey !== prevTweaksKey) {
+    setPrevTweaksKey(tweaksKey);
+    setMode('changes');
+  }
   const [rechecking, setRechecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, refreshRequirements] = useState(0);
@@ -87,11 +103,24 @@ export function ProposalReview({
     : (requirementProposalRefusal(proposal) ?? cadProposalRefusal(session, proposal));
   useEffect(() => {
     const element = dialog.current!;
+    const active = document.activeElement as HTMLElement | null;
+    const typingInDock =
+      autoOpened && !!active?.closest?.('.cad-assistant-dock') && !!active.matches?.('input, textarea, select, [contenteditable="true"]');
     // Not modal: the toolbar and the assistant stay in view while the person decides.
     element.show();
-    element.focus();
+    if (typingInDock && active) {
+      if (document.activeElement !== active) active.focus({ preventScroll: true });
+    } else if (!typingInDock) element.focus();
     return () => element.close();
+    // Initial dialog show/focus runs once on mount; explicit re-focus uses focusSeq below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const seenFocusSeq = useRef(focusSeq);
+  useEffect(() => {
+    if (focusSeq === seenFocusSeq.current) return;
+    seenFocusSeq.current = focusSeq;
+    if (focusSeq) dialog.current?.focus();
+  }, [focusSeq]);
   useEffect(() => setError(null), [proposal]);
   const summary = [
     comparison.changed.length && `${comparison.changed.length} changed`,
@@ -200,6 +229,7 @@ export function ProposalReview({
           </Suspense>
           {onReplace && (
             <ProposalTweaks
+              key={tweaksKey}
               proposal={proposal}
               currentDocument={currentDocument}
               stale={stale}

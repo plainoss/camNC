@@ -26,17 +26,34 @@ export const kLivePlaceholderKey = 'injected-server-side';
 
 export function liveProvider(model: string): { config: ProviderConfig; pricing: AssistantPricing } {
   const price = livePrice(model);
-  const config: ProviderConfig = model.startsWith('gemini')
+  const config: ProviderConfig = model.startsWith('claude')
     ? {
-        kind: 'compatible',
-        endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        kind: 'anthropic',
+        endpoint: 'https://api.anthropic.com/v1',
         model,
         protocol: 'chat',
         tools: true,
         images: false,
       }
-    : { kind: 'compatible', endpoint: 'https://api.openai.com/v1', model, protocol: 'responses', tools: true, images: false };
-  return { config, pricing: { inputUsdPerMillion: price.input, outputUsdPerMillion: price.output, cacheReadUsdPerMillion: price.cached } };
+    : model.startsWith('gemini')
+      ? {
+          kind: 'compatible',
+          endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          model,
+          protocol: 'chat',
+          tools: true,
+          images: false,
+        }
+      : { kind: 'compatible', endpoint: 'https://api.openai.com/v1', model, protocol: 'responses', tools: true, images: false };
+  return {
+    config,
+    pricing: {
+      inputUsdPerMillion: price.input,
+      outputUsdPerMillion: price.output,
+      cacheReadUsdPerMillion: price.cached,
+      ...(model.startsWith('claude') && { cacheWriteUsdPerMillion: price.input * 1.25 }),
+    },
+  };
 }
 
 /** A `fetch` for requestAssistant that sends each provider call through the Node-side command. */

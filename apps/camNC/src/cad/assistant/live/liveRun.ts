@@ -7,6 +7,7 @@ import { resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions, 
 import type { AssistantMessage } from '../provider';
 import { summarizeAssistantReport } from '../report';
 import { checkScriptInBrowser } from '../scriptCheck';
+import { createAssistantScriptSession } from '../scriptSession';
 import { assessLiveTask } from './liveTasks';
 
 /** A person who accepts the assistant's own suggestion, so single-request benchmarks are not ended by a question. */
@@ -34,6 +35,7 @@ export async function runLiveTask(
   const base = start ?? { ...createCadDocument(task.id), parts: [] };
   const initial = await inspectCadDocument(base);
   const report = compactCadReport(initial.document, initial.report);
+  const scripts = createAssistantScriptSession(base);
   let messages: AssistantMessage[] = [
     ...(task.history ?? []).map(message => ({ role: message.role, text: message.content })),
     { role: 'user', text: task.request },
@@ -43,6 +45,7 @@ export async function runLiveTask(
     const result = await runDesignAssistant({
       ...options,
       base,
+      scripts,
       messages,
       guide: assistantGuide,
       guideSections,

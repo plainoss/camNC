@@ -9,7 +9,7 @@ They cost money, so they are not part of any suite: the files end in `.live.ts`,
 
 ## Running
 
-From `apps/camNC`, with `OPENAI_API_KEY` (or `GEMINI_API_KEY` for a `gemini-*` model) in the environment:
+From `apps/camNC`, with `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (for a `claude-*` model), or `GEMINI_API_KEY` (for a `gemini-*` model) in the environment:
 
 ```sh
 ASSISTANT_LIVE=1 ASSISTANT_LIVE_REPS=3 pnpm vitest run --config live-assistant.vitest.config.ts
@@ -18,16 +18,17 @@ CARVE_LIVE=1 CARVE_LIVE_BRIEFS=owl,cat CARVE_LIVE_REPS=1 pnpm vitest run --confi
 
 Settings shared by both, with the prefix `ASSISTANT_LIVE` or `CARVE_LIVE`:
 
-| Variable               | Default                       | Meaning                                                                         |
-| ---------------------- | ----------------------------- | ------------------------------------------------------------------------------- |
-| `<prefix>`             | unset                         | `1` runs the harness; anything else skips it.                                   |
-| `<prefix>_MODEL`       | `gpt-5.4-mini`                | Model; a name starting with `gemini` uses Gemini's OpenAI-compatible endpoint.  |
-| `<prefix>_REPS`        | 3 (design), 2 (carving)       | Repetitions per task or brief.                                                  |
-| `<prefix>_LABEL`       | `run`                         | Subfolder for this run's records, for comparing runs before and after a change. |
-| `<prefix>_OUT`         | `test-results/live/<harness>` | Output directory, holding the ledger and every label's records.                 |
-| `<prefix>_BUDGET_USD`  | 2                             | Spend cap for everything booked in this output directory's ledger.              |
-| `<prefix>_RESERVE_USD` | 0.03                          | Amount held against the budget for each call in flight.                         |
-| `<prefix>_CONCURRENCY` | 4                             | Tasks or briefs run at once.                                                    |
+| Variable                | Default                       | Meaning                                                                                                  |
+| ----------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `<prefix>`              | unset                         | `1` runs the harness; anything else skips it.                                                            |
+| `<prefix>_MODEL`        | `gpt-5.4-mini`                | Model; `claude-*` uses Anthropic's Messages API and `gemini-*` uses Gemini's OpenAI-compatible endpoint. |
+| `<prefix>_CACHE_SUFFIX` | unset                         | Optional Vite cache suffix to isolate concurrent live runs.                                              |
+| `<prefix>_REPS`         | 3 (design), 2 (carving)       | Repetitions per task or brief.                                                                           |
+| `<prefix>_LABEL`        | `run`                         | Subfolder for this run's records, for comparing runs before and after a change.                          |
+| `<prefix>_OUT`          | `test-results/live/<harness>` | Output directory, holding the ledger and every label's records.                                          |
+| `<prefix>_BUDGET_USD`   | 2                             | Spend cap for everything booked in this output directory's ledger.                                       |
+| `<prefix>_RESERVE_USD`  | 0.03                          | Amount held against the budget for each call in flight.                                                  |
+| `<prefix>_CONCURRENCY`  | 4                             | Tasks or briefs run at once.                                                                             |
 
 Design assistant only:
 
@@ -43,7 +44,7 @@ Carving assistant only:
 
 ## Keys and budget
 
-Provider keys never enter the test page. The page sends requests with a placeholder key; the Node-side `liveProviderFetch` command (`commands.ts`) drops the page's headers, adds the key from the environment, and only talks to the OpenAI and Gemini API hosts. Only variables with the harness's own prefix reach the page, and never ones naming a key, token or secret.
+Provider keys never enter the test page. The page sends requests with a placeholder key; the Node-side `liveProviderFetch` command (`commands.ts`) drops the page's headers, adds the key from the environment, and only talks to the OpenAI, Anthropic, and Gemini API hosts. Only variables with the harness's own prefix reach the page, and never ones naming a key, token or secret.
 
 Every call is priced from its reported usage into `ledger.json` in the output directory. A call is refused (HTTP 402 to the app) when the spend so far, plus the reservations of calls in flight, plus its own reservation, would exceed the budget. A call that timed out without a response is booked at its reservation, since it may still be billed. Transient failures (429, 5xx, network) are retried up to three times, each attempt passing the budget check. The ledger keeps adding up across runs into the same directory: delete it, or choose a new `_OUT`, to start a fresh budget.
 
