@@ -34,6 +34,7 @@ import { Route as DebugUndistort2RouteImport } from './routes/debug/undistort2'
 import { Route as DebugRawWebgpuRouteImport } from './routes/debug/raw-webgpu'
 import { Route as SetupCamerasIndexRouteImport } from './routes/setup/cameras.index'
 import { Route as SetupCamerasCamIdRouteImport } from './routes/setup/cameras.$camId'
+import { Route as CamOpenDraftIdRouteImport } from './routes/cam/open.$draftId'
 import { Route as CamJobIdPlanRouteImport } from './routes/cam/$jobId.plan'
 import { Route as CamJobIdModelRouteImport } from './routes/cam/$jobId.model'
 import { Route as CamJobIdDesignRouteImport } from './routes/cam/$jobId.design'
@@ -165,6 +166,11 @@ const SetupCamerasCamIdRoute = SetupCamerasCamIdRouteImport.update({
   path: '/setup/cameras/$camId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CamOpenDraftIdRoute = CamOpenDraftIdRouteImport.update({
+  id: '/cam/open/$draftId',
+  path: '/cam/open/$draftId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CamJobIdPlanRoute = CamJobIdPlanRouteImport.update({
   id: '/cam/$jobId/plan',
   path: '/cam/$jobId/plan',
@@ -220,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/cam/$jobId/design': typeof CamJobIdDesignRoute
   '/cam/$jobId/model': typeof CamJobIdModelRoute
   '/cam/$jobId/plan': typeof CamJobIdPlanRoute
+  '/cam/open/$draftId': typeof CamOpenDraftIdRoute
   '/setup/cameras/$camId': typeof SetupCamerasCamIdRoute
   '/setup/cameras': typeof SetupCamerasIndexRoute
 }
@@ -252,6 +259,7 @@ export interface FileRoutesByTo {
   '/cam/$jobId/design': typeof CamJobIdDesignRoute
   '/cam/$jobId/model': typeof CamJobIdModelRoute
   '/cam/$jobId/plan': typeof CamJobIdPlanRoute
+  '/cam/open/$draftId': typeof CamOpenDraftIdRoute
   '/setup/cameras/$camId': typeof SetupCamerasCamIdRoute
   '/setup/cameras': typeof SetupCamerasIndexRoute
 }
@@ -285,6 +293,7 @@ export interface FileRoutesById {
   '/cam/$jobId/design': typeof CamJobIdDesignRoute
   '/cam/$jobId/model': typeof CamJobIdModelRoute
   '/cam/$jobId/plan': typeof CamJobIdPlanRoute
+  '/cam/open/$draftId': typeof CamOpenDraftIdRoute
   '/setup/cameras/$camId': typeof SetupCamerasCamIdRoute
   '/setup/cameras/': typeof SetupCamerasIndexRoute
 }
@@ -319,6 +328,7 @@ export interface FileRouteTypes {
     | '/cam/$jobId/design'
     | '/cam/$jobId/model'
     | '/cam/$jobId/plan'
+    | '/cam/open/$draftId'
     | '/setup/cameras/$camId'
     | '/setup/cameras'
   fileRoutesByTo: FileRoutesByTo
@@ -351,6 +361,7 @@ export interface FileRouteTypes {
     | '/cam/$jobId/design'
     | '/cam/$jobId/model'
     | '/cam/$jobId/plan'
+    | '/cam/open/$draftId'
     | '/setup/cameras/$camId'
     | '/setup/cameras'
   id:
@@ -383,6 +394,7 @@ export interface FileRouteTypes {
     | '/cam/$jobId/design'
     | '/cam/$jobId/model'
     | '/cam/$jobId/plan'
+    | '/cam/open/$draftId'
     | '/setup/cameras/$camId'
     | '/setup/cameras/'
   fileRoutesById: FileRoutesById
@@ -416,6 +428,7 @@ export interface RootRouteChildren {
   CamJobIdDesignRoute: typeof CamJobIdDesignRoute
   CamJobIdModelRoute: typeof CamJobIdModelRoute
   CamJobIdPlanRoute: typeof CamJobIdPlanRoute
+  CamOpenDraftIdRoute: typeof CamOpenDraftIdRoute
   SetupCamerasCamIdRoute: typeof SetupCamerasCamIdRoute
   SetupCamerasIndexRoute: typeof SetupCamerasIndexRoute
 }
@@ -597,6 +610,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetupCamerasCamIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cam/open/$draftId': {
+      id: '/cam/open/$draftId'
+      path: '/cam/open/$draftId'
+      fullPath: '/cam/open/$draftId'
+      preLoaderRoute: typeof CamOpenDraftIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cam/$jobId/plan': {
       id: '/cam/$jobId/plan'
       path: '/cam/$jobId/plan'
@@ -664,6 +684,7 @@ const rootRouteChildren: RootRouteChildren = {
   CamJobIdDesignRoute: CamJobIdDesignRoute,
   CamJobIdModelRoute: CamJobIdModelRoute,
   CamJobIdPlanRoute: CamJobIdPlanRoute,
+  CamOpenDraftIdRoute: CamOpenDraftIdRoute,
   SetupCamerasCamIdRoute: SetupCamerasCamIdRoute,
   SetupCamerasIndexRoute: SetupCamerasIndexRoute,
 }

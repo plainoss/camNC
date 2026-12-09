@@ -38,6 +38,7 @@ import { checkAssistantSvg } from './svgCheck';
 import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
 import { assistantDebugHistory } from './debugHistory';
+import { ConnectAgentsPanel } from '@/cam/agent/ConnectAgentsDialog';
 
 export function AssistantDock({
   document,
@@ -382,6 +383,11 @@ export function AssistantDock({
             id: 'usage',
             label: 'Cost and limits',
             content: <RunSettings value={runSettings} usage={usage} disabled={running} onChange={setRunSettings} />,
+          },
+          {
+            id: 'chat-agents',
+            label: 'Chat agents',
+            content: <ConnectAgentsPanel />,
           },
         ]}
       />

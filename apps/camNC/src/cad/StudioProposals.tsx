@@ -11,6 +11,9 @@ import type { AssistantProposalState } from './assistant/useAssistantProposal';
 import './assistant/dock.css';
 import { SvgInsert } from './svg/SvgInsert';
 import { useSvgAssetSession } from './svg/useSvgAssetSession';
+import { AgentChatLinkToggle } from '@/cam/agent/AgentChatLinkToggle';
+import { agentApiClient } from '@/cam/agent/agentApiClient';
+import { registerBridgeProposalHandler } from '@/cam/agent/agentBridgeStore';
 
 const unchangedFile = 'This file matches the open design. Reviewing it would change nothing.';
 // Matches `@container cad-editor (min-width: 850px)` in proposal.css: only auto-open when the 3D review fits beside the dock.
@@ -42,6 +45,7 @@ export function StudioProposals({
   const [focusSeq, setFocusSeq] = useState(0);
   const [autoOpened, setAutoOpened] = useState(false);
   const assistantProposal = useRef<CadProposal | null>(null);
+  const agentDraftIds = useRef(new WeakMap<CadProposal, string>());
   const openProposalRef = useRef<CadProposal | null>(null);
   openProposalRef.current = proposal;
   const overlayHostRef = useRef<Element | null>(null);
@@ -68,6 +72,18 @@ export function StudioProposals({
       if (value && !disabledRef.current && !manualReviewOpen && (fitsBesideDock || updatingOpenReview)) openAssistantProposal(value, false);
     },
     [receiveProposal, openAssistantProposal]
+  );
+  useEffect(
+    () =>
+      registerBridgeProposalHandler(document.id, (incoming, draft) => {
+        agentDraftIds.current.set(incoming, draft.id);
+        assistantProposal.current = null;
+        setAutoOpened(false);
+        setProposal(incoming);
+        setReviewKey(key => key + 1);
+        setFocusSeq(seq => seq + 1);
+      }),
+    [document.id]
   );
   // Switching to another document must never keep the previous document's proposal review open.
   useEffect(() => {
@@ -218,6 +234,7 @@ export function StudioProposals({
             </button>
           </div>
         </details>
+        <AgentChatLinkToggle documentId={document.id} disabled={disabled} />
         <button
           type="button"
           className="cad-assistant-toggle"
@@ -332,7 +349,9 @@ export function StudioProposals({
                 autoOpened={autoOpened}
                 onApply={value => {
                   onApply(value);
-                  if (assistantProposal.current === proposal) checkedProposal.markApplied(proposal);
+                  const agentDraftId = agentDraftIds.current.get(proposal);
+                  if (agentDraftId) void agentApiClient.updateDraftStatus(agentDraftId, 'applied').catch(() => {});
+                  else if (assistantProposal.current === proposal) checkedProposal.markApplied(proposal);
                 }}
                 onDiscard={
                   assistantProposal.current === proposal
