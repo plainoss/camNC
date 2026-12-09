@@ -38,6 +38,7 @@ import { cn } from '@wbcnc/ui/lib/utils';
 import { AlertTriangle, Check, Circle, CirclePlay, Ellipsis, MoveRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DoneMenu } from './SetupStep';
+import { ProbeZDialog } from './ProbeZDialog';
 import { useProbeZ } from './useProbeZ';
 
 /** How long (ms) the main button stays locked once a step is done: a double press must not start the next one. */
@@ -83,7 +84,7 @@ export function RunFooter() {
   const toolpath = useStore(s => s.toolpath);
   const offset = useStore(s => s.toolpathOffset);
   const midBoard = useCamMachine(s => s.midBoard);
-  const { probe, prefs } = useProbeZ();
+  const { probe } = useProbeZ();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [locked, setLocked] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
@@ -284,23 +285,15 @@ export function RunFooter() {
           {runError}
         </p>
       )}
-      <AlertDialog open={dialog === 'probe'} onOpenChange={open => !open && closeDialog()}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Probe Z?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Put the probe plate ({prefs.probePlateThickness} mm thick) under the bit. The bit moves down until it touches, up to{' '}
-              {prefs.probeMaxTravel} mm.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={locked || !!lockReason} onClick={() => !isManufacturingLocked() && work(probe(), 'Probing')}>
-              Probe
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ProbeZDialog
+        open={dialog === 'probe'}
+        onOpenChange={open => !open && closeDialog()}
+        disabled={locked || !!lockReason || !idle}
+        onProbe={thickness => !isManufacturingLocked() && work(probe(thickness), 'Probing')}
+        onZeroHere={() => {
+          if (!isManufacturingLocked() && idle) void report(api.zeroAxes(['z']), 'Zeroing');
+        }}
+      />
       <AlertDialog open={dialog === 'run' || dialog === 'keep'} onOpenChange={open => !open && closeDialog()}>
         <AlertDialogContent>
           <AlertDialogHeader>

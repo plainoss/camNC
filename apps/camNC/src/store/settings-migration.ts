@@ -7,8 +7,9 @@ import type { ICamSource } from './store';
  * v2: machine bounds moved from the camera source to the machine (`machineBounds`).
  * v3: settings of any earlier version are loaded through `migrateSettings` again (builds between Nov 10 and Dec 3
  *     2026 saved version 0 and discarded settings with another version).
+ * v4: untouched default `probePlateThickness: 0` becomes `null` so users are prompted once before probing.
  */
-export const kSettingsVersion = 3;
+export const kSettingsVersion = 4;
 
 type Plain = Record<string, unknown>;
 
@@ -96,9 +97,15 @@ export function normalizeCamSource(value: Plain): ICamSource & { machineBounds?:
  * migrate function, zustand would start from the defaults, and the next change would save those over the user's synced
  * settings.
  */
-export function migrateSettings<T>(persistedState: unknown, _version?: number): T {
+export function migrateSettings<T>(persistedState: unknown, version = 0): T {
   const state: Plain = { ...((persistedState ?? {}) as Plain) };
   delete state.fluidncToken;
+  if (version < 4 && typeof state.machinePrefs === 'object' && state.machinePrefs !== null) {
+    const prefs = state.machinePrefs as Plain;
+    if (prefs.probePlateThickness === 0 || prefs.probePlateThickness === undefined) {
+      state.machinePrefs = { ...prefs, probePlateThickness: null };
+    }
+  }
   const cams = state.camSources as Record<string, unknown> | undefined;
   const normalized: Record<string, ICamSource & { machineBounds?: Box2 }> = {};
   for (const [id, cam] of Object.entries(cams ?? {})) if (isCamSourceLike(cam)) normalized[id] = normalizeCamSource(cam);

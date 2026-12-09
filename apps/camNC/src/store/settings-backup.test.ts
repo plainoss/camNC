@@ -173,4 +173,20 @@ describe('settings backup', () => {
     expectCalibrated(state.camSources.b!);
     expect(state.machineBounds!.max.toArray()).toEqual([621, 1241]);
   });
+
+  it('migrates pre-v4 backup probePlateThickness: 0 to null while preserving explicit v4 0', () => {
+    const legacyV3 = superjson.stringify({
+      format: 'camnc-settings-backup',
+      version: 3,
+      settings: { machinePrefs: { ...useStore.getState().machinePrefs, probePlateThickness: 0 } },
+    });
+    restoreSettingsBackup(parseSettingsBackup(legacyV3));
+    expect(useStore.getState().machinePrefs.probePlateThickness).toBeNull();
+
+    useStore.getState().setMachinePrefs({ probePlateThickness: 0 });
+    const v4Export = exportSettingsBackup();
+    useStore.getState().setMachinePrefs({ probePlateThickness: 19 });
+    restoreSettingsBackup(parseSettingsBackup(v4Export));
+    expect(useStore.getState().machinePrefs.probePlateThickness).toBe(0);
+  });
 });
