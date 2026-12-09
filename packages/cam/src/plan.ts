@@ -1,44 +1,22 @@
-import {
-  boardBits,
-  boardWork,
-  camBoard,
-  holdOptionsOf,
-  holdsOnParts,
-  jobHoldClashes,
-  rotateAboutOrigin,
-  transformOperation,
-  splitByBit,
-  usesTabs,
-  type BoardSpec,
-  type HoldDown,
-} from './board';
+import { boardWork, camBoard, holdOptionsOf, holdsOnParts, jobHoldClashes, usesTabs, type BoardSpec, type HoldDown } from './board';
 import { dowelClearance, dowelProblem, dowelSpots, sideBSpec, type FlipRegistration } from './flip';
 import type { PartFeatures } from './features';
 import type { Tool } from './toolpathTypes';
-import { postProgram, toGcode } from './gcode';
-import { maxOf, minOf } from './geom';
 import { holdCheck, holdTimeline } from './hold';
 import type { HoldPoint } from './holdPoints';
-import { readGcode } from './analyze';
-import { checkGcodeSafety, checkProgramSafety, type SafetyFilter } from './safety';
 import { progressOver, type OnProgress } from './progress';
 import { DEFAULT_TABS } from './settings';
-import { setupSheet, type SetupSummary } from './setupSummary';
-import { freePartsProgram, kDefaultSkin } from './tabPlan';
-import { tabRemovalProgram, type TabStop } from './tabRemoval';
-import { estimateProgramTime, type ProgramTimeEstimate } from './timing';
+import { kDefaultSkin } from './tabPlan';
+import type { SetupSummary } from './setupSummary';
+import type { TabStop } from './tabRemoval';
+import type { ProgramTimeEstimate } from './timing';
 import type { BoardCarving } from './vcarve';
 import { cutLineFilter, cutoutPart, cutoutPastBoard, type BoardCutout } from './cutout';
-import {
-  DEFAULT_SETTINGS,
-  stepdownFor,
-  type CamSettings,
-  type HoleChoice,
-  type HoleMiddle,
-  type OutlineNotches,
-  type Operation,
-  type PartCam,
-} from './toolpaths';
+import type { CamSettings, HoleChoice, HoleMiddle, OutlineNotches, Operation, PartCam } from './toolpaths';
+import { summarize } from './planSummary';
+import { releasePrograms, sideRotation, turnCam } from './releasePrograms';
+
+export { summarize, turnCam };
 
 // Plans a board of parts as the app cuts it: the programs, their numbers and safety checks, what holds the parts, and
 // what's left for after the cutting. Parts come from `BoardPartSource`, so a caller decides how features are made and
@@ -428,152 +406,6 @@ function stability(flat: PartCam, spec: BoardSpec, settings: Partial<CamSettings
   return { timeline };
 }
 
-/**
- * The guided programs after the cutting, from the board as laid out (not turned on the bed): `freePartsProgram` for
- * parts that keep a skin or the layer on the tape, `tabRemovalProgram` for "tabs + guided removal". They follow the
- * outlines' finished paths.
- */
-function releasePrograms(
-  flat: PartCam,
-  board: BoardRequest,
-  settings: Partial<CamSettings>,
-  turned: boolean,
-  perPart: boolean,
-  keep?: SafetyFilter
-) {
-  const feed = settings.finishFeed ?? (settings.feed ?? 1800) * (settings.finalFeedFactor ?? 0.5);
-  const plungeFeed = settings.plungeFeed ?? 480;
-  const finalZ = settings.finalZ ?? -0.3;
-  const flipped = turned ? { turned: { h: board.h } } : {};
-  const taped = board.holdDown === 'fixture-tape';
-  const out: ReleaseProgram[] = [];
-  const pauses = (n: number, what: string) => `${n} ${n === 1 ? 'pause' : 'pauses'}: ${what}`;
-  const add = (
-    kind: ReleaseProgram['kind'],
-    title: string,
-    note: (n: number) => string,
-    cam: PartCam,
-    layer: number,
-    more: Partial<ReleaseProgram>
-  ) => {
-    if (!cam.operations.length) return;
-    const count = cam.operations.filter(o => o.pauseAfter || o.pauseBefore).length;
-    const minZ = turned ? flat.stockTop - layer + finalZ : finalZ;
-    const made = releaseProgram(kind, title, note(count), count, cam, board, settings, minZ, rotationDeg, keep);
-    out.push({ ...made, turned, ...more });
-  };
-  const rotationDeg = sideRotation(board, turned);
-  const turn = rotateAboutOrigin(rotationDeg);
-  if (flat.holding?.some(h => h.how === 'skin')) {
-    const program = freePartsProgram(flat, {
-      feed,
-      plungeFeed,
-      finalZ,
-      ...flipped,
-      pause: !taped, // Taped down: nothing to take out in between.
-      stepdown: t => stepdownFor(t, { ...DEFAULT_SETTINGS, ...settings }),
-    });
-    add(
-      'free',
-      'Cut the parts free',
-      n => (taped ? 'No pauses: take the parts off the tape at the end' : pauses(n, n === 1 ? 'take out the part' : 'take out each part')),
-      turnCam(program.cam, turn),
-      board.skin ?? kDefaultSkin,
-      { parts: program.parts.map(p => ({ ...p, at: turn2(turn, p.at) })) }
-    );
-  }
-  if (board.holdDown === 'tabs-guided') {
-    const program = tabRemovalProgram(flat, {
-      feed,
-      plungeFeed,
-      ...flipped,
-      ...(perPart && { perPart }),
-    });
-    add(
-      'tabs',
-      'Remove the tabs',
-      n => pauses(n, perPart ? (n === 1 ? 'take out the part' : 'take out each part') : 'hold the part at each tab'),
-      turnCam(program.cam, turn),
-      board.tabs.height,
-      { perPart, tabs: program.tabs.map(t => ({ ...t, at: turn2(turn, t.at), hold: turn2(turn, t.hold) })) }
-    );
-  }
-  return out;
-}
-
-/**
- * G-code, numbers and safety checks of one guided program. `minZ`: turned over, the program cuts from the new top, so
- * the limit is what it has to cut through plus the usual depth past it, not the depth below the spoilboard's surface.
- */
-function releaseProgram(
-  kind: ReleaseProgram['kind'],
-  title: string,
-  note: string,
-  pauses: number,
-  cam: PartCam,
-  board: BoardRequest,
-  settings: Partial<CamSettings>,
-  minZ: number,
-  rotationDeg: number,
-  keep: SafetyFilter = () => true
-): ReleaseProgram {
-  const { tool } = cam.operations[0];
-  const size: [number, number, number] = [board.w, board.h, board.stockTop];
-  const { gcode, setup } = postProgram(cam, {
-    partName: `Board ${board.name}: ${title}`,
-    board: board.name,
-    stockSize: size,
-    spindleRpm: settings.spindleRpm,
-    spindle: settings.spindle,
-  });
-  const timing = estimateProgramTime(gcode);
-  setup.timing = timing;
-  return {
-    kind,
-    title,
-    gcode,
-    timeMin: timing.estimatedAutomaticSeconds / 60,
-    timing,
-    setup,
-    setupSheet: setupSheet(setup),
-    tool: tool.number,
-    diameter: tool.diameter,
-    pauses,
-    note,
-    ops: opSummaries(cam, cam.stockTop).map(op => ({ ...op, program: { kind, title, note } })),
-    safety: checkGcodeSafety(gcode, {
-      stockTop: cam.stockTop,
-      size: [size[0], size[1]],
-      rotationDeg,
-      minZ,
-      toolRadius: tool.diameter / 2,
-    })
-      .filter(i => keep(i, tool.diameter / 2))
-      .map(i => `${title}: ${i.message}`),
-    turned: false,
-  };
-}
-
-/** The angle a side of the board lies at on the bed. Turned over it can lie differently; unless corrected, like side A. */
-const sideRotation = (board: BoardRequest, turned: boolean) => (turned ? board.sideBRotationDeg : undefined) ?? board.rotationDeg ?? 0;
-/** Board coordinates -> the program's: turned like the board lies on the bed. */
-const turn2 = (turn: ReturnType<typeof rotateAboutOrigin>, p: { x: number; y: number }) => {
-  const [x, y] = turn([p.x, p.y, 0]);
-  return { x, y };
-};
-/** A program turned like the board lies on the bed, with its cutting-transition evidence turned along with its passes. */
-export const turnCam = (cam: PartCam, turn: ReturnType<typeof rotateAboutOrigin>): PartCam => ({
-  ...cam,
-  stockSummary: undefined,
-  stockFootprint: cam.stockFootprint?.map(path =>
-    path.map(point => {
-      const [x, y] = turn([point.x, point.y, 0]);
-      return { x, y };
-    })
-  ),
-  operations: cam.operations.map(op => transformOperation(op, turn)),
-});
-
 function boardSpec(board: BoardRequest, source: BoardPartSource): BoardSpec {
   const spec: BoardSpec = {
     ...board,
@@ -628,136 +460,4 @@ function undersideOf(source: BoardPartSource, instanceId: string, board: BoardRe
         }),
       }
     : f;
-}
-
-/** "left: Pocket 2 z=3.5" -> "left · Pocket 4.5 deep" (board programs prefix the operation's owner). */
-const label = ({ name, owner, title, passes }: Operation, top: number) => {
-  const prefix = owner && name.startsWith(`${owner.name}: `) ? owner.name : undefined;
-  const op = prefix ? name.slice(prefix.length + 2) : name;
-  const z = op.match(/z=([\d.]+)/);
-  const text = title
-    ? title[0].toUpperCase() + title.slice(1)
-    : z
-      ? `Pocket ${+(top - +z[1]).toFixed(2)} deep`
-      : op.startsWith('Hole')
-        ? 'Through hole'
-        : op.startsWith('Outline')
-          ? passes.some(p => p.phase === 'finish')
-            ? 'Outline + finish lap'
-            : 'Outline'
-          : op;
-  return prefix ? `${prefix} · ${text}` : text;
-};
-
-/** Per-operation numbers, safety rules and a preview of a generated program. */
-/** `partTop`: the parts' top face, which pocket depths are measured from (the stock may be thicker). */
-/**
- * Per-operation numbers, safety rules and a preview of a generated job, as one program per bit (FluidNC can't zero
- * Z during a pause, so bits are swapped between programs). `partTop`: the parts' top face, which pocket depths are
- * measured from (the stock may be thicker).
- */
-export function summarize(
-  cam: PartCam,
-  name: string,
-  size: [number, number, number],
-  settings: Partial<CamSettings>,
-  partTop = cam.stockTop,
-  board?: string,
-  rotationDeg = 0,
-  onProgress?: OnProgress,
-  /** Issues to keep (all by default). */
-  keep: SafetyFilter = () => true
-): PlanResult {
-  const split = splitByBit(cam);
-  // Writing each program's G-code and timing it, then checking it: both about as long as it has points.
-  const points = split.map(p => p.operations.reduce((sum, op) => sum + op.passes.reduce((n, pass) => n + pass.pts.length, 0), 0));
-  const progress = progressOver(onProgress, 2 * points.reduce((sum, n) => sum + n, 0));
-  const programs = split.map((p, i) => {
-    const tool = p.operations[0].tool;
-    const { gcode, setup } = postProgram(p, {
-      partName: split.length > 1 ? `${name}, bit T${tool.number} D=${tool.diameter}` : name,
-      board,
-      stockSize: size,
-      spindleRpm: settings.spindleRpm,
-      spindle: settings.spindle,
-    });
-    const timing = estimateProgramTime(gcode);
-    setup.timing = timing;
-    progress.done(points[i]);
-    return {
-      tool: tool.number,
-      diameter: tool.diameter,
-      ...(tool.name && { name: tool.name }),
-      ...(tool.shape && tool.shape !== 'flat' && { shape: tool.shape }),
-      gcode,
-      timeMin: timing.estimatedAutomaticSeconds / 60,
-      timing,
-      setup,
-      setupSheet: setupSheet(setup),
-    };
-  });
-  const ops = opSummaries(cam, partTop);
-  const safety = programs.flatMap((p, i) => {
-    const issues = checkProgramSafety(split[i], p.gcode, {
-      stockTop: cam.stockTop,
-      size: [size[0], size[1]],
-      rotationDeg,
-      minZ: settings.finalZ ?? -0.3,
-      toolRadius: p.diameter / 2,
-    })
-      .filter(issue => keep(issue, p.diameter / 2))
-      .map(issue => issue.message);
-    progress.done(points[i]);
-    return issues;
-  });
-  // The whole job, for the preview and the totals.
-  const moves = programs.flatMap(p => readGcode(p.gcode));
-  return {
-    gcode: programs.map(p => p.gcode).join('\n'),
-    timeMin: programs.reduce((t, p) => t + p.timeMin, 0),
-    warnings: cam.warnings,
-    safety,
-    ops,
-    bits: boardBits(cam),
-    programs,
-    size,
-    path: moves.filter(m => !m.rapid && Math.min(m.from[2], m.to[2]) < cam.stockTop - 1e-3).map(m => [m.from, m.to]),
-    ...(cam.holeMiddles && { holeMiddles: cam.holeMiddles }),
-    ...(cam.outlineNotches && { outlineNotches: cam.outlineNotches }),
-  };
-}
-
-/** The numbers of each operation. `partTop`: the parts' top face, which pocket depths are measured from. */
-function opSummaries(cam: PartCam, partTop: number): OpSummary[] {
-  const one = (ops: typeof cam.operations) => estimateProgramTime(toGcode({ ...cam, operations: ops })).estimatedAutomaticSeconds / 60;
-  return cam.operations.map(op => {
-    const zs = op.passes.flatMap(p => p.pts.map(q => q[2]));
-    const levels = new Set(op.passes.map(p => minOf(p.pts.map(q => q[2])).toFixed(2)));
-    // Where it starts cutting: a deeper pocket starts at the floor of the one before.
-    const zTop = op.kind === 'pocket' ? Math.min(cam.stockTop, maxOf(zs)) : cam.stockTop;
-    const depths = [zTop, ...[...levels].map(Number).sort((a, b) => b - a)];
-    return {
-      name: op.name,
-      // The title's depths are from the part's top; a thicker stock (allowance) doesn't change them.
-      label: label(op, partTop),
-      kind: op.kind,
-      tool: {
-        number: op.tool.number,
-        diameter: op.tool.diameter,
-        ...(op.tool.shape === 'v' && { shape: 'v' as const, angle: op.tool.angle }),
-        ...((op.tool.shape === 'ball' || op.tool.shape === 'roundover') && { shape: op.tool.shape }),
-        ...(op.tool.name && { name: op.tool.name }),
-      },
-      zTop,
-      zBottom: minOf(zs),
-      depthSteps: levels.size,
-      levels: depths.slice(1),
-      ...(op.passes.some(p => p.phase === 'finish') && { finishes: true }),
-      stepdown: Math.max(...depths.slice(1).map((z, i) => depths[i] - z)),
-      // Whole mm/min, as the feeds are set: a stay-down link between pocket passes is slowed to a fraction, which the
-      // G-code keeps but the plan doesn't need to show.
-      feeds: [...new Set(op.passes.flatMap(p => p.feeds.slice(1).map(Math.round)))].sort((a, b) => b - a),
-      timeMin: one([op]),
-    };
-  });
 }
