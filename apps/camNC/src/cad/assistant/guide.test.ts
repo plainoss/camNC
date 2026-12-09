@@ -20,6 +20,11 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(readAssistantGuide('folders')).toContain('globally unique');
   // The Joint feature is in the quick reference, and its section says how to turn a Subtract into a joint.
   expect(assistantGuide).toContain('d.joint(tenons, mortises');
+  expect(assistantGuide).toContain('stepStool');
+  expect(assistantGuide).toContain("'top'");
+  expect(assistantGuide).toContain("'front'");
+  expect(assistantGuide).toContain("'right'");
+  expect(assistantGuide).toContain('inward:true');
   expect(readAssistantGuide('joints')).toContain("d.step('Boolean 1').set({ style: 'tabs'");
   expect(readAssistantGuide('joints')).toContain('rail.profile.clear()');
   expect(readAssistantGuide('assembly')).not.toContain('## Joint steps');
