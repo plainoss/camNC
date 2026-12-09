@@ -20,7 +20,7 @@ import { typeErrors, typeErrorsBatch } from './typecheck';
 const edit = (start: CadDocument | null, script: CadScript) => editCad(start, script, { toolpaths: false });
 
 const examples = fileURLToPath(new URL('../examples/', import.meta.url));
-const exampleNames = ['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray', 'pitched-dollhouse'] as const;
+const exampleNames = ['plate', 'shelf-side', 'tray', 'bracket', 'cupboard', 'pebble-tray', 'pitched-dollhouse', 'angled-stand'] as const;
 const exampleResults = new Map<string, Promise<CadEditResult>>();
 const builtExample = (name: (typeof exampleNames)[number]) => {
   let pending = exampleResults.get(name);
@@ -51,6 +51,7 @@ describe('example parts', () => {
 
   it('covers every example file', async () => {
     expect((await readdir(examples)).sort()).toEqual([
+      'angled-stand.cad.ts',
       'bracket.cad.ts',
       'cupboard.cad.ts',
       'pebble-tray.cad.ts',
@@ -958,6 +959,31 @@ describe('picking regions', () => {
       part.cut(top.regionAt(20, 20), { depth: 2 });
     });
     expect(parts[0]!.cuts![0]!.islands).toHaveLength(1);
+  });
+
+  it('picks regions using variable expression coordinates, including inside folders', async () => {
+    const { report } = await edit(null, d => {
+      d.variable('width', '120mm');
+      d.variable('height', '80mm');
+      const outer = d.newPart('Outer');
+      outer.profile.rect({ at: [0, 0], w: 'width', h: 'height' });
+      const top = outer.sketchOn('top');
+      top.rect({ at: ['width / 4', 'height / 4'], w: 'width / 2', h: 'height / 2' });
+      outer.cut(top.regionAt('width / 2', 'height / 2'), { depth: 4 });
+
+      d.folder('Tray', s => {
+        s.variable('width', '90mm');
+        s.variable('height', '60mm');
+        const inner = s.newPart('Inner');
+        inner.profile.rect({ at: [0, 0], w: 'width', h: 'height' });
+        inner.place({ at: [200, 0, 0] });
+        const innerTop = inner.sketchOn('top');
+        innerTop.rect({ at: [15, 10], w: 'width - 30', h: 'height - 20' });
+        inner.cut(innerTop.regionAt('width / 2', 'height / 2'), { depth: 3 });
+      });
+    });
+    expect(report.parts[0]!.cuts[0]).toMatchObject({ at: [30, 20], size: [60, 40] });
+    expect(report.parts[1]!.cuts[0]).toMatchObject({ at: [15, 10], size: [60, 40] });
   });
 
   it('says so when nothing is there, and leaves the design alone', async () => {

@@ -213,8 +213,11 @@ function check(method: string, args: unknown[]) {
     options(second, method, ['r', 'clockwise', 'large', 'tangent']);
   }
   if (method === 'close' && first !== undefined) options(first, method, ['straight']);
-  if (method === 'regionAt' && (args.length !== 2 || args.some(value => typeof value !== 'number' || !Number.isFinite(value))))
-    fail('regionAt needs finite x and y coordinates.');
+  if (method === 'regionAt') {
+    if (args.length !== 2) fail('regionAt needs x and y coordinates.');
+    length(first, 'regionAt.x');
+    length(second, 'regionAt.y');
+  }
 }
 
 /** Browser scripts have no TypeScript pass. Check options before helpers can dereference a misspelled field. */

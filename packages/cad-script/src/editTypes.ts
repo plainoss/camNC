@@ -101,8 +101,8 @@ export interface SketchEdit {
   clear(): void;
   /** Looks up a handle from the report. */
   find(handle: string): CadRef;
-  /** The innermost region at a point, as a click picks it. Resolved now to a stable ID, so solving can't move the pick. */
-  regionAt(x: number, y: number): CadRegionRef;
+  /** The innermost region at a point, as a click picks it. Coordinates may be mm or expressions. Resolved now to a stable ID, so solving can't move the pick. */
+  regionAt(x: Len, y: Len): CadRegionRef;
 }
 export interface PathEdit {
   lineTo(to: LenXy): PathEdit;

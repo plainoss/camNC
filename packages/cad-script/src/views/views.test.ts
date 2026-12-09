@@ -93,6 +93,109 @@ describe('evaluated assembly drawings', () => {
     expect(holedIso?.svg).toMatch(/class="iso-face iso-cap" d="M[^"]+Z M[^"]+Z" fill="[^"]+" fill-rule="evenodd"/);
   }, 60_000);
 
+  it('punches through-cuts and blind pockets with islands into iso caps and renders recessed floors and cavity walls', async () => {
+    const pocketed = await editCad(
+      null,
+      d => {
+        const board = d.newPart('Pocketed', { thickness: 18 });
+        board.profile.rect({ at: [0, 0], w: 160, h: 100 });
+        const top = board.sketchOn('top');
+        // Through mortise on the left
+        top.rect({ at: [20, 30], w: 25, h: 40 });
+        board.cut(top.regionAt(30, 50), { depth: 'through' });
+        // Blind pocket with an island on the right, plus a deeper recess on its floor
+        top.rect({ at: [70, 20], w: 70, h: 60 });
+        top.circle({ at: [105, 50], d: 18 });
+        const pocket = board.cut(top.regionAt(80, 30), { depth: 8 });
+        const floor = board.sketchOn({ floorOf: pocket });
+        floor.rect({ at: [75, 25], w: 18, h: 18 });
+        board.cut(floor.regionAt(84, 34), { depth: 5 });
+      },
+      { toolpaths: false }
+    );
+    expect(pocketed.ok).toBe(true);
+    const [iso] = renderCadViews(pocketed.document, pocketed.parts, ['iso'], pocketed.evaluation);
+    const svg = iso!.svg;
+    expect(svg).not.toMatch(/NaN|Infinity/);
+    // Top cap has outer loop + through cut + blind pocket + island (4 M...Z subpaths)
+    const caps = [...svg.matchAll(/class="iso-face iso-cap" d="([^"]+)" fill="rgb\((\d+),(\d+),(\d+)\)"/g)];
+    expect(caps.length).toBeGreaterThanOrEqual(3);
+    const topCap = caps.find(m => (m[1]!.match(/Z/g) ?? []).length >= 4);
+    expect(topCap).toBeDefined();
+    // Blind pocket recessed floors are darkened compared to the top cap
+    const topR = Number(topCap![2]);
+    const darkenedFloors = caps.filter(m => Number(m[2]) < topR);
+    expect(darkenedFloors.length).toBeGreaterThanOrEqual(2);
+    // Cavity & island side walls are rendered (more than just the 2 visible outer rectangle walls)
+    const sides = [...svg.matchAll(/class="iso-face iso-side"/g)];
+    expect(sides.length).toBeGreaterThan(4);
+  }, 60_000);
+
+  it('splits straddling tenon/mortise and crossed-divider faces so seated tenons never overdraw inner receiving walls', async () => {
+    const joined = await editCad(
+      null,
+      d => {
+        const wall = d.newPart('Right wall', { thickness: 18 });
+        wall.profile.rect({ at: [0, 0], w: 120, h: 90 });
+        wall.drawOn('right', { offset: 82 });
+
+        const shelf = d.newPart('Shelf', { thickness: 18 });
+        shelf.profile.rect({ at: [0, 20], w: 100, h: 80 });
+        shelf.drawOn('top', { offset: 36 });
+        d.joint(shelf, wall, { style: 'tabs', count: 1, shoulder: 15, fit: 0.1 });
+
+        const divX = d.newPart('Div X', { thickness: 10 });
+        divX.profile.rect({ at: [0, 0], w: 80, h: 30 });
+        divX.drawOn('front', { offset: -35, inward: true });
+
+        const divY = d.newPart('Div Y', { thickness: 10 });
+        divY.profile.rect({ at: [0, 0], w: 80, h: 30 });
+        divY.drawOn('right', { offset: 35 });
+        d.joint(divX, divY, { style: 'half', fit: 0.1 });
+      },
+      { toolpaths: false }
+    );
+    expect(joined.ok).toBe(true);
+    const [iso] = renderCadViews(joined.document, joined.parts, ['iso'], joined.evaluation);
+    const svg = iso!.svg;
+    expect(svg).not.toMatch(/NaN|Infinity/);
+
+    // Extract rendered faces in painter draw order: [bodyName, faceClass]
+    const order = [...svg.matchAll(/data-body="([^"]+)"[^>]*><title>[^<]+<\/title><path class="([^"]+)"/g)].map(m => ({
+      body: m[1]!,
+      cls: m[2]!,
+    }));
+    const wallInnerCapIdx = order.findIndex(f => f.body === 'Right wall' && f.cls === 'iso-face iso-cap');
+    expect(wallInnerCapIdx).toBeGreaterThan(-1);
+    // Seated tenon part of Shelf (behind X=82) must draw BEFORE Right wall's inner cap;
+    // the visible front span of Shelf (in front of X=82) must draw AFTER Right wall's inner cap.
+    const shelfCapIndices = order.map((f, i) => (f.body === 'Shelf' && f.cls === 'iso-face iso-cap' ? i : -1)).filter(i => i >= 0);
+    expect(shelfCapIndices.some(i => i < wallInnerCapIdx)).toBe(true);
+    expect(shelfCapIndices.some(i => i > wallInnerCapIdx)).toBe(true);
+  }, 60_000);
+
+  it('suppresses smooth curve facet barcodes in ortho lines while keeping sharp corners', async () => {
+    const curved = await editCad(
+      null,
+      d => {
+        const disc = d.newPart('Disc', { thickness: 12 });
+        disc.profile.rect({ at: [0, 0], w: 80, h: 60 });
+        disc.profile.circle({ at: [40, 30], d: 24 });
+        const top = disc.sketchOn('top');
+        top.circle({ at: [20, 20], d: 12 });
+        disc.cut(top.regionAt(20, 20), { depth: 4 });
+      },
+      { toolpaths: false }
+    );
+    expect(curved.ok).toBe(true);
+    const [body] = cadViewBodies(curved.document, curved.parts, curved.evaluation);
+    const lines = cadViewLines(body!);
+    // Only the 4 sharp corners of the outer rectangle emit vertical lines; circle hole and pocket emit none.
+    expect(lines.filter(l => !l.closed && l.kind === 'outline')).toHaveLength(4);
+    expect(lines.filter(l => !l.closed && l.kind === 'hole')).toHaveLength(0);
+    expect(lines.filter(l => !l.closed && l.kind === 'cut')).toHaveLength(0);
+  }, 60_000);
+
   it('does not emit suppressed folders or their physical copies', () => {
     const source = result.document.parts[0];
     const document = { ...result.document, parts: [{ ...source, suppressed: true as const }] };

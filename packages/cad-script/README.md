@@ -187,8 +187,9 @@ change a variable or a dimension, or a step's settings. So:
   and missing count when overlapping geometry changes copy regions. A count can be an
   expression, rounded down to say how many fit, and a step along one axis can be one too:
   `count: '(height - 2*margin)/pitch + 1', step: [0, 'pitch']`.
-- `regionAt(x, y)` picks the innermost region at a point, as a click does. It only sees
-  that sketch's own lines, so a profile hole doesn't split a region on `top`.
+- `regionAt(x, y)` picks the innermost region at a point, as a click does (coordinates
+  may be mm or expression strings like `'width / 2'`). It only sees that sketch's own
+  lines, so a profile hole doesn't split a region on `top`.
 - `cut(region, { depth })` takes mm, or `'through'` for a hole. A through cut can't reach
   the part's edge: change the profile instead.
 - `relate` takes `coincident`, `horizontal`, `vertical`, `parallel`, `perpendicular`,

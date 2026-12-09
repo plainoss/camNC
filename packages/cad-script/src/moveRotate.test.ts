@@ -1,5 +1,6 @@
 import { applyCadVariables, placePoint, resolveDrawnPlacements } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
+import angledStand from '../examples/angled-stand.cad';
 import pitchedDollhouse from '../examples/pitched-dollhouse.cad';
 import { editCad } from './edit';
 import { fullCadReport } from './fullReport';
@@ -137,6 +138,7 @@ describe('pitched-dollhouse worked example', () => {
       'Right gable',
       'Front wall',
       'Loft floor',
+      'Ridge beam',
       'Front roof',
       'Back roof',
     ]);
@@ -156,7 +158,33 @@ describe('pitched-dollhouse worked example', () => {
     expect(iso?.name).toBe('iso');
     expect(iso?.svg).toContain('ISO · 100 × 80 × 100 mm');
     expect(iso?.svg).not.toMatch(/NaN|Infinity/);
-    for (const name of ['Base', 'Left gable', 'Right gable', 'Front wall', 'Loft floor', 'Front roof', 'Back roof']) {
+    for (const name of ['Base', 'Left gable', 'Right gable', 'Front wall', 'Loft floor', 'Ridge beam', 'Front roof', 'Back roof']) {
+      expect(iso?.svg).toContain(`data-body="${name}"`);
+    }
+  }, 60_000);
+});
+
+describe('angled-stand worked example', () => {
+  it('builds a valid 20-degree tilted stand with zero CAM warnings and shaded iso view', async () => {
+    const result = await editCad(null, angledStand, { toolpaths: true });
+    expect(result.ok).toBe(true);
+    expect(result.report.errors).toEqual([]);
+    expect(result.report.warnings).toEqual([]);
+    expect(result.report.assembly?.collisions).toEqual([]);
+
+    const parts = result.report.assembly!.parts;
+    expect(parts.map(part => part.name)).toEqual(['Left side', 'Right side', 'Deck', 'Rear brace', 'Front lip']);
+
+    for (const part of result.report.parts) {
+      expect(part.toolpaths?.warnings).toEqual([]);
+      expect(part.toolpaths?.blocked).toEqual([]);
+      expect(part.toolpaths?.uncut ?? []).toEqual([]);
+    }
+
+    const [iso] = renderCadViews(result.document, result.parts, ['iso'], result.evaluation);
+    expect(iso?.name).toBe('iso');
+    expect(iso?.svg).not.toMatch(/NaN|Infinity/);
+    for (const name of ['Left side', 'Right side', 'Deck', 'Rear brace', 'Front lip']) {
       expect(iso?.svg).toContain(`data-body="${name}"`);
     }
   }, 60_000);
