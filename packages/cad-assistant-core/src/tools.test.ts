@@ -18,6 +18,16 @@ it('exposes shared tool definitions with MCP annotations and assistant instructi
     expect(typeof tool.annotations.readOnlyHint).toBe('boolean');
   }
   expect(assistantInstructions).toContain('check_design');
+  expect(assistantInstructions).toContain("'3.175mm'");
+  expect(assistantInstructions).toContain('unjoined-part');
+  expect(assistantInstructions).toContain('play/access side open');
+  expect(assistantInstructions).toContain("'iso'");
+  const checkDesign = cadAssistantTools.find(tool => tool.name === 'check_design')!;
+  const viewsSchema = checkDesign.parameters as {
+    properties: { views: { anyOf: [{ type: string }, { maxItems: number; items: { enum: string[] } }] } };
+  };
+  expect(viewsSchema.properties.views.anyOf[1].maxItems).toBe(4);
+  expect(viewsSchema.properties.views.anyOf[1].items.enum).toEqual(['iso', 'top', 'front', 'right']);
 });
 
 it('finalizes a passing geometry candidate with toolpaths and retains close-straight warnings', async () => {

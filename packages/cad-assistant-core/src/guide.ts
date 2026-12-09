@@ -27,8 +27,8 @@ d.variable('board', '18mm') adds/updates a variable. Expressions such as 'width 
 Create a whole piece in d.folder('Stool', scoped => { ... }); edit with d.existingFolder(nameOrHandle, scoped => { ... }). Scoped names/expressions refer to that folder; folders cannot nest.
 Geometry: const p = d.newPart('Plate', { thickness: 'board' }); p.profile.rect({ at: [0, 0], w: 400, h: 300 });
 p.profile.circle({ at: [30, 30], d: 8 }) makes a profile hole. Sketch coordinates are local, Y up.
-Native curves: sketch.bezier({points:[[0,0],[40,80],[100,0]]}), sketch.spline({points:[[0,0],[50,30],[100,0]],closed:false}), sketch.ellipse({at:[50,40],rx:50,ry:40,angle:0}); coordinates and radii may be expressions. Retrieve geometry help for endpoint references and limits.
-sketch.offset(items,{distance:'wall',wholeLoop:true}) links line/circle/arc loops. sketch.fitBounds(items,{w:'width',h:'height',at:[0,0],preserveAspect:true}) fits curve extrema (false distorts) and replaces coordinate expressions.
+Native curves: sketch.bezier({points:[[0,0],[40,80],[100,0]]}), sketch.spline({points:[[0,0],[50,30],[100,0]],closed:false}), sketch.ellipse({at:[50,40],rx:50,ry:40,angle:0}); coordinates/radii accept expressions; see geometry help for endpoints/limits.
+sketch.offset(items,{distance:'wall',wholeLoop:true}) links line/circle/arc loops. sketch.fitBounds(items,{w:'width',h:'height',at:[0,0],preserveAspect:true}) fits curve extrema (false distorts) & replaces expressions.
 const top = p.sketchOn('top'); top.circle({ at: [100, 80], d: 20 }); p.cut(top.regionAt(100, 80), { depth: 6 });
 depth: 'through' makes a hole; through cuts cannot reach the part edge. Change the profile for open notches. Underside sketches reverse local X.
 const s = d.existingCopy('Shelf 2'); const face = s.sketchOn('top'); face.circle({ at: [100, 80], d: 60 }); s.cut(face.regionAt(100, 80), { depth: 'through' }); changes only that physical copy.
@@ -36,19 +36,20 @@ p.thickness(24); p.existingCut(handle).depth(6); p.profile.fillet([p.profile.fin
 d.step(handle).set accepts thickness on extrudes; depth on cuts; tools/targets/clearance on Booleans and joints, plus style/count/width/shoulder on joints; count/spacing/axis on linear part patterns; radius on fillets; suppression where supported.
 Studio axes: X right, Y back, Z up. Draw profile BEFORE drawOn(plane, { offset, inward? }): 'top' (Z=offset, +Z), 'front' (Y=-offset, -Y or +Y with inward:true), 'right' (X=offset, +X or -X with inward:true); p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face.
 p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a placed copy.
+p.rotate({ about: [x, y, z], axis: 'x'|'y'|'z', degrees }) tilts a roof panel or angled stand; p.move({ by: [dx, dy, dz], turn }) turns then moves.
 d.subtract(target, { with: [tools], clearance: 'fit' }) houses intersecting rectangular tools, keeping them. A source tool includes its copies.
-d.subtract(target, { with: tenon, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) puts bones for that cutter in only this step's openings; 'off' keeps them square.
+d.subtract(target, { with: tenon, clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) adds cutter bones to this step ('off' keeps square).
 d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width, shoulder, fit, cornerRelief }) is the Joint feature; prefer it to drawn tenons. style: 'half' laps overlapping boards where they cross, 'fingers' (count) at a corner. Retrieve joints help.
 sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats holes/curves; cutting the seed region cuts the pattern. Counts/steps can be expressions.
-d.detachCopy('Shelf 2', 'Cable shelf') makes a separately editable part. Retrieve editing help before detaching mirrored/referenced copies or deleting entities.
+d.detachCopy('Shelf 2', 'Cable shelf') detaches a copy; see editing help before detaching mirrored/referenced copies or deleting.
 cupboard({ name?, width?, height?, depth?, board?, shelves?, at? })(d) inserts a folder of editable parts/variables; lengths are expression strings, shelves a number, at XYZ mm. Defaults use pin rows.
 stepStool({ name?, width?, depth?, height?, board?, cutter?, fit?, at? })(d) inserts a low step stool (160-350mm tall).
 panelChair({ name?, width?, depth?, seatWidth?, seatDepth?, height?, seatHeight?, board?, cutter?, fit?, measuredStock?, at? })(d) inserts a sheet-stock chair with keyed, bolted through-tenons; width = seatWidth + 6*board.
 frameStool({ name?, width?, depth?, height?, overhang?, board?, legLayer?, seatBoard?, apronHeight?, footrestHeight?, footrestZ?, cutter?, fit?, measuredStock?, at? })(d) inserts a glued stool: laminated legs, tenoned rails, seat screwed to cleats. width/depth: leg footprint; height: seat top.
-Seating patterns save a construction plan; a construction-check error means a joint, web, fastener or insertion fails. Change options; don't redraw joints.
+Seating patterns save a construction plan; on construction-check errors adjust options, don't redraw joints.
 p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }) checks those facts, not hole diameters/positions.
-Read report cuts, placements, diagnostics and lost-cut/joint costs; a valid check does not prove visual resemblance, joint strength or machining acceptance.
-Use a supplied example for curved shapes rather than searching for geometry. Keep agreed sizes checked with expect; derive coordinates from expressions when dimensions must remain editable.
+Read report cuts, placements, diagnostics, and lost-cut/joint costs; a valid check alone does not prove visual match, strength, or machining.
+Use a supplied example for curves; keep agreed sizes checked with expect and derive editable coordinates from expressions.
 Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for exact detailed options. Read a relevant worked example before complex construction. Do not invent API methods.`;
 
 export function readAssistantGuide(section?: string): string {

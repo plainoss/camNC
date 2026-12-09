@@ -11,4 +11,6 @@ export * from './requirements';
 export * from './sandbox';
 export * from './scriptSession';
 export * from './seatingGate';
+export * from './structuralWarnings';
 export * from './tools';
+export * from './variableWarnings';
