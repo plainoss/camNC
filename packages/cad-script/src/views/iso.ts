@@ -221,10 +221,11 @@ function polygonsOverlap2d(a: IsoFace, b: IsoFace): boolean {
 
 function toClipperPaths2d(face: IsoFace): CadPoint[][] {
   const outer = face.outer2d.map(([x, y]) => ({ x, y }));
-  const normOuter = signedArea(outer) < 0 ? [...outer].reverse() : outer;
+  const flip = signedArea(outer) < 0;
+  const normOuter = flip ? [...outer].reverse() : outer;
   const holes = face.holes2d.map(loop => {
     const pts = loop.map(([x, y]) => ({ x, y }));
-    return signedArea(pts) > 0 ? [...pts].reverse() : pts;
+    return flip ? [...pts].reverse() : pts;
   });
   return [normOuter, ...holes];
 }
@@ -260,14 +261,14 @@ function clipSegmentByHalfPlane(a: Vec3, b: Vec3, normal: Vec3, planeD: number, 
   const eps = 1e-5;
   const da = (dot3(normal, a) - planeD) * side;
   const db = (dot3(normal, b) - planeD) * side;
-  if (da < -eps && db < -eps) return null;
+  if ((da < -eps && db <= eps) || (db < -eps && da <= eps)) return null;
   let p = a;
   let q = b;
-  if (da < -eps && db >= -eps) {
-    const t = da / (da - db);
+  if (da < -eps && db > eps) {
+    const t = Math.max(0, Math.min(1, da / (da - db)));
     p = add3(a, scale3(sub3(b, a), t));
-  } else if (db < -eps && da >= -eps) {
-    const t = da / (da - db);
+  } else if (db < -eps && da > eps) {
+    const t = Math.max(0, Math.min(1, da / (da - db)));
     q = add3(a, scale3(sub3(b, a), t));
   }
   if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) <= 1e-5) return null;
@@ -284,9 +285,17 @@ function splitFaceByPlane(face: IsoFace, splitter: IsoFace): IsoFace[] {
   };
   const toWorld3d = (p: CadPoint): Vec3 => add3(origin, add3(scale3(e1, p.x), scale3(e2, p.y)));
 
-  const outer2d = normalizeLoop(face.outer3d.map(toPlane2d), true);
+  const outerRaw = face.outer3d.map(toPlane2d);
+  const flip = signedArea(outerRaw) < 0;
+  const outer2d = normalizeLoop(outerRaw, true);
   if (!outer2d.length) return [face];
-  const holes2d = face.holes3d.map(h => normalizeLoop(h.map(toPlane2d), false)).filter(h => h.length >= 3);
+  const holes2d = face.holes3d
+    .map(h => {
+      const pts = h.map(toPlane2d);
+      const wantCcw = flip ? signedArea(pts) < 0 : signedArea(pts) > 0;
+      return normalizeLoop(pts, wantCcw);
+    })
+    .filter(h => h.length >= 3);
 
   const cx = dot3(splitter.normal, e1);
   const cy = dot3(splitter.normal, e2);

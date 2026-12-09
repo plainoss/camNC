@@ -174,6 +174,41 @@ describe('evaluated assembly drawings', () => {
     expect(shelfCapIndices.some(i => i > wallInnerCapIdx)).toBe(true);
   }, 60_000);
 
+  it('preserves CCW pocket islands across straddling splits and avoids half-plane edge extrapolation', async () => {
+    const scenario = await editCad(
+      null,
+      d => {
+        const base = d.newPart('Base', { thickness: 18 });
+        base.profile.rect({ at: [0, 0], w: 120, h: 100 });
+        const top = base.sketchOn('top');
+        top.rect({ at: [10, 10], w: 100, h: 80 });
+        top.rect({ at: [25, 20], w: 70, h: 60 });
+        base.cut(top.regionAt(15, 15), { depth: 8 });
+
+        // Vertical wall with 3 profile holes joined into Base's island so Base's top cap (2 holes) splits across X=60.
+        const wall = d.newPart('Wall', { thickness: 10 });
+        wall.profile.rect({ at: [45, 0], w: 45, h: 58 });
+        wall.profile.circle({ at: [55, 42], d: 6 });
+        wall.profile.circle({ at: [68, 42], d: 6 });
+        wall.profile.circle({ at: [80, 42], d: 6 });
+        wall.drawOn('right', { offset: 60 });
+        d.joint(wall, base, { style: 'tabs', count: 1, shoulder: 10, fit: 0.1 });
+      },
+      { toolpaths: false }
+    );
+    expect(scenario.ok).toBe(true);
+    const [iso] = renderCadViews(scenario.document, scenario.parts, ['iso'], scenario.evaluation);
+    const svg = iso!.svg;
+    expect(svg).not.toMatch(/NaN|Infinity/);
+    // Base top cap split across Wall's X=60 plane keeps both sides plus pocket floor and island faces intact.
+    const baseCaps = [...svg.matchAll(/data-body="Base"><title>Base<\/title><path class="iso-face iso-cap" d="([^"]+)"/g)];
+    expect(baseCaps.length).toBeGreaterThanOrEqual(4);
+    // Every projected iso-face/iso-edge path coordinate stays within the design's tight projected envelope (no t>1 spikes).
+    const pathData = [...svg.matchAll(/d="([^"]+)"/g)].map(m => m[1]!).join(' ');
+    const maxCoord = Math.max(...[...pathData.matchAll(/-?\d+(?:\.\d+)?/g)].map(m => Math.abs(Number(m[0]))));
+    expect(maxCoord).toBeLessThan(200);
+  }, 60_000);
+
   it('suppresses smooth curve facet barcodes in ortho lines while keeping sharp corners', async () => {
     const curved = await editCad(
       null,

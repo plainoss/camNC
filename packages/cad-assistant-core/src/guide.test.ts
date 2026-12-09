@@ -28,6 +28,7 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(assistantGuide).toContain('p.rotate({');
   expect(assistantGuide).toContain('p.move({');
   expect(assistantGuide).toContain('pitched-dollhouse');
+  expect(assistantGuide).toContain('angled-stand');
   expect(assistantGuide).toContain('close({ straight: true })');
   expect(assistantGuide).toContain("face('underside')");
   expect(assistantGuide).toContain('edge - 2*shoulder >= 3*cutter');

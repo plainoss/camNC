@@ -76,4 +76,5 @@ export const assistantExamples: Record<string, string> = {
   'shelf-side': cadScriptExamples['shelf-side']!,
   'pebble-tray': cadScriptExamples['pebble-tray']!,
   'pitched-dollhouse': cadScriptExamples['pitched-dollhouse']!,
+  'angled-stand': cadScriptExamples['angled-stand']!,
 };

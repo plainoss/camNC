@@ -51,7 +51,7 @@ panelChair({ name?, width?, depth?, seatWidth?, seatDepth?, height?, seatHeight?
 Seating patterns save a construction plan; on construction-check errors adjust options, don't redraw joints.
 p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }) checks geometry facts (not hole positions/diameters).
 Inspect report cuts, placements, diagnostics, and lost-cut/joint costs; a passing check alone does not prove visual match or machining.
-Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for details. Read worked examples (e.g. pitched-dollhouse) before complex builds. Do not invent API methods.`;
+Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for details. Read worked examples (e.g. pitched-dollhouse, angled-stand) before complex builds. Do not invent API methods.`;
 
 export function readAssistantGuide(section?: string): string {
   if (!section) return assistantGuide;

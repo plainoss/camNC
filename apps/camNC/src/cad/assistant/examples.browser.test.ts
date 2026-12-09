@@ -8,6 +8,7 @@ describe('assistant worked examples', () => {
     expect(assistantExamples.cupboard).toContain("drawOn('front'");
     expect(assistantExamples.cupboard).toContain('inward: true');
     expect(assistantExamples['pitched-dollhouse']).toContain('.rotate(');
+    expect(assistantExamples['angled-stand']).toContain('.rotate(');
 
     const result = await checkScriptInBrowser(createCadDocument(), assistantExamples['slotted-box']!, { bit: 1.5 });
     expect(result.scriptError).toBeUndefined();
