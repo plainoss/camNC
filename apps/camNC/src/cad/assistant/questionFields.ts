@@ -17,7 +17,7 @@ export const questionFieldsSchema = {
   description:
     'Optional numeric answers shown as editable fields, prefilled with your proposed values. Use a requirement name (' +
     requirementFieldNames.join(', ') +
-    ') when the answer is a finished dimension or count the app should check on every proposal; any other short name for other numbers.',
+    ') when the answer is a finished dimension or count the app should check on every proposal: for multi-part assemblies use assemblyWidth/assemblyDepth/assemblyHeight/sourcePartCount (and thickness when every board uses the same stock), reserving width/height/pocketDepth/minimumFloor/minimumWall/holeCount/pocketCount for single-part designs; use any other short name for other numbers.',
   items: {
     type: 'object',
     properties: {

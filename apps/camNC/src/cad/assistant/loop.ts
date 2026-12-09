@@ -7,7 +7,7 @@ import { checkAssistantRequirements, validateAssistantRequirements, type Assista
 import { seatingConstructionCheck, openRequests } from './seatingGate';
 import { cutterCheck, cutterFitNotes } from './cutterFit';
 import { assistantRecipeCatalog, type AssistantRecipeName, type AssistantRecipeParameters } from './recipeCatalog';
-import { createAssistantScriptSession } from './scriptSession';
+import { createAssistantScriptSession, type AssistantScriptSession } from './scriptSession';
 import { normalizeAssistantViews } from './designViews';
 import type { CadViewName } from '@wbcnc/cad-script';
 import { assistantContextCharacters, buildAssistantContext } from './context';
@@ -36,7 +36,7 @@ export const assistantTools: AssistantTool[] = [
   {
     name: 'ask_user',
     description:
-      'Ask one clarifying question with 2–4 concrete suggested replies. Call this tool alone and wait for the user. Never use choices to apply a proposal.',
+      'Ask one clarifying question with 2–4 concrete suggested replies. Call this tool alone and wait for the user. Use only when the user asks to plan first, requirements conflict, or the request is too vague to draft a 3D proposal directly. Never use choices to apply a proposal.',
     parameters: object(
       {
         question: { type: 'string' },
@@ -137,11 +137,11 @@ Always run check_design (or check_svg for SVG geometry) before offering a propos
 Use design variables by default: a board variable for the material thickness, and cutter and fit (clearance) variables for joints (set from the user's cutter and fit). Express every thickness, plane offset, clearance, dogbone and every dimension or position that follows from them in those variables, so changing the material or the bit re-flows the design. Fix fixed-thickness, fixed-offset, fixed-board-size, fixed-clearance and fixed-bit warnings before proposing.
 Keep existing IDs by editing existing parts and steps; d.part looks up, d.newPart creates.
 Whole pieces are first-class: build each in its own named folder beside existing work. Do not erase the open design.
-Use ask_user alone when a clarifying question has 2–4 useful suggested replies. Ask one question at a time and keep custom replies welcome. Never invent user preferences.
+Use ask_user alone when a clarifying question has 2–4 useful suggested replies. Ask one question at a time and keep custom replies welcome.
 For appearance or layout choices, include optional sketches only when useful to distinguish the alternatives. Use simple numeric shapes on the 100 by 100 canvas, indexed to the choices; these are illustrations, not checked geometry. Prefer concise "Title: description" choices and do not repeat the tool question in accompanying prose.
-For thin requests such as "a stool", ask for sizes and joints or state your proposed choices and ask before building.
+When the user describes a piece to make (even if secondary dimensions or details are unspecified), prefer building a checked 3D proposal directly with sensible workshop proportions and editable folder variables so they immediately see a 3D suggestion they can refine; state your chosen assumptions clearly in Proposal:. Ask before building only when the user asks to plan first, when requirements conflict, or when the request is too vague to draft a reasonable piece.
 Load-bearing seating starts from a construction pattern: frameStool for a leg-and-rail stool or bench, panelChair for a chair or stool made from sheet stock. Size it with the pattern's options and propose its joints (retained tenons, keys or glue, and how the seat is fastened). Never offer open unretained housings, shallow whole-rail notches, intersecting mortises or a loose seat as a finished design. If a pattern refuses the size or stock, explain the constraint and change the layout; a construction-check error must be repaired before you offer a proposal. For a chair or stool, a check fails while any new piece belongs to no construction plan; to repair an existing weak chair or stool, remove its loose pieces and their cuts and build the pattern in their place.
-When the answer is a number, add fields to ask_user, prefilled with your proposal; name a field after a requirement (for example width, thickness, minimumWall) when the app should check it on every later proposal.
+When the answer is a number, add fields to ask_user, prefilled with your proposal; name a field after a requirement when the app should check it on every later proposal (for multi-part assemblies use assemblyWidth, assemblyDepth, assemblyHeight, sourcePartCount, and thickness when every board uses the same stock; width, height, pocketDepth, minimumFloor, minimumWall, holeCount and pocketCount are single-part only).
 Remember earlier constraints in the conversation. If a request conflicts with them or the design, ask a question.
 Select useful views in check_design when matching a reference image or reviewing appearance: views:["top"] for flat outlines, adding front/right only for relevant construction. For visual requests inspect the returned cut-aware views, describe what matches and what needs a person's review.
 For CNC joints a square part fits into (mortises, stopped dados, finger slots), use the user's cutter diameter: pass it as bit to check_design and set cornerRelief: { dogbone: 'cutter' } with clearance: 'fit' on that d.subtract step (fit: 'fit' on a d.joint), where the cutter and fit variables hold the diameter and a fit such as 0.2mm. Each corner-unreachable warning in the full check names a mortise whose corners the bit misses; fix it or name it in the proposal. Only Subtract and Joint openings cut from the top or through are checked: say that blind openings from the underside, openings only a copy has, and Extrude pockets were not checked for corner reach. If the user gave no cutter, say the corners were checked only for the default bit and ask which one they use. A mortise check without the cutter the user named fails, and the app adds the cutter it checked and each unreached mortise to your proposal.
@@ -187,6 +187,8 @@ export interface AssistantCheck {
 }
 export interface AssistantRunOptions {
   base: CadDocument;
+  /** Optional persisted script session; reused only when it still matches `base` (including revision). */
+  scripts?: AssistantScriptSession;
   config: ProviderConfig;
   key: string;
   messages: AssistantMessage[];
@@ -269,7 +271,7 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
   const startedAt = Date.now();
   const runSignal = AbortSignal.any([options.signal, AbortSignal.timeout(limits.maxRunMs ?? 180_000)]);
   const cache = new Map<string, AssistantCheck>();
-  const scripts = createAssistantScriptSession(base);
+  const scripts = options.scripts?.matches(base) ? options.scripts : createAssistantScriptSession(base);
   let latestCandidate: AssistantCheck | undefined;
   const origins = new WeakMap<AssistantCheck, AssistantProposalOrigin>();
   const finalized = new WeakMap<AssistantCheck, AssistantCheck>();
@@ -301,7 +303,6 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
   if (!Number.isInteger(maxChecks) || maxChecks < 1 || maxChecks > 20 || !Number.isInteger(maxTurns) || maxTurns < 1 || maxTurns > 30)
     throw new Error('Assistant limits are out of range.');
   let checks = 0,
-    source = '',
     proposal: CadProposal | undefined;
   const finish = (status: AssistantRunResult['status']): AssistantRunResult => ({
     status,
@@ -487,8 +488,12 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
       let text: string,
         images: AssistantImage[] | undefined,
         isError = false;
-      if (options.signal.aborted) {
-        emit({ role: 'tool', callId: call.id, text: 'Stopped by the user; this tool was not run.' });
+      if (runSignal.aborted) {
+        emit({
+          role: 'tool',
+          callId: call.id,
+          text: options.signal.aborted ? 'Stopped by the user; this tool was not run.' : 'Run deadline reached; this tool was not run.',
+        });
         continue;
       }
       try {
@@ -515,9 +520,9 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
           );
         else if (call.name === 'read_design')
           text =
-            typeof call.arguments.scriptId === 'string'
-              ? scripts.get(call.arguments.scriptId).source
-              : source || 'No script has been checked in this turn.';
+            call.arguments.scriptId !== undefined
+              ? scripts.get(call.arguments.scriptId, base).source
+              : (scripts.latest(base)?.source ?? 'No script has been checked for this design revision.');
         else if (call.name === 'finalize_design' && options.finalize) {
           proposal = undefined;
           if (!latestCandidate?.ok) throw new Error('Check passing geometry before finalizing.');
@@ -553,59 +558,73 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
             const { views: _views, bit, ...scriptInput } = call.arguments;
             if (bit !== undefined && (call.name !== 'check_design' || !(typeof bit === 'number' && bit >= 0.5 && bit <= 25)))
               throw new Error('check_design bit is a flat bit diameter in mm, from 0.5 to 25.');
-            const script = call.name === 'check_design' ? await scripts.resolve(scriptInput) : undefined;
-            source = script?.source ?? '';
             const requestedViews = normalizeAssistantViews(call.arguments.views ?? (referenceImages ? true : false));
             const views = options.config.images
               ? Array.isArray(call.arguments.views)
                 ? requestedViews
                 : requestedViews.length > 0
               : false;
-            const cacheKey = `${call.name}:${views}:${bit ?? ''}:${script ? source : JSON.stringify(scriptInput)}`;
-            let checked = cache.get(cacheKey);
-            if (checked) usage.reusedChecks++;
-            else {
-              checks++;
-              usage.checks = checks;
-              options.onActivity?.(`Checking attempt ${checks} of ${maxChecks}…`);
-              checked = script
-                ? await options.check(source, structuredClone(base), runSignal, { views, ...(bit !== undefined && { bit }) })
-                : await options.svg!.check(scriptInput, runSignal, { views });
-              // finalize_design plans toolpaths for this candidate, with the bit it was checked for.
-              if (bit !== undefined) checked = { ...checked, bit };
-              if (!options.signal.aborted) cache.set(cacheKey, checked);
-            }
-            latestReport = checked.detailReport ?? checked.report;
-            options.onUsage?.({ ...usage });
-            if (options.signal.aborted) {
-              text = 'Stopped by the user. No proposal was offered.';
-            } else {
-              const acceptance = acceptanceOf(checked);
-              if (checked.ok && acceptance.ok) {
-                latestCandidate = checked;
-                if (script)
-                  origins.set(checked, {
-                    source,
-                    ...(script.recipe && script.parameters && { recipe: { name: script.recipe, parameters: script.parameters } }),
-                  });
-                if (!options.finalize) proposal = cadProposal(base, checked.document);
+            const previousLatest = call.name === 'check_design' ? scripts.latest(base) : undefined;
+            const reusedExisting =
+              call.name === 'check_design' && typeof scriptInput.scriptId === 'string' && scriptInput.patches === undefined;
+            const script = call.name === 'check_design' ? await scripts.resolve(scriptInput, base) : undefined;
+            const rollbackResolved = () => {
+              if (script) scripts.rollback(script.scriptId, previousLatest, !reusedExisting, base);
+            };
+            const scriptSource = script?.source ?? '';
+            const cacheKey = `${call.name}:${views}:${bit ?? ''}:${script ? scriptSource : JSON.stringify(scriptInput)}`;
+            try {
+              let checked = cache.get(cacheKey);
+              if (checked) usage.reusedChecks++;
+              else {
+                checks++;
+                usage.checks = checks;
+                options.onActivity?.(`Checking attempt ${checks} of ${maxChecks}…`);
+                checked = script
+                  ? await options.check(scriptSource, structuredClone(base), runSignal, { views, ...(bit !== undefined && { bit }) })
+                  : await options.svg!.check(scriptInput, runSignal, { views });
+                // finalize_design plans toolpaths for this candidate, with the bit it was checked for.
+                if (bit !== undefined) checked = { ...checked, bit };
+                if (!runSignal.aborted) cache.set(cacheKey, checked);
               }
-              const stage = options.finalize ? 'geometry-only' : 'complete';
-              text = JSON.stringify({
-                ok: checked.ok && acceptance.ok,
-                stage,
-                // Only what changed against the open design; read_design_report keeps the full detail.
-                ...(!checked.scriptError && { report: compactCheckReport(checked.detailReport ?? checked.report, options.report) }),
-                ...(script && { scriptId: script.scriptId, hash: script.hash }),
-                ...(script?.recipe && { recipe: script.recipe, parameters: script.parameters }),
-                ...(checked.asset !== undefined && { asset: checked.asset }),
-                ...(acceptance.checks.length && { requirements: acceptance }),
-                ...(checked.scriptError && { scriptError: checked.scriptError }),
-                next: checkNextStep({ ...checked, ok: checked.ok && acceptance.ok, stage, requirements: acceptance.checks }),
-              });
-              isError = !!checked.scriptError;
-              images = options.config.images ? checked.images : undefined;
-              options.onActivity?.(checked.ok ? `Attempt ${checks} checked. Reviewing the result.` : `Attempt ${checks} needs repair.`);
+              latestReport = checked.detailReport ?? checked.report;
+              options.onUsage?.({ ...usage });
+              if (runSignal.aborted) {
+                rollbackResolved();
+                text = options.signal.aborted
+                  ? 'Stopped by the user. No proposal was offered.'
+                  : 'Run deadline reached. No proposal was offered.';
+              } else {
+                const acceptance = acceptanceOf(checked);
+                if (checked.ok && acceptance.ok) {
+                  latestCandidate = checked;
+                  if (script)
+                    origins.set(checked, {
+                      source: scriptSource,
+                      ...(script.recipe && script.parameters && { recipe: { name: script.recipe, parameters: script.parameters } }),
+                    });
+                  if (!options.finalize) proposal = cadProposal(base, checked.document);
+                }
+                const stage = options.finalize ? 'geometry-only' : 'complete';
+                text = JSON.stringify({
+                  ok: checked.ok && acceptance.ok,
+                  stage,
+                  // Only what changed against the open design; read_design_report keeps the full detail.
+                  ...(!checked.scriptError && { report: compactCheckReport(checked.detailReport ?? checked.report, options.report) }),
+                  ...(script && { scriptId: script.scriptId, hash: script.hash }),
+                  ...(script?.recipe && { recipe: script.recipe, parameters: script.parameters }),
+                  ...(checked.asset !== undefined && { asset: checked.asset }),
+                  ...(acceptance.checks.length && { requirements: acceptance }),
+                  ...(checked.scriptError && { scriptError: checked.scriptError }),
+                  next: checkNextStep({ ...checked, ok: checked.ok && acceptance.ok, stage, requirements: acceptance.checks }),
+                });
+                isError = !!checked.scriptError;
+                images = options.config.images ? checked.images : undefined;
+                options.onActivity?.(checked.ok ? `Attempt ${checks} checked. Reviewing the result.` : `Attempt ${checks} needs repair.`);
+              }
+            } catch (error) {
+              rollbackResolved();
+              throw error;
             }
           }
         } else
@@ -621,6 +640,10 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
       emit({ role: 'tool', callId: call.id, text, ...(images?.length && { images }), ...(isError && { isError }) });
     }
     if (options.signal.aborted) return finish('stopped');
+    if (runSignal.aborted) {
+      stopReason = 'Run deadline reached.';
+      return finish('exhausted');
+    }
   }
   return finish('exhausted');
 }

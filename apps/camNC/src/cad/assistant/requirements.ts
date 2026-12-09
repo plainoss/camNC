@@ -1,4 +1,13 @@
-import { cadCopyName, evaluatedPartCopy, type CadDocument, type CadPoint, type EvaluatedCadPart } from '@wbcnc/cad';
+import {
+  activeDesign,
+  cadCopyName,
+  consumedTools,
+  evaluatedPartCopy,
+  isCadPart,
+  type CadDocument,
+  type CadPoint,
+  type EvaluatedCadPart,
+} from '@wbcnc/cad';
 import { compactCadReport, type CadReport } from '@wbcnc/cad-script';
 
 /** Confirmed application state. A generated script cannot replace or weaken these checks. All lengths are mm. */
@@ -141,26 +150,64 @@ export function checkAssistantRequirements(
       )
     );
   }
-  if (
-    ![
-      requirements.width,
-      requirements.height,
-      requirements.thickness,
-      requirements.pocketDepth,
-      requirements.minimumFloor,
-      requirements.minimumWall,
-      requirements.holeCount,
-      requirements.pocketCount,
-    ].some(value => value !== undefined)
-  )
-    return { ok: checks.every(check => check.passed), checks };
+  const singlePartFields = (['width', 'height', 'pocketDepth', 'minimumFloor', 'minimumWall', 'holeCount', 'pocketCount'] as const).filter(
+    key => requirements[key] !== undefined
+  );
+  const singlePartRequested = singlePartFields.length > 0;
+  if (!singlePartRequested && requirements.thickness === undefined) return { ok: checks.every(check => check.passed), checks };
 
   const compact = compactCadReport(document, report);
-  const candidates = document.parts.flatMap((source, index) => {
+  const sourceCandidates = document.parts.flatMap((source, index) => {
     const target = report.parts[index];
     const evaluated = parts.find(part => part.partId === source.id);
     if (!target?.outline || !evaluated) return [];
-    const entries = [{ id: source.id, names: [source.name, compact.parts[index]!.ref], target, evaluated }];
+    return [{ id: source.id, names: [source.name, compact.parts[index]!.ref], source, target, evaluated }];
+  });
+  // Without a named target or single-part outline checks, thickness applies to every active solid board in the assembly.
+  // Suppressed parts/folders, unextruded sketches, Add/Remove extrudes and consumed boolean tools are excluded.
+  if (!requirements.part && !singlePartRequested && requirements.thickness !== undefined) {
+    const active = activeDesign(document);
+    const activeById = new Map(active.parts.map(part => [part.id, part]));
+    const consumed = consumedTools(active);
+    const activeBoards = sourceCandidates.filter(({ id }) => {
+      const part = activeById.get(id);
+      return !!part && isCadPart(part) && !consumed.has(id);
+    });
+    if (activeBoards.length <= 1) {
+      const only = activeBoards[0];
+      exact('thickness', requirements.thickness, only ? (only.evaluated.thickness ?? only.target.thickness) : undefined);
+    } else {
+      const nameCounts = new Map<string, number>();
+      for (const { names } of activeBoards) nameCounts.set(names[0]!, (nameCounts.get(names[0]!) ?? 0) + 1);
+      const measured = activeBoards.map(({ names, target, evaluated }) => ({
+        part: names[0]!,
+        ref: names[1]!,
+        thickness: evaluated.thickness ?? target.thickness ?? null,
+      }));
+      const mismatched = measured.filter(
+        ({ thickness }) => thickness === null || !Number.isFinite(thickness) || Math.abs(thickness - requirements.thickness!) > 0.05
+      );
+      if (mismatched.length === 0) {
+        const thicknesses = measured.map(item => item.thickness!);
+        const uniform = thicknesses.every(value => value === thicknesses[0]);
+        record('thickness', true, requirements.thickness, uniform ? thicknesses[0] : thicknesses);
+      } else {
+        const formatPart = (item: { part: string; ref: string; thickness: number | null }) =>
+          `${(nameCounts.get(item.part) ?? 0) > 1 ? `${item.part} [${item.ref}]` : item.part}: ${item.thickness ?? 'unknown'} mm`;
+        record(
+          'thickness',
+          false,
+          requirements.thickness,
+          mismatched.map(({ part, thickness }) => ({ part, thickness })),
+          `Every active board must be ${requirements.thickness} mm thick (mismatched: ${mismatched.map(formatPart).join(', ')}).`
+        );
+      }
+    }
+    return { ok: checks.every(check => check.passed), checks };
+  }
+
+  const candidates = sourceCandidates.flatMap(({ id, names, source, target, evaluated }) => {
+    const entries = [{ id, names, target, evaluated }];
     for (const [copyIndex, copy] of (source.copies ?? []).entries()) {
       if (copy.suppressed) continue;
       entries.push({ id: copy.id, names: [cadCopyName(source, copyIndex)], target, evaluated: evaluatedPartCopy(evaluated, copy) });
@@ -181,7 +228,9 @@ export function checkAssistantRequirements(
       false,
       requirements.part ?? 'one outlined source part',
       candidates.map(candidate => candidate.names[0]),
-      'Choose an unambiguous part name, ID or report handle for outline requirements.'
+      requirements.part
+        ? `Target "${requirements.part}" did not match one unique outlined part. Choose an unambiguous part name, ID or report handle in the Brief.`
+        : `Single-part requirements (${singlePartFields.join(', ')}) need one outlined source part or a part target in the Brief. For multi-part assemblies, ask the user to set a part target or use assemblyWidth/assemblyDepth/assemblyHeight instead of editing the script.`
     );
     return { ok: false, checks };
   }
