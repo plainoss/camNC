@@ -1,5 +1,5 @@
 import type { ICamSource } from '@/store/store';
-import { kDefaultMachinePrefs, useStore } from '@/store/store';
+import { useStore } from '@/store/store';
 import { Box2, Matrix3, Vector2, Vector3 } from 'three';
 import { demoGcode, kDemoGcodeName } from './demo-gcode';
 
@@ -66,7 +66,7 @@ export function applyDemoPreset(origin = location.origin, { camera = true } = {}
     activeCamId: camera ? id : null,
     machineBounds: new Box2(new Vector2(3, 3), new Vector2(621, 1241)),
     machine: { host: kDemoMachineHost, variant: 'v4' },
-    machinePrefs: { ...kDefaultMachinePrefs, probePlateThickness: 0.5 },
+    machinePrefs: { ...useStore.getInitialState().machinePrefs, probePlateThickness: 0.5 },
   });
   useStore.getState().updateToolpath(demoGcode(), kDemoGcodeName);
   useStore.setState({ toolDiameter: 6, stockHeight: kDemoStockHeight, stockHeightCheck: null });
