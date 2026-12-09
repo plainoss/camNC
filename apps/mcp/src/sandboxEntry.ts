@@ -1,0 +1,106 @@
+import { initializeCadSolver, parseCadDocument } from '@wbcnc/cad';
+import { cupboard, editCad, frameStool, panelChair, type CadScript } from '@wbcnc/cad-script';
+// Resolved by Cloudflare Dynamic Worker Loader from modules['planegcs.wasm'] = { wasm: ArrayBuffer }.
+import planegcsWasm from './planegcs.wasm';
+// Resolved by Cloudflare Dynamic Worker Loader from modules['user-script.js'].
+// @ts-expect-error External dynamic-worker module
+import userScriptFactory from './user-script.js';
+
+const kPatterns = { cupboard, panelChair, frameStool };
+
+function located(error: unknown, source: string): string {
+  const stack = error instanceof Error ? (error.stack ?? '') : '';
+  const match = stack.match(/user-script\.js:(\d+):(\d+)/);
+  if (!match) return '';
+  // prepareUntrustedScriptModule adds one header line before the script body.
+  const line = Number(match[1]) - 1;
+  const text = source.split('\n')[line - 1]?.trim();
+  return text ? ` (script line ${line}: ${text.length > 160 ? `${text.slice(0, 160)}…` : text})` : ` (script line ${line})`;
+}
+
+export default {
+  async fetch(request: Request): Promise<Response> {
+    if (request.method !== 'POST') {
+      return new Response('Method not allowed', { status: 405 });
+    }
+    let source = '';
+    try {
+      const body = (await request.json()) as { base: unknown; source?: string; toolpaths?: boolean };
+      source = typeof body.source === 'string' ? body.source : '';
+      const start = parseCadDocument(body.base);
+      await initializeCadSolver({ wasmModule: planegcsWasm as WebAssembly.Module });
+
+      // Defense in depth alongside globalOutbound: null inside Dynamic Worker Loader.
+      for (const name of [
+        'fetch',
+        'XMLHttpRequest',
+        'WebSocket',
+        'EventSource',
+        'Worker',
+        'SharedWorker',
+        'indexedDB',
+        'caches',
+        'localStorage',
+        'sessionStorage',
+      ]) {
+        try {
+          Object.defineProperty(globalThis, name, {
+            configurable: false,
+            get() {
+              throw new Error(`Scripts cannot access ${name}.`);
+            },
+          });
+        } catch {
+          // Some host globals may already be non-configurable; globalOutbound: null still blocks network.
+        }
+      }
+
+      const factory = userScriptFactory as (
+        design: (fn: CadScript) => CadScript,
+        cupboardFn: typeof cupboard,
+        panelChairFn: typeof panelChair,
+        frameStoolFn: typeof frameStool
+      ) => unknown;
+      const script = factory(fn => fn, kPatterns.cupboard, kPatterns.panelChair, kPatterns.frameStool);
+      if (typeof script !== 'function') {
+        return Response.json({
+          ok: false,
+          document: start,
+          parts: [],
+          scriptError: 'Export default design(d => { ... }) or pass a JavaScript function.',
+          report: { ok: false, status: 'invalid', errors: [], warnings: [], parts: [] },
+        });
+      }
+
+      let thrown: unknown;
+      const result = await editCad(
+        start,
+        d => {
+          try {
+            const returned = (script as CadScript)(d) as unknown;
+            if (returned && typeof returned === 'object' && 'then' in returned) {
+              throw new Error('Design scripts must finish synchronously.');
+            }
+          } catch (error) {
+            thrown = error;
+            throw error;
+          }
+        },
+        { toolpaths: body.toolpaths !== false }
+      );
+      if (result.scriptError && thrown) {
+        result.scriptError += located(thrown, source);
+      }
+      return Response.json(result);
+    } catch (error) {
+      const name = error instanceof Error && error.name !== 'Error' && !error.message.startsWith(error.name) ? `${error.name}: ` : '';
+      return Response.json({
+        ok: false,
+        parts: [],
+        scriptError:
+          error instanceof Error ? `${name}${error.message}${located(error, source)}` : 'The dynamic sandbox script check failed.',
+        report: { ok: false, status: 'invalid', errors: [], warnings: [], parts: [] },
+      });
+    }
+  },
+};
