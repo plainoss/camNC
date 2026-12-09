@@ -426,3 +426,77 @@ it('copies the whole conversation, with its scripts and results, for debugging i
   expect(history).toContain('## Open design');
   await screen.findByText(/History copied/);
 });
+
+it('renders live streamed assistant text in the transcript and clears it when the run ends', async () => {
+  let stream: ((text: string) => void) | undefined;
+  let finish: (() => void) | undefined;
+  vi.mocked(runDesignAssistant).mockImplementationOnce(
+    options =>
+      new Promise(resolve => {
+        stream = options.onStreamText;
+        finish = () => {
+          options.onMessage?.({ role: 'assistant', text: 'Question: what height works best?' });
+          resolve({ status: 'question', messages: [], checks: 0, usage: createAssistantUsage() });
+        };
+      })
+  );
+  dock();
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Design a stool.');
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(stream).toBeDefined());
+  stream!('Planning the stool proportions');
+  const streaming = await waitFor(() => {
+    const node = document.querySelector('.cad-assistant-messages article[data-streaming="true"]');
+    expect(node).not.toBeNull();
+    return node!;
+  });
+  expect(streaming.textContent).toContain('Planning the stool proportions');
+
+  stream!('Planning the stool proportions and mortises…');
+  await waitFor(() => expect(streaming.textContent).toContain('Planning the stool proportions and mortises…'));
+
+  finish!();
+  await screen.findByText('Question: what height works best?');
+  await waitFor(() => expect(document.querySelector('.cad-assistant-messages article[data-streaming="true"]')).toBeNull());
+});
+
+it('clears a draft proposal without recording discard when the run finishes without a finalized proposal', async () => {
+  const source = createPlateDocument();
+  const draft = cadProposal(source, { ...source, name: 'Draft candidate' });
+  const onDraftProposal = vi.fn();
+  const onCheckedProposal = vi.fn();
+  const onDiscardProposal = vi.fn();
+  let finish: (() => void) | undefined;
+  vi.mocked(runDesignAssistant).mockImplementationOnce(
+    options =>
+      new Promise(resolve => {
+        options.onDraftProposal?.(draft);
+        finish = () => {
+          options.onMessage?.({ role: 'assistant', text: 'Question: which bit size should I check?' });
+          resolve({ status: 'question', messages: [], checks: 1, usage: createAssistantUsage() });
+        };
+      })
+  );
+  render(
+    <AssistantDock
+      proposal={null}
+      onCheckedProposal={onCheckedProposal}
+      onDraftProposal={onDraftProposal}
+      onDiscardProposal={onDiscardProposal}
+      document={source}
+      onProposal={() => {}}
+      onClose={() => {}}
+    />
+  );
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Make it 24 mm.');
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(onDraftProposal).toHaveBeenCalledWith(draft));
+  expect(onCheckedProposal).not.toHaveBeenCalled();
+
+  finish!();
+  await screen.findByText('Question: which bit size should I check?');
+  await waitFor(() => expect(onDraftProposal).toHaveBeenLastCalledWith(null));
+  expect(onDiscardProposal).not.toHaveBeenCalled();
+  expect(readConversation(source.id).some(message => message.proposalOutcome === 'discarded')).toBe(false);
+  writeConversation(source.id, []);
+});

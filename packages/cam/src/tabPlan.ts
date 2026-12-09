@@ -118,6 +118,36 @@ export function planTabs(
       const round = usable(curvedSpots(loop, room, kCornerClear)).filter(c => !straight.has(c.out.side));
       ({ tabs: picked, wanted } = pickTabs([...spots, ...round], hf, loop, tabs.minCount, room, centre));
     }
+    // Fallback when primary corner-clear spots leave the part unheld (e.g. all-edges finger joints or small keys):
+    // relax corner clearance and straight-flat length while keeping seam, reachability, pocket, opposite-edge, and
+    // physical hold-state invariants intact.
+    if (picked.length < minTabs) {
+      const onHull = (c: Spot) => {
+        const q = nearestOnLoop(hull, c.at);
+        return Math.hypot(q.x - c.at.x, q.y - c.at.y) < 0.5;
+      };
+      const pickPool = (raw: { at: P2; dir: P2 }[]) => {
+        const all = usable(raw);
+        const allThick = new Map(all.map(c => [c, widthBehind(c, loop, r)]));
+        const maxThick = Math.max(0, ...allThick.values());
+        const firm = all.filter(c => allThick.get(c)! >= Math.min(kThinFinger, maxThick / 2));
+        for (const group of [firm.filter(onHull), firm, all.filter(onHull), all]) {
+          if (!group.length) continue;
+          const res = pickTabs(group, hf, loop, tabs.minCount, room, centre);
+          if (res.tabs.length >= minTabs) return res;
+        }
+        return undefined;
+      };
+      const relaxedRound = curvedSpots(loop, room, 0);
+      for (const minFlat of [room + 2, room, Math.max(tabs.width, 4)]) {
+        const straightRaw = shortFlatCandidates(loop, minFlat, Math.max(minFlat, room));
+        const hit = pickPool(straightRaw) ?? pickPool([...straightRaw, ...relaxedRound]);
+        if (hit) {
+          ({ tabs: picked, wanted } = hit);
+          break;
+        }
+      }
+    }
     out.set(
       part.id,
       picked.length >= minTabs
@@ -359,11 +389,8 @@ function convexHull(points: P2[]): P2[] {
   return [...half(pts), ...half([...pts].reverse())];
 }
 
-/**
- * Tab spots on a closed path: every 3 mm along its straight runs (segments within 2° of the run's first), at least `room`/2
- * + 1 mm (and `clear`) from a run's ends, so the tab and the bit's turn stay off notches, curves and corners.
- */
-export function candidates(loop: P2[], room: number, clear = 0): { at: P2; dir: P2 }[] {
+/** Group consecutive collinear segments (within 2° of the run's first) along a path. */
+function straightRuns(loop: P2[]): { a: P2; dir: P2; length: number }[] {
   const segs: { a: P2; b: P2; len: number; ang: number }[] = [];
   for (let i = 1; i < loop.length; i++) {
     const [a, b] = [loop[i - 1], loop[i]];
@@ -379,16 +406,41 @@ export function candidates(loop: P2[], room: number, clear = 0): { at: P2; dir: 
     if (run && turn < (2 * Math.PI) / 180) run.push(s);
     else runs.push([s]);
   }
-  const out: { at: P2; dir: P2 }[] = [];
-  for (const run of runs) {
+  return runs.map(run => {
     const length = run.reduce((t, s) => t + s.len, 0);
+    const a = run[0].a,
+      b = run.at(-1)!.b;
+    return { a, dir: { x: (b.x - a.x) / length, y: (b.y - a.y) / length }, length };
+  });
+}
+
+/**
+ * Tab spots on a closed path: every 3 mm along its straight runs (segments within 2° of the run's first), at least `room`/2
+ * + 1 mm (and `clear`) from a run's ends, so the tab and the bit's turn stay off notches, curves and corners.
+ */
+export function candidates(loop: P2[], room: number, clear = 0): { at: P2; dir: P2 }[] {
+  const out: { at: P2; dir: P2 }[] = [];
+  for (const { a, dir, length } of straightRuns(loop)) {
     // The tab and the bit's width beside it, plus 1 mm, all on the straight.
     const margin = Math.max(room / 2 + 1, clear);
     if (length < 2 * margin) continue;
-    const a = run[0].a,
-      b = run.at(-1)!.b;
-    const dir = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
     for (let d = margin; d <= length - margin + 1e-6; d += 3) out.push({ at: { x: a.x + dir.x * d, y: a.y + dir.y * d }, dir });
+  }
+  return out;
+}
+
+/** Fallback spots along shorter straight flats (including the run's midpoint and far end) when primary spots fall short. */
+function shortFlatCandidates(loop: P2[], minFlat: number, roomMargin = minFlat): { at: P2; dir: P2 }[] {
+  const out: { at: P2; dir: P2 }[] = [];
+  for (const { a, dir, length } of straightRuns(loop)) {
+    if (length < minFlat) continue;
+    const margin = Math.min(length / 2, roomMargin / 2);
+    const ds: number[] = [];
+    for (let d = margin; d <= length - margin + 1e-6; d += 3) ds.push(d);
+    for (const extra of [length / 2, length - margin])
+      if (extra >= margin - 1e-6 && extra <= length - margin + 1e-6 && ds.every(v => Math.abs(v - extra) > 1e-3)) ds.push(extra);
+    ds.sort((x, y) => x - y);
+    for (const d of ds) out.push({ at: { x: a.x + dir.x * d, y: a.y + dir.y * d }, dir });
   }
   return out;
 }
