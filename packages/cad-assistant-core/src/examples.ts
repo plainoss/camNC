@@ -1,8 +1,4 @@
-import cupboardExample from '../../../../../packages/cad-script/examples/cupboard.cad.ts?raw';
-import plateExample from '../../../../../packages/cad-script/examples/plate.cad.ts?raw';
-import trayExample from '../../../../../packages/cad-script/examples/tray.cad.ts?raw';
-import shelfExample from '../../../../../packages/cad-script/examples/shelf-side.cad.ts?raw';
-import pebbleExample from '../../../../../packages/cad-script/examples/pebble-tray.cad.ts?raw';
+import { cadScriptExamples } from '@wbcnc/cad-script';
 
 const cupboardConstructionNote = `// Plain-JS multi-part pattern inside cupboard() (draw profile BEFORE drawOn; front plane has Y = -offset, inward: true extrudes +Y):
 /*
@@ -73,10 +69,10 @@ export default design(d => {
 
 /** Worked examples served to cad_script_example in both the browser dock and live runner. */
 export const assistantExamples: Record<string, string> = {
-  cupboard: `${cupboardExample.trim()}\n\n${cupboardConstructionNote}\n`,
+  cupboard: `${cadScriptExamples.cupboard!.trim()}\n\n${cupboardConstructionNote}\n`,
   'slotted-box': slottedBoxExample,
-  plate: plateExample,
-  tray: trayExample,
-  'shelf-side': shelfExample,
-  'pebble-tray': pebbleExample,
+  plate: cadScriptExamples.plate!,
+  tray: cadScriptExamples.tray!,
+  'shelf-side': cadScriptExamples['shelf-side']!,
+  'pebble-tray': cadScriptExamples['pebble-tray']!,
 };

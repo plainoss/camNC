@@ -11,3 +11,4 @@ export * from './cupboard';
 export * from './panelChair';
 export * from './frameStool';
 export * from './furnitureCoverage';
+export { cadScriptExamples, cadScriptReference } from './assets';

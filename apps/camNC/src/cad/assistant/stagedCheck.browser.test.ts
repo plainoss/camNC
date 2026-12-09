@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createCadDocument } from '@wbcnc/cad';
 import { checkScriptInBrowser } from './scriptCheck';
-import { finalizeBrowserCandidate } from './finalizeCandidate';
+import { finalizeBrowserCandidate } from '@wbcnc/cad-assistant-core';
 
 const source = `d => { const p=d.newPart('Panel',{thickness:18});p.profile.rect({at:[0,0],w:100,h:80});p.expect({size:[100,80],freedom:0}); }`;
 it('checks geometry without planning, then fully checks the exact candidate without re-executing its script', async () => {

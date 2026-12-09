@@ -6,7 +6,7 @@ import { documentSvgAssets, releaseSvgAssets, svgAssetsForDocument } from '../sv
 import { defaultProvider } from './keyStore';
 import { runDesignAssistant, type AssistantCheck, type AssistantRunOptions } from './loop';
 import type { AssistantMessage } from './provider';
-import { finalizeBrowserCandidate } from './finalizeCandidate';
+import { finalizeBrowserCandidate } from '@wbcnc/cad-assistant-core';
 import { bindProposalRequirements, confirmRequirements, requirementProposalRefusal } from './requirementStore';
 import { checkAssistantSvg } from './svgCheck';
 

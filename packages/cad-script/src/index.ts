@@ -22,3 +22,4 @@ export * from './frameStool';
 export * from './furnitureHardware';
 export * from './furnitureJoints';
 export * from './furnitureCoverage';
+export { cadScriptExamples, cadScriptReference } from './assets';

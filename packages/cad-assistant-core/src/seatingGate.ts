@@ -1,7 +1,14 @@
 import type { CadDocument } from '@wbcnc/cad';
 import { addedUnplannedFurniturePieces } from '@wbcnc/cad-script';
 import type { AssistantRequirementCheck } from './requirements';
-import type { AssistantMessage } from './provider';
+
+export interface AssistantConversationMessage {
+  role: 'user' | 'assistant' | 'tool';
+  /** Application-authored design lifecycle event rather than a user request. */
+  event?: boolean;
+  proposalOutcome?: 'applied' | 'discarded';
+  text: string;
+}
 
 /** The requests the construction patterns cover: a chair or a stool. A bench or a seat board alone isn't matched. */
 const kSeatingRequest = /\b(?:chairs?|stools?)\b/i;
@@ -14,7 +21,7 @@ const asksForSeating = (text: string) => kSeatingRequest.test(text.replace(kNega
  * The user's requests still open in this conversation: those since the last proposal they applied. A chair built and
  * applied earlier doesn't hold a later "now add a shelf" to the seating rule.
  */
-export function openRequests(messages: readonly AssistantMessage[]): string[] {
+export function openRequests(messages: readonly AssistantConversationMessage[]): string[] {
   const applied = messages.findLastIndex(message => message.proposalOutcome === 'applied');
   return messages
     .slice(applied + 1)

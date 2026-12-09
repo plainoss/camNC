@@ -5,12 +5,16 @@ import { cadSession, endCadSession } from '@wbcnc/cad-editor/session';
 import { expect, it } from 'vitest';
 import { cadTaskFamilyMaterial } from '../../../../../packages/cad-script/src/tasks/material';
 import cupboardJson from '../../../../../packages/cad-script/fixtures/designs/task-start-cupboard-three-shelves.json?raw';
-import { finalizeBrowserCandidate } from './finalizeCandidate';
+import {
+  clearScriptSession,
+  createAssistantScriptSession,
+  finalizeBrowserCandidate,
+  scriptSessionForDocument,
+  summarizeAssistantReport,
+} from '@wbcnc/cad-assistant-core';
 import { defaultProvider } from './keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
 import type { AssistantMessage } from './provider';
-import { summarizeAssistantReport } from './report';
-import { clearScriptSession, createAssistantScriptSession, scriptSessionForDocument } from './scriptSession';
 import { checkScriptInBrowser } from './scriptCheck';
 
 it('checks recipe parameters as editable CAD without leaking folder names into executable code', async () => {

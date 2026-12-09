@@ -1,10 +1,10 @@
-import reference from '../../../../../packages/cad-script/README.md?raw';
+import { cadScriptReference } from '@wbcnc/cad-script';
 
 function between(start: string, end: string): string {
-  const from = reference.indexOf(start);
-  const to = reference.indexOf(end, from + start.length);
+  const from = cadScriptReference.indexOf(start);
+  const to = cadScriptReference.indexOf(end, from + start.length);
   if (from < 0 || to < 0) throw new Error(`Assistant guide section is missing: ${start}`);
-  return reference.slice(from, to).trim();
+  return cadScriptReference.slice(from, to).trim();
 }
 
 /** Detailed help comes from the same API reference as the CLI, without its setup and replay instructions. */

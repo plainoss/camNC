@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { assistantContextCharacters, buildAssistantContext } from './context';
 import type { AssistantImage, AssistantMessage } from './provider';
-import { assistantGuide } from './guide';
-import originalGuide from '../../../../../packages/cad-script/README.md?raw';
+import { assistantGuide } from '@wbcnc/cad-assistant-core';
+import { cadScriptReference as originalGuide } from '@wbcnc/cad-script';
 
 const image = (name: string): AssistantImage => ({ name, mediaType: 'image/png', data: 'X'.repeat(200_000) });
 const batch = (id: string, source: string, images?: AssistantImage[]): AssistantMessage[] => [

@@ -1,6 +1,6 @@
 import { createCadDocument } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
-import { assistantExamples } from './examples';
+import { assistantExamples } from '@wbcnc/cad-assistant-core';
 import { checkScriptInBrowser } from './scriptCheck';
 
 describe('assistant worked examples', () => {

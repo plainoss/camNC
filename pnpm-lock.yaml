@@ -614,6 +614,9 @@ importers:
       '@wbcnc/cad':
         specifier: workspace:*
         version: link:../../packages/cad
+      '@wbcnc/cad-assistant-core':
+        specifier: workspace:*
+        version: link:../../packages/cad-assistant-core
       '@wbcnc/cad-editor':
         specifier: workspace:*
         version: link:../../packages/cad-editor
@@ -1124,6 +1127,31 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.0.15)(@vitest/browser@3.2.4)(@vitest/ui@3.2.4)(jiti@2.7.0)(jsdom@26.1.0(supports-color@10.0.0))(lightningcss@1.33.0)(supports-color@10.0.0)(terser@5.43.1)(tsx@4.20.3)(vite@8.3.5(@types/node@24.5.2)(esbuild@0.27.3)(jiti@2.7.0)(terser@5.43.1)(tsx@4.20.3)(yaml@2.8.0))(yaml@2.8.0)
+
+  packages/cad-assistant-core:
+    dependencies:
+      '@wbcnc/cad':
+        specifier: workspace:*
+        version: link:../cad
+      '@wbcnc/cad-script':
+        specifier: workspace:*
+        version: link:../cad-script
+    devDependencies:
+      '@mergifyio/vitest':
+        specifier: 'catalog:'
+        version: 2026.11.7(@types/node@24.5.2)(vite@8.3.5(@types/node@24.5.2)(esbuild@0.27.3)(jiti@2.7.0)(terser@5.43.1)(tsx@4.20.3)(yaml@2.8.0))(vitest@3.2.4)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.5.2
+      '@wbcnc/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.5.2)(@vitest/browser@3.2.4)(@vitest/ui@3.2.4)(jiti@2.7.0)(jsdom@26.1.0(supports-color@10.0.0))(lightningcss@1.33.0)(supports-color@10.0.0)(terser@5.43.1)(tsx@4.20.3)(vite@8.3.5(@types/node@24.5.2)(esbuild@0.27.3)(jiti@2.7.0)(terser@5.43.1)(tsx@4.20.3)(yaml@2.8.0))(yaml@2.8.0)
 
   packages/cad-editor:
     dependencies:

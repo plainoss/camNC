@@ -2,6 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateCadDocument, type CadDocument } from '@wbcnc/cad';
 import { compactCadReport, inspectCadDocument } from '@wbcnc/cad-script';
 import type { CadProposal } from '@wbcnc/cad-editor/proposal';
+import {
+  assistantExamples,
+  assistantGuide,
+  clearScriptSession,
+  finalizeBrowserCandidate,
+  guideSections,
+  renderAssistantViews,
+  scriptSessionForDocument,
+  summarizeAssistantReport,
+  type AssistantRequirements,
+} from '@wbcnc/cad-assistant-core';
 import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from './keyStore';
 import type { AssistantImage, AssistantMessage } from './provider';
 import { ProviderSettings } from './ProviderSettings';
@@ -15,21 +26,14 @@ import { useAssistantSettings } from './useAssistantSettings';
 import { bindProposalOrigin } from './recheck';
 import { bindProposalWarnings } from './proposalWarnings';
 import { connectionLabel } from './connectionPresets';
-import type { AssistantRequirements } from './requirements';
 import { checkScriptInBrowser } from './scriptCheck';
-import { clearScriptSession, scriptSessionForDocument } from './scriptSession';
-import { assistantGuide, guideSections } from './guide';
-import { summarizeAssistantReport } from './report';
 import { appendConversation, readConversation, recordAssistantEvent, subscribeConversation, writeConversation } from './conversationStore';
 import { RunSettings, type AssistantRunSettings } from './RunSettings';
 import type { AssistantRunUsage } from './runBudget';
-import { assistantExamples } from './examples';
 import './dock.css';
 import type { AssistantSelection } from './selection';
 import { Requirements } from './RequirementSettings';
 import { readRequirements, confirmRequirements, subscribeRequirements, bindProposalRequirements } from './requirementStore';
-import { renderAssistantViews } from './designViews';
-import { finalizeBrowserCandidate } from './finalizeCandidate';
 import { checkAssistantSvg } from './svgCheck';
 import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
