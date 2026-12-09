@@ -519,6 +519,16 @@
 .cad-editor .cad-assistant-toggle svg {
   display: none;
 }
+.cad-editor .cad-chat-link-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cad-editor .cad-chat-link-toggle[aria-pressed='true'] {
+  background: #e7f4ee;
+  border-color: #3d7a66;
+  color: #245242;
+}
 /* Failed imports must not push the toolbar's Done action outside the viewport. */
 .cad-proposal-error {
   position: absolute;
@@ -576,6 +586,17 @@
     margin-right: 380px;
   }
 }
+@container cad-editor (max-width: 800px) {
+  .cad-editor .cad-chat-link-toggle {
+    width: 28px;
+    min-width: 28px;
+    padding: 4px;
+    justify-content: center;
+  }
+  .cad-editor .cad-chat-link-toggle span {
+    display: none;
+  }
+}
 @container cad-editor (max-width: 600px) {
   .cad-editor .cad-assistant-dock {
     top: 79px;
@@ -609,7 +630,18 @@
   }
 }
 @media (max-width: 600px) {
-  @container cad-editor (max-width: 600px) {
+  @container cad-editor (max-width: 800px) {
+  .cad-editor .cad-chat-link-toggle {
+    width: 28px;
+    min-width: 28px;
+    padding: 4px;
+    justify-content: center;
+  }
+  .cad-editor .cad-chat-link-toggle span {
+    display: none;
+  }
+}
+@container cad-editor (max-width: 600px) {
     .cad-editor .cad-assistant-dock {
       top: 74px;
     }
