@@ -1,6 +1,6 @@
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { useStore } from '@/store/store';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RunFooter } from './RunFooter';
 
@@ -14,24 +14,59 @@ afterEach(() => {
   cleanup();
   const api = getCncApi();
   api.homed.value = false;
-  api.zZeroedAt.value = null;
-  useStore.getState().setMachinePrefs({ probePlateThickness: null });
+  api.status.value = null;
+  api.invalidateZZero(null);
+  useStore.setState(useStore.getInitialState(), true);
+  localStorage.clear();
 });
 
 // The test build has no signals transform, unlike the app: render again to see a signal's new value.
 const view = () => <RunFooter />;
 
+const priorStatus = {
+  state: 'Idle',
+  mpos: { x: 0, y: 0, z: -75.07 },
+  wpos: { x: 0, y: 0, z: 10 },
+  wco: { x: 0, y: 0, z: -85.07 },
+  workKnown: true,
+  feed: 0,
+  spindle: 0,
+  overrides: { feed: 100, rapid: 100, spindle: 100 },
+  overridesReported: false,
+  spindleOn: false,
+};
+
 describe('the run footer', () => {
-  it('its main button is whatever is next: home, probe Z, run', () => {
+  it('shows Home machine then keeps Run job visible while Z strip shows Probe Z and Zero Z here when needed', () => {
     const api = getCncApi();
     const { rerender } = render(view());
     expect(screen.getByRole('button', { name: 'Home machine' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Probe Z' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zero Z here' })).toBeTruthy();
+
     api.homed.value = true;
     rerender(view());
+    const runBtnWhenNeeded = screen.getByRole('button', { name: 'Run job' });
+    expect(runBtnWhenNeeded.className).toContain('bg-secondary');
     expect(screen.getByRole('button', { name: 'Probe Z' })).toBeTruthy();
-    api.zZeroedAt.value = Date.now();
+    expect(screen.getByRole('button', { name: 'Zero Z here' })).toBeTruthy();
+
+    api.markZZeroed('probe');
     rerender(view());
-    expect(screen.getByRole('button', { name: 'Run job' })).toBeTruthy();
+    const runBtnWhenVerified = screen.getByRole('button', { name: 'Run job' });
+    expect(runBtnWhenVerified.className).toContain('bg-primary');
+    expect(screen.queryByRole('button', { name: 'Probe Z' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Re-zero Z' })).toBeTruthy();
+  });
+
+  it('triggers Zero Z here directly from the needed Z strip', async () => {
+    const api = getCncApi();
+    api.homed.value = true;
+    const zero = vi.spyOn(api, 'zeroAxes').mockResolvedValue([]);
+    render(view());
+    fireEvent.click(screen.getByRole('button', { name: 'Zero Z here' }));
+    await waitFor(() => expect(zero).toHaveBeenCalledWith(['z']));
+    zero.mockRestore();
   });
 
   it('never starts a probe without asking for the plate', async () => {
@@ -65,8 +100,75 @@ describe('the run footer', () => {
     probe.mockRestore();
   });
 
-  it('skips a step marked as already done before, and can take that back', async () => {
+  it('surfaces a prior controller Z0 with 1-click Keep Z, Probe Z, Zero Z, and Run note', () => {
     const api = getCncApi();
+    api.homed.value = true;
+    api.status.value = priorStatus;
+    useStore.getState().updateToolpath('G21 G90\nG1 X20 F300', 'Test');
+    const { rerender } = render(view());
+    expect(screen.getByText(/Controller Z0 is/)).toBeTruthy();
+    expect(screen.getByText('−85.07 mm')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keep Z' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Probe Z' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zero Z' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run job' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain("Using the controller's existing Z0 (−85.07 mm)");
+    expect(within(dialog).getByRole('button', { name: 'Run' })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Z' }));
+    rerender(view());
+    expect(api.zZeroedAt.value).not.toBeNull();
+    expect(api.zZeroSource.value).toBe('confirmed');
+    expect(screen.getByText(/confirmed/)).toBeTruthy();
+  });
+
+  it('forces the needed Z strip after a bit swap even with a non-zero controller WCO.z', () => {
+    const api = getCncApi();
+    api.homed.value = true;
+    api.status.value = priorStatus;
+    useStore.getState().setToolDiameter(3.175);
+    api.invalidateZZero('bit-swap');
+    render(view());
+    expect(screen.getByText(/Bit changed \(⌀3\.175 mm\) — set Z0/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Keep Z' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Probe Z' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zero Z here' })).toBeTruthy();
+  });
+
+  it('shows Z set by the G-code with no Z warning in Run job dialog', () => {
+    const api = getCncApi();
+    api.homed.value = true;
+    useStore.getState().updateToolpath('G21 G90\nG38.2 Z-20 F100\nG10 L20 P0 Z0\nG1 X20 F300', 'AutoProbe');
+    render(view());
+    expect(screen.getByText('Z set by the G-code')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Re-zero Z' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run job' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).not.toContain('Z zero has not been set');
+    expect(within(dialog).getByRole('button', { name: 'Run' })).toBeTruthy();
+  });
+
+  it('warns in Run job dialog when Z is needed and switches cleanly to Probe Z dialog', async () => {
+    const api = getCncApi();
+    api.homed.value = true;
+    useStore.getState().updateToolpath('G21 G90\nG1 X20 F300', 'Test');
+    render(view());
+    fireEvent.click(screen.getByRole('button', { name: 'Run job' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain('Z zero has not been set yet');
+    expect(within(dialog).getByRole('button', { name: 'Run anyway' })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Probe Z instead' }));
+    await waitFor(() => expect(screen.getByRole('alertdialog').textContent).toMatch(/Probe Z\?|Set up Z probe plate/));
+  });
+
+  it('marks home as done and can mark verified Z as not done from Re-zero menu', async () => {
+    const api = getCncApi();
+    api.status.value = priorStatus;
+    api.markZZeroed('probe');
     const { rerender } = render(view());
     const pick = async (trigger: string, item: string) => {
       fireEvent.keyDown(screen.getByRole('button', { name: trigger, hidden: true }), { key: 'Enter' });
@@ -75,14 +177,10 @@ describe('the run footer', () => {
     };
     await pick('Home: not done, options', 'Already done before');
     expect(api.homed.value).toBe(true);
-    expect(screen.getByRole('button', { name: 'Probe Z', hidden: true })).toBeTruthy();
 
-    await pick('Z: not done, options', 'Already done before');
-    expect(api.zZeroedAt.value).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Run job', hidden: true })).toBeTruthy();
-
-    await pick('Z: done, options', 'Mark as not done');
+    await pick('Re-zero Z', 'Mark as not done');
     expect(api.zZeroedAt.value).toBeNull();
+    expect(screen.getByText(/Z0 marked not done \(controller has −85\.07\)/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Probe Z', hidden: true })).toBeTruthy();
   });
 });
