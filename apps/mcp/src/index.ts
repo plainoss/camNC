@@ -60,6 +60,13 @@ export function createHandler(deps: McpWorkerDependencies = {}): ExportedHandler
         }
         const authResult = await auth.authenticate(request, env);
         if (!authResult) {
+          console.info('[mcp:request]', {
+            method: request.method,
+            pathname: url.pathname,
+            status: 401,
+            hasAuthHeader: request.headers.has('authorization'),
+            reason: 'unauthorized',
+          });
           return withCorsHeaders(unauthorizedMcpResponse(request), MCP_CORS_HEADERS);
         }
         if (env.MCP_LIMITER) {
@@ -72,6 +79,9 @@ export function createHandler(deps: McpWorkerDependencies = {}): ExportedHandler
         return withCorsHeaders(mcpResponse, MCP_CORS_HEADERS);
       }
 
+      if (url.pathname.startsWith('/.well-known/')) {
+        console.info('[mcp:well-known]', { method: request.method, pathname: url.pathname, status: 404 });
+      }
       return Response.json({ error: 'not_found' }, { status: 404 });
     },
   };

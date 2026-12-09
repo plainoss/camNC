@@ -97,7 +97,7 @@ describe('OAuth 2.1 Protected Resource Metadata & Clerk auth', () => {
       expect(await res.json()).toEqual({
         resource: 'https://mcp.test/mcp',
         authorization_servers: ['https://clerk.camnc.app'],
-        scopes_supported: ['profile', 'email'],
+        scopes_supported: ['openid', 'profile', 'email', 'offline_access'],
         bearer_methods_supported: ['header'],
       });
     }
