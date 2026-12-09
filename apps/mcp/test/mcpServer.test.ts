@@ -482,6 +482,16 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     expect((propMsg.draft as { targetDocId: string; baseRevision: number }).targetDocId).toBe('doc-prop');
     expect((propMsg.draft as { baseRevision: number }).baseRevision).toBe(7);
 
+    // Miniature/dollhouse seating exemption works via shared cad-assistant-core seatingGate
+    const dollhouseChairRes = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// seating-loose\nexport default d => {};',
+        requestText: 'Build a dollhouse chair.',
+      },
+    });
+    expect(JSON.parse(firstText(dollhouseChairRes)).ok).toBe(true);
+
     wsClient.ws.close(1000);
   });
 });

@@ -1,12 +1,12 @@
 import { initializeCadSolver, parseCadDocument } from '@wbcnc/cad';
-import { cupboard, editCad, frameStool, panelChair, type CadScript } from '@wbcnc/cad-script';
+import { cupboard, editCad, frameStool, panelChair, stepStool, type CadScript } from '@wbcnc/cad-script';
 // Resolved by Cloudflare Dynamic Worker Loader from modules['planegcs.wasm'] = { wasm: ArrayBuffer }.
 import planegcsWasm from './planegcs.wasm';
 // Resolved by Cloudflare Dynamic Worker Loader from modules['user-script.js'].
 // @ts-expect-error External dynamic-worker module
 import userScriptFactory from './user-script.js';
 
-const kPatterns = { cupboard, panelChair, frameStool };
+const kPatterns = { cupboard, panelChair, frameStool, stepStool };
 
 function located(error: unknown, source: string): string {
   const stack = error instanceof Error ? (error.stack ?? '') : '';
@@ -59,9 +59,10 @@ export default {
         design: (fn: CadScript) => CadScript,
         cupboardFn: typeof cupboard,
         panelChairFn: typeof panelChair,
-        frameStoolFn: typeof frameStool
+        frameStoolFn: typeof frameStool,
+        stepStoolFn: typeof stepStool
       ) => unknown;
-      const script = factory(fn => fn, kPatterns.cupboard, kPatterns.panelChair, kPatterns.frameStool);
+      const script = factory(fn => fn, kPatterns.cupboard, kPatterns.panelChair, kPatterns.frameStool, kPatterns.stepStool);
       if (typeof script !== 'function') {
         return Response.json({
           ok: false,

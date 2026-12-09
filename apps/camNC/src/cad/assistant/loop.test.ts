@@ -462,8 +462,13 @@ it('rejects questions and other tools while only finalize_design may run, then f
   options.finalize = vi.fn(async checked => checked);
   const question = answer('ask_user');
   question.calls![0].arguments = { question: 'Which thickness?', choices: ['18 mm', '24 mm'] };
+  const checkOnly: AssistantMessage = {
+    role: 'assistant',
+    text: '',
+    calls: [{ id: crypto.randomUUID(), name: 'check_design', arguments: { source: 'good', finalize: false } }],
+  };
   const replies = [
-    answer('check_design', 'good'),
+    checkOnly,
     question,
     answer('cad_script_guide'),
     answer('finalize_design'),
@@ -826,4 +831,96 @@ it('rolls back resolved script and frees maxScripts slot when runSignal deadline
   turn3.request = vi.fn(async () => turn3Replies.shift()!);
   const result3 = await runDesignAssistant(turn3);
   expect(result3.status).toBe('proposal');
+});
+
+it('streams accumulated prose deltas via onStreamText and resets on start, completion, and abort', async () => {
+  const options = setup();
+  const streamed: string[] = [];
+  options.onStreamText = text => streamed.push(text);
+  const replies: AssistantMessage[] = [answer('check_design', 'good'), { role: 'assistant', text: 'Proposal: streamed.' }];
+  options.request = vi.fn(async request => {
+    const ext = request as typeof request & { onTextDelta?: (delta: string) => void };
+    const next = replies.shift()!;
+    if (!next.calls) {
+      ext.onTextDelta?.('Proposal: ');
+      ext.onTextDelta?.('streamed.');
+    }
+    return next;
+  });
+  const result = await runDesignAssistant(options);
+  expect(result.status).toBe('proposal');
+  expect(streamed).toEqual(['', '', '', 'Proposal: ', 'Proposal: streamed.', '']);
+
+  const abortController = new AbortController();
+  const abortStreamed: string[] = [];
+  const abortOptions = setup();
+  abortOptions.signal = abortController.signal;
+  abortOptions.onStreamText = text => abortStreamed.push(text);
+  abortOptions.request = vi.fn(async request => {
+    const ext = request as typeof request & { onTextDelta?: (delta: string) => void };
+    ext.onTextDelta?.('Partial');
+    abortController.abort();
+    throw new DOMException('Stopped', 'AbortError');
+  });
+  const aborted = await runDesignAssistant(abortOptions);
+  expect(aborted.status).toBe('stopped');
+  expect(abortStreamed).toEqual(['', 'Partial', '']);
+});
+
+it('defaults reasoningEffort to medium on checks === 0, escalates to high after a check, and respects caller override', async () => {
+  const seen: Array<string | undefined> = [];
+  const options = setup();
+  options.check = vi.fn(async (source, start) => ({ ok: source === 'repaired', document: start, report: {} }));
+  const replies: AssistantMessage[] = [
+    answer('check_design', 'broken'),
+    answer('check_design', 'repaired'),
+    { role: 'assistant', text: 'Proposal: repaired.' },
+  ];
+  options.request = vi.fn(async request => {
+    const ext = request as typeof request & { reasoningEffort?: string };
+    seen.push(ext.reasoningEffort);
+    return replies.shift()!;
+  });
+  const result = await runDesignAssistant(options);
+  expect(result.status).toBe('proposal');
+  expect(seen).toEqual(['medium', 'high', 'high']);
+
+  const overrideSeen: Array<string | undefined> = [];
+  const overrideOptions = setup();
+  overrideOptions.reasoningEffort = 'low';
+  overrideOptions.check = vi.fn(async (source, start) => ({ ok: source === 'repaired', document: start, report: {} }));
+  const overrideReplies: AssistantMessage[] = [
+    answer('check_design', 'broken'),
+    answer('check_design', 'repaired'),
+    { role: 'assistant', text: 'Proposal: low effort.' },
+  ];
+  overrideOptions.request = vi.fn(async request => {
+    const ext = request as typeof request & { reasoningEffort?: string };
+    overrideSeen.push(ext.reasoningEffort);
+    return overrideReplies.shift()!;
+  });
+  await runDesignAssistant(overrideOptions);
+  expect(overrideSeen).toEqual(['low', 'low', 'low']);
+});
+
+it('rolls back scriptSession and clears proposal when aborted during auto-finalize', async () => {
+  const base = createPlateDocument();
+  const scripts = createAssistantScriptSession(base);
+  const abort = new AbortController();
+  const options = setup();
+  options.base = base;
+  options.scripts = scripts;
+  options.signal = abort.signal;
+  const drafts: string[] = [];
+  options.onDraftProposal = draft => drafts.push(draft.document.name);
+  options.finalize = vi.fn(async checked => {
+    abort.abort();
+    return checked;
+  });
+  options.request = vi.fn(async () => answer('check_design', 'd => { /* aborted finalize */ }'));
+  const result = await runDesignAssistant(options);
+  expect(result.status).toBe('stopped');
+  expect(result.proposal).toBeUndefined();
+  expect(drafts).toEqual(['Changed']);
+  expect(scripts.latest(base)).toBeUndefined();
 });

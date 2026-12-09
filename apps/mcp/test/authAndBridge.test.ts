@@ -331,6 +331,10 @@ describe('DynamicWorkerSandbox (env.LOADER)', () => {
 
     // Disallowed import is rejected cleanly
     expect(() => prepareUntrustedScriptModule("import fs from 'node:fs'; export default d => {};")).toThrow();
+    // stepStool is whitelisted in the untrusted script sandbox module wrapper
+    expect(
+      prepareUntrustedScriptModule("import { design, stepStool } from '@wbcnc/cad-script'; export default design(d => stepStool()(d));")
+    ).toContain('export default (design, cupboard, panelChair, frameStool, stepStool) =>');
 
     // Candidate document ID tampering is rejected outside the isolate
     const tamperedDoc = { ...base, id: 'tampered-id' };

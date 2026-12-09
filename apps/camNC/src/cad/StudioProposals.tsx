@@ -40,6 +40,8 @@ export function StudioProposals({
   useSvgAssetSession(document.id);
   const [assistant, setAssistant] = useState(false);
   const [proposal, setProposal] = useState<CadProposal | null>(null);
+  const [draftProposal, setDraftProposal] = useState<CadProposal | null>(null);
+  const draftProposalRef = useRef<CadProposal | null>(null);
   // A new review, not a re-checked tweak of the same one, starts with fresh sliders without remounting 3D.
   const [reviewKey, setReviewKey] = useState(0);
   const [focusSeq, setFocusSeq] = useState(0);
@@ -59,17 +61,41 @@ export function StudioProposals({
     if (isNew) setReviewKey(key => key + 1);
     if (explicit) setFocusSeq(seq => seq + 1);
   }, []);
+  const canAutoOpenAssistantReview = () => {
+    // Show a fresh 3D suggestion immediately beside the dock (and update an already-open review in place).
+    // On narrow viewports (< 850 px) where the review would cover the dock, leave the dock visible so the user can open Review.
+    const fitsBesideDock = (overlayHostRef.current?.clientWidth ?? 0) >= kSideBySideReviewMinWidth;
+    const updatingOpenReview = !!openProposalRef.current && openProposalRef.current === assistantProposal.current;
+    const manualReviewOpen = !!openProposalRef.current && openProposalRef.current !== assistantProposal.current;
+    return !disabledRef.current && !manualReviewOpen && (fitsBesideDock || updatingOpenReview);
+  };
+  const receiveDraftProposal = useCallback(
+    (value: CadProposal | null) => {
+      if (!value) {
+        const clearing = draftProposalRef.current;
+        if (!clearing) return;
+        draftProposalRef.current = null;
+        setDraftProposal(null);
+        if (assistantProposal.current === clearing) {
+          assistantProposal.current = null;
+          setProposal(null);
+        }
+        return;
+      }
+      draftProposalRef.current = value;
+      setDraftProposal(value);
+      if (canAutoOpenAssistantReview()) openAssistantProposal(value, false);
+    },
+    [openAssistantProposal]
+  );
   const { receive: receiveProposal } = checkedProposal;
   const receiveCheckedProposal = useCallback(
     (value: CadProposal | null) => {
+      draftProposalRef.current = null;
+      setDraftProposal(null);
       receiveProposal(value);
-      // Show a fresh checked 3D suggestion immediately beside the dock (and update an already-open review in place).
-      // On narrow viewports (< 850 px) where the review would cover the dock, leave the dock visible so the user can open Review.
       // Clearing with null leaves an open review visible so requirement-change refusals remain readable.
-      const fitsBesideDock = (overlayHostRef.current?.clientWidth ?? 0) >= kSideBySideReviewMinWidth;
-      const updatingOpenReview = !!openProposalRef.current && openProposalRef.current === assistantProposal.current;
-      const manualReviewOpen = !!openProposalRef.current && openProposalRef.current !== assistantProposal.current;
-      if (value && !disabledRef.current && !manualReviewOpen && (fitsBesideDock || updatingOpenReview)) openAssistantProposal(value, false);
+      if (value && canAutoOpenAssistantReview()) openAssistantProposal(value, false);
     },
     [receiveProposal, openAssistantProposal]
   );
@@ -77,6 +103,8 @@ export function StudioProposals({
     () =>
       registerBridgeProposalHandler(document.id, (incoming, draft) => {
         agentDraftIds.current.set(incoming, draft.id);
+        draftProposalRef.current = null;
+        setDraftProposal(null);
         assistantProposal.current = null;
         setAutoOpened(false);
         setProposal(incoming);
@@ -87,6 +115,8 @@ export function StudioProposals({
   );
   // Switching to another document must never keep the previous document's proposal review open.
   useEffect(() => {
+    draftProposalRef.current = null;
+    setDraftProposal(null);
     setProposal(current => {
       if (!current || current.base.id === document.id) return current;
       assistantProposal.current = null;
@@ -325,11 +355,14 @@ export function StudioProposals({
                   disabled={disabled}
                   proposal={checkedProposal.proposal}
                   onCheckedProposal={receiveCheckedProposal}
+                  onDraftProposal={receiveDraftProposal}
                   onDiscardProposal={() => {
                     if (assistantProposal.current && assistantProposal.current === proposal) {
                       assistantProposal.current = null;
                       setProposal(null);
                     }
+                    draftProposalRef.current = null;
+                    setDraftProposal(null);
                     checkedProposal.discard();
                   }}
                   selection={assistantSelection(document, selection)}
@@ -344,6 +377,7 @@ export function StudioProposals({
                 session={session}
                 currentDocument={document}
                 disabled={disabled}
+                finalizing={proposal === draftProposal}
                 tweaksKey={reviewKey}
                 focusSeq={focusSeq}
                 autoOpened={autoOpened}

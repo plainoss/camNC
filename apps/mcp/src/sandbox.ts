@@ -27,7 +27,7 @@ export class SandboxUnavailableError extends Error {
   }
 }
 
-const kAllowedPatterns = ['cupboard', 'panelChair', 'frameStool'] as const;
+const kAllowedPatterns = ['cupboard', 'panelChair', 'frameStool', 'stepStool'] as const;
 const kAllowedImports = new Set<string>(['design', ...kAllowedPatterns]);
 const keepLines = (match: string) => '\n'.repeat(match.split('\n').length - 1);
 
@@ -46,13 +46,13 @@ export function prepareUntrustedScriptModule(source: string): string {
       }
       return keepLines(_line);
     })
-    .replace(/^\s*export\s*\{\s*(?:cupboard|panelChair|frameStool)\s*\}\s*from\s*['"]@wbcnc\/cad-script['"];?\s*/m, keepLines)
+    .replace(/^\s*export\s*\{\s*(?:cupboard|panelChair|frameStool|stepStool)\s*\}\s*from\s*['"]@wbcnc\/cad-script['"];?\s*/m, keepLines)
     .replace(/^\s*export\s+default\s+/m, keepLines)
     .replace(/;\s*$/, '');
 
   // Reject any remaining import/export declarations outside the stripped @wbcnc/cad-script header.
   if (/(?:^|\n)\s*(?:import|export)\b/.test(expression)) {
-    throw new Error('Scripts may only import design, cupboard, panelChair, frameStool from @wbcnc/cad-script.');
+    throw new Error(`Scripts may only import design, ${kAllowedPatterns.join(', ')} from @wbcnc/cad-script.`);
   }
   return `export default (design, ${kAllowedPatterns.join(', ')}) => (\n${expression}\n);\n`;
 }

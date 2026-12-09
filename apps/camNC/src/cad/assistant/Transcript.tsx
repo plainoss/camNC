@@ -29,6 +29,7 @@ const starters = [
 export function Transcript({
   messages,
   running,
+  streamText,
   activity,
   readingImage,
   proposal,
@@ -43,6 +44,7 @@ export function Transcript({
 }: {
   messages: AssistantMessage[];
   running: boolean;
+  streamText?: string;
   activity: string;
   readingImage: boolean;
   proposal: CadProposal | null;
@@ -110,6 +112,12 @@ export function Transcript({
         );
       })}
       {workingWithoutSteps && <WorkSteps steps={[]} running activity={activity} />}
+      {running && streamText?.trim() && (
+        <article className="cad-assistant-message" data-role="assistant" data-streaming="true" aria-live="polite">
+          <strong>Assistant</strong>
+          <p>{streamText}</p>
+        </article>
+      )}
       {question && (
         <div ref={replyAnchor}>
           <ReplyOptions

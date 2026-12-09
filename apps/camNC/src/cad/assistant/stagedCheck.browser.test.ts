@@ -76,6 +76,33 @@ it('rejects a result when cancelled during full acceptance', async () => {
   expect(final.scriptError).toContain('stopped');
 });
 
+it('finalizes multi-part symmetric designs and aborts cleanly when cancelled mid-check', async () => {
+  const multi = `d => {
+    for (const [name, x] of [['WallA', 0], ['WallB', 200], ['WallC', 400], ['WallD', 600]]) {
+      const p = d.newPart(name, { thickness: 18 });
+      p.profile.rect({ at: [x, 0], w: 120, h: 80 });
+      p.place({ at: [x, 0, 0] });
+    }
+  }`;
+  const checked = await checkScriptInBrowser(createCadDocument(), multi, { toolpaths: false });
+  expect(checked.ok, JSON.stringify(checked.report)).toBe(true);
+  expect(checked.report.parts.every(p => p.toolpaths === undefined)).toBe(true);
+
+  const final = await finalizeBrowserCandidate(checked, new AbortController().signal);
+  expect(final.ok, JSON.stringify(final.report)).toBe(true);
+  expect(final.report.parts).toHaveLength(4);
+  expect(final.report.parts.every(p => p.toolpaths !== undefined)).toBe(true);
+  const summaries = final.report.parts.map(p => p.toolpaths);
+  expect(summaries.every(s => JSON.stringify(s) === JSON.stringify(summaries[0]))).toBe(true);
+
+  const controller = new AbortController();
+  const pending = finalizeBrowserCandidate(checked, controller.signal);
+  controller.abort();
+  const aborted = await pending;
+  expect(aborted.ok).toBe(false);
+  expect(aborted.scriptError).toContain('stopped');
+});
+
 it.each([
   `d => { d.newPart('Oval').profile.ellipse({at:[33.3,44.4],rx:29.3,ry:10.2,angle:37}); }`,
   `d => { const p=d.newPart('Rail');p.profile.spline({points:[[0,0],[22.2,33.3],[77.7,44.4],[100,0]]});p.profile.line([100,0],[0,0]); }`,
