@@ -2,15 +2,21 @@ import { access, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RESOURCE_MIME_TYPE, RESOURCE_URI_META_KEY } from '@modelcontextprotocol/ext-apps/server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { deserializeAssemblyPreview, type SerializedAssemblyPreview } from '@wbcnc/cad-mesh/previewCodec';
+import { build as buildVite } from 'vite';
 import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest';
 import { runCheckCli } from './cliRun';
 import { createCadScriptServer, type CadCheckRunner } from './mcp';
+import { PREVIEW_RESOURCE_URI } from './mcpPreview';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
 let dir: string;
+let appOutDir: string;
+let previewHtmlPath: string;
 let client: Client;
 let closeServer: (() => Promise<void>) | undefined;
 
@@ -30,7 +36,14 @@ const inProcessCheck: CadCheckRunner = async (file, out, svg, viewArgs = []) => 
 
 beforeAll(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'cad-script-mcp-'));
-  const server = createCadScriptServer(dir, { runCheck: inProcessCheck, toolpaths: false });
+  appOutDir = await mkdtemp(path.join(tmpdir(), 'cad-script-mcp-app-'));
+  await buildVite({
+    configFile: path.join(packageDir, 'vite.mcp-app.config.ts'),
+    logLevel: 'silent',
+    build: { outDir: appOutDir, emptyOutDir: true },
+  });
+  previewHtmlPath = path.join(appOutDir, 'mcp-app.html');
+  const server = createCadScriptServer(dir, { runCheck: inProcessCheck, toolpaths: false, previewHtmlPath });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   client = new Client({ name: 'test', version: '0.0.1' });
@@ -42,20 +55,48 @@ afterAll(async () => {
   await client?.close();
   await closeServer?.();
   await rm(dir, { recursive: true, force: true });
+  await rm(appOutDir, { recursive: true, force: true });
 });
 
 const texts = (result: Awaited<ReturnType<Client['callTool']>>) =>
   (result.content as { type: string; text: string }[]).map(item => item.text);
 
-it('offers the guide, the examples and the check', async () => {
+it('offers the guide, the examples, the check, and MCP App 3D preview metadata', async () => {
   const { tools } = await client.listTools();
   expect(tools.map(tool => tool.name).sort()).toEqual([
     'cad_script_example',
     'cad_script_guide',
     'check_design',
     'insert_cupboard',
+    'preview_design',
     'read_design',
+    'read_design_preview',
   ]);
+  for (const name of ['check_design', 'insert_cupboard', 'preview_design']) {
+    const tool = tools.find(entry => entry.name === name);
+    expect(tool?._meta).toMatchObject({
+      ui: { resourceUri: PREVIEW_RESOURCE_URI },
+      [RESOURCE_URI_META_KEY]: PREVIEW_RESOURCE_URI,
+    });
+  }
+  const previewTool = tools.find(entry => entry.name === 'preview_design');
+  expect(previewTool?._meta?.['com.google.antigravity/ui']).toMatchObject({
+    entrypoints: [{ type: 'aux_pane', title: 'camNC 3D Preview' }],
+  });
+  const readPreviewTool = tools.find(entry => entry.name === 'read_design_preview');
+  expect(readPreviewTool?._meta).toMatchObject({ ui: { visibility: ['app'] } });
+
+  const { resources } = await client.listResources();
+  expect(resources).toEqual(expect.arrayContaining([expect.objectContaining({ uri: PREVIEW_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE })]));
+  const resource = await client.readResource({ uri: PREVIEW_RESOURCE_URI });
+  const html = (resource.contents[0] as { mimeType?: string; text?: string }).text ?? '';
+  expect(resource.contents[0]?.mimeType).toBe(RESOURCE_MIME_TYPE);
+  expect(html).toContain('<!doctype html>');
+  expect(html).toContain('<canvas id="canvas">');
+  // Single-file bundle must not rely on external network scripts or stylesheets.
+  expect(html).not.toMatch(/<script[^>]+src=/i);
+  expect(html).not.toMatch(/<link[^>]+rel="stylesheet"[^>]+href=/i);
+
   const [guide] = texts(await client.callTool({ name: 'cad_script_guide', arguments: {} }));
   expect(guide).toContain('d.subtract');
   expect(guide).toMatch(/Examples, readable with cad_script_example: .*cupboard/);
@@ -147,6 +188,37 @@ it('returns requested evaluated views as SVG resources, not just files hidden fr
   expect(
     drawings.every(drawing => drawing.resource?.mimeType === 'image/svg+xml' && drawing.resource.text.includes('class="outline"'))
   ).toBe(true);
+}, 60_000);
+
+it('serves compact 3D preview meshes for checked designs via preview_design and read_design_preview', async () => {
+  const checked = await client.callTool({ name: 'check_design', arguments: { name: 'preview-plate', source: simplePlate } });
+  expect(checked.isError).toBe(false);
+  expect(checked.structuredContent).toMatchObject({ name: 'preview-plate', ok: true, partCount: 1 });
+
+  const opened = await client.callTool({ name: 'preview_design', arguments: {} });
+  expect(opened.isError).toBe(false);
+  expect(opened.structuredContent).toMatchObject({ ok: true, available: expect.arrayContaining(['preview-plate']) });
+
+  const previewResult = await client.callTool({ name: 'read_design_preview', arguments: { name: 'preview-plate' } });
+  expect(previewResult.isError).toBe(false);
+  const { preview, available } = previewResult.structuredContent as {
+    preview: SerializedAssemblyPreview;
+    available: string[];
+  };
+  expect(available).toContain('preview-plate');
+  const decoded = deserializeAssemblyPreview(preview);
+  expect(decoded.name).toBe('preview-plate');
+  expect(decoded.meshes).toHaveLength(1);
+  expect(decoded.meshes[0]!.positions.length).toBeGreaterThan(0);
+  expect(decoded.meshes[0]!.indices.length).toBeGreaterThan(0);
+  expect(decoded.parts[0]!.size[0]).toBeCloseTo(100, 2);
+  expect(decoded.parts[0]!.size[1]).toBeCloseTo(80, 2);
+  expect(decoded.parts[0]!.thickness).toBeCloseTo(18, 2);
+
+  const missing = await client.callTool({ name: 'read_design_preview', arguments: { name: 'does-not-exist' } });
+  expect(missing.isError).toBe(true);
+  const traversal = await client.callTool({ name: 'read_design_preview', arguments: { name: '../secrets' } });
+  expect(traversal.isError).toBe(true);
 }, 60_000);
 
 it('wires the real stdio MCP server and subprocess check_design entrypoint end to end', async () => {

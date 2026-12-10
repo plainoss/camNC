@@ -133,16 +133,24 @@ server over stdio. It keeps designs in one folder: `<name>.cad.ts` is the script
 passes, and `<name>.svg` the drawing.
 
 ```sh
+pnpm --filter @wbcnc/cad-script build
 pnpm --silent --dir <camNC checkout> --filter @wbcnc/cad-script mcp --dir ~/designs
 ```
 
-Use that as the server's command, for example in Claude Desktop's
+Use the second command as the server's command, for example in Claude Desktop's
 `claude_desktop_config.json` under `mcpServers`, or with
 `claude mcp add camnc-cad -- pnpm --silent --dir <camNC checkout> --filter @wbcnc/cad-script mcp --dir ~/designs`.
 An app that starts it without your shell's `PATH` needs the full path to `pnpm`.
 Its tools: `cad_script_guide` (this file and the list of examples),
 `cad_script_example`, `check_design` (save a script under a name, check it, and get the
-report) and `read_design`.
+report), `insert_cupboard`, `preview_design` (open a saved design in the 3D viewer) and
+`read_design`.
+
+In MCP-App-capable chat hosts (Claude Desktop, ChatGPT, Antigravity, etc.),
+`check_design`, `insert_cupboard` and `preview_design` also render an interactive,
+rotatable 3D preview (`ui://camnc/preview.html`, built into `dist/mcp-app.html`) with
+assembled, exploded and laid-flat views. Plain MCP clients continue to receive the text
+report and SVG drawings.
 
 ## Writing a script
 
