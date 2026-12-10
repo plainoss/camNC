@@ -1,7 +1,9 @@
 import { providerMetadata } from './providerMetadata';
 import { anthropicCachedSystem } from './anthropicCache';
+import { parseProviderStream } from './providerStream';
 
 export type ProviderKind = 'anthropic' | 'compatible';
+export type AssistantReasoningEffort = 'low' | 'medium' | 'high';
 export interface ProviderConfig {
   kind: ProviderKind;
   endpoint: string;
@@ -69,7 +71,11 @@ export interface ProviderRequest {
   signal: AbortSignal;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  onTextDelta?: (delta: string) => void;
+  reasoningEffort?: AssistantReasoningEffort;
 }
+/** Alias matching the assistant loop's request option naming. */
+export type AssistantRequestOptions = ProviderRequest;
 
 export function providerUrl(config: ProviderConfig): string {
   const url = new URL(config.endpoint);
@@ -85,6 +91,70 @@ const anthropicImage = (image: AssistantImage) => ({
   source: { type: 'base64', media_type: image.mediaType, data: image.data },
 });
 const textBlock = (text: string) => ({ type: 'text', text });
+
+const kAnthropicThinkingBudgets: Record<AssistantReasoningEffort, number> = {
+  low: 1024,
+  medium: 2048,
+  high: 4096,
+};
+
+function isResponsesReasoningModel(model: string): boolean {
+  const id = model
+    .trim()
+    .replace(/^[^/]+\//, '')
+    .toLowerCase();
+  if (!id || id.includes('chat-latest')) return false;
+  return /^(?:o\d+(?:[-.]|$)|gpt-(?:[5-9]|\d{2,})(?:[-.]|$)|codex-)/.test(id);
+}
+
+function anthropicThinkingMode(model: string): 'adaptive' | 'budget' | 'none' {
+  const match = /^claude-(?:(\d+)[-.](\d+)-(?:opus|sonnet|haiku)|(?:opus|sonnet|haiku)-(\d+)(?:[-.](\d{1,2}))?(?:-|$))/i.exec(model.trim());
+  if (!match) return 'none';
+  const major = Number(match[1] ?? match[3]);
+  const minor = Number(match[2] ?? match[4] ?? 0);
+  if (major < 3 || (major === 3 && minor < 7)) return 'none';
+  if (major > 4 || (major === 4 && minor >= 6)) return 'adaptive';
+  return 'budget';
+}
+
+function hasAnthropicThinkingBlock(content: unknown[] | undefined): boolean {
+  const first = content?.[0];
+  if (!first || typeof first !== 'object' || Array.isArray(first)) return false;
+  const type = (first as { type?: unknown }).type;
+  return type === 'thinking' || type === 'redacted_thinking';
+}
+
+/** Anthropic rejects `thinking` if an active tool-use turn after the last user message lacks a thinking block. */
+function canEnableAnthropicThinking(messages: AssistantMessage[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role === 'user') break;
+    if (message.role === 'assistant' && message.calls?.length && !hasAnthropicThinkingBlock(message.anthropicContent)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function anthropicThinkingSettings(
+  model: string,
+  effort: AssistantReasoningEffort | undefined,
+  maxOutputTokens: number,
+  messages: AssistantMessage[]
+): Record<string, unknown> {
+  if (!effort || maxOutputTokens < 256) return {};
+  const mode = anthropicThinkingMode(model);
+  if (mode === 'none') return {};
+  const thinkingAllowed = canEnableAnthropicThinking(messages);
+  if (mode === 'adaptive') {
+    return {
+      ...(thinkingAllowed && { thinking: { type: 'adaptive' } }),
+      output_config: { effort },
+    };
+  }
+  if (!thinkingAllowed || maxOutputTokens < 2048) return {};
+  return { thinking: { type: 'enabled', budget_tokens: Math.min(kAnthropicThinkingBudgets[effort], maxOutputTokens - 1024) } };
+}
 
 /** Image context is a user turn in compatible APIs, so it follows the entire tool-result batch. */
 function compatibleMessages(messages: AssistantMessage[]): AssistantMessage[] {
@@ -112,6 +182,8 @@ export function providerPayload({
   tools,
   toolChoice,
   maxOutputTokens = 8192,
+  onTextDelta,
+  reasoningEffort,
 }: Omit<ProviderRequest, 'key' | 'signal'>): Record<string, unknown> {
   if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1) throw new Error('Choose a positive output token limit.');
   if (!config.tools) throw new Error('Select a model that supports tools.');
@@ -156,6 +228,8 @@ export function providerPayload({
         ...(config.promptCaching !== false && index === tools.length - 1 && { cache_control: { type: 'ephemeral' } }),
       })),
       ...(toolChoice && { tool_choice: { type: toolChoice } }),
+      ...(onTextDelta && { stream: true }),
+      ...anthropicThinkingSettings(config.model, reasoningEffort, maxOutputTokens, messages),
     };
   }
   if (config.protocol === 'responses') {
@@ -206,6 +280,8 @@ export function providerPayload({
         strict: false,
       })),
       ...(toolChoice && { tool_choice: toolChoice }),
+      ...(onTextDelta && { stream: true }),
+      ...(reasoningEffort && isResponsesReasoningModel(config.model) && { reasoning: { effort: reasoningEffort } }),
     };
   }
   const turns = compatibleMessages(messages).flatMap((message): unknown[] => {
@@ -250,6 +326,7 @@ export function providerPayload({
       function: { name: tool.name, description: tool.description, parameters: tool.parameters },
     })),
     ...(toolChoice && { tool_choice: toolChoice }),
+    ...(onTextDelta && { stream: true, stream_options: { include_usage: true } }),
   };
 }
 
@@ -356,26 +433,45 @@ export async function requestAssistant(request: ProviderRequest, fetcher: typeof
     }, timeoutMs);
   });
   const operation = async (): Promise<AssistantMessage> => {
-    let response: Response;
-    try {
-      response = await fetcher(url, {
-        method: 'POST',
-        credentials: 'omit',
-        redirect: 'error',
-        signal: controller.signal,
-        headers: {
-          'content-type': 'application/json',
-          ...(request.config.kind === 'anthropic'
-            ? { 'x-api-key': request.key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' }
-            : { authorization: `Bearer ${request.key}` }),
-        },
-        body: JSON.stringify(payload),
-      });
-    } catch {
-      throw new AssistantProviderError(
-        'network',
-        'Could not reach this provider from the browser. Check its address and browser access (CORS).'
-      );
+    const headers = {
+      'content-type': 'application/json',
+      ...(request.config.kind === 'anthropic'
+        ? { 'x-api-key': request.key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' }
+        : { authorization: `Bearer ${request.key}` }),
+    };
+    const send = async (body: Record<string, unknown>): Promise<Response> => {
+      try {
+        return await fetcher(url, {
+          method: 'POST',
+          credentials: 'omit',
+          redirect: 'error',
+          signal: controller.signal,
+          headers,
+          body: JSON.stringify(body),
+        });
+      } catch {
+        throw new AssistantProviderError(
+          'network',
+          'Could not reach this provider from the browser. Check its address and browser access (CORS).'
+        );
+      }
+    };
+    let currentPayload = payload;
+    let response = await send(currentPayload);
+    if ((response.status === 400 || response.status === 422) && 'stream_options' in currentPayload) {
+      await response.body?.cancel().catch(() => {});
+      const { stream_options: _dropped, ...withoutStreamOptions } = currentPayload;
+      currentPayload = withoutStreamOptions;
+      response = await send(currentPayload);
+    }
+    if (
+      (response.status === 400 || response.status === 422) &&
+      ('thinking' in currentPayload || 'output_config' in currentPayload || 'reasoning' in currentPayload)
+    ) {
+      await response.body?.cancel().catch(() => {});
+      const { thinking: _t, output_config: _o, reasoning: _r, ...withoutReasoning } = currentPayload;
+      currentPayload = withoutReasoning;
+      response = await send(currentPayload);
     }
     if (!response.ok) {
       const action =
@@ -387,7 +483,12 @@ export async function requestAssistant(request: ProviderRequest, fetcher: typeof
       throw new AssistantProviderError('http', `Provider request failed (HTTP ${response.status}). ${action}`, response.status);
     }
     try {
-      const message = parseProviderMessage(request.config, await response.json());
+      const contentType = response.headers?.get('content-type')?.toLowerCase() ?? '';
+      const raw =
+        contentType.includes('text/event-stream') && response.body
+          ? await parseProviderStream(request.config, response.body, request.onTextDelta ?? (() => {}))
+          : await response.json();
+      const message = parseProviderMessage(request.config, raw);
       return { ...message, latencyMs: performance.now() - started };
     } catch {
       throw new AssistantProviderError(

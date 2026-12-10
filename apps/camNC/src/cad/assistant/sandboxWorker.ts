@@ -2,10 +2,11 @@ import { initializeCadSolver, parseCadDocument } from '@wbcnc/cad';
 import { cupboard } from '../../../../../packages/cad-script/src/cupboard';
 import { frameStool } from '../../../../../packages/cad-script/src/frameStool';
 import { panelChair } from '../../../../../packages/cad-script/src/panelChair';
+import { stepStool } from '../../../../../packages/cad-script/src/stepStool';
 import { editCad, type CadScript } from '../../../../../packages/cad-script/src/edit';
 
 /** Whole-piece builders a script may import, in the order the module wrapper passes them. */
-const kPatterns = { cupboard, panelChair, frameStool };
+const kPatterns = { cupboard, panelChair, frameStool, stepStool };
 /** Lines are kept in place (stripped imports become blank lines), so a stack line maps straight back to the source. */
 const keepLines = (match: string) => '\n'.repeat(match.split('\n').length - 1);
 let scriptUrl = '';
@@ -28,7 +29,7 @@ async function scriptFrom(source: string): Promise<CadScript> {
         throw new Error(`Only design, ${Object.keys(kPatterns).join(', ')} may be imported in a browser script.`);
       return keepLines(_line);
     })
-    .replace(/^\s*export\s*\{\s*(?:cupboard|panelChair|frameStool)\s*\}\s*from\s*['"]@wbcnc\/cad-script['"];?\s*/m, keepLines)
+    .replace(/^\s*export\s*\{\s*(?:cupboard|panelChair|frameStool|stepStool)\s*\}\s*from\s*['"]@wbcnc\/cad-script['"];?\s*/m, keepLines)
     .replace(/^\s*export\s+default\s+/m, keepLines)
     .replace(/;\s*$/, '');
   // Native module parsing keeps string evaluation disabled by CSP. This module still runs only inside the disposable

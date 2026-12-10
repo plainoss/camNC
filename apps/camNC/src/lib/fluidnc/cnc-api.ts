@@ -25,6 +25,7 @@ import {
 import { AlarmRecord, loadLastAlarm, saveLastAlarm } from '../machine/alarms';
 import { Macro, macroCommands } from '../machine/macros';
 import { kIntoTravel, OutsideTravel, outsideTravel } from '../machine/workflow';
+import { clearZZero, commandSetsZZero, kWcoZTolerance, loadZZero, saveZZero, ZZeroSource } from '../machine/zZero';
 import { waitForSignal } from '../signals-helper';
 import { isLoopbackPage, localNetworkPermission } from './machine-support';
 import { workOffsetCommand } from './work-offset';
@@ -110,6 +111,10 @@ export class CncApi {
   public readonly homed = signal(false);
   /** When Z zero was last set from camNC (probe or "Zero Z"), for the pre-job checklist. */
   public readonly zZeroedAt = signal<number | null>(null);
+  /** How Z zero was established in this session or restored from storage. */
+  public readonly zZeroSource = signal<ZZeroSource | null>(null);
+  /** Why Z zero was explicitly invalidated (e.g. 'bit-swap' or 'manual'), overriding prior controller offsets. */
+  public readonly zInvalidatedReason = signal<string | null>(null);
   /**
    * camNC sent the feed hold (Pause, Stop) the controller is in or going into. FluidNC reports a program pause (M0) as
    * the same Hold, so this is what tells the user's Pause apart from one. Cleared by Resume, when a job starts, and once
@@ -156,6 +161,12 @@ export class CncApi {
   /** Axis travel of the connected controller (null per axis when unknown), read on demand while idle. */
   public readonly travel = signal<MachineTravel | null>(null);
   private travelRead: Promise<void> | null = null;
+  private lastObservedWcoZ: number | null = null;
+  private lastSavedWcoZ: number | null = null;
+  private restoredZForConnection = false;
+  private ownZOpDepth = 0;
+  /** Waiting for the next live `|WCO:` status frame after an in-app Z-setting command. */
+  private pendingOwnWco = false;
 
   /** `WebSocketImpl` and `fetchImpl` can be swapped for a simulated controller (demo mode, tests). */
   constructor(
@@ -173,6 +184,13 @@ export class CncApi {
     this.disconnect();
     this.homed.value = false;
     this.zZeroedAt.value = null;
+    this.zZeroSource.value = null;
+    this.zInvalidatedReason.value = null;
+    this.lastObservedWcoZ = null;
+    this.lastSavedWcoZ = null;
+    this.restoredZForConnection = false;
+    this.ownZOpDepth = 0;
+    this.pendingOwnWco = false;
     this.holdRequested.value = false;
     this.jobReadTo.value = null;
     this.jobStartPos.value = null;
@@ -280,6 +298,10 @@ export class CncApi {
     this.maxRateXY = null;
     this.travel.value = null;
     this.travelRead = null;
+    this.lastObservedWcoZ = null;
+    this.lastSavedWcoZ = null;
+    this.restoredZForConnection = false;
+    this.pendingOwnWco = false;
     const socket = new FluidncSocket({ host, variant, WebSocketImpl: this.WebSocketImpl });
     const protocol = new FluidncProtocol(socket);
     this.protocol = protocol;
@@ -338,6 +360,47 @@ export class CncApi {
           } else if (status.job.percent > this.pauseHeldAt) this.holdRequested.value = false;
         }
         this.status.value = status;
+        const wcoFresh = status.wcoReported ?? status.workKnown;
+        if (wcoFresh) {
+          const wcoZ = status.wco.z;
+          if (this.lastObservedWcoZ === null) {
+            this.lastObservedWcoZ = wcoZ;
+            this.pendingOwnWco = false;
+            if (!this.restoredZForConnection) {
+              this.restoredZForConnection = true;
+              if (this.zZeroedAt.value === null && this.zInvalidatedReason.value === null && Math.abs(wcoZ) > kWcoZTolerance) {
+                const saved = loadZZero(host);
+                if (saved && Math.abs(wcoZ - saved.wcoZ) <= kWcoZTolerance) {
+                  this.zZeroedAt.value = saved.at;
+                  this.zZeroSource.value = 'restored';
+                  this.lastSavedWcoZ = wcoZ;
+                }
+              }
+            }
+          } else if (this.ownZOpDepth === 0) {
+            if (this.pendingOwnWco) {
+              // The first live `WCO:` report after an in-app command carries its new Z offset; keep its source.
+              this.pendingOwnWco = false;
+              this.lastObservedWcoZ = wcoZ;
+            } else if (Math.abs(wcoZ - this.lastObservedWcoZ) > kWcoZTolerance) {
+              this.lastObservedWcoZ = wcoZ;
+              if (Math.abs(wcoZ) > kWcoZTolerance) {
+                this.markZZeroed('detected');
+              } else {
+                // External offset clear (e.g. G92.1, switching to an unzeroed WCS, or reboot) must not mark Z0 0.00 verified.
+                this.invalidateZZero(null);
+              }
+            }
+          }
+          if (
+            this.zZeroedAt.value !== null &&
+            !this.pendingOwnWco &&
+            (this.lastSavedWcoZ === null || Math.abs(wcoZ - this.lastSavedWcoZ) > kWcoZTolerance)
+          ) {
+            saveZZero(host, { wcoZ, at: this.zZeroedAt.value, source: this.zZeroSource.value ?? 'probe' });
+            this.lastSavedWcoZ = wcoZ;
+          }
+        }
         if (status.state !== 'Alarm' && this.alarm.value) this.alarm.value = null;
         const lastAlarm = this.lastAlarm.value;
         if (status.state !== 'Alarm' && lastAlarm && !lastAlarm.cleared) this.updateLastAlarm(host, { ...lastAlarm, cleared: true });
@@ -386,11 +449,15 @@ export class CncApi {
   // --- commands -----------------------------------------------------------------------------------
 
   async send(line: string, timeoutMs?: number) {
-    return this.api.send(line, { timeoutMs });
+    const res = await this.api.send(line, { timeoutMs });
+    if (this.ownZOpDepth === 0 && commandSetsZZero(line)) this.markZZeroed('console');
+    return res;
   }
 
   async sendLines(text: string, timeoutMs?: number) {
-    return this.api.sendLines(text, { timeoutMs });
+    const res = await this.api.sendLines(text, { timeoutMs });
+    if (this.ownZOpDepth === 0 && commandSetsZZero(text)) this.markZZeroed('console');
+    return res;
   }
 
   /**
@@ -473,8 +540,11 @@ export class CncApi {
 
   async home() {
     const before = this.status.value;
+    const wasHomed = this.homed.value;
     const lines = await this.api.send('$H', { timeoutMs: 0 });
     this.homed.value = true;
+    // Homing from an unhomed state shifts machine coordinates, so any Z zero set before homing no longer matches.
+    if (!wasHomed && this.zZeroedAt.value !== null) this.invalidateZZero('homed-after-z');
     await this.pullIntoTravelAfterHoming(before).catch(() => {});
     return lines;
   }
@@ -577,11 +647,50 @@ export class CncApi {
     await this.api.send('G90');
   }
 
+  /** Record that Z zero is valid from `source` and persist it once live WCO is known. */
+  markZZeroed(source: ZZeroSource, at = Date.now()) {
+    const status = this.status.value;
+    const host = this.host.value;
+    const isInAppCommand = source === 'probe' || source === 'zero-here' || source === 'macro' || source === 'console';
+    batch(() => {
+      this.zZeroedAt.value = at;
+      this.zZeroSource.value = source;
+      this.zInvalidatedReason.value = null;
+    });
+    this.pendingOwnWco = isInAppCommand;
+    const wcoFresh = status?.wcoReported ?? status?.workKnown;
+    if (host && status && wcoFresh && !isInAppCommand) {
+      saveZZero(host, { wcoZ: status.wco.z, at, source });
+      this.lastSavedWcoZ = status.wco.z;
+    } else {
+      // Wait for the next live `WCO:` report after an in-app G10/G38 command so we save the updated WCO.z, not the stale one.
+      this.lastSavedWcoZ = null;
+    }
+  }
+
+  /** Clear Z zero validity (e.g. after a bit swap or manual mark-not-done) and forget any stored Z record. */
+  invalidateZZero(reason: string | null = null) {
+    batch(() => {
+      this.zZeroedAt.value = null;
+      this.zZeroSource.value = null;
+      this.zInvalidatedReason.value = reason;
+    });
+    this.lastSavedWcoZ = null;
+    this.pendingOwnWco = false;
+    if (this.host.value) clearZZero(this.host.value);
+  }
+
   /** Zero the given axes at the current position (G10 L20). */
   async zeroAxes(axes: ('x' | 'y' | 'z')[]) {
-    const lines = await this.api.send(`G10 L20 P0 ${axes.map(a => `${a.toUpperCase()}0`).join(' ')}`);
-    if (axes.includes('z')) this.zZeroedAt.value = Date.now();
-    return lines;
+    const setsZ = axes.includes('z');
+    if (setsZ) this.ownZOpDepth++;
+    try {
+      const lines = await this.api.send(`G10 L20 P0 ${axes.map(a => `${a.toUpperCase()}0`).join(' ')}`);
+      if (setsZ) this.markZZeroed('zero-here');
+      return lines;
+    } finally {
+      if (setsZ) this.ownZOpDepth--;
+    }
   }
 
   /**
@@ -590,20 +699,30 @@ export class CncApi {
    */
   async probeZ({ plateThickness, maxTravel, feed }: { plateThickness: number; maxTravel: number; feed: number }) {
     const api = this.api;
-    await api.send('G21 G91 G94');
+    this.ownZOpDepth++;
     try {
+      await api.send('G21 G91 G94');
       await api.send(`G38.2 Z-${Math.abs(maxTravel)} F${feed}`, { timeoutMs: 0 });
       await api.send(`G10 L20 P0 Z${plateThickness}`);
-      this.zZeroedAt.value = Date.now();
+      this.markZZeroed('probe');
       await api.send('G0 Z5');
     } finally {
+      this.ownZOpDepth--;
       await api.send('G90').catch(() => {});
     }
   }
 
   async runMacro(macro: Macro) {
     const commands = macroCommands(macro);
-    return this.api.sendLines(commands, { timeoutMs: 0 });
+    const setsZ = macro.kind === 'gcode' && commandSetsZZero(macro.content);
+    if (setsZ) this.ownZOpDepth++;
+    try {
+      const lines = await this.api.sendLines(commands, { timeoutMs: 0 });
+      if (setsZ) this.markZZeroed('macro');
+      return lines;
+    } finally {
+      if (setsZ) this.ownZOpDepth--;
+    }
   }
 
   // --- files and config -----------------------------------------------------------------------------

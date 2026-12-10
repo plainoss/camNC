@@ -422,9 +422,9 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
   // Machine-only binding: the footer now homes, explicitly confirms the probe, then runs.
   const prepareMachineSteps = async () => {
     // A CAM job's board program has to be in the machine view before homing and probing. Loading a program for another
-    // bit than the one loaded clears Z zero, so a load that lands after the probe would put the footer back on Probe Z
-    // and Run job never shows. Its Load button is disabled until the program is made and hides once it's loaded: wait
-    // for both rather than skipping a disabled button.
+    // bit than the one loaded clears Z zero, so a load that lands after the probe would put the Z strip back on
+    // Probe Z. Its Load button is disabled until the program is made and hides once it's loaded: wait for both rather
+    // than skipping a disabled button.
     const load = page.getByRole('button', { name: /^Load (program|tab removal|parts freeing)$/ }).first();
     if (
       await load.waitFor({ timeout: 8000 }).then(
@@ -441,11 +441,12 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
     const run = page.getByRole('button', { name: 'Run job', exact: true });
     if (await home.isVisible().catch(() => false)) {
       await home.click();
-      await probe.or(run).waitFor({ timeout: 15000 });
+      await run.waitFor({ timeout: 15000 });
     }
     if (await probe.isVisible().catch(() => false)) {
       await probe.click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Probe', exact: true }).click();
+      await probe.waitFor({ state: 'hidden', timeout: 15000 });
     }
     await run.waitFor({ timeout: 15000 });
     await page.waitForTimeout(900);

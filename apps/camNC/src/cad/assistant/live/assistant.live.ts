@@ -5,24 +5,14 @@
  */
 import { commands } from '@vitest/browser/context';
 import { describe, expect, it } from 'vitest';
-import cupboardExample from '../../../../../../packages/cad-script/examples/cupboard.cad.ts?raw';
-import pebbleExample from '../../../../../../packages/cad-script/examples/pebble-tray.cad.ts?raw';
-import plateExample from '../../../../../../packages/cad-script/examples/plate.cad.ts?raw';
-import shelfExample from '../../../../../../packages/cad-script/examples/shelf-side.cad.ts?raw';
-import trayExample from '../../../../../../packages/cad-script/examples/tray.cad.ts?raw';
+import { assistantExamples } from '@wbcnc/cad-assistant-core';
 import { kLivePlaceholderKey, liveEnv, liveFetch, liveProvider } from '@/test/live/page';
 import { requestAssistant } from '@/lib/ai/provider';
 import { runLiveTask, type LiveRun } from './liveRun';
 import { liveStart, liveTask, liveTaskIds } from './liveTasks';
 
 const enabled = liveEnv.ASSISTANT_LIVE === '1';
-const examples = {
-  cupboard: cupboardExample,
-  plate: plateExample,
-  tray: trayExample,
-  'shelf-side': shelfExample,
-  'pebble-tray': pebbleExample,
-};
+const examples = assistantExamples;
 const model = liveEnv.ASSISTANT_LIVE_MODEL ?? 'gpt-5.4-mini';
 const { config, pricing } = liveProvider(model);
 const label = liveEnv.ASSISTANT_LIVE_LABEL ?? 'run';

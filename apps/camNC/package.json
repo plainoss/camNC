@@ -55,6 +55,7 @@
     "@tauri-apps/plugin-http": "3.0.0-alpha.3",
     "@techstark/opencv-js": "catalog:",
     "@wbcnc/cad": "workspace:*",
+    "@wbcnc/cad-assistant-core": "workspace:*",
     "@wbcnc/cad-editor": "workspace:*",
     "@wbcnc/cad-script": "workspace:*",
     "@wbcnc/cam": "workspace:*",

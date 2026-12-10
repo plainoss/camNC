@@ -10,8 +10,19 @@ import { readConversation } from './assistant/conversationStore';
 import { checkScriptInBrowser } from './assistant/scriptCheck';
 import { studioCommand } from './studioToolbarTesting';
 
+const finalizeHook = vi.hoisted(() => ({ wait: undefined as (() => Promise<void>) | undefined }));
 vi.mock('@/lib/ai/provider', { spy: true });
 vi.mock('./assistant/scriptCheck', { spy: true });
+vi.mock('@wbcnc/cad-assistant-core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@wbcnc/cad-assistant-core')>();
+  return {
+    ...actual,
+    finalizeBrowserCandidate: vi.fn(async (...args: Parameters<typeof actual.finalizeBrowserCandidate>) => {
+      if (finalizeHook.wait) await finalizeHook.wait();
+      return actual.finalizeBrowserCandidate(...args);
+    }),
+  };
+});
 vi.mock('./WorkspaceView', () => ({
   default: ({ document }: { document: CadDocument }) => (
     <div data-testid="workspace-3d" tabIndex={0}>
@@ -21,6 +32,7 @@ vi.mock('./WorkspaceView', () => ({
 }));
 const ids: string[] = [];
 afterEach(() => {
+  finalizeHook.wait = undefined;
   cleanup();
   ids.splice(0).forEach(endCadSession);
   rememberAssistantCredentials(null);
@@ -199,3 +211,146 @@ it('keeps an assistant proposal pending until a feature preview is cancelled', a
   await userEvent.click(within(review).getByRole('button', { name: 'Apply as one undo step' }));
   await waitFor(() => expect(latest().parts[0]!.thickness).toBe(24));
 }, 60_000);
+
+it('wires real provider SSE streaming, loop auto-finalize + stepStool/seatingGate, and progressive 3D ProposalReview', async () => {
+  const sseEvent = (data: unknown, event?: string) =>
+    `${event ? `event: ${event}\r\n` : ''}data: ${typeof data === 'string' ? data : JSON.stringify(data)}\r\n\r\n`;
+  const sseStream = (chunks: string[], holdFinal?: Promise<void>) => {
+    const encoder = new TextEncoder();
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (let i = 0; i < chunks.length; i++) {
+            if (holdFinal && i === chunks.length - 1) await holdFinal;
+            controller.enqueue(encoder.encode(chunks[i]!));
+          }
+          controller.close();
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } }
+    );
+  };
+
+  let releaseFinalize: (() => void) | undefined;
+  let releaseSecondStream: (() => void) | undefined;
+  const finalizePaused = new Promise<void>(resolve => {
+    finalizeHook.wait = () =>
+      new Promise<void>(done => {
+        releaseFinalize = done;
+        resolve();
+      });
+  });
+  const secondStreamHold = new Promise<void>(resolve => {
+    releaseSecondStream = resolve;
+  });
+
+  const stepStoolSource =
+    'import { stepStool } from "@wbcnc/cad-script";\nexport default stepStool({ width: "350mm", depth: "240mm", height: "220mm", board: "18mm", at: [250, 0, 0] });';
+  const requestBodies: Record<string, unknown>[] = [];
+  const realFetch = globalThis.fetch.bind(globalThis);
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith('https://api.anthropic.com/')) return realFetch(input, init);
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    requestBodies.push(body);
+    if (requestBodies.length === 1) {
+      return Promise.resolve(
+        sseStream([
+          sseEvent({ type: 'message_start', message: { usage: { input_tokens: 40 } } }, 'message_start'),
+          sseEvent(
+            {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'tool_use', id: 'check-stool', name: 'check_design', input: {} },
+            },
+            'content_block_start'
+          ),
+          sseEvent(
+            {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'input_json_delta', partial_json: JSON.stringify({ source: stepStoolSource }) },
+            },
+            'content_block_delta'
+          ),
+          sseEvent({ type: 'content_block_stop', index: 0 }, 'content_block_stop'),
+          sseEvent({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 20 } }, 'message_delta'),
+          sseEvent({ type: 'message_stop' }, 'message_stop'),
+        ])
+      );
+    }
+    return Promise.resolve(
+      sseStream(
+        [
+          sseEvent({ type: 'message_start', message: { usage: { input_tokens: 60 } } }, 'message_start'),
+          sseEvent({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, 'content_block_start'),
+          sseEvent(
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Proposal: 350x240x220 mm ' } },
+            'content_block_delta'
+          ),
+          sseEvent(
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'step stool ready.' } },
+            'content_block_delta'
+          ),
+          sseEvent({ type: 'content_block_stop', index: 0 }, 'content_block_stop'),
+          sseEvent({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 15 } }, 'message_delta'),
+          sseEvent({ type: 'message_stop' }, 'message_stop'),
+        ],
+        secondStreamHold
+      )
+    );
+  });
+
+  rememberAssistantCredentials({
+    config: { ...defaultProvider, model: 'claude-sonnet-5-5', images: false },
+    key: 'recorded-key',
+  });
+  const { source, latest } = await studio();
+  await userEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+  const dock = await screen.findByRole('complementary', { name: 'Design assistant' }, { timeout: 20_000 });
+  await userEvent.type(
+    within(dock).getByRole('textbox', { name: 'Message' }),
+    'Make a small kids step stool, 18mm plywood, 35cm wide, 22cm tall.'
+  );
+  await userEvent.click(within(dock).getByRole('button', { name: 'Send' }));
+
+  // Geometry check passes stepStool + seatingGate and emits draft proposal before finalize completes.
+  await finalizePaused;
+  const draftDialog = await screen.findByRole('dialog', { name: 'Review design change' }, { timeout: 30_000 });
+  expect(within(draftDialog).getByText('Checking toolpaths…')).toBeTruthy();
+  const apply = within(draftDialog).getByRole('button', { name: 'Apply as one undo step' });
+  expect(apply).toBeDisabled();
+  expect(apply).toHaveAttribute('title', 'Checking toolpaths…');
+
+  // Let real finalizeBrowserCandidate finish; auto-finalize skips any finalize_design call and starts Turn 2 SSE stream.
+  releaseFinalize!();
+  const streaming = await waitFor(
+    () => {
+      const node = dock.querySelector('.cad-assistant-messages article[data-streaming="true"]');
+      expect(node).not.toBeNull();
+      expect(node!.textContent).toContain('Proposal: 350x240x220 mm');
+      return node!;
+    },
+    { timeout: 30_000 }
+  );
+  expect(streaming.textContent).toContain('Proposal: 350x240x220 mm');
+
+  releaseSecondStream!();
+  await within(dock).findByText('Proposal: 350x240x220 mm step stool ready.', {}, { timeout: 20_000 });
+  await waitFor(() => expect(dock.querySelector('.cad-assistant-messages article[data-streaming="true"]')).toBeNull());
+
+  // Same ProposalReview dialog transitions in place to finalized with Apply enabled.
+  expect(screen.getByRole('dialog', { name: 'Review design change' })).toBe(draftDialog);
+  await waitFor(() => expect(within(draftDialog).queryByText('Checking toolpaths…')).toBeNull());
+  await waitFor(() => expect(apply).toBeEnabled());
+
+  expect(requestBodies).toHaveLength(2);
+  expect(requestBodies[0]).toMatchObject({ stream: true, output_config: { effort: 'medium' } });
+  expect(requestBodies[1]).toMatchObject({ stream: true, output_config: { effort: 'high' } });
+  const toolMessages = readConversation(source.id).filter(m => m.role === 'tool');
+  expect(toolMessages).toHaveLength(1);
+  expect(toolMessages[0]!.text).toContain('"stage":"complete"');
+
+  await userEvent.click(apply);
+  await waitFor(() => expect(latest().parts).toHaveLength(9));
+}, 90_000);

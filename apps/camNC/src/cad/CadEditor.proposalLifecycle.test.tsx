@@ -25,7 +25,7 @@ const review = () => screen.findByRole('dialog', { name: 'Review design change' 
 const dock = () => screen.getByRole('complementary', { name: 'Design assistant' });
 const retainedWarning = 'The target copy of Plate is not present. Restore its pattern count or choose another target.';
 const ready = () => waitFor(() => expect(document.querySelector('.cad-editor')).toHaveAttribute('aria-busy', 'false'), { timeout: 20_000 });
-async function checkedProposal() {
+async function checkedProposal(width = 1100) {
   const source = createPlateDocument();
   ids.push(source.id);
   let proposal: CadProposal | undefined;
@@ -50,7 +50,7 @@ async function checkedProposal() {
   rememberAssistantCredentials({ config: { ...defaultProvider, model: 'recorded' }, key: 'recorded-key' });
   const changed = vi.fn<(document: CadDocument) => void>();
   render(
-    <div style={{ height: 700, width: 1100, display: 'flex' }}>
+    <div style={{ height: 700, width, display: 'flex' }}>
       <CadEditor document={source} startIn3D onDraftChange={changed} onFinish={() => {}} onCancel={() => {}} />
     </div>
   );
@@ -163,4 +163,240 @@ it('retains a stale candidate across real Sketch editing and Finish, and refuses
   expect(latest()).toEqual(before);
   expect(session.past).toHaveLength(history);
   expect(runDesignAssistant).toHaveBeenCalledTimes(1);
+}, 60_000);
+
+it('opens the 3D suggestion directly beside the dock, updates it in place without remounting or stealing focus, and closes it when discarded', async () => {
+  // Verify side-by-side layout works down to medium desktop width (900 px) without covering the dock.
+  const { proposal } = await checkedProposal(900);
+  // The 3D proposal review opens automatically without requiring a separate click on Review proposal.
+  const firstDialog = await review();
+  expect(within(firstDialog).getByText(retainedWarning)).toBeTruthy();
+  await waitFor(() => expect(vi.mocked(WorkspaceView).mock.calls.at(-1)?.[0].document).toBe(proposal.document));
+  const reviewBox = firstDialog.getBoundingClientRect();
+  const dockBox = dock().getBoundingClientRect();
+  expect(reviewBox.right).toBeLessThanOrEqual(dockBox.left + 1);
+
+  // Switch the open review to Before mode, then refine from the dock: the refined 3D suggestion must reset back to Changes
+  // in the same dialog without remounting or stealing focus.
+  await userEvent.click(within(firstDialog).getByRole('radio', { name: 'Before' }));
+  await waitFor(() => expect(vi.mocked(WorkspaceView).mock.calls.at(-1)?.[0].document).toBe(proposal.base));
+
+  let refined: CadProposal | undefined;
+  let releaseRefinement: (() => void) | undefined;
+  vi.mocked(runDesignAssistant).mockImplementationOnce(async options => {
+    await new Promise<void>(resolve => {
+      releaseRefinement = resolve;
+    });
+    const candidate = structuredClone(options.base);
+    candidate.parts[0]!.thickness = 30;
+    const checked = await inspectCadDocument(candidate);
+    expect(checked.report.ok).toBe(true);
+    refined = cadProposal(options.base, checked.document);
+    return { status: 'proposal', proposal: refined, messages: [], checks: 1, usage: createAssistantUsage() };
+  });
+  const composer = within(dock()).getByRole('textbox', { name: 'Message' });
+  await userEvent.type(composer, 'Make it 30 mm thick instead.');
+  await userEvent.click(within(dock()).getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(releaseRefinement).toBeDefined());
+  // Keep focus inside the dock while the refinement runs: finishing must update in place without remounting or stealing focus.
+  const closeAssistant = within(dock()).getByRole('button', { name: 'Close assistant' });
+  closeAssistant.focus();
+  expect(document.activeElement).toBe(closeAssistant);
+  releaseRefinement!();
+  await waitFor(() => expect(refined).toBeDefined(), { timeout: 30_000 });
+  await waitFor(() => expect(vi.mocked(WorkspaceView).mock.calls.at(-1)?.[0].document).toBe(refined!.document), { timeout: 20_000 });
+  const updatedDialog = screen.getByRole('dialog', { name: 'Review design change' });
+  expect(updatedDialog).toBe(firstDialog);
+  expect(within(updatedDialog).getByRole('radio', { name: 'Changes' })).toHaveAttribute('aria-checked', 'true');
+  expect(document.activeElement).toBe(closeAssistant);
+
+  // Discarding from the dock closes the live 3D suggestion too.
+  await userEvent.click(within(dock()).getByRole('button', { name: 'Discard proposal' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review design change' })).toBeNull());
+  expect(within(dock()).queryByRole('button', { name: 'Review proposal' })).toBeNull();
+}, 60_000);
+
+it('does not auto-cover the dock on narrow viewports (< 850 px) so Review proposal stays clickable', async () => {
+  const { proposal } = await checkedProposal(700);
+  expect(screen.queryByRole('dialog', { name: 'Review design change' })).toBeNull();
+  await userEvent.click(within(dock()).getByRole('button', { name: 'Review proposal' }));
+  await review();
+  await waitFor(() => expect(vi.mocked(WorkspaceView).mock.calls.at(-1)?.[0].document).toBe(proposal.document));
+}, 60_000);
+
+it('does not clobber an open manual file review when an assistant draft or finalized proposal arrives at desktop width', async () => {
+  const source = createPlateDocument({ name: 'Original plate' });
+  ids.push(source.id);
+  let emitDraft: (() => void) | undefined;
+  let releaseAssistant: (() => void) | undefined;
+  let assistantProposal: CadProposal | undefined;
+  vi.mocked(runDesignAssistant).mockImplementationOnce(async options => {
+    const candidate = structuredClone(options.base);
+    candidate.parts[0]!.thickness = 30;
+    const checked = await inspectCadDocument(candidate);
+    expect(checked.report.ok).toBe(true);
+    const draftProposal = cadProposal(options.base, { ...checked.document, name: 'Draft plate' });
+    assistantProposal = cadProposal(options.base, checked.document);
+    await new Promise<void>(resolve => {
+      emitDraft = resolve;
+    });
+    options.onDraftProposal?.(draftProposal);
+    await new Promise<void>(resolve => {
+      releaseAssistant = resolve;
+    });
+    return { status: 'proposal', proposal: assistantProposal, messages: [], checks: 1, usage: createAssistantUsage() };
+  });
+  rememberAssistantCredentials({ config: { ...defaultProvider, model: 'recorded' }, key: 'recorded-key' });
+  render(
+    <div style={{ height: 700, width: 1100, display: 'flex' }}>
+      <CadEditor document={source} startIn3D onDraftChange={() => {}} onFinish={() => {}} onCancel={() => {}} />
+    </div>
+  );
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+  await waitFor(() => expect(dock()).toBeTruthy(), { timeout: 20_000 });
+  await userEvent.type(within(dock()).getByRole('textbox', { name: 'Message' }), 'Make it 30 mm thick.');
+  await userEvent.click(within(dock()).getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(emitDraft).toBeDefined());
+
+  // Open a manual Review design file proposal while the assistant is still running.
+  const reviewWorkspaceDoc = () => vi.mocked(WorkspaceView).mock.calls.findLast(([props]) => props.showPlanes === false)?.[0].document;
+  const fileCandidate = structuredClone(source);
+  fileCandidate.parts[0]!.thickness = 22;
+  const fileInput = document.querySelector<HTMLInputElement>('input[type="file"][accept=".json,application/json"]')!;
+  const file = new File([JSON.stringify(fileCandidate)], 'manual.json', { type: 'application/json' });
+  Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
+  fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+  const manualReview = await review();
+  await waitFor(() => expect(reviewWorkspaceDoc()?.parts[0]?.thickness).toBe(22), { timeout: 20_000 });
+
+  // Emitting a draft preview while a manual review is open must not clobber the manual review.
+  emitDraft!();
+  await waitFor(() => expect(releaseAssistant).toBeDefined());
+  expect(screen.getByRole('dialog', { name: 'Review design change' })).toBe(manualReview);
+  expect(reviewWorkspaceDoc()?.parts[0]?.thickness).toBe(22);
+
+  // Finishing the assistant run must keep the open manual review intact while exposing Review proposal in the dock.
+  releaseAssistant!();
+  await waitFor(() => expect(assistantProposal).toBeDefined(), { timeout: 20_000 });
+  await within(dock()).findByRole('button', { name: 'Review proposal' });
+  expect(screen.getByRole('dialog', { name: 'Review design change' })).toBe(manualReview);
+  expect(reviewWorkspaceDoc()?.parts[0]?.thickness).toBe(22);
+
+  // Explicit click on Review proposal opens the assistant's suggestion.
+  await userEvent.click(within(dock()).getByRole('button', { name: 'Review proposal' }));
+  await waitFor(() => expect(reviewWorkspaceDoc()).toBe(assistantProposal!.document));
+}, 60_000);
+
+it('shows a finalizing draft beside the dock and transitions in place to finalized without remount or focus steal', async () => {
+  const source = createPlateDocument({ name: 'Original plate' });
+  ids.push(source.id);
+  let emitDraft: (() => void) | undefined;
+  let releaseFinalize: (() => void) | undefined;
+  let draftProposal: CadProposal | undefined;
+  let finalizedProposal: CadProposal | undefined;
+
+  vi.mocked(runDesignAssistant).mockImplementationOnce(async options => {
+    const candidate = structuredClone(options.base);
+    candidate.parts[0]!.thickness = 24;
+    const checked = await inspectCadDocument(candidate);
+    expect(checked.report.ok).toBe(true);
+    draftProposal = cadProposal(options.base, checked.document);
+    finalizedProposal = cadProposal(options.base, { ...checked.document, name: 'Finalized plate' });
+    await new Promise<void>(resolve => {
+      emitDraft = resolve;
+    });
+    options.onDraftProposal?.(draftProposal);
+    await new Promise<void>(resolve => {
+      releaseFinalize = resolve;
+    });
+    return { status: 'proposal', proposal: finalizedProposal, messages: [], checks: 1, usage: createAssistantUsage() };
+  });
+
+  rememberAssistantCredentials({ config: { ...defaultProvider, model: 'recorded' }, key: 'recorded-key' });
+  const changed = vi.fn<(document: CadDocument) => void>();
+  render(
+    <div style={{ height: 700, width: 1000, display: 'flex' }}>
+      <CadEditor document={source} startIn3D onDraftChange={changed} onFinish={() => {}} onCancel={() => {}} />
+    </div>
+  );
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+  await waitFor(() => expect(dock()).toBeTruthy(), { timeout: 20_000 });
+  await userEvent.type(within(dock()).getByRole('textbox', { name: 'Message' }), 'Make the plate 24 mm thick.');
+  await userEvent.click(within(dock()).getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(emitDraft).toBeDefined());
+
+  // Focus inside the dock before the draft preview mounts; opening draft must not steal focus.
+  const closeAssistant = within(dock()).getByRole('button', { name: 'Close assistant' });
+  closeAssistant.focus();
+  expect(document.activeElement).toBe(closeAssistant);
+  emitDraft!();
+
+  const draftDialog = await review();
+  await waitFor(() => expect(vi.mocked(WorkspaceView).mock.calls.at(-1)?.[0].document).toBe(draftProposal!.document), {
+    timeout: 20_000,
+  });
+  expect(within(draftDialog).getByText('Checking toolpaths…')).toBeTruthy();
+  const apply = within(draftDialog).getByRole('button', { name: 'Apply as one undo step' });
+  expect(apply).toBeDisabled();
+  expect(apply).toHaveAttribute('title', 'Checking toolpaths…');
+  expect(draftDialog.getBoundingClientRect().right).toBeLessThanOrEqual(dock().getBoundingClientRect().left + 1);
+  expect(document.activeElement).toBe(closeAssistant);
+
+  // Finalizing updates the same dialog in place without stealing focus and enables Apply.
+  releaseFinalize!();
+  await waitFor(() => expect(finalizedProposal).toBeDefined(), { timeout: 20_000 });
+  await waitFor(() => expect(vi.mocked(WorkspaceView).mock.calls.at(-1)?.[0].document).toBe(finalizedProposal!.document), {
+    timeout: 20_000,
+  });
+  const finalizedDialog = screen.getByRole('dialog', { name: 'Review design change' });
+  expect(finalizedDialog).toBe(draftDialog);
+  expect(within(finalizedDialog).queryByText('Checking toolpaths…')).toBeNull();
+  await waitFor(() => expect(apply).toBeEnabled());
+  expect(document.activeElement).toBe(closeAssistant);
+
+  await userEvent.click(apply);
+  await waitFor(() => expect(changed.mock.calls.at(-1)?.[0].parts[0]?.thickness).toBe(24));
+}, 60_000);
+
+it('clears an unfinalized draft preview cleanly on abort or question without recording a user discard', async () => {
+  const source = createPlateDocument();
+  ids.push(source.id);
+  let draftProposal: CadProposal | undefined;
+  let releaseAsQuestion: (() => void) | undefined;
+
+  vi.mocked(runDesignAssistant).mockImplementationOnce(async options => {
+    const candidate = structuredClone(options.base);
+    candidate.parts[0]!.thickness = 24;
+    const checked = await inspectCadDocument(candidate);
+    expect(checked.report.ok).toBe(true);
+    draftProposal = cadProposal(options.base, checked.document);
+    options.onDraftProposal?.(draftProposal);
+    await new Promise<void>(resolve => {
+      releaseAsQuestion = resolve;
+    });
+    return { status: 'question', messages: [], checks: 1, usage: createAssistantUsage() };
+  });
+
+  rememberAssistantCredentials({ config: { ...defaultProvider, model: 'recorded' }, key: 'recorded-key' });
+  render(
+    <div style={{ height: 700, width: 1000, display: 'flex' }}>
+      <CadEditor document={source} startIn3D onDraftChange={() => {}} onFinish={() => {}} onCancel={() => {}} />
+    </div>
+  );
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+  await waitFor(() => expect(dock()).toBeTruthy(), { timeout: 20_000 });
+  await userEvent.type(within(dock()).getByRole('textbox', { name: 'Message' }), 'Make it 24 mm.');
+  await userEvent.click(within(dock()).getByRole('button', { name: 'Send' }));
+
+  const draftDialog = await review();
+  expect(within(draftDialog).getByText('Checking toolpaths…')).toBeTruthy();
+  await waitFor(() => expect(releaseAsQuestion).toBeDefined());
+
+  releaseAsQuestion!();
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review design change' })).toBeNull(), { timeout: 20_000 });
+  expect(within(dock()).queryByRole('button', { name: 'Review proposal' })).toBeNull();
+  expect(readConversation(source.id).some(message => message.proposalOutcome === 'discarded')).toBe(false);
 }, 60_000);

@@ -478,15 +478,17 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
     }),
     regionAt(x, y) {
       solveForQuery();
+      const px = measure(x, 'regionAt.x');
+      const py = measure(y, 'regionAt.y');
       const regions = cadSketchRegions(partOf(partId), sketchId);
       const hits = regions
-        .filter(r => pointInPolygon({ x, y }, r.points) && !r.holes.some(hole => pointInPolygon({ x, y }, hole)))
+        .filter(r => pointInPolygon({ x: px, y: py }, r.points) && !r.holes.some(hole => pointInPolygon({ x: px, y: py }, hole)))
         .sort((a, b) => Math.abs(polygonArea(a.points)) - Math.abs(polygonArea(b.points)));
       if (hits[0]) return { sketchId, regionId: hits[0].id };
       return fail(
         regions.length
-          ? `There is no region at ${x}, ${y}. The sketch has ${regions.length} region(s).`
-          : `There is no region at ${x}, ${y}. This sketch has no closed regions yet, or the part's outline isn't closed.`
+          ? `There is no region at ${px}, ${py}. The sketch has ${regions.length} region(s).`
+          : `There is no region at ${px}, ${py}. This sketch has no closed regions yet, or the part's outline isn't closed.`
       );
     },
   };

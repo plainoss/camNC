@@ -32,6 +32,7 @@ export function registerCupboardTool(server: McpServer, directory: string, optio
           .optional()
           .describe('Assembly origin in mm; defaults to beside the existing design.'),
       },
+      annotations: { title: 'Insert cupboard', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ name, from, folderName, width, height, depth, board, shelves, at }) => {
       const start = from ? parseCadDocument(JSON.parse(await readFile(path.join(directory, `${from}.json`), 'utf8'))) : null;

@@ -1,11 +1,9 @@
 import type { CadDocument } from '@wbcnc/cad';
 import { compactCadReport, type CadViewSelection } from '@wbcnc/cad-script';
 import { checkSvgCandidate, type SvgPlacement } from '../../../../../packages/cad-script/src/svg';
+import { assistantDataArray, plainAssistantData, renderAssistantViews, summarizeAssistantReport } from '@wbcnc/cad-assistant-core';
 import { svgAssetsForDocument } from '../svg/svgAssets';
-import { plainAssistantData, assistantDataArray } from './recipeCatalog';
-import { renderAssistantViews } from './designViews';
 import { rasterizeAssistantView } from './images';
-import { summarizeAssistantReport } from './report';
 
 /** Data-only SVG tools share the manual import's document-local asset registry and candidate checker. */
 export async function checkAssistantSvg(base: CadDocument, input: Record<string, unknown>, signal: AbortSignal, views: CadViewSelection) {
