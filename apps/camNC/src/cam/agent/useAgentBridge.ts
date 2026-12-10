@@ -8,6 +8,7 @@ import { bindProposalWarnings } from '@/cad/assistant/proposalWarnings';
 import { camKeys } from '@/cam/camQueries';
 import { isDemoMode } from '@/lib/demo/demo-mode';
 import { isDesktopApp } from '@/lib/desktop/is-desktop';
+import { reloadSyncedSettings } from '@/lib/settings-sync/reloadSyncedSettings';
 import {
   agentApiClient,
   agentDraftsQueryKey,
@@ -54,6 +55,7 @@ export interface UseAgentBridgeOptions {
   pathname?: string;
   navigate?: BridgeNavigateFn;
   queryClient?: QueryClient;
+  reloadSettings?: () => Promise<boolean>;
   keepaliveMs?: number;
   reconnectBaseMs?: number;
   unavailableBackoffMs?: number;
@@ -89,7 +91,8 @@ type IncomingDraftPayload = { draft: AgentDraftDetail | AgentDraftSummary };
 type IncomingBridgeMessage =
   | ({ t: 'draft_ready' } & IncomingDraftPayload)
   | ({ t: 'proposal_ready' } & IncomingDraftPayload)
-  | { t: 'snapshot_request'; requestId: string };
+  | { t: 'snapshot_request'; requestId: string }
+  | { t: 'settings_updated'; updatedAt?: string; summary?: string };
 
 function buildTabStateMessage() {
   const active = getActiveBridgeDesign();
@@ -293,6 +296,20 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
       }
     };
 
+    const handleSettingsUpdated = async (summary?: string) => {
+      const reload = optionsRef.current.reloadSettings ?? reloadSyncedSettings;
+      try {
+        const updated = await reload();
+        if (updated && !disposed) {
+          toast(summary ? `Settings updated from Chat: ${summary}` : 'Settings updated from Chat');
+        }
+      } catch {
+        if (!disposed) {
+          toast.error('Settings were updated from Chat. Reload to sync.');
+        }
+      }
+    };
+
     const handleMessage = (raw: unknown) => {
       if (typeof raw !== 'string' || raw === kKeepalivePong) return;
       let msg: IncomingBridgeMessage;
@@ -308,6 +325,8 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
         void handleDraftReady(msg.draft);
       } else if (msg.t === 'proposal_ready' && msg.draft) {
         void handleProposalReady(msg.draft);
+      } else if (msg.t === 'settings_updated') {
+        void handleSettingsUpdated(msg.summary);
       }
     };
 

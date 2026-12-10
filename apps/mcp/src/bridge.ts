@@ -127,6 +127,9 @@ export class DesignBridge extends DurableObject<Env> {
     if (url.pathname === '/internal/notify-draft' && request.method === 'POST') {
       return this.handleNotifyDraft(request);
     }
+    if (url.pathname === '/internal/notify-settings' && request.method === 'POST') {
+      return this.handleNotifySettings(request);
+    }
     if (url.pathname === '/internal/open-design' && request.method === 'POST') {
       return this.handleOpenDesign();
     }
@@ -205,6 +208,29 @@ export class DesignBridge extends DurableObject<Env> {
     let notified = 0;
     for (const ws of this.openSockets()) {
       if (sendJson(ws, { t: type, draft: body.draft })) notified++;
+    }
+    return Response.json({ ok: true, notified });
+  }
+
+  private async handleNotifySettings(request: Request): Promise<Response> {
+    let body: { updatedAt?: unknown; summary?: unknown };
+    try {
+      body = (await request.json()) as { updatedAt?: unknown; summary?: unknown };
+    } catch {
+      return Response.json({ error: 'invalid_json' }, { status: 400 });
+    }
+    if (typeof body?.updatedAt !== 'string' || !body.updatedAt) {
+      return Response.json({ error: 'invalid_updated_at' }, { status: 400 });
+    }
+    this.closeStaleSockets();
+    const payload = {
+      t: 'settings_updated' as const,
+      updatedAt: body.updatedAt,
+      ...(typeof body.summary === 'string' && body.summary ? { summary: body.summary } : {}),
+    };
+    let notified = 0;
+    for (const ws of this.openSockets()) {
+      if (sendJson(ws, payload)) notified++;
     }
     return Response.json({ ok: true, notified });
   }

@@ -1,6 +1,13 @@
 import { env } from 'cloudflare:test';
 
 const STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id text PRIMARY KEY NOT NULL,
+    settings text NOT NULL,
+    name text NOT NULL,
+    email text NOT NULL,
+    updated_at text NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS agent_sessions (
     id text PRIMARY KEY NOT NULL,
     user_id text NOT NULL,

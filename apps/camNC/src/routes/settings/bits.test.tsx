@@ -12,6 +12,14 @@ const BitsPage = (Route as unknown as { options: { component: ComponentType } })
 afterEach(cleanup);
 
 describe('Settings › Bits', () => {
+  it('includes a built-in 3 mm flat bit by default', () => {
+    useToolLibrary.setState({ bits: [], imports: [] });
+    render(<BitsPage />);
+    const builtIn = within(screen.getByRole('list', { name: 'Built in' }));
+    expect(builtIn.getByText('3 mm flat')).toBeTruthy();
+    expect(builtIn.getByText('⌀3')).toBeTruthy();
+  });
+
   it('lists library and custom bits by source, edits and removes them', () => {
     useToolLibrary.setState({ bits: [], imports: [] });
     useToolLibrary.getState().importLibrary([{ number: 1, diameter: 3.175, name: '1/8 mill v1', guid: 'a' }], 'Library.json');

@@ -28,6 +28,10 @@ export function getSettingsEtag() {
   return currentEtag;
 }
 
+export function setSettingsEtag(etag: string | null) {
+  currentEtag = etag;
+}
+
 async function authHeaders(): Promise<Record<string, string> | null> {
   // Last line of defence: the demo must never read or write a real user's settings.
   if (isDemoMode()) return null;
@@ -37,20 +41,33 @@ async function authHeaders(): Promise<Record<string, string> | null> {
 
 const textEncoder = new TextEncoder();
 
-/** Returns the signed-in user's serialized settings, or null if signed out or none saved yet. */
-export async function fetchUserSettings(options?: { signal?: AbortSignal }): Promise<unknown | null> {
+/** Fetches the signed-in user's serialized settings and ETag without mutating `currentEtag`. */
+export async function fetchUserSettingsWithEtag(options?: {
+  signal?: AbortSignal;
+}): Promise<{ settings: unknown; etag: string | null } | null> {
   const headers = await authHeaders();
   if (!headers || options?.signal?.aborted) return null;
   const resp = await fetch('/api/settings', { headers, cache: 'no-store', signal: options?.signal });
   if (options?.signal?.aborted) return null;
   if (resp.status === 404) {
-    currentEtag = null;
     return null;
   }
   if (!resp.ok) throw new Error(`Loading settings failed: ${resp.status}`);
-  currentEtag = resp.headers?.get('ETag') ?? null;
+  const etag = resp.headers?.get('ETag') ?? null;
   const body = (await resp.json()) as { settings: unknown };
-  return body.settings;
+  return { settings: body.settings, etag };
+}
+
+/** Returns the signed-in user's serialized settings, or null if signed out or none saved yet. */
+export async function fetchUserSettings(options?: { signal?: AbortSignal }): Promise<unknown | null> {
+  const fetched = await fetchUserSettingsWithEtag(options);
+  if (options?.signal?.aborted) return null;
+  if (!fetched) {
+    currentEtag = null;
+    return null;
+  }
+  currentEtag = fetched.etag;
+  return fetched.settings;
 }
 
 /** Saves serialized settings for the signed-in user, no-op when signed out. */

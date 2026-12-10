@@ -28,6 +28,8 @@
     "@wbcnc/cad": "workspace:*",
     "@wbcnc/cad-assistant-core": "workspace:*",
     "@wbcnc/cad-script": "workspace:*",
+    "@wbcnc/cam": "workspace:*",
+    "@wbcnc/cam-settings": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -120,10 +120,12 @@ function mountBridge({
   client = makeClient(),
   pathname = '/cam',
   navigate = vi.fn(),
+  reloadSettings,
 }: {
   client?: AgentApiClient;
   pathname?: string;
   navigate?: ReturnType<typeof vi.fn>;
+  reloadSettings?: () => Promise<boolean>;
 } = {}) {
   const sockets: FakeWebSocket[] = [];
   const queryClient = new QueryClient();
@@ -134,6 +136,7 @@ function mountBridge({
       pathname: path,
       navigate,
       queryClient,
+      reloadSettings,
       createWebSocket: () => {
         const ws = new FakeWebSocket();
         sockets.push(ws);
@@ -477,4 +480,21 @@ describe('useAgentBridge', () => {
       expect(ws.sentJson().some(m => m.t === 'snapshot_response' && m.requestId === 'req-manual' && m.ok === false)).toBe(true)
     );
   }, 30_000);
+
+  it('reloads synced app settings and shows a toast when settings_updated arrives over the bridge', async () => {
+    const reloadSettings = vi.fn(async () => true);
+    const { sockets } = mountBridge({ pathname: '/cam/', reloadSettings });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const ws = sockets[0]!;
+    ws.open();
+
+    ws.receive({ t: 'settings_updated', updatedAt: '2026-12-10T10:00:00Z', summary: 'Added bit "3 mm upcut"' });
+    await waitFor(() => expect(reloadSettings).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toastShow).toHaveBeenCalledWith('Settings updated from Chat: Added bit "3 mm upcut"'));
+
+    reloadSettings.mockRejectedValueOnce(new Error('network down'));
+    ws.receive({ t: 'settings_updated', updatedAt: '2026-12-10T10:01:00Z' });
+    await waitFor(() => expect(reloadSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Settings were updated from Chat. Reload to sync.'));
+  });
 });
