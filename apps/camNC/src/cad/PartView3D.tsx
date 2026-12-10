@@ -15,15 +15,16 @@ import {
 } from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { FitCamera } from '@/cam/model/ModelViewport';
-import { ModelOrbitControls } from '@/cam/model/ModelOrbitControls';
-import { kOrbitSurface } from '@/cam/model/orbitPicking';
+import { FitCamera } from '@/viewport/ModelViewport';
+import { ModelOrbitControls } from '@/viewport/ModelOrbitControls';
+import { kOrbitSurface } from '@/viewport/orbitPicking';
 import { partSolid } from './partSolid';
+import { partNeedsSolidKernel, useSolidKernel } from './useSolidKernel';
 import { settledCanvas } from '@/lib/settledCanvas';
 import type { StudioCameraRef } from './studioCamera';
 import type { PartViewSnapshot } from './faceSketchScene';
-import type { FacePlane } from '@/cam/model/faceHighlight';
-import { ModelLights } from '@/cam/model/ModelLights';
+import type { FacePlane } from '@/viewport/faceHighlight';
+import { ModelLights } from '@/viewport/ModelLights';
 import { PartFaceHighlight } from './PartFaceHighlight';
 import {
   cutRegions,
@@ -229,7 +230,11 @@ export default function PartView3D({
     if (dragging === null || !entry) return part;
     return withRegionDepth(alone(part), part.id, entry, dragging).parts[0]!;
   }, [part, entry, dragging]);
-  const solid = useMemo(() => partSolid(shown, document), [shown, document]);
+  const solidReady = useSolidKernel(partNeedsSolidKernel(shown, document));
+  const solid = useMemo(() => {
+    void solidReady;
+    return partSolid(shown, document);
+  }, [shown, document, solidReady]);
   const shownRegions = useMemo(() => cutRegions(shown), [shown]);
   useEffect(() => () => solid.geometry?.dispose(), [solid]);
   // The camera frames the part once, and stays put while its cuts change.

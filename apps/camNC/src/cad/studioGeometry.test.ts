@@ -1,6 +1,6 @@
 import { parseCadDocument } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
-import { nativeCadModel } from '@/cam/nativeCadModel';
+import { nativeCadModel } from '@/viewport/nativeCadModel';
 import { boundaryVolume, inheritedCopyFixture, orderedCopyFixture } from '@/test/orderedCopyFixture';
 import { partSolid } from './partSolid';
 import { studioGeometry } from './studioGeometry';

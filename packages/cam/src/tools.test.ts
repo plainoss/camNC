@@ -128,10 +128,10 @@ describe('cutting preset selection', () => {
   it('retains every preset and preserves a selected preset when the library is re-imported', () => {
     const [tool] = parseFusionToolLibrary(choices, { selectedPresets: { 'cutter-1': 'light-b' } });
     expect(tool).toMatchObject({ presetId: 'light-b', presetName: 'Light', feed: 1524, rpm: 16000, flutes: 2, fluteLength: 19.05 });
-    expect(tool.presets?.map(p => p.id)).toEqual(['rough-a', 'light-b']);
-    expect(tool.presets?.[1]).toMatchObject({ stepdown: 1.27, useStepdown: false });
-    expect(tool.stepdown).toBeUndefined();
-    expect(tool.plungeFeed).toBeUndefined();
+    expect(tool!.presets?.map(p => p.id)).toEqual(['rough-a', 'light-b']);
+    expect(tool!.presets?.[1]).toMatchObject({ stepdown: 1.27, useStepdown: false });
+    expect(tool!.stepdown).toBeUndefined();
+    expect(tool!.plungeFeed).toBeUndefined();
   });
 
   it('converts independent feeds without confusing them or replacing physical cutter data', () => {
@@ -148,7 +148,7 @@ describe('cutting preset selection', () => {
       stepdown: 3.175,
       stepover: 2.54,
     });
-    const selected = selectToolPreset({ ...tool, stickout: 28 }, 'light-b');
+    const selected = selectToolPreset({ ...tool!, stickout: 28 }, 'light-b');
     expect(selected).toMatchObject({ guid: 'cutter-1', number: 7, diameter: 6.35, fluteLength: 19.05, flutes: 2, stickout: 28 });
     for (const field of [
       'plungeFeed',
@@ -162,13 +162,13 @@ describe('cutting preset selection', () => {
       'stepover',
     ] as const)
       expect(selected[field]).toBeUndefined();
-    expect(selected.presets?.[0].material).toEqual({ category: 'wood', query: 'User test' });
+    expect(selected.presets?.[0]!.material).toEqual({ category: 'wood', query: 'User test' });
   });
 
   it('rejects a missing or ambiguous preset instead of silently choosing different rates', () => {
     expect(() => parseFusionToolLibrary(choices, { selectedPresets: { 'cutter-1': 'missing' } })).toThrow(/no cutting preset/);
     const duplicated = structuredClone(choices);
-    duplicated.data[0]['start-values'].presets[1].guid = 'rough-a';
+    duplicated.data[0]!['start-values'].presets[1]!.guid = 'rough-a';
     expect(() => parseFusionToolLibrary(duplicated)).toThrow(/unique/);
   });
 
@@ -176,10 +176,10 @@ describe('cutting preset selection', () => {
     const [tool] = parseFusionToolLibrary({
       data: [{ type: 'flat end mill', geometry: { DC: 3 }, 'start-values': { presets: [{ name: 'Unconfigured', v_f: 0, n: 0 }] } }],
     });
-    expect(tool.feed).toBeUndefined();
-    expect(tool.rpm).toBeUndefined();
-    expect(tool.plungeFeed).toBeUndefined();
-    expect(tool.presetId).toBe('index:0');
+    expect(tool!.feed).toBeUndefined();
+    expect(tool!.rpm).toBeUndefined();
+    expect(tool!.plungeFeed).toBeUndefined();
+    expect(tool!.presetId).toBe('index:0');
     expect(() =>
       parseFusionToolLibrary({ data: [{ type: 'flat end mill', geometry: { DC: 3 }, 'start-values': { presets: [{ v_f: -1 }] } }] })
     ).toThrow(/positive finite/);

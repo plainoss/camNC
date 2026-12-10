@@ -16,6 +16,7 @@ import {
   resolveDatumPlanes,
   resolveDrawnPlacements,
   sketchRegions,
+  studioGeometry,
   withEdgeRounds,
   withPartCuts,
   type CadDocument,
@@ -25,7 +26,6 @@ import {
 import { Matrix4, Vector3 } from 'three';
 import { assemblyDisplayPlacements } from './assemblyDisplayPlacements';
 import { nativePart } from './nativeCadModel';
-import { studioGeometry } from './studioGeometry';
 import type { BodyMesh, CamPartInfo } from './types';
 
 /** Room left between parts that haven't been placed yet. */

@@ -1,5 +1,3 @@
-// For Firefox polyfill
-import './media-stream-processor-polyfil';
 /// <reference lib="webworker" />
 
 /**
@@ -10,10 +8,13 @@ import './media-stream-processor-polyfil';
 export function ensureReadableStream(trackOrReadable: MediaStreamTrack | ReadableStream<VideoFrame>): ReadableStream<VideoFrame> {
   if (trackOrReadable instanceof ReadableStream) {
     return trackOrReadable;
-  } else {
-    const processor = new (self as any).MediaStreamTrackProcessor({
-      track: trackOrReadable,
-    });
-    return processor.readable;
   }
+  const Processor = (globalThis as any).MediaStreamTrackProcessor;
+  if (!Processor) {
+    throw new Error('MediaStreamTrackProcessor is not available in this environment');
+  }
+  const processor = new Processor({
+    track: trackOrReadable,
+  });
+  return processor.readable;
 }

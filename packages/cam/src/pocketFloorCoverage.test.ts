@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { postedFloorDistance } from '../test/postedFloorDistance';
+import { postedFloorDistance } from './testSetup';
 import { finalizePlan } from './finalizePlan';
 import { toGcode } from './gcode';
 import { distPointSeg, type PathD, type PathsD } from './geom';

@@ -1,1 +1,1 @@
-export { nativeCadModel, nativePart, type NativeCadEntry } from '@wbcnc/cad-mesh';
+export { nativeCadModel, nativePart, type NativeCadEntry } from '@/viewport/nativeCadModel';

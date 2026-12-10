@@ -2,6 +2,9 @@ mod discovery;
 mod go2rtc;
 mod updater;
 
+#[cfg(test)]
+mod capabilities_test;
+
 use go2rtc::{Go2rtc, StreamInfo};
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
@@ -90,7 +93,7 @@ pub fn run() {
         .expect("error while building the camNC desktop app")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                app.state::<Go2rtc>().stop();
+                tauri::async_runtime::block_on(app.state::<Go2rtc>().stop(app));
             }
         });
 }

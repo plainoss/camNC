@@ -101,8 +101,8 @@ export interface SketchEdit {
   clear(): void;
   /** Looks up a handle from the report. */
   find(handle: string): CadRef;
-  /** The innermost region at a point, as a click picks it. Resolved now to a stable ID, so solving can't move the pick. */
-  regionAt(x: number, y: number): CadRegionRef;
+  /** The innermost region at a point, as a click picks it. Coordinates may be mm or expressions. Resolved now to a stable ID, so solving can't move the pick. */
+  regionAt(x: Len, y: Len): CadRegionRef;
 }
 export interface PathEdit {
   lineTo(to: LenXy): PathEdit;
@@ -163,6 +163,16 @@ export interface PartEdit {
    */
   drawOn(on: CadPlane | CadPartFace, options?: { offset?: Len; inward?: boolean }): void;
   /**
+   * Turns this part in 3D about a line through `about` along `axis` by `degrees` counterclockwise looking against `axis`.
+   * Sets `part.moved.turn`, preserving any existing translation `by`.
+   */
+  rotate(options: CadRotateOptions): void;
+  /**
+   * Moves and/or turns this part without copying (`part.moved`: turns first via `turn`, then translates by `by`).
+   * On a part drawn on a plane or face (`drawOn`), the transform follows that face when the design updates.
+   */
+  move(options: CadMoveOptions): void;
+  /**
    * Copies of the part in a row along a studio axis, `spacing` apart. The count and spacing can follow variables. Each
    * copy can be a `subtract` tool or target by itself; one the count later drops cuts nothing, and the check warns.
    */
@@ -176,6 +186,16 @@ export interface PartCopy {
   sketchOn(face: CadFacePick): SketchEdit;
   /** Cuts this copy only, using its own face sketch or an existing family region. */
   cut(region: CadRegionRef, options: { depth: Len | 'through' }): CadCutRef;
+}
+export type CadRotationAxis = 'x' | 'y' | 'z' | readonly [number, number, number];
+export interface CadRotateOptions {
+  about: readonly [Len, Len, Len];
+  axis: CadRotationAxis;
+  degrees: Len;
+}
+export interface CadMoveOptions {
+  by?: readonly [Len, Len, Len];
+  turn?: CadRotateOptions;
 }
 export interface CadPlaceOptions {
   at: readonly [Len, Len, Len];

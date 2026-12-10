@@ -12,9 +12,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "catalog:",
-    "@preact/signals-react": "catalog:",
-    "@preact/signals-react-transform": "catalog:",
-    "@tanstack/router-plugin": "catalog:",
+    "@tanstack/react-router": "catalog:",
     "@tanstack/zod-adapter": "catalog:",
     "@wbcnc/camera-calibration": "workspace:*",
     "@wbcnc/go2webrtc": "workspace:*",
@@ -28,13 +26,11 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-hook-form": "catalog:",
-    "vite-plugin-checker": "catalog:",
-    "vite-tsconfig-paths": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@tailwindcss/vite": "catalog:",
-    "@tanstack/react-router": "catalog:",
+    "@tanstack/router-plugin": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
@@ -42,6 +38,7 @@
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
+    "vite-tsconfig-paths": "catalog:",
     "@webgpu/types": "catalog:"
   }
 }

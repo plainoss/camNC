@@ -16,10 +16,7 @@ const scenarios = [
 
 test('specs are counted per domain and group from their markers: a quarantined spec still counts as passing', () => {
   const counts = specCounts(scenarios);
-  assert.deepEqual(
-    { ...counts.sketch, groups: undefined },
-    { total: 3, pass: 2, xfail: 1, flaky: 1, groups: undefined }
-  );
+  assert.deepEqual({ ...counts.sketch, groups: undefined }, { total: 3, pass: 2, xfail: 1, flaky: 1, groups: undefined });
   assert.deepEqual(counts.sketch.groups['sketch/draw'], { total: 2, pass: 1, xfail: 1, flaky: 0 });
   assert.equal(counts.part.pass, 1);
 });
@@ -37,8 +34,14 @@ test('a passing count below its floor fails, and nothing lowers the floor', () =
 test('a count above its floor, or a domain with none, asks for the floor to be raised, and --write raises it', () => {
   const { errors, floors } = checkFloors(specCounts(scenarios), { sketch: 1 });
   assert.equal(errors.length, 2);
-  assert.match(errors.find(error => error.startsWith('sketch')), /above its floor of 1: raise the floor\. Run `pnpm run status`/);
-  assert.match(errors.find(error => error.startsWith('part')), /no floor/);
+  assert.match(
+    errors.find(error => error.startsWith('sketch')),
+    /above its floor of 1: raise the floor\. Run `pnpm run status`/
+  );
+  assert.match(
+    errors.find(error => error.startsWith('part')),
+    /no floor/
+  );
   assert.deepEqual(floors, { part: 1, sketch: 2 });
   assert.deepEqual(checkFloors(specCounts(scenarios), { sketch: 2, part: 1 }).errors, []);
 });
@@ -60,7 +63,10 @@ test('checklist evidence must be a spec ID or an existing file', () => {
       },
     ],
   };
-  const errors = checkChecklist(checklist, { specIds: new Set(['sketch/draw/a']), fileExists: path => path === 'packages/x.test.ts' || path === '../outside' });
+  const errors = checkChecklist(checklist, {
+    specIds: new Set(['sketch/draw/a']),
+    fileExists: path => path === 'packages/x.test.ts' || path === '../outside',
+  });
   assert.equal(errors.length, 5, errors.join('\n'));
   assert.match(errors[0], /Arcs: evidence sketch\/draw\/missing is neither a spec ID/);
   assert.match(errors[1], /Slots needs evidence/);

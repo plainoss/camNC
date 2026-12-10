@@ -1,4 +1,4 @@
-import { activeDesign, assemblyReport, evaluateCadDocument, isCadBody, type CadDocument } from '@wbcnc/cad';
+import { activeDesign, assemblyReport, evaluateCadDocument, isCadBody, studioGeometry, type CadDocument } from '@wbcnc/cad';
 import { assemblyModel, type AssemblyModel } from './assemblyModel';
 import {
   deserializeAssemblyPreview,
@@ -8,7 +8,6 @@ import {
   type SerializedAssemblyPreview,
   type SerializedPreviewMesh,
 } from './previewCodec';
-import { studioGeometry } from './studioGeometry';
 
 export { deserializeAssemblyPreview, type DecodedAssemblyPreview, type SerializedAssemblyPreview, type SerializedPreviewMesh };
 

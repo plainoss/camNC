@@ -6,8 +6,12 @@
   "exports": {
     ".": {
       "browser": "./src/browser.ts",
+      "workerd": "./src/browser.ts",
+      "worker": "./src/browser.ts",
       "default": "./src/index.ts"
     },
+    "./browser": "./src/browser.ts",
+    "./assets": "./src/assets.ts",
     "./svg": "./src/svg/index.ts"
   },
   "scripts": {
@@ -17,6 +21,7 @@
     "iterate": "vite-node --config vite.config.ts src/iteration/cli.ts",
     "tasks": "vite-node --config vite.config.ts src/tasks/cli.ts",
     "fingerprint": "vite-node --config vite.config.ts src/fingerprint/cli.ts",
+    "sync:assets": "node scripts/sync-assets.mjs",
     "test": "vitest",
     "check-types": "tsc --noEmit && tsc --noEmit -p mcp-app/tsconfig.json",
     "lint": "oxlint --max-warnings 0"

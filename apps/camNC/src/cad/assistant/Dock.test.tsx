@@ -4,10 +4,10 @@ import { page, userEvent } from '@vitest/browser/context';
 import '../../style.css';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AssistantDock } from './Dock';
-import { defaultProvider, rememberAssistantCredentials } from './keyStore';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
 import { runDesignAssistant } from './loop';
 import { readConversation, recordAssistantEvent, writeConversation } from './conversationStore';
-import { createAssistantUsage } from './runBudget';
+import { createAssistantUsage } from '@/lib/ai/runBudget';
 import { proposalCheckWarnings } from './proposalWarnings';
 import { cadProposal } from '@wbcnc/cad-editor/proposal';
 
@@ -335,6 +335,68 @@ it("hands the proposal to the review with its final check's warnings", async () 
   expect(proposalCheckWarnings(proposal)).toEqual(['No tool can cut the 3 mm slot.']);
 });
 
+it('reuses the script session across refinement turns and clears it on document change or new conversation', async () => {
+  const source = createPlateDocument();
+  const props = { proposal: null, onCheckedProposal: () => {}, onDiscardProposal: () => {}, onProposal: () => {}, onClose: () => {} };
+  const view = render(<AssistantDock {...props} document={source} />);
+
+  const sendMessage = async (message: string, expectedCalls: number) => {
+    await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), message);
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(runDesignAssistant).toHaveBeenCalledTimes(expectedCalls));
+  };
+
+  // Turn 1 and Turn 2 on the unchanged document share the same script session.
+  await sendMessage('Build a bed.', 1);
+  const firstSession = vi.mocked(runDesignAssistant).mock.calls[0]![0].scripts;
+  expect(firstSession).toBeDefined();
+  await sendMessage('Make the headboard taller.', 2);
+  expect(vi.mocked(runDesignAssistant).mock.calls[1]![0].scripts).toBe(firstSession);
+
+  // Closing and reopening the dock while the document is unchanged keeps the same script session.
+  view.unmount();
+  const reopened = render(<AssistantDock {...props} document={source} />);
+  await sendMessage('Add a footboard.', 3);
+  expect(vi.mocked(runDesignAssistant).mock.calls[2]![0].scripts).toBe(firstSession);
+
+  // Starting a new conversation clears the script session even though the document is unchanged.
+  await userEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+  await sendMessage('Start fresh with a shelf.', 4);
+  const afterNewConversation = vi.mocked(runDesignAssistant).mock.calls[3]![0].scripts;
+  expect(afterNewConversation).toBeDefined();
+  expect(afterNewConversation).not.toBe(firstSession);
+
+  // Clearing the conversation while the dock is closed also starts a fresh script session on reopen.
+  reopened.unmount();
+  writeConversation(source.id, []);
+  const reopenedFresh = render(<AssistantDock {...props} document={source} />);
+  await sendMessage('Fresh after closed clear.', 5);
+  const afterClosedClear = vi.mocked(runDesignAssistant).mock.calls[4]![0].scripts;
+  expect(afterClosedClear).toBeDefined();
+  expect(afterClosedClear).not.toBe(afterNewConversation);
+
+  // Editing or applying a change to the document invalidates the script session.
+  const edited = { ...structuredClone(source), name: 'Edited plate', revision: source.revision + 1 };
+  reopenedFresh.rerender(<AssistantDock {...props} document={edited} />);
+  await sendMessage('Adjust after edit.', 6);
+  const afterEdit = vi.mocked(runDesignAssistant).mock.calls[5]![0].scripts;
+  expect(afterEdit).toBeDefined();
+  expect(afterEdit).not.toBe(afterClosedClear);
+  expect(afterEdit!.matches(edited)).toBe(true);
+  expect(afterEdit!.matches(source)).toBe(false);
+
+  // Switching to a different document uses a separate script session.
+  const other = createPlateDocument({ name: 'Other design' });
+  reopenedFresh.rerender(<AssistantDock {...props} document={other} />);
+  await sendMessage('Work on the other design.', 7);
+  const otherSession = vi.mocked(runDesignAssistant).mock.calls[6]![0].scripts;
+  expect(otherSession).toBeDefined();
+  expect(otherSession).not.toBe(afterEdit);
+  expect(otherSession!.matches(other)).toBe(true);
+  writeConversation(source.id, []);
+  writeConversation(other.id, []);
+});
+
 it('copies the whole conversation, with its scripts and results, for debugging in a coding agent', async () => {
   vi.mocked(runDesignAssistant).mockImplementationOnce(async options => {
     options.onMessage?.({
@@ -363,4 +425,78 @@ it('copies the whole conversation, with its scripts and results, for debugging i
   expect(history).toContain('Check failed: no parts.');
   expect(history).toContain('## Open design');
   await screen.findByText(/History copied/);
+});
+
+it('renders live streamed assistant text in the transcript and clears it when the run ends', async () => {
+  let stream: ((text: string) => void) | undefined;
+  let finish: (() => void) | undefined;
+  vi.mocked(runDesignAssistant).mockImplementationOnce(
+    options =>
+      new Promise(resolve => {
+        stream = options.onStreamText;
+        finish = () => {
+          options.onMessage?.({ role: 'assistant', text: 'Question: what height works best?' });
+          resolve({ status: 'question', messages: [], checks: 0, usage: createAssistantUsage() });
+        };
+      })
+  );
+  dock();
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Design a stool.');
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(stream).toBeDefined());
+  stream!('Planning the stool proportions');
+  const streaming = await waitFor(() => {
+    const node = document.querySelector('.cad-assistant-messages article[data-streaming="true"]');
+    expect(node).not.toBeNull();
+    return node!;
+  });
+  expect(streaming.textContent).toContain('Planning the stool proportions');
+
+  stream!('Planning the stool proportions and mortises…');
+  await waitFor(() => expect(streaming.textContent).toContain('Planning the stool proportions and mortises…'));
+
+  finish!();
+  await screen.findByText('Question: what height works best?');
+  await waitFor(() => expect(document.querySelector('.cad-assistant-messages article[data-streaming="true"]')).toBeNull());
+});
+
+it('clears a draft proposal without recording discard when the run finishes without a finalized proposal', async () => {
+  const source = createPlateDocument();
+  const draft = cadProposal(source, { ...source, name: 'Draft candidate' });
+  const onDraftProposal = vi.fn();
+  const onCheckedProposal = vi.fn();
+  const onDiscardProposal = vi.fn();
+  let finish: (() => void) | undefined;
+  vi.mocked(runDesignAssistant).mockImplementationOnce(
+    options =>
+      new Promise(resolve => {
+        options.onDraftProposal?.(draft);
+        finish = () => {
+          options.onMessage?.({ role: 'assistant', text: 'Question: which bit size should I check?' });
+          resolve({ status: 'question', messages: [], checks: 1, usage: createAssistantUsage() });
+        };
+      })
+  );
+  render(
+    <AssistantDock
+      proposal={null}
+      onCheckedProposal={onCheckedProposal}
+      onDraftProposal={onDraftProposal}
+      onDiscardProposal={onDiscardProposal}
+      document={source}
+      onProposal={() => {}}
+      onClose={() => {}}
+    />
+  );
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Make it 24 mm.');
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(onDraftProposal).toHaveBeenCalledWith(draft));
+  expect(onCheckedProposal).not.toHaveBeenCalled();
+
+  finish!();
+  await screen.findByText('Question: which bit size should I check?');
+  await waitFor(() => expect(onDraftProposal).toHaveBeenLastCalledWith(null));
+  expect(onDiscardProposal).not.toHaveBeenCalled();
+  expect(readConversation(source.id).some(message => message.proposalOutcome === 'discarded')).toBe(false);
+  writeConversation(source.id, []);
 });

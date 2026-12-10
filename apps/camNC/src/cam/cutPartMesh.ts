@@ -1,1 +1,1 @@
-export { cutPartMesh } from '@wbcnc/cad-mesh';
+export { cutPartMesh } from '@/viewport/cutPartMesh';

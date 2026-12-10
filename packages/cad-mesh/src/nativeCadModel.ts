@@ -1,4 +1,12 @@
-import { rotateVector, smallestCornerRelief, solveCadDocument, type CadDocument, type EvaluatedCadPart } from '@wbcnc/cad';
+import {
+  rotateVector,
+  smallestCornerRelief,
+  solveCadDocument,
+  studioCutParts,
+  type CadDocument,
+  type CadSolveResult,
+  type EvaluatedCadPart,
+} from '@wbcnc/cad';
 import {
   convexSolid,
   profileFeatures,
@@ -19,7 +27,6 @@ import { ExtrudeGeometry, Path, Shape, Vector2 } from 'three';
 import { cutPartMesh } from './cutPartMesh';
 import { asMilled } from './millSide';
 import { laidFlat } from './nativeLaidFlat';
-import { studioCutParts } from './studioGeometry';
 import type { BodyMesh, CamPartInfo, ModelImport, Outline2D } from './types';
 
 export interface NativeCadEntry {
@@ -281,9 +288,12 @@ function laidFlatPart(
 }
 
 /** CAM's parts for a design, each as milled: parts cut only from below lie turned over (see `asMilled`). */
-export async function nativeCadModel(document: CadDocument): Promise<{ model: ModelImport; entries: Map<string, NativeCadEntry> }> {
+export async function nativeCadModel(
+  document: CadDocument,
+  preSolved?: CadSolveResult
+): Promise<{ model: ModelImport; entries: Map<string, NativeCadEntry> }> {
   const started = performance.now();
-  const solved = await solveCadDocument(document);
+  const solved = preSolved ?? (await solveCadDocument(document));
   if (solved.status !== 'solved') throw new Error(solved.diagnostics.map(d => d.message).join(' ') || 'The design could not be solved.');
   const parts = studioCutParts(solved).map(({ part, names }) => {
     const native = nativePart(asMilled(part));

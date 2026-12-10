@@ -11,7 +11,9 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'scenarios',
 const scenarios = [];
 for (const file of (await readdir(dir)).filter(name => name.endsWith('.json')).sort())
   scenarios.push(...JSON.parse(await readFile(path.join(dir, file), 'utf8')));
-const headless = scenarios.filter(scenario => !unsupported(scenario) && !scenario.steps.some(step => typeof step === 'string' && step.startsWith('frame ')));
+const headless = scenarios.filter(
+  scenario => !unsupported(scenario) && !scenario.steps.some(step => typeof step === 'string' && step.startsWith('frame '))
+);
 
 async function run(scenario) {
   const adapter = createAdapter();
@@ -25,7 +27,9 @@ async function run(scenario) {
 
 describe('sketch scenarios without a browser', () => {
   test('cover the rectangle scenarios', () => {
-    expect(headless.map(scenario => scenario.id)).toEqual(expect.arrayContaining(['sketch/draw/drag-rectangle', 'sketch/draw/rectangle-joins-corner', 'sketch/draw/center-rectangle']));
+    expect(headless.map(scenario => scenario.id)).toEqual(
+      expect.arrayContaining(['sketch/draw/drag-rectangle', 'sketch/draw/rectangle-joins-corner', 'sketch/draw/center-rectangle'])
+    );
   });
 
   test.each(headless.map(scenario => [scenario.id, scenario]))('%s', async (_, scenario) => {

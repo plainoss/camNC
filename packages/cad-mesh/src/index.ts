@@ -14,5 +14,5 @@ export {
   type SerializedAssemblyPreview,
   type SerializedPreviewMesh,
 } from './serialize';
-export { studioCutParts, studioGeometry, studioSolvedGeometry, type StudioGeometry } from './studioGeometry';
+export { studioCutParts, studioGeometry, studioSolvedGeometry, type StudioGeometry } from '@wbcnc/cad';
 export type { BodyMesh, CamPartInfo, ModelImport, Outline2D } from './types';

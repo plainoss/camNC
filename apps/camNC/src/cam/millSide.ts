@@ -1,1 +1,1 @@
-export { asMilled, millsUndersideUp } from '@wbcnc/cad-mesh';
+export { asMilled, millsUndersideUp } from '@/viewport/millSide';

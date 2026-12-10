@@ -144,6 +144,7 @@ export function registerPreviewApp(server: McpServer, dir: string, options: Prev
         name: designNameSchema.optional(),
       },
       _meta: PREVIEW_PANE_META,
+      annotations: { title: 'Preview 3D design', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ name }) => {
       const available = await listSavedDesigns(dir);
@@ -184,6 +185,13 @@ export function registerPreviewApp(server: McpServer, dir: string, options: Prev
         name: designNameSchema.optional(),
       },
       _meta: { ui: { visibility: ['app'] } },
+      annotations: {
+        title: 'Read 3D preview meshes',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async ({ name }) => {
       const available = await listSavedDesigns(dir);

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "env": ["CI", "FLUIDNC_SIM_HOST", "FLUIDNC_SIM_VARIANT"]
+    }
+  }
+}

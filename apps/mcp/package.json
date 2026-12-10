@@ -1,0 +1,44 @@
+{
+  "name": "@wbcnc/mcp",
+  "version": "1.0.0",
+  "description": "Remote MCP server and DesignBridge Durable Object for camNC",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:sandbox": "node scripts/build-sandbox.mjs",
+    "predev": "pnpm run build:sandbox",
+    "dev": "wrangler dev --port 8788",
+    "prebuild": "pnpm run build:sandbox",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "deploy": "pnpm run build:sandbox && wrangler deploy",
+    "deploy:preview": "pnpm run build:sandbox && wrangler versions upload --env preview",
+    "pretest": "pnpm run build:sandbox",
+    "test": "vitest",
+    "precheck-types": "pnpm run build:sandbox",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint --max-warnings 0"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@cfworker/json-schema": "^4.1.1",
+    "@clerk/backend": "^2.33.8",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@resvg/resvg-wasm": "^2.6.2",
+    "@salusoft89/planegcs": "1.3.0",
+    "@wbcnc/cad": "workspace:*",
+    "@wbcnc/cad-assistant-core": "workspace:*",
+    "@wbcnc/cad-script": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@mergifyio/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@wbcnc/typescript-config": "workspace:*",
+    "esbuild": "^0.27.3",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

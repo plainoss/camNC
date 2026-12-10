@@ -111,15 +111,15 @@ describe('pocket endpoint uncertainty', () => {
       const code = toGcode(finalized, { arcs });
       if (arcs && !limited) expect(code).toMatch(/G[23] /);
       const moves = readGcode(code);
-      const pinned = moves.findIndex(move => move.to.every((value, axis) => Math.abs(value - from[axis]) < 0.001));
+      const pinned = moves.findIndex(move => move.to.every((value, axis) => Math.abs(value - from[axis]!) < 0.001));
       expect(pinned).toBeGreaterThan(0);
-      const start = moves[pinned].to.map(parsedPostNumber);
-      expect(Math.hypot(...start.map((value, axis) => value - from[axis]))).toBeLessThanOrEqual(q);
-      const bridge = moves.slice(pinned + 1).find(move => move.to.every((value, axis) => Math.abs(value - to[axis]) < 0.001));
+      const start = moves[pinned]!.to.map(parsedPostNumber);
+      expect(Math.hypot(...start.map((value, axis) => value - from[axis]!))).toBeLessThanOrEqual(q);
+      const bridge = moves.slice(pinned + 1).find(move => move.to.every((value, axis) => Math.abs(value - to[axis]!) < 0.001));
       expect(bridge).toBeDefined();
       expect(bridge!.rapid).toBe(false);
       const end = bridge!.to.map(parsedPostNumber);
-      expect(Math.hypot(...end.map((value, axis) => value - to[axis]))).toBeLessThanOrEqual(q);
+      expect(Math.hypot(...end.map((value, axis) => value - to[axis]!))).toBeLessThanOrEqual(q);
       expect(Math.hypot(end[0]! - start[0]!, end[1]! - start[1]!)).toBeLessThanOrEqual(2.4);
       expect(bridge!.feed * (6 + 2 * (budget.fitting + q))).toBeLessThanOrEqual(1800 * 2.4);
       // A fitted arc spanning the bridge would replace this row of collinear endpoint moves.

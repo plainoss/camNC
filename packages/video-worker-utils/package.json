@@ -14,7 +14,6 @@
   "dependencies": {
     "comlink": "catalog:",
     "react-device-detect": "catalog:",
-    "superjson": "catalog:",
     "three": "catalog:"
   },
   "devDependencies": {

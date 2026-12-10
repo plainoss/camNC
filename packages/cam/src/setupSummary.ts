@@ -102,8 +102,8 @@ export function operationBounds(operation: Operation): ProgramBounds | null {
     for (const point of pass.pts) {
       points++;
       for (let axis = 0; axis < 3; axis++) {
-        bounds.min[axis] = Math.min(bounds.min[axis], point[axis]);
-        bounds.max[axis] = Math.max(bounds.max[axis], point[axis]);
+        bounds.min[axis] = Math.min(bounds.min[axis]!, point[axis]!);
+        bounds.max[axis] = Math.max(bounds.max[axis]!, point[axis]!);
       }
     }
   return points ? bounds : null;
@@ -139,10 +139,10 @@ export function summarizeSetup(cam: PartCam, options: SetupSummaryOptions = {}):
   const bounds: ProgramBounds | null = operations.some(operation => operation.bounds)
     ? {
         min: [0, 1, 2].map(axis =>
-          Math.min(...operations.flatMap(operation => (operation.bounds ? [operation.bounds.min[axis]] : [])))
+          Math.min(...operations.flatMap(operation => (operation.bounds ? [operation.bounds.min[axis]!] : [])))
         ) as Vec3,
         max: [0, 1, 2].map(axis =>
-          Math.max(...operations.flatMap(operation => (operation.bounds ? [operation.bounds.max[axis]] : [])))
+          Math.max(...operations.flatMap(operation => (operation.bounds ? [operation.bounds.max[axis]!] : [])))
         ) as Vec3,
       }
     : null;
@@ -222,7 +222,7 @@ export function setupSheet(summary: SetupSummary): string {
     '| --- | --- | ---: | ---: | ---: |',
     ...summary.operations.map(
       operation =>
-        `| ${cell(operation.name)} | ${operation.feature}${operation.presetName ? ` / ${cell(operation.presetName)}` : ''} | ${operation.passes} | ${operation.feeds.length ? `${number(operation.feeds[0])}–${number(operation.feeds.at(-1)!)}` : 'none'} | ${operation.bounds ? number(operation.bounds.min[2]) : 'no cutting motion'} |`
+        `| ${cell(operation.name)} | ${operation.feature}${operation.presetName ? ` / ${cell(operation.presetName)}` : ''} | ${operation.passes} | ${operation.feeds.length ? `${number(operation.feeds[0]!)}–${number(operation.feeds.at(-1)!)}` : 'none'} | ${operation.bounds ? number(operation.bounds.min[2]) : 'no cutting motion'} |`
     ),
     ...(summary.warnings.length ? ['', '## Planning notes', '', ...summary.warnings.map(warning => `- ${cell(warning)}`)] : []),
     '',

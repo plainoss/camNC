@@ -31,7 +31,7 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 vi.mock('@/components/page-header', () => ({ PageHeader: () => null }));
 // WebGL is not what this test is about.
-vi.mock('@/cam/model/ModelViewport', () => ({
+vi.mock('@/viewport/ModelViewport', () => ({
   ModelViewport: ({ view, explosionProgress }: { view: string; explosionProgress: number }) => (
     <div data-testid="viewport" data-view={view} data-explosion={explosionProgress} />
   ),

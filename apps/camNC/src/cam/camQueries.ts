@@ -17,19 +17,75 @@ import { useCallback, useEffect, useRef } from 'react';
 import { nativeRunHistoryChanged } from './machine/nativeRunHistory';
 import { boardGeometryKey } from './cadDesign';
 import { followPlan } from './planProgress';
+import { solveCadDocument } from '@/lib/cad/solveCad';
 import { trackCalls } from '@/lib/settled';
 
 export { modelKey } from './jobDb';
 
+interface CamWorkerClient {
+  raw: Worker;
+  remote: Comlink.Remote<CamWorkerAPI>;
+  pending: Set<(error: Error) => void>;
+}
+
+let client: CamWorkerClient | undefined;
 let worker: Comlink.Remote<CamWorkerAPI> | undefined;
+const workerResetListeners = new Set<() => void>();
+
+function failClient(target: CamWorkerClient, error: Error) {
+  if (client === target) {
+    client = undefined;
+    worker = undefined;
+  }
+  for (const reject of target.pending) reject(error);
+  target.pending.clear();
+  (target.remote as { [Comlink.releaseProxy]?: () => void })[Comlink.releaseProxy]?.();
+  target.raw.terminate?.();
+  for (const listener of workerResetListeners) listener();
+}
+
+function wrapPending(target: CamWorkerClient): Comlink.Remote<CamWorkerAPI> {
+  return new Proxy(target.remote, {
+    get(remote, name, receiver) {
+      const value: unknown = Reflect.get(remote, name, receiver);
+      if (typeof name === 'symbol' || name === 'then' || typeof value !== 'function') return value;
+      return (...args: unknown[]) =>
+        new Promise((resolve, reject) => {
+          const cancel = (error: Error) => reject(error);
+          target.pending.add(cancel);
+          void Promise.resolve((value as (...a: unknown[]) => unknown)(...args))
+            .then(resolve, reject)
+            .finally(() => target.pending.delete(cancel));
+        });
+    },
+  });
+}
+
 /** One long-lived worker, started on the first model: occt's wasm is 2.3 MB brotli. */
 export function camWorker() {
-  worker ??= trackCalls(
-    'worker',
-    Comlink.wrap<CamWorkerAPI>(new Worker(new URL('../workers/cam.worker.ts', import.meta.url), { type: 'module' }))
-  );
+  if (!worker) {
+    const raw = new Worker(new URL('../workers/cam.worker.ts', import.meta.url), { type: 'module' });
+    const target: CamWorkerClient = { raw, remote: Comlink.wrap<CamWorkerAPI>(raw), pending: new Set() };
+    raw.addEventListener?.('error', event => {
+      const message = (event as ErrorEvent | undefined)?.message || 'The CAM worker crashed. Try again.';
+      failClient(target, new Error(message));
+    });
+    raw.addEventListener?.('messageerror', () => {
+      failClient(target, new Error('The CAM worker returned an unreadable message.'));
+    });
+    client = target;
+    worker = trackCalls('worker', wrapPending(target));
+  }
   return worker;
 }
+
+/** Terminates the active CAM worker and rejects any in-flight calls so subsequent requests respawn a fresh one. */
+export function disposeCamWorker() {
+  if (client) failClient(client, new Error('The CAM worker was closed.'));
+  else worker = undefined;
+}
+
+if (import.meta.hot) import.meta.hot.dispose(disposeCamWorker);
 
 /** Puts something in front of the worker: browser route tests reuse results between tests (`src/test/camWorkerCache.ts`). */
 export function wrapCamWorker(wrap: (real: Comlink.Remote<CamWorkerAPI>) => Comlink.Remote<CamWorkerAPI>) {
@@ -67,6 +123,15 @@ export function useCamJob(id: string) {
  */
 export function useCamModel(job: CamJobV1 | null | undefined) {
   const queryClient = useQueryClient();
+  const key = job ? modelKey(job) : '';
+  useEffect(() => {
+    if (!key) return;
+    const onReset = () => void queryClient.invalidateQueries({ queryKey: camKeys.model(key) });
+    workerResetListeners.add(onReset);
+    return () => {
+      workerResetListeners.delete(onReset);
+    };
+  }, [queryClient, key]);
   const jobParts = job?.parts;
   const select = useCallback(
     (model: ModelImport): ModelImport => ({ ...model, parts: withPartNames(model.parts, jobParts ?? []) }),
@@ -74,7 +139,7 @@ export function useCamModel(job: CamJobV1 | null | undefined) {
   );
   return useQuery({
     select,
-    queryKey: camKeys.model(job ? modelKey(job) : ''),
+    queryKey: camKeys.model(key),
     enabled: !!job,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
@@ -86,7 +151,8 @@ export function useCamModel(job: CamJobV1 | null | undefined) {
       if (job!.design) {
         const document = job!.design.accepted;
         if (!document) return { parts: [], meshes: [], readMs: 0, analyzeMs: 0 };
-        return camWorker().importDesign(document, modelKey(job!));
+        const preSolved = await solveCadDocument(document);
+        return camWorker().importDesign(document, modelKey(job!), preSolved);
       }
       // Importing can outlive a replacement or deletion. The storage transaction checks model identity and existence;
       // the save counter and cache check also protect edits started while that transaction is running.

@@ -14,7 +14,13 @@ export default design(d => {
   const top = plate.sketchOn('top');
   top.rect({ at: [100, 75], w: 200, h: 150 });
   plate.cut(top.regionAt(200, 150), { depth: 6 });
-  plate.expect({ size: [400, 300], holes: 1, pockets: 1, depths: [6], freedom: 0 });
+  plate.expect({
+    size: [400, 300],
+    holes: 1,
+    pockets: 1,
+    depths: [6],
+    freedom: 0,
+  });
 });
 ```
 
@@ -195,8 +201,9 @@ change a variable or a dimension, or a step's settings. So:
   and missing count when overlapping geometry changes copy regions. A count can be an
   expression, rounded down to say how many fit, and a step along one axis can be one too:
   `count: '(height - 2*margin)/pitch + 1', step: [0, 'pitch']`.
-- `regionAt(x, y)` picks the innermost region at a point, as a click does. It only sees
-  that sketch's own lines, so a profile hole doesn't split a region on `top`.
+- `regionAt(x, y)` picks the innermost region at a point, as a click does (coordinates
+  may be mm or expression strings like `'width / 2'`). It only sees that sketch's own
+  lines, so a profile hole doesn't split a region on `top`.
 - `cut(region, { depth })` takes mm, or `'through'` for a hole. A through cut can't reach
   the part's edge: change the profile instead.
 - `relate` takes `coincident`, `horizontal`, `vertical`, `parallel`, `perpendicular`,
@@ -334,7 +341,12 @@ import { cupboard, design } from '@wbcnc/cad-script';
 
 export default design(d => {
   cupboard({ name: 'Wall cupboard', width: '800mm', shelves: 3 })(d);
-  cupboard({ name: 'Narrow cupboard', width: '450mm', shelves: 4, at: [1000, 0, 0] })(d);
+  cupboard({
+    name: 'Narrow cupboard',
+    width: '450mm',
+    shelves: 4,
+    at: [1000, 0, 0],
+  })(d);
 });
 ```
 
@@ -358,14 +370,20 @@ script editing also trims its membership so the document can still be saved and 
 
 ## Building a piece in the studio
 
-See `examples/cupboard.cad.ts`. The studio's X runs left to right, Y front to back and Z
-up. Build a piece the way it goes together: each part drawn where it sits, and joints cut
-by the parts that fit them.
+See `examples/cupboard.cad.ts` (and the `slotted-box` assistant example for finger-jointed
+boards on `top`, `front`, and `right` planes). The studio's X runs left to right, Y front
+to back and Z up. Build a piece the way it goes together: each part drawn where it sits,
+and joints cut by the parts that fit them.
 
-- `part.drawOn('top' | 'front' | 'right', { offset })` draws a part on a base plane. The
-  top plane's sketch x and y are X and Y; the front plane's are X and Z, looking -y; the
-  right plane's are Y and Z, looking +x. The thickness grows along the plane's normal, or
-  the other way with `inward: true`, and `offset` moves the part along that normal.
+- `part.drawOn('top' | 'front' | 'right', { offset, inward? })` draws a part on a base
+  plane (draw the profile before calling `drawOn`). The top plane's sketch x and y are X
+  and Y (normal `+Z`); the front plane's are X and Z, looking `-Y`; the right plane's are
+  Y and Z, looking `+X`. The thickness grows along the plane's normal, or the other way
+  with `inward: true`, and `offset` moves the part along that normal. Because `'front'`
+  has normal `-Y`, the plane sits at `Y = -offset` and extrudes along `-Y` (or `+Y` with
+  `inward: true`): to place a front/back board spanning `Y ∈ [y, y + board]`, use
+  `drawOn('front', { offset: '-y', inward: true })` (for example `offset: 0, inward: true`
+  at the front and `offset: '-(depth - board)', inward: true` at the back).
 - `part.drawOn(other.face('+x'), { offset })` draws it on another part's face, so it moves
   with that part. `face` takes `'top'`, `'underside'`, or the direction an edge face looks
   in the studio. If no face looks that way, the error lists the ones there are.
@@ -402,6 +420,17 @@ by the parts that fit them.
   part itself as the tool, the part and every copy cut.
 - `part.place({ at, x: '+y', y: '+z' })` places a part by hand when it isn't drawn on a
   plane or face.
+- `part.rotate({ about: [x, y, z], axis: 'x' | 'y' | 'z' | [nx, ny, nz], degrees })` tilts
+  or turns a part in 3D about the line through `about` along `axis` (counterclockwise
+  looking against `axis`), setting `part.moved.turn` so a part drawn with `drawOn` keeps
+  following its plane or face. `part.move({ by?, turn? })` sets both a rotation (`turn`)
+  and a translation (`by`, applied after turning). Both accept coordinate/angle expressions:
+  ```ts
+  const roof = d.newPart('Front roof', { thickness: 'board' });
+  roof.profile.rect({ at: [0, 'eaveY'], w: 'width', h: 'roofLen' });
+  roof.drawOn(frontWall.face('top'), { offset: 0 });
+  roof.rotate({ about: [0, 'eaveY', 'eaveZ'], axis: 'x', degrees: 'pitchDeg' });
+  ```
 - The report's `assembly` lists each part's box, and an error `parts-collide` says where
   two parts need the same material. Openings count as empty.
 - For mortise and tenon or tabs and slots, use a Joint step, `d.joint` (below), rather than
@@ -418,7 +447,16 @@ its face first. Don't draw tenons into a profile, and don't add a `subtract` ste
 same meeting; the Joint makes both sides, and changing its settings or the boards' sizes
 re-flows them.
 
+**Edge-inset rule for mortise joints (`'tabs'`, `'tenon'`, `'flush'`, `'housed'`):** Never
+place a tenon board flush with an outer edge of its mortise board — doing so breaks out the
+mortise edge into an open C-notch so the part can slide or fall out. Always inset tenon
+boards by at least `1.5 * board` from the mortise board's outer edges (and extend the mortise
+board by at least `board` past the top/bottom of every slot) so each mortise stays 100%
+enclosed with solid outer wood cheeks. For flush perimeter corners where two boards meet at
+an outer edge, overlap the boards and use `style: 'fingers'` (`count >= 3`) instead.
+
 ```ts
+// Inset rails by >= 1.5*board from outer edges of headboard & footboard so slots stay enclosed:
 d.joint([leftRail, rightRail], [headboard, footboard], {
   style: 'tabs', // 'tabs' | 'tenon' | 'flush' | 'housed' | 'half' | 'fingers'
   count: 1, // tabs along each edge that meets
@@ -426,9 +464,14 @@ d.joint([leftRail, rightRail], [headboard, footboard], {
   fit: 'fit', // clearance per side, a length or expression
   cornerRelief: { dogbone: 'cutter' }, // or 'off'
 });
-d.joint([leftRail, rightRail], platform, { count: 2, width: 10, fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+d.joint([leftRail, rightRail], platform, {
+  count: 2,
+  width: 10,
+  fit: 'fit',
+  cornerRelief: { dogbone: 'cutter' },
+});
 d.joint(legB, legA, { style: 'half', fit: 'fit' }); // a half lap where they cross
-d.joint(front, side, { style: 'fingers', count: 'fingers', fit: 'fit' }); // a finger joint at a corner
+d.joint(front, side, { style: 'fingers', count: 'fingers', fit: 'fit' }); // a finger joint at a flush corner
 ```
 
 - `'tabs'` (tabs and slots) goes through the mortise part: right for sheet goods and thin

@@ -1,8 +1,8 @@
 import { cadFaceFrame, cadVariableScope, type CadDocument, type CadDrawnOn } from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Box3, Vector3 } from 'three';
-import type { SectionOffsetControl } from '@/cam/model/SectionOffsetHandle';
-import type { ModelFacePick, ViewRequest } from '@/cam/model/ModelViewport';
+import type { SectionOffsetControl } from '@/viewport/SectionOffsetHandle';
+import type { ModelFacePick, ViewRequest } from '@/viewport/ModelViewport';
 import { instanceKey, type AssemblyModel } from './assemblyModel';
 import { basePlaneViews, pickedPlaneFrame } from './basePlanes';
 import { studioGeometry } from './studioGeometry';

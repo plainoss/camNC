@@ -29,22 +29,22 @@ export interface RegionLinks {
 export function regionLinks(groups: PathD[][], reach: number, closed: boolean): RegionLinks {
   const nodes: RegionNode[] = groups.flatMap((paths, group) => paths.map((_, index) => ({ group, index })));
   const first = groups.map((_, g) => groups.slice(0, g).reduce((sum, paths) => sum + paths.length, 0));
-  const id = (group: number, index: number) => first[group] + index;
+  const id = (group: number, index: number) => first[group]! + index;
   const preds: number[][] = nodes.map(() => []),
     succs: number[][] = nodes.map(() => []);
   const link = (from: number, to: number) => {
-    preds[to].push(from);
-    succs[from].push(to);
+    preds[to]!.push(from);
+    succs[from]!.push(to);
   };
   const step = reach / 2,
     within = reach + step;
   const grids: (Grid | undefined)[] = [];
-  const gridOf = (g: number) => (grids[g] ??= sampleGrid(groups[g], closed, step, within));
+  const gridOf = (g: number) => (grids[g] ??= sampleGrid(groups[g]!, closed, step, within));
   for (let g = 1; g < groups.length; g++)
-    groups[g].forEach((path, i) => {
+    groups[g]!.forEach((path, i) => {
       for (let back = g - 1; back >= 0; back--) {
         // A single path following a single path: nothing else it could follow.
-        if (groups[back].length === 1 && groups[g].length === 1) {
+        if (groups[back]!.length === 1 && groups[g]!.length === 1) {
           link(id(back, 0), id(g, i));
           return;
         }
@@ -85,43 +85,44 @@ export function forEachRegion(
       return root;
     };
     const ids = paths.map((_, i) => id(g, i));
-    for (const n of ids) for (const m of preds[n].length ? preds[n] : succs[n]) parent.set(find(n), find(m));
+    for (const n of ids) for (const m of preds[n]!.length ? preds[n]! : succs[n]!) parent.set(find(n), find(m));
     const byRoot = new Map<number, number>();
     for (const n of ids) {
       const root = find(n);
       if (!byRoot.has(root)) byRoot.set(root, bands.push([]) - 1);
       bandOf[n] = byRoot.get(root)!;
-      bands[bandOf[n]].push(n);
+      bands[bandOf[n]!]!.push(n);
     }
   });
-  const bandPreds = bands.map(band => new Set(band.flatMap(n => preds[n].map(p => bandOf[p]))));
-  const bandSuccs = bands.map(band => new Set(band.flatMap(n => succs[n].map(q => bandOf[q]))));
+  const bandPreds = bands.map(band => new Set(band.flatMap(n => preds[n]!.map(p => bandOf[p]!))));
+  const bandSuccs = bands.map(band => new Set(band.flatMap(n => succs[n]!.map(q => bandOf[q]!))));
   const regionOf = new Array<number>(bands.length).fill(-1);
   const regions: number[][] = [];
   bands.forEach((_, b) => {
-    if (regionOf[b] >= 0) return;
+    if (regionOf[b]! >= 0) return;
     const region = [b];
     regionOf[b] = regions.length;
-    for (let at = b; bandSuccs[at].size === 1; ) {
-      const [next] = bandSuccs[at];
-      if (bandPreds[next].size !== 1) break;
+    for (let at = b; bandSuccs[at]!.size === 1; ) {
+      const [next] = bandSuccs[at]!;
+      if (next === undefined || bandPreds[next]!.size !== 1) break;
       at = next;
       region.push(at);
       regionOf[at] = regions.length;
     }
     regions.push(region);
   });
-  const waiting = regions.map(region => [...bandPreds[region[0]]].map(b => regionOf[b]));
+  const waiting = regions.map(region => [...bandPreds[region[0]!]!].map(b => regionOf[b]!));
   const done = new Set<number>();
   let pos = from;
   while (done.size < regions.length) {
     let best = -1,
       bestDistance = Infinity;
     regions.forEach((region, r) => {
-      if (done.has(r) || waiting[r].some(w => !done.has(w))) return;
-      for (const n of bands[region[0]]) {
-        const path = groups[nodes[n].group][nodes[n].index];
-        const d = closed ? path.reduce((m, q) => Math.min(m, dist2(q, pos)), Infinity) : dist2(path[0], pos);
+      if (done.has(r) || waiting[r]!.some(w => !done.has(w))) return;
+      for (const n of bands[region[0]!]!) {
+        const node = nodes[n]!;
+        const path = groups[node.group]![node.index]!;
+        const d = closed ? path.reduce((m, q) => Math.min(m, dist2(q, pos)), Infinity) : dist2(path[0]!, pos);
         if (d < bestDistance) {
           bestDistance = d;
           best = r;
@@ -131,7 +132,7 @@ export function forEachRegion(
     // Regions only wait on regions in earlier groups, so one is always ready; this guards a broken link graph.
     if (best < 0) throw new Error('Pocket regions wait on each other: no region is ready to cut');
     done.add(best);
-    pos = cut(regions[best].flatMap(b => bands[b].map(n => nodes[n]))) ?? pos;
+    pos = cut(regions[best]!.flatMap(b => bands[b]!.map(n => nodes[n]!))) ?? pos;
   }
 }
 
@@ -142,8 +143,8 @@ function samples(path: PathD, closed: boolean, step: number): Pt[] {
   const out: Pt[] = [];
   const n = closed ? path.length : path.length - 1;
   for (let i = 0; i < n; i++) {
-    const a = path[i],
-      b = path[(i + 1) % path.length];
+    const a = path[i]!,
+      b = path[(i + 1) % path.length]!;
     const k = Math.max(1, Math.ceil(Math.sqrt(dist2(a, b)) / step));
     for (let j = 0; j < k; j++) out.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k });
   }

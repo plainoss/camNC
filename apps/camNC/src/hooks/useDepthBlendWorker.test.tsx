@@ -21,6 +21,10 @@ vi.mock('@wbcnc/go2webrtc/use-video-source', async () => {
   return { useVideoSource: () => use(mocks.connected) };
 });
 vi.mock('@/depth/depthBlendManager', () => ({ DepthBlendManager: { getInstance: () => mocks.manager } }));
+vi.mock('@/depth/depthTextures', () => ({
+  useSetMaskTexture: () => vi.fn(),
+  useSetBgTexture: () => vi.fn(),
+}));
 vi.mock('@/store/store', () => ({
   useVideoUrl: () => 'video',
   useCamSource: () => mocks.camSource,
@@ -31,8 +35,6 @@ vi.mock('@/store/store', () => ({
   useDepthBlendEnabled: () => false,
   useSetDepthBlendEnabled: () => vi.fn(),
   useSetDepthBlendInitializing: () => vi.fn(),
-  useSetMaskTexture: () => vi.fn(),
-  useSetBgTexture: () => vi.fn(),
   useDepthSettings: () => mocks.depthSettings,
 }));
 

@@ -200,6 +200,25 @@
   white-space: pre-wrap;
   line-height: 1.65;
 }
+.cad-editor .cad-assistant-messages article[data-streaming='true'] {
+  border-color: #c7d6cf;
+}
+.cad-editor .cad-assistant-messages article[data-streaming='true'] > p::after {
+  content: '▍';
+  margin-left: 2px;
+  color: #3d7a66;
+  animation: cad-assistant-blink 1s steps(2, start) infinite;
+}
+@keyframes cad-assistant-blink {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cad-editor .cad-assistant-messages article[data-streaming='true'] > p::after {
+    animation: none;
+  }
+}
 .cad-editor .cad-assistant-messages img {
   max-width: 100%;
   max-height: 180px;
@@ -500,6 +519,16 @@
 .cad-editor .cad-assistant-toggle svg {
   display: none;
 }
+.cad-editor .cad-chat-link-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cad-editor .cad-chat-link-toggle[aria-pressed='true'] {
+  background: #e7f4ee;
+  border-color: #3d7a66;
+  color: #245242;
+}
 /* Failed imports must not push the toolbar's Done action outside the viewport. */
 .cad-proposal-error {
   position: absolute;
@@ -557,6 +586,17 @@
     margin-right: 380px;
   }
 }
+@container cad-editor (max-width: 800px) {
+  .cad-editor .cad-chat-link-toggle {
+    width: 28px;
+    min-width: 28px;
+    padding: 4px;
+    justify-content: center;
+  }
+  .cad-editor .cad-chat-link-toggle span {
+    display: none;
+  }
+}
 @container cad-editor (max-width: 600px) {
   .cad-editor .cad-assistant-dock {
     top: 79px;
@@ -590,7 +630,18 @@
   }
 }
 @media (max-width: 600px) {
-  @container cad-editor (max-width: 600px) {
+  @container cad-editor (max-width: 800px) {
+  .cad-editor .cad-chat-link-toggle {
+    width: 28px;
+    min-width: 28px;
+    padding: 4px;
+    justify-content: center;
+  }
+  .cad-editor .cad-chat-link-toggle span {
+    display: none;
+  }
+}
+@container cad-editor (max-width: 600px) {
     .cad-editor .cad-assistant-dock {
       top: 74px;
     }

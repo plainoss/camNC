@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ModelDisplay, ViewRequest } from '@/cam/model/ModelViewport';
+import type { ModelDisplay, ViewRequest } from '@/viewport/ModelViewport';
 import type { StudioCameraRef, StudioCameraState } from './studioCamera';
 import './studioViewMenu.css';
 

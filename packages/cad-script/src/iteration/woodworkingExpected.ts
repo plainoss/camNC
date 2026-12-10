@@ -28,7 +28,7 @@ export interface JointIntent {
   suppressed: boolean;
 }
 const box = (min: number[], max: number[]): Box => ({ min, max });
-const volume = (b: Box) => b.max.reduce((v, n, i) => v * (n - b.min[i]), 1);
+const volume = (b: Box) => b.max.reduce((v, n, i) => v * (n - (b.min[i] ?? 0)), 1);
 
 const pair = (a: string, b: string) => [a, b].sort();
 
@@ -103,7 +103,7 @@ export function jointExpected(p: JointIntent) {
       const z0 = Math.max(0, K - ((i + 1) * K) / N - C),
         z1 = Math.min(K, K - (i * K) / N + C);
       const bounds = target === 'Side' ? box([F - T, Y, z0], [F, Y + T + C, z1]) : box([F - T - C, Y, z0], [F, Y + T, z1]);
-      removals[target].push(bounds);
+      removals[target]!.push(bounds);
       bands.push({ index: i, target, z: [z0, z1], bounds });
     }
   }
@@ -152,7 +152,7 @@ export function jointExpected(p: JointIntent) {
     bodies: Object.entries(solids).map(([name, bounds]) => ({
       name,
       bounds,
-      volume: volume(bounds) - removals[name].reduce((s, b) => s + volume(b), 0),
+      volume: volume(bounds) - (removals[name] ?? []).reduce((s, b) => s + volume(b), 0),
       components: 1,
     })),
     expectedBodyCount: 4,

@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { setRtspGateway } from '@wbcnc/go2webrtc/rtsp-gateway';
 import { disposeIdleVideoSources } from '@wbcnc/go2webrtc/use-video-source';
-import { setSignalWebSocket } from '@wbcnc/go2webrtc/trystero';
 import { isDesktopApp } from './is-desktop';
 import { TauriWebSocket } from './tauri-websocket';
 import { watchForUpdates } from './updates';
@@ -18,8 +17,6 @@ export const desktopMachineTransport = {
 /** Hooks the page up to the desktop app's native side. Call once at startup. */
 export function initDesktopApp() {
   if (!isDesktopApp()) return;
-  // The phone camera's pairing server accepts only the web app's origins; the native socket sends none.
-  setSignalWebSocket(TauriWebSocket as unknown as typeof WebSocket);
   watchForUpdates();
   let go2rtcHost: string | undefined;
   setRtspGateway(async url => {

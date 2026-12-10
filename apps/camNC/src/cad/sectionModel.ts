@@ -1,12 +1,8 @@
-import type { BodyMesh } from '@/cam/camTypes';
+import type { BodyMesh, SectionCapRange } from '@/viewport/modelTypes';
 import { instanceKey, type AssemblyModel } from './assemblyModel';
 import { sectionGeometry, type SectionPlane } from './sectionGeometry';
 
-/** Index-buffer range occupied by the new cut surface, after the retained original surfaces. */
-export interface SectionCapRange {
-  start: number;
-  count: number;
-}
+export type { SectionCapRange };
 export interface SectionModel extends AssemblyModel {
   sectionCaps: (SectionCapRange | null)[];
   sectionProblems: { instanceKey: string; name: string; message: string }[];

@@ -83,10 +83,6 @@ export function removeMateConnector(document: CadDocument, id: string): CadDocum
   return next;
 }
 
-/** The mate connectors that sit on a part, by the part's ID. */
-export const connectorsOnPart = (document: CadDocument, partId: string) =>
-  (document.mateConnectors ?? []).filter(connector => connector.at.partId === partId);
-
 /**
  * The straight edge of a part that runs from `a` to `b` in the studio, either way round, as a click on it in the view
  * gives it: its sketch line and whether it's on the top or the underside. Null when it's no such edge.

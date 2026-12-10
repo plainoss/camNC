@@ -103,7 +103,7 @@ async function fixture(singleBoard = false) {
 it('M1 records a completed native run after CAD acceptance without erasing boards while its model reloads', async () => {
   const f = await fixture();
   const first = render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
   const frozen = pinManufacturingRun(useStore.getState().toolpath!.gcode)!;
   useCamMachine.setState({ preparingRun: false });
   fireEvent.click(screen.getByRole('button', { name: 'Done, next' }));
@@ -144,7 +144,7 @@ it.each(['pending', 'failed'] as const)(
 it('M2 uses fresh setup and program after the pinned native run is idle, even when the design revision did not change', async () => {
   const f = await fixture();
   const { rerender } = render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
   const original = useStore.getState().toolpath!.gcode;
   pinManufacturingRun(original);
   useCamMachine.setState({ preparingRun: false });
@@ -182,7 +182,7 @@ it.each(['hold', 'part'] as const)(
   async edit => {
     const f = await fixture();
     const { rerender } = render(f.view());
-    fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+    await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
     pinManufacturingRun(useStore.getState().toolpath!.gcode);
     useCamMachine.setState({ preparingRun: false });
     const old = hooks.plans[0].data!;
@@ -212,7 +212,8 @@ it.each(['hold', 'part'] as const)(
     rerender(f.view());
     await waitFor(() => {
       expect(latest.current?.blocked).toMatch(edit === 'hold' ? /bit’s way/ : /fit/);
-      expect(screen.getByRole('button', { name: 'Load program' })).toHaveProperty('disabled', true);
+      expect(screen.queryByRole('button', { name: /^Load / })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Done, next' })).toHaveProperty('disabled', true);
       expect(useStore.getState().toolpath).toBeNull();
     });
   },
@@ -223,7 +224,7 @@ it('M4 snapshots only a ready executable active entry and leaves unrelated pendi
   const f = await fixture();
   hooks.plans[1] = { data: undefined, isError: false, isPlaceholderData: false };
   render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useCamMachine.getState().loadedSnapshot).toBeTruthy());
   const candidate = useCamMachine.getState().loadedSnapshot!;
   expect(candidate.queue).toHaveLength(1);
   expect(candidate.queue[0].key).toBe(candidate.active);
@@ -235,7 +236,7 @@ it('M4 keeps another board live and stale-guarded while the current native entry
   const secondPlan = hooks.plans[1];
   hooks.plans[1] = { data: undefined, isError: false, isPlaceholderData: false };
   const { rerender } = render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
   const gcode = useStore.getState().toolpath!.gcode;
   hooks.plans[1] = { ...secondPlan, isPlaceholderData: true };
   rerender(f.view());
@@ -248,10 +249,10 @@ it('M4 keeps another board live and stale-guarded while the current native entry
   });
 }, 30_000);
 
-it('M2 preserves the actual resumed tail while protected and an ordinary queue Load later restores the full program', async () => {
+it('M2 preserves the actual resumed tail while protected and closing run review restores the full program', async () => {
   const f = await fixture();
   const { rerender } = render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
   const full = useStore.getState().toolpath!.gcode;
   const snapshot = pinManufacturingRun(full)!;
   useCamMachine.setState({ preparingRun: false });
@@ -279,22 +280,20 @@ it('M2 preserves the actual resumed tail while protected and an ordinary queue L
   rerender(f.view());
   expect(latest.snapshot?.gcode).toBe(full);
   expect(useStore.getState().toolpath?.gcode).toBe(tail);
-  expect(screen.getByRole('button', { name: 'Load program' })).toHaveProperty('disabled', true);
+  expect(screen.queryByRole('button', { name: /^Load / })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Done, next' })).toHaveProperty('disabled', true);
   dismissInterruptedJob();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Close run review and use current setup' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Close run review and use current setup' }));
   await waitFor(() => expect(useCamMachine.getState().runReview).toBeNull());
   rerender(f.view());
-  fireEvent.click(screen.getByRole('button', { name: /^Board queue:/ }));
-  const entry = screen.getByRole('list', { name: 'Board queue' }).querySelector('button')!;
-  fireEvent.click(entry);
-  expect(useStore.getState().toolpath?.gcode).toBe(full);
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBe(full));
 }, 30_000);
 
 it('N5 keeps a finished original run in review after newer design acceptance and Done names only its original program', async () => {
   const f = await fixture();
   const { rerender } = render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
   const original = useStore.getState().toolpath!.gcode;
   const snapshot = pinManufacturingRun(original)!;
   useCamMachine.setState({ preparingRun: false, runReview: 'finished' });
@@ -324,7 +323,7 @@ it('N5 keeps a finished original run in review after newer design acceptance and
 it('N5 releases a stopped run through explicit review without marking it Done or silently swapping its program', async () => {
   const f = await fixture();
   const { rerender } = render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
   const original = useStore.getState().toolpath!.gcode;
   const snapshot = pinManufacturingRun(original)!;
   useCamMachine.setState({ preparingRun: false, runReview: 'stopped' });
@@ -341,7 +340,7 @@ it('N5 releases a stopped run through explicit review without marking it Done or
 it('N5 Use current design really acknowledges a finished run and leaves the old physical sheet blocked for revision2', async () => {
   const f = await fixture();
   const { rerender } = render(f.view());
-  fireEvent.click(await screen.findByRole('button', { name: 'Load program' }));
+  await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy());
   const snapshot = pinManufacturingRun(useStore.getState().toolpath!.gcode)!;
   useCamMachine.setState({ preparingRun: false, runReview: 'finished' });
   await recordNativeRun(snapshot);
