@@ -11,10 +11,11 @@ import {
   cutterCheck,
   cutterFitNotes,
   evaluateDesignStability,
+  evaluateMillingSides,
+  evaluateSeatingConstruction,
   normalizeAssistantViews,
   openRequests,
   readAssistantReport,
-  seatingConstructionCheck,
   svgAssistantTool,
   validateAssistantRequirements,
   type AssistantRecipeName,
@@ -208,13 +209,28 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
             stage,
           })
         : { warnings: [], blockingChecks: [], hasOpenNotches: false };
-    if (stability.warnings.length) {
-      appendReportWarnings(checked.trustedReport, stability.warnings);
-      appendReportWarnings(checked.detailReport, stability.warnings);
-      appendReportWarnings(checked.report, stability.warnings);
+    const seating = evaluateSeatingConstruction(base, checked.document, requests);
+    const milling = evaluateMillingSides({
+      base,
+      document: checked.document,
+      parts: checked.parts,
+      report: checked.trustedReport ?? (checked.report as CadReport | undefined),
+      requests,
+      messages,
+    });
+    const extraWarnings = [
+      ...stability.warnings,
+      ...(seating.warning ? [seating.warning] : []),
+      ...(milling.warning ? [milling.warning] : []),
+    ];
+    if (extraWarnings.length) {
+      appendReportWarnings(checked.trustedReport, extraWarnings);
+      appendReportWarnings(checked.detailReport, extraWarnings);
+      appendReportWarnings(checked.report, extraWarnings);
     }
     const failed = [
-      seatingConstructionCheck(base, checked.document, requests),
+      seating.check,
+      milling.check,
       cutterCheck(requests, base, checked.document, checked.bit),
       ...stability.blockingChecks,
     ].filter(check => check !== undefined);

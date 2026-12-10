@@ -1105,3 +1105,73 @@ it('does not reset consecutiveStabilityFailures on geometry-only passes across r
   expect(res2.stage).toBe('complete');
   expect(res2.next).toContain('interlocking-frame');
 });
+
+it('blocks unrequested two-sided milling by default, then accepts it when the user confirms via ask_user reply', async () => {
+  const base = createCadDocument();
+  const twoSided = await editCad(
+    base,
+    d => {
+      const divider = d.newPart('Divider', { thickness: 18 });
+      divider.profile.rect({ at: [0, 0], w: 300, h: 200 });
+      const top = divider.sketchOn('top');
+      top.rect({ at: [50, 50], w: 100, h: 20 });
+      divider.cut(top.regionAt(100, 60), { depth: 6 });
+      const under = divider.sketchOn('underside');
+      under.rect({ at: [-150, 120], w: 100, h: 20 });
+      divider.cut(under.regionAt(-100, 130), { depth: 6 });
+    },
+    { toolpaths: false }
+  );
+
+  // Turn 1: generic divider request -> check_design blocks two-sided milling, assistant asks user via ask_user.
+  const options1 = setup();
+  options1.base = base;
+  options1.messages = [{ role: 'user', text: 'Build a shelf divider board.' }];
+  options1.check = vi.fn(async () => ({
+    ok: true,
+    document: structuredClone(twoSided.document),
+    report: structuredClone(twoSided.report),
+    trustedReport: structuredClone(twoSided.report),
+    parts: twoSided.parts,
+  }));
+  const replies1: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'd => { /* two-sided */ }' } }] },
+    {
+      role: 'assistant',
+      text: '',
+      calls: [
+        {
+          id: 'q1',
+          name: 'ask_user',
+          arguments: {
+            question: 'Blind dados on both faces of Divider require two-sided milling (flipping the board). Is that acceptable?',
+            choices: ['Yes, two-sided milling is fine', 'Keep it single-sided'],
+          },
+        },
+      ],
+    },
+  ];
+  options1.request = vi.fn(async () => replies1.shift()!);
+  const res1 = await runDesignAssistant(options1);
+  expect(res1.status).toBe('question');
+  const checkMsg1 = JSON.parse(res1.messages.find(m => m.role === 'tool' && m.callId === 'c1')!.text) as {
+    ok: boolean;
+    requirements?: { checks: Array<{ requirement: string; passed: boolean }> };
+  };
+  expect(checkMsg1.ok).toBe(false);
+  expect(checkMsg1.requirements?.checks.some(c => c.requirement === 'single-sided milling' && !c.passed)).toBe(true);
+
+  // Turn 2: user answers simply "Yes" -> two-sided milling is now accepted and proposal carries two-sided-milling warning.
+  const options2 = setup();
+  options2.base = base;
+  options2.messages = [...res1.messages, { role: 'user', text: 'Yes' }];
+  options2.check = options1.check;
+  const replies2: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 'c2', name: 'check_design', arguments: { source: 'd => { /* two-sided */ }' } }] },
+    { role: 'assistant', text: 'Proposal: divider with blind dados on both faces (two-sided milling).' },
+  ];
+  options2.request = vi.fn(async () => replies2.shift()!);
+  const res2 = await runDesignAssistant(options2);
+  expect(res2.status).toBe('proposal');
+  expect(res2.report?.warnings.some(w => w.code === 'two-sided-milling')).toBe(true);
+});

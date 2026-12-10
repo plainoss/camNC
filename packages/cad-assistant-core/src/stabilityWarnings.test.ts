@@ -1373,4 +1373,151 @@ describe('evaluateDesignStability', () => {
     });
     expect(copyNoopRes.blockingChecks.some(c => c.requirement === 'stability:noop-part-cut')).toBe(true);
   }, 30_000);
+
+  it('relaxes stability hard blocks into clear warnings when the user explicitly requests non-default construction', async () => {
+    // 1. Open edge notch: blocked by default, allowed with warning when user asks for open edge notches / bridle joints.
+    const openNotch = await editCad(
+      createCadDocument(),
+      d => {
+        d.folder('Frame', f => {
+          f.variable('board', '6mm');
+          const end = f.newPart('End', { thickness: 'board' });
+          end.profile.rect({ at: [0, 0], w: 60, h: 40 });
+          end.drawOn('front', { offset: 0, inward: true });
+          const rail = f.newPart('Rail', { thickness: 'board' });
+          rail.profile.rect({ at: [6, 10], w: 50, h: 16 });
+          rail.drawOn('right', { offset: 0 });
+          f.joint(rail, end, { style: 'tabs', count: 1, shoulder: 2 });
+        });
+      },
+      { toolpaths: false }
+    );
+    const defaultNotch = evaluateDesignStability({
+      document: openNotch.document,
+      report: openNotch.report,
+      parts: openNotch.parts,
+      requests: ['Build a small frame.'],
+    });
+    expect(defaultNotch.blockingChecks.some(c => c.requirement === 'stability:open-joint-notch')).toBe(true);
+
+    const explicitNotch = evaluateDesignStability({
+      document: openNotch.document,
+      report: openNotch.report,
+      parts: openNotch.parts,
+      requests: ['Build a small frame using bridle joints / open edge notches.'],
+    });
+    expect(explicitNotch.blockingChecks.some(c => c.requirement === 'stability:open-joint-notch')).toBe(false);
+    expect(explicitNotch.warnings.some(w => w.code === 'open-joint-notch')).toBe(true);
+
+    // 2. Plain butt joints (touching, unjoined): blocked by default, allowed with warning when explicitly requested (unless glue-free).
+    const buttBox = await editCad(
+      createCadDocument(),
+      d => {
+        d.folder('Box', f => {
+          const basePart = f.newPart('Base', { thickness: 12 });
+          basePart.profile.rect({ at: [0, 0], w: 100, h: 80 });
+          basePart.drawOn('top', { offset: 0 });
+          const side = f.newPart('Side', { thickness: 12 });
+          side.profile.rect({ at: [0, 0], w: 80, h: 40 });
+          side.drawOn('right', { offset: 0 });
+        });
+      },
+      { toolpaths: false }
+    );
+    const buttReport = {
+      ...buttBox.report,
+      warnings: [...buttBox.report.warnings, ...structuralWarnings(buttBox.report, buttBox.document, buttBox.parts)],
+    };
+    expect(
+      evaluateDesignStability({ document: buttBox.document, report: buttReport, parts: buttBox.parts, requests: ['Build a box.'] })
+        .blockingChecks.length
+    ).toBeGreaterThan(0);
+    const explicitButt = evaluateDesignStability({
+      document: buttBox.document,
+      report: buttReport,
+      parts: buttBox.parts,
+      requests: ['Build a simple box with plain butt joints to glue together.'],
+    });
+    expect(explicitButt.blockingChecks).toEqual([]);
+    expect(explicitButt.warnings.some(w => w.code === 'unjoined-part')).toBe(true);
+    // Glue-free overrides butt-joint exemption.
+    expect(
+      evaluateDesignStability({
+        document: buttBox.document,
+        report: buttReport,
+        parts: buttBox.parts,
+        requests: ['Build a glue-free box with butt joints.'],
+      }).blockingChecks.length
+    ).toBeGreaterThan(0);
+
+    // 3. Separate floating parts: plain butt joints still block floating parts, whereas explicit "set of 2 coasters" allows them.
+    const coasters = await editCad(
+      createCadDocument(),
+      d => {
+        d.folder('Coasters', f => {
+          const c1 = f.newPart('Coaster A', { thickness: 8 });
+          c1.profile.rect({ at: [0, 0], w: 90, h: 90 });
+          c1.drawOn('top', { offset: 0 });
+          const c2 = f.newPart('Coaster B', { thickness: 8 });
+          c2.profile.rect({ at: [150, 0], w: 90, h: 90 });
+          c2.drawOn('top', { offset: 0 });
+        });
+      },
+      { toolpaths: false }
+    );
+    const coastersReport = {
+      ...coasters.report,
+      warnings: [...coasters.report.warnings, ...structuralWarnings(coasters.report, coasters.document, coasters.parts)],
+    };
+    expect(
+      evaluateDesignStability({
+        document: coasters.document,
+        report: coastersReport,
+        parts: coasters.parts,
+        requests: ['Build plain butt joints.'],
+      }).blockingChecks.some(c => c.requirement === 'stability:floating-part')
+    ).toBe(true);
+    expect(
+      evaluateDesignStability({
+        document: coasters.document,
+        report: coastersReport,
+        parts: coasters.parts,
+        requests: ['Make a set of 2 coasters.'],
+      }).blockingChecks
+    ).toEqual([]);
+
+    // 4. Explicit hand-chisel / secondary-bit request relaxes complete-stage relieved corner-unreachable hard block.
+    const tightRelief = await editCad(
+      createCadDocument(),
+      d => {
+        const post = d.newPart('Post', { thickness: 18 });
+        post.profile.rect({ at: [0, 0], w: 60, h: 120 });
+        post.drawOn('right', { offset: 0 });
+        const rail = d.newPart('Rail', { thickness: 18 });
+        rail.profile.rect({ at: [18, 40], w: 80, h: 30 });
+        rail.drawOn('front', { offset: '-21', inward: true });
+        d.joint(rail, post, { style: 'tabs', count: 1, shoulder: 5, fit: 0.1, cornerRelief: { dogbone: 1.5 } });
+      },
+      { toolpaths: false }
+    );
+    const tightCam = await inspectCadDocument(tightRelief.document, new Map(), { toolpaths: true, bit: 6 });
+    expect(
+      evaluateDesignStability({
+        document: tightCam.document,
+        report: tightCam.report,
+        parts: tightCam.parts,
+        requests: ['Build a frame.'],
+        stage: 'complete',
+      }).blockingChecks.some(c => c.requirement === 'stability:corner-unreachable')
+    ).toBe(true);
+    expect(
+      evaluateDesignStability({
+        document: tightCam.document,
+        report: tightCam.report,
+        parts: tightCam.parts,
+        requests: ['Build a frame, I will chisel the tight corners by hand.'],
+        stage: 'complete',
+      }).blockingChecks.some(c => c.requirement === 'stability:corner-unreachable')
+    ).toBe(false);
+  }, 30_000);
 });

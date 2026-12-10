@@ -874,4 +874,138 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     ) as { ok: boolean };
     expect(f4.ok).toBe(true);
   });
+
+  it('allows explicit custom glued/flush chairs with disclaimer and enforces single-sided milling by default until confirmed', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `user-freedom-${crypto.randomUUID()}`;
+
+    const customSandboxFactory = (): CadSandbox => ({
+      async check(source, base): Promise<CadEditResult> {
+        if (source.includes('// custom-chair')) {
+          return editCad(
+            structuredClone(base),
+            d => {
+              d.folder('ModernChair', f => {
+                f.variable('board', '18mm');
+                const side = f.newPart('Side', { thickness: 'board' });
+                side.profile.rect({ at: [0, 0], w: 400, h: 800 });
+                side.drawOn('right', { offset: 0 });
+                const rail = f.newPart('Seat rail', { thickness: 'board' });
+                rail.profile.rect({ at: [18, 420], w: 360, h: 60 });
+                rail.drawOn('front', { offset: '-160', inward: true });
+                f.joint(rail, side, { style: 'tenon', count: 1, shoulder: 10 });
+              });
+            },
+            { toolpaths: false }
+          );
+        }
+        return editCad(
+          structuredClone(base),
+          d => {
+            const divider = d.newPart('Divider', { thickness: 18 });
+            divider.profile.rect({ at: [0, 0], w: 300, h: 200 });
+            const top = divider.sketchOn('top');
+            top.rect({ at: [50, 50], w: 100, h: 20 });
+            divider.cut(top.regionAt(100, 60), { depth: 6 });
+            const under = divider.sketchOn('underside');
+            under.rect({ at: [-150, 120], w: 100, h: 20 });
+            divider.cut(under.regionAt(-100, 130), { depth: 6 });
+          },
+          { toolpaths: false }
+        );
+      },
+      async finalize(checked): Promise<CadEditResult> {
+        return { ...checked, ok: true };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: customSandboxFactory });
+
+    // 1. Generic chair request still blocks unplanned custom chair pieces.
+    const genericChair = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { source: '// custom-chair\nexport default d => {};', requestText: 'Build a chair.', views: false },
+        })
+      )
+    ) as { ok: boolean; requirements?: { checks: Array<{ requirement: string }> } };
+    expect(genericChair.ok).toBe(false);
+    expect(genericChair.requirements?.checks.some(c => c.requirement === 'seating construction')).toBe(true);
+
+    // 2. Explicit glued, non-overlapping / flush blind mortise-and-tenon modern chair succeeds with disclaimer.
+    const explicitChair = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: {
+            source: '// custom-chair\nexport default d => {};',
+            requestText: 'Build a glued modern chair with non-overlapping flush blind mortise-and-tenon joints.',
+            views: false,
+          },
+        })
+      )
+    ) as { ok: boolean; sessionId: string; report?: { warnings: Array<{ code: string }> } };
+    expect(explicitChair.ok).toBe(true);
+    expect(explicitChair.report?.warnings.some(w => w.code === 'custom-seating-unverified')).toBe(true);
+
+    const finChair = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: explicitChair.sessionId } }))
+    ) as { ok: boolean; warnings: Array<{ code?: string }> };
+    expect(finChair.ok).toBe(true);
+    expect(finChair.warnings.some(w => w.code === 'custom-seating-unverified')).toBe(true);
+
+    // 3. Two-sided milling blocked by default until user confirms via requestText, and re-blocks if reverted to single-sided.
+    const twoSidedDefault = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { source: '// divider\nexport default d => {};', requestText: 'Build a shelf divider.', views: false },
+        })
+      )
+    ) as { ok: boolean; sessionId: string; requirements?: { checks: Array<{ requirement: string }> } };
+    expect(twoSidedDefault.ok).toBe(false);
+    expect(twoSidedDefault.requirements?.checks.some(c => c.requirement === 'single-sided milling')).toBe(true);
+
+    const twoSidedAccepted = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: {
+            sessionId: twoSidedDefault.sessionId,
+            source: '// divider\nexport default d => {};',
+            requestText: 'User confirmed: yes, two-sided milling is acceptable.',
+            views: false,
+          },
+        })
+      )
+    ) as { ok: boolean; report?: { warnings: Array<{ code: string }> } };
+    expect(twoSidedAccepted.ok).toBe(true);
+    expect(twoSidedAccepted.report?.warnings.some(w => w.code === 'two-sided-milling')).toBe(true);
+
+    const finTwoSided = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: twoSidedDefault.sessionId } }))
+    ) as { ok: boolean; warnings: Array<{ code?: string }> };
+    expect(finTwoSided.ok).toBe(true);
+    expect(finTwoSided.warnings.some(w => w.code === 'two-sided-milling')).toBe(true);
+
+    const revertedSingleSided = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: {
+            sessionId: twoSidedDefault.sessionId,
+            source: '// divider\nexport default d => {};',
+            requestText: 'Actually keep it single-sided.',
+            views: false,
+          },
+        })
+      )
+    ) as { ok: boolean; requirements?: { checks: Array<{ requirement: string }> } };
+    expect(revertedSingleSided.ok).toBe(false);
+    expect(revertedSingleSided.requirements?.checks.some(c => c.requirement === 'single-sided milling')).toBe(true);
+  });
 });

@@ -1,0 +1,280 @@
+import {
+  activeDesign,
+  applyCadVariables,
+  cadCopyName,
+  consumedTools,
+  evaluateCadDocument,
+  evaluatedPartCopy,
+  isCadBody,
+  physicalJoinedCopies,
+  resolveDatumPlanes,
+  resolveDrawnPlacements,
+  resolveExtrudeSteps,
+  resolvePartPatterns,
+  resolveUpTo,
+  solveCadDocumentNow,
+  type CadDocument,
+  type EvaluatedCadPart,
+} from '@wbcnc/cad';
+import type { CadReport, CadReportIssue, CadReportPart } from '@wbcnc/cad-script';
+import type { AssistantRequirementCheck } from './requirements';
+import { hasDrawnGeometry } from './stabilityGeometry';
+import { allowsTwoSidedMilling, explicitlyRequiresSingleSided, type ConversationMessageLike } from './userPreferences';
+
+type SidedCutLike = { side?: 'top' | 'underside'; through: boolean; from: number };
+type SidedRoundLike = { side: 'top' | 'underside'; chamfer?: true };
+
+const hasTopNonThroughCut = (cuts: readonly SidedCutLike[]): boolean =>
+  cuts.some(cut => cut.side !== 'underside' && (!cut.through || cut.from > 0));
+
+const hasUndersideNonThroughCut = (cuts: readonly SidedCutLike[]): boolean =>
+  cuts.some(cut => cut.side === 'underside' && (!cut.through || cut.from > 0));
+
+const hasTopMachinedRound = (rounds: readonly SidedRoundLike[]): boolean => rounds.some(round => !round.chamfer && round.side === 'top');
+
+const hasUndersideMachinedRound = (rounds: readonly SidedRoundLike[]): boolean =>
+  rounds.some(round => !round.chamfer && round.side === 'underside');
+
+/**
+ * True when an evaluated part requires two-sided milling (flipping the board for a second setup).
+ *
+ * Matches camNC's single-sided auto-flip rule (`millsUndersideUp` / `asMilled`):
+ * - Through cuts (with `from === 0`) machine from whichever face is up -> single-sided.
+ * - Parts with blind cuts/roundovers ONLY on the underside (and none on top, such as a seat with
+ *   underside pilot holes or a tabletop with underside leg mortises) lay underside-up -> single-sided.
+ * - Parts with non-through cuts or machined roundovers on BOTH top and underside require flipping -> two-sided.
+ */
+export function partNeedsTwoSidedMilling(shape: Pick<EvaluatedCadPart, 'cuts' | 'rounds'>): boolean {
+  const cuts = shape.cuts ?? [];
+  const rounds = shape.rounds ?? [];
+  const hasTop = hasTopNonThroughCut(cuts) || hasTopMachinedRound(rounds);
+  const hasUnderside = hasUndersideNonThroughCut(cuts) || hasUndersideMachinedRound(rounds);
+  return hasTop && hasUnderside;
+}
+
+function reportCutsNeedTwoSides(cuts: readonly SidedCutLike[]): boolean {
+  return hasTopNonThroughCut(cuts) && hasUndersideNonThroughCut(cuts);
+}
+
+function reportPartNeedsTwoSidedMilling(rp: CadReportPart): boolean {
+  if ((rp.cam?.pockets ?? 0) > 0 && (rp.cam?.undersidePockets ?? 0) > 0) return true;
+  if (reportCutsNeedTwoSides(rp.cuts ?? [])) return true;
+  return (rp.copyFeatures ?? []).some(copy => reportCutsNeedTwoSides(copy.cuts ?? []));
+}
+
+function resolveBaseTwoSided(base: CadDocument | undefined): { keys: Set<string>; names: Set<string> } {
+  const keys = new Set<string>();
+  const names = new Set<string>();
+  if (!base || !base.parts.some(hasDrawnGeometry)) return { keys, names };
+  try {
+    let active: CadDocument | undefined;
+    try {
+      const solved = solveCadDocumentNow(base);
+      if (solved.status === 'solved') active = physicalJoinedCopies(activeDesign(solved.document));
+    } catch {
+      // PlaneGCS may not be initialized in synthetic unit tests; fall back to variable/placement resolution below.
+    }
+    if (!active) {
+      const prepared = resolveUpTo(resolveDatumPlanes(applyCadVariables(resolveExtrudeSteps(base))));
+      const firstEval = evaluateCadDocument(prepared);
+      const resolved = resolvePartPatterns(resolveDrawnPlacements(prepared, firstEval.parts).document);
+      active = physicalJoinedCopies(activeDesign(resolved));
+    }
+    const evaluated = evaluateCadDocument(active).parts;
+    const consumed = consumedTools(active);
+    const evalById = new Map(evaluated.map(part => [part.partId, part]));
+
+    for (const part of active.parts) {
+      if (!isCadBody(active, part) || consumed.has(part.id)) continue;
+      const evalPart = evalById.get(part.id);
+      if (!evalPart?.outline.length) continue;
+      if (partNeedsTwoSidedMilling(evalPart)) {
+        keys.add(`${part.id}:`);
+        names.add(part.name);
+      }
+      for (const [index, copy] of (part.copies ?? []).entries()) {
+        const copyShape = evaluatedPartCopy(evalPart, copy);
+        if (copyShape.outline.length && partNeedsTwoSidedMilling(copyShape)) {
+          keys.add(`${part.id}:${copy.id}`);
+          names.add(cadCopyName(part, index));
+        }
+      }
+    }
+  } catch {
+    // Fall back to empty base set if base cannot be evaluated cleanly.
+  }
+  return { keys, names };
+}
+
+export interface MillingSidesOptions {
+  /** Base document before edits; pre-existing two-sided parts are excluded so edits elsewhere aren't blocked. */
+  base?: CadDocument;
+  /** Candidate CAD document. */
+  document: CadDocument;
+  /** Evaluated geometry for the candidate document (preferred when available). */
+  parts?: readonly EvaluatedCadPart[];
+  /** Inspection report for the candidate document (used as fallback when evaluated parts are absent). */
+  report?: CadReport;
+  /** Open user requests in this session/conversation. */
+  requests?: readonly string[];
+  /** Full conversation messages (when available, enables affirmative "Yes" replies to two-sided questions). */
+  messages?: readonly ConversationMessageLike[];
+}
+
+export interface MillingSidesEvaluation {
+  /** Names of newly added or newly two-sided parts requiring a flipped second setup. */
+  twoSidedParts: string[];
+  /** Blocking acceptance check when two-sided milling is needed without user request or consent. */
+  check?: AssistantRequirementCheck;
+  /** Clear warning/notice naming which parts require two-sided milling. */
+  warning?: CadReportIssue;
+}
+
+/**
+ * Returns the names of active parts/copies in `document` that newly require two-sided milling
+ * compared to `base`.
+ */
+export function findTwoSidedParts(options: Pick<MillingSidesOptions, 'base' | 'document' | 'parts' | 'report'>): string[] {
+  const { base, document, parts, report } = options;
+  const baseTwoSided = resolveBaseTwoSided(base);
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const add = (name: string) => {
+    if (!seen.has(name)) {
+      seen.add(name);
+      found.push(name);
+    }
+  };
+
+  if (parts?.length) {
+    const active = physicalJoinedCopies(activeDesign(document));
+    const consumed = consumedTools(active);
+    const evalById = new Map(parts.map(part => [part.partId, part]));
+
+    for (const part of active.parts) {
+      if (!isCadBody(active, part) || consumed.has(part.id)) continue;
+      const evalPart = evalById.get(part.id);
+      if (!evalPart?.outline.length) continue;
+
+      const baseWasTwoSided = baseTwoSided.keys.has(`${part.id}:`);
+      const nowTwoSided = partNeedsTwoSidedMilling(evalPart);
+      if (nowTwoSided && !baseWasTwoSided) add(part.name);
+
+      for (const [index, copy] of (part.copies ?? []).entries()) {
+        if (baseTwoSided.keys.has(`${part.id}:${copy.id}`)) continue;
+        // Skip identical plain copies when their base part is already flagged.
+        const hasOwnCuts = Boolean(evalPart.copyCuts?.[copy.id]?.length);
+        if (nowTwoSided && !hasOwnCuts) continue;
+        const copyShape = evaluatedPartCopy(evalPart, copy);
+        if (copyShape.outline.length && partNeedsTwoSidedMilling(copyShape)) {
+          add(cadCopyName(part, index));
+        }
+      }
+    }
+    return found;
+  }
+
+  // Fallback when evaluated `parts` are not supplied (e.g. lightweight mocked checks): inspect report parts/warnings.
+  for (const rp of report?.parts ?? []) {
+    if (!baseTwoSided.names.has(rp.name) && reportPartNeedsTwoSidedMilling(rp)) {
+      add(rp.name);
+    }
+  }
+  for (const warning of report?.warnings ?? []) {
+    if (warning.code === 'joint-two-faces' && warning.part && !baseTwoSided.names.has(warning.part)) {
+      add(warning.part);
+    }
+  }
+  return found;
+}
+
+function constructionMemberNames(document: CadDocument): Set<string> {
+  const active = physicalJoinedCopies(activeDesign(document));
+  const suppressedFolders = new Set((active.folders ?? []).filter(folder => folder.suppressed).map(folder => folder.id));
+  const partById = new Map(active.parts.map(part => [part.id, part]));
+  const names = new Set<string>();
+  for (const plan of active.constructions ?? []) {
+    if (plan.folderId && suppressedFolders.has(plan.folderId)) continue;
+    for (const member of plan.members) {
+      const part = partById.get(member.partId);
+      if (!part) continue;
+      if (member.copyId) {
+        const index = (part.copies ?? []).findIndex(copy => copy.id === member.copyId);
+        if (index >= 0) names.add(cadCopyName(part, index));
+      } else {
+        names.add(part.name);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * Defaults candidate designs to single-sided milled parts unless the user explicitly requested or
+ * accepted two-sided milling (including replying affirmatively when asked).
+ *
+ * Built-in verified construction patterns (such as `frameStool`, whose laminated leg layers require
+ * mortises on both faces) are not hard-blocked unless the user explicitly requested single-sided-only
+ * milling, preventing deadlocks with `seatingConstructionCheck` while still surfacing a clear notice.
+ */
+export function evaluateMillingSides(options: MillingSidesOptions): MillingSidesEvaluation {
+  const twoSidedParts = findTwoSidedParts(options);
+  if (!twoSidedParts.length) return { twoSidedParts: [] };
+
+  const requests = options.requests ?? [];
+  const listed =
+    twoSidedParts.length > 6 ? `${twoSidedParts.slice(0, 6).join(', ')} (+${twoSidedParts.length - 6} more)` : twoSidedParts.join(', ');
+  const single = twoSidedParts.length === 1;
+  const partField = single ? { part: twoSidedParts[0] } : {};
+
+  if (allowsTwoSidedMilling(requests, options.messages)) {
+    return {
+      twoSidedParts,
+      warning: {
+        code: 'two-sided-milling',
+        ...partField,
+        message: `${listed} ${single ? 'requires' : 'require'} two-sided milling (flipping the board for a second setup). Allowed as requested/accepted; verify flip alignment (camera or dowels) in Boards.`,
+      },
+    };
+  }
+
+  const requireSingleSided = explicitlyRequiresSingleSided(requests, options.messages);
+  const plannedMembers = requireSingleSided ? new Set<string>() : constructionMemberNames(options.document);
+  const blockedParts = twoSidedParts.filter(name => !plannedMembers.has(name));
+
+  if (!blockedParts.length) {
+    return {
+      twoSidedParts,
+      warning: {
+        code: 'two-sided-milling',
+        ...partField,
+        message: `${listed} ${single ? 'requires' : 'require'} two-sided milling (flipping the board for a second setup) as part of the verified construction pattern; note this for the user or ask if they prefer a single-sided custom layout.`,
+      },
+    };
+  }
+
+  const blockedListed =
+    blockedParts.length > 6 ? `${blockedParts.slice(0, 6).join(', ')} (+${blockedParts.length - 6} more)` : blockedParts.join(', ');
+  const blockedSingle = blockedParts.length === 1;
+
+  return {
+    twoSidedParts,
+    warning: {
+      code: 'two-sided-milling',
+      ...partField,
+      message: `${listed} ${single ? 'has' : 'have'} non-through features on both top and underside faces, requiring two-sided milling (flipping the board for a second setup).`,
+    },
+    check: {
+      requirement: 'single-sided milling',
+      passed: false,
+      expected: 'all new/modified parts machinable from a single side (unless the user requests or accepts two-sided milling)',
+      actual: blockedParts.slice(0, 12),
+      message: `${blockedListed} ${blockedSingle ? 'has' : 'have'} non-through features on both faces (top and underside), which requires two-sided milling (flipping the board for a second setup). Default to single-sided milling: use through-slots/through-mortises, move blind cuts onto one face (underside-only parts still mill single-sided upside-down), offset opposing cuts, or split into single-sided parts. If two-sided milling would be genuinely much better for this request, ask the user (via ask_user / Question:) whether flipping the board for two-sided milling is acceptable before proposing it.`,
+    },
+  };
+}
+
+/** Blocking check for unrequested two-sided milling; returns undefined when single-sided or explicitly accepted. */
+export function singleSidedMillingCheck(options: MillingSidesOptions): AssistantRequirementCheck | undefined {
+  return evaluateMillingSides(options).check;
+}

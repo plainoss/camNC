@@ -10,16 +10,11 @@ import {
   placePoint,
   type CadDocument,
 } from '@wbcnc/cad';
-import { addedUnplannedFurniturePieces, furniturePieces } from '@wbcnc/cad-script';
+import { addedUnplannedFurniturePieces, furniturePieces, type CadReportIssue } from '@wbcnc/cad-script';
 import type { AssistantRequirementCheck } from './requirements';
+import { asksForCustomSeating, type ConversationMessageLike } from './userPreferences';
 
-export interface AssistantConversationMessage {
-  role: 'user' | 'assistant' | 'tool';
-  /** Application-authored design lifecycle event rather than a user request. */
-  event?: boolean;
-  proposalOutcome?: 'applied' | 'discarded';
-  text: string;
-}
+export type AssistantConversationMessage = ConversationMessageLike;
 
 /** The requests the construction patterns cover: a chair or a stool. A bench or a seat board alone isn't matched. */
 const kSeatingRequest = /\b(?:chairs?|stools?)\b/i;
@@ -84,27 +79,69 @@ export function openRequests(messages: readonly AssistantConversationMessage[]):
     .map(message => message.text);
 }
 
+export interface SeatingConstructionEvaluation {
+  /** Blocking acceptance check when a generic seating request adds unplanned pieces. */
+  check?: AssistantRequirementCheck;
+  /** Non-blocking disclaimer when an explicit custom seating request bypasses the verified patterns. */
+  warning?: CadReportIssue;
+}
+
 /**
- * For a load-bearing chair or stool request, every wooden piece the candidate adds must be a member of a construction
- * plan, whose joints, fit and seat fastening inspection then measures. A visually plausible assembly of loose pieces,
- * open housings or notched rails therefore can't become a proposal: the assistant has to build it from frameStool,
- * panelChair or stepStool, or explain why they can't fit. Non-load-bearing miniature/toy/dollhouse builds and pieces
- * already in the open design are left alone.
+ * Evaluates load-bearing chair/stool requests against the verified seating construction patterns:
+ * - Generic full-scale chair/stool requests default to frameStool, panelChair, or stepStool so retained joints and
+ *   seat fastening are measured, refusing unplanned loose assemblies.
+ * - Explicit custom seating requests (e.g. glued / flush / non-overlapping / blind mortise-and-tenon chairs, custom
+ *   joinery, or forms the built-in patterns cannot produce) are allowed past the hard block with a clear non-blocking
+ *   disclaimer; basic geometric and structural stability checks still run.
+ * - Non-load-bearing miniature/toy/dollhouse builds and pieces already in the open design are left alone.
+ */
+export function evaluateSeatingConstruction(
+  base: CadDocument,
+  document: CadDocument,
+  requests: readonly string[]
+): SeatingConstructionEvaluation {
+  if (!requests.some(asksForSeating) || requests.some(asksForNonLoadBearing)) return {};
+  const loose = addedUnplannedFurniturePieces(base, document);
+  if (!loose.length || isMiniatureGeometry(base, document)) return {};
+  const names = loose.slice(0, 12).map(piece => piece.name);
+  if (asksForCustomSeating(requests)) {
+    const listed = names.length > 6 ? `${names.slice(0, 6).join(', ')} (+${names.length - 6} more)` : names.join(', ');
+    return {
+      warning: {
+        code: 'custom-seating-unverified',
+        message: `Custom seating construction (${listed}) was allowed because your request asked for non-default joinery/construction rather than a verified seating pattern (frameStool, panelChair, or stepStool). Basic geometry and joinery checks still ran, but load-bearing strength, glue area, and stability were not verified by a measured seating pattern—review carefully before building for full-scale use.`,
+      },
+    };
+  }
+  return {
+    check: {
+      requirement: 'seating construction',
+      passed: false,
+      expected: 'every new piece joined by a measured construction pattern',
+      actual: names,
+      message:
+        'A chair or stool defaults to frameStool, panelChair or stepStool, so its retained joints and fastened seat are measured. These new pieces belong to no construction plan. Rebuild them from a pattern, or if the user wants a custom non-pattern construction (for example glued flush/blind mortise-and-tenon joinery), ask them to confirm that custom design before offering it.',
+    },
+  };
+}
+
+/**
+ * Blocking seating construction check for generic load-bearing chair/stool requests.
+ * Returns undefined when the design is planned, non-load-bearing, or explicitly asks for custom seating construction.
  */
 export function seatingConstructionCheck(
   base: CadDocument,
   document: CadDocument,
   requests: readonly string[]
 ): AssistantRequirementCheck | undefined {
-  if (!requests.some(asksForSeating) || requests.some(asksForNonLoadBearing)) return undefined;
-  const loose = addedUnplannedFurniturePieces(base, document);
-  if (!loose.length || isMiniatureGeometry(base, document)) return undefined;
-  return {
-    requirement: 'seating construction',
-    passed: false,
-    expected: 'every new piece joined by a measured construction pattern',
-    actual: loose.slice(0, 12).map(piece => piece.name),
-    message:
-      'A chair or stool is built from frameStool, panelChair or stepStool, so its retained joints and fastened seat are measured. These new pieces belong to no construction plan. Rebuild them from a pattern, or explain the constraint that stops it, instead of offering them as a finished design.',
-  };
+  return evaluateSeatingConstruction(base, document, requests).check;
+}
+
+/** Non-blocking disclaimer when an explicit custom seating request bypasses the measured seating patterns. */
+export function seatingConstructionNotice(
+  base: CadDocument,
+  document: CadDocument,
+  requests: readonly string[]
+): CadReportIssue | undefined {
+  return evaluateSeatingConstruction(base, document, requests).warning;
 }

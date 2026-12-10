@@ -79,4 +79,30 @@ describe('seating construction gate integration with assistant loop', () => {
       }
     }
   });
+
+  it('allows an explicit glued flush blind-mortise modern chair request with a non-blocking unverified disclaimer', async () => {
+    const plate = createPlateDocument();
+    const document = looseStool(plate);
+    const replies: AssistantMessage[] = [
+      { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'custom-chair' } }] },
+      { role: 'assistant', text: 'Proposal: a glued modern chair with flush blind mortise-and-tenon joints.' },
+    ];
+    const report = { ok: true, status: 'valid', errors: [], warnings: [] as { code: string; message: string }[], parts: [] };
+    const options: AssistantRunOptions = {
+      base: plate,
+      config: { ...defaultProvider, model: 'recorded' },
+      key: 'private',
+      context: '',
+      guide: 'Guide',
+      examples: {},
+      signal: new AbortController().signal,
+      messages: [{ role: 'user', text: 'Build a glued modern chair with non-overlapping flush blind mortise-and-tenon joints.' }],
+      request: vi.fn(async () => replies.shift()!),
+      check: vi.fn(async () => ({ ok: true, document, report, trustedReport: report })),
+    };
+    const result = await runDesignAssistant(options);
+    expect(result.status).toBe('proposal');
+    expect(result.proposal).toBeDefined();
+    expect(result.report?.warnings.some(w => w.code === 'custom-seating-unverified')).toBe(true);
+  });
 });
