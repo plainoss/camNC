@@ -1042,3 +1042,66 @@ it('preserves checked bit across finalize when finalize omits bit, passing cutte
   expect(finalAssistantMsg?.text).toContain('custom ⌀6 mm bit');
   expect(finalAssistantMsg?.text).not.toContain('checked only for the default ⌀3.175 mm bit');
 });
+
+it('does not reset consecutiveStabilityFailures on geometry-only passes across repeated complete-stage CAM stability failures, and does not mutate lastBit on resolve error', async () => {
+  const base = createCadDocument();
+  const built = await editCad(
+    base,
+    d => {
+      const post = d.newPart('Post', { thickness: 18 });
+      post.profile.rect({ at: [0, 0], w: 60, h: 120 });
+      post.drawOn('right', { offset: 0 });
+      const rail = d.newPart('Rail', { thickness: 18 });
+      rail.profile.rect({ at: [18, 40], w: 80, h: 30 });
+      rail.drawOn('front', { offset: '-21', inward: true });
+      d.joint(rail, post, { style: 'tabs', count: 1, shoulder: 5, fit: 0.1, cornerRelief: { dogbone: 1.5 } });
+    },
+    { toolpaths: false }
+  );
+  const { inspectCadDocument } = await import('@wbcnc/cad-script');
+  const camFail = await inspectCadDocument(structuredClone(built.document), new Map(), { toolpaths: true, bit: 6 });
+
+  const scripts = createAssistantScriptSession(base);
+  const options = setup();
+  options.base = base;
+  options.scripts = scripts;
+  options.check = vi.fn(async () => ({
+    ok: true,
+    document: structuredClone(built.document),
+    report: structuredClone(built.report),
+    trustedReport: structuredClone(built.report),
+    parts: built.parts,
+  }));
+  options.finalize = vi.fn(async checked => ({
+    ...checked,
+    ok: true,
+    report: structuredClone(camFail.report),
+    trustedReport: structuredClone(camFail.report),
+    parts: camFail.parts,
+  }));
+
+  const replies: AssistantMessage[] = [
+    // Bad scriptId with bit: 1.5 throws in scripts.resolve — must NOT mutate scripts.lastBit()!
+    { role: 'assistant', text: '', calls: [{ id: 'bad-ref', name: 'check_design', arguments: { scriptId: 'missing-id', bit: 1.5 } }] },
+    // Attempt 1: passes geometry-only, auto-finalizes -> fails CAM corner-unreachable (count = 1).
+    { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'd => { /* v1 */ }', bit: 6 } }] },
+    // Attempt 2: passes geometry-only (must NOT reset count!), auto-finalizes -> fails CAM corner-unreachable (count = 2 -> retry escape!).
+    { role: 'assistant', text: '', calls: [{ id: 'c2', name: 'check_design', arguments: { source: 'd => { /* v2 */ }' } }] },
+    { role: 'assistant', text: 'Question: Should we use a 3 mm bit instead of 6 mm?' },
+  ];
+  options.request = vi.fn(async () => replies.shift()!);
+  const result = await runDesignAssistant(options);
+  expect(result.status).toBe('question');
+  // bad-ref errored before setting lastBit=1.5, then c1 set bit=6.
+  expect(scripts.lastBit?.()).toBe(6);
+  const toolMsgs = result.messages.filter(m => m.role === 'tool');
+  expect(toolMsgs[0]!.isError).toBe(true);
+  const res1 = JSON.parse(toolMsgs[1]!.text) as { ok: boolean; stage: string; next: string };
+  expect(res1.ok).toBe(false);
+  expect(res1.stage).toBe('complete');
+  expect(res1.next).not.toContain('interlocking-frame');
+  const res2 = JSON.parse(toolMsgs[2]!.text) as { ok: boolean; stage: string; next: string };
+  expect(res2.ok).toBe(false);
+  expect(res2.stage).toBe('complete');
+  expect(res2.next).toContain('interlocking-frame');
+});

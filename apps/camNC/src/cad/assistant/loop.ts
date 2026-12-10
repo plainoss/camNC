@@ -268,10 +268,10 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
   };
   const completeCheckResult = (full: AssistantCheck, extra: Record<string, unknown> = {}): { text: string; isError: boolean } => {
     const acceptance = acceptanceOf(full, 'complete');
-    if (acceptance.stabilityBlocked) consecutiveStabilityFailures++;
-    else if (!full.scriptError) consecutiveStabilityFailures = 0;
-    latestReport = full.detailReport ?? full.report;
     const ok = full.ok && acceptance.ok;
+    if (acceptance.stabilityBlocked) consecutiveStabilityFailures++;
+    else if (ok && !full.scriptError) consecutiveStabilityFailures = 0;
+    latestReport = full.detailReport ?? full.report;
     if (!runSignal.aborted && ok) proposal = cadProposal(base, full.document);
     if (!ok) latestCandidate = undefined;
     // A stopped script built nothing: the unchanged design's report would only bury the error.
@@ -539,8 +539,8 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
               throw new Error('check_design bit is a flat bit diameter in mm, from 0.5 to 25.');
             if (requestedFinalize !== undefined && (call.name !== 'check_design' || typeof requestedFinalize !== 'boolean'))
               throw new Error('check_design finalize must be a boolean.');
-            const effectiveBit = call.name === 'check_design' ? (bit !== undefined ? bit : scripts.lastBit?.()) : undefined;
-            if (call.name === 'check_design' && bit !== undefined) scripts.setLastBit?.(bit);
+            const previousLastBit = call.name === 'check_design' ? scripts.lastBit?.() : undefined;
+            const effectiveBit = call.name === 'check_design' ? (bit !== undefined ? bit : previousLastBit) : undefined;
             const requestedViews = normalizeAssistantViews(call.arguments.views ?? (referenceImages ? true : false));
             const views = options.config.images
               ? Array.isArray(call.arguments.views)
@@ -551,8 +551,10 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
             const reusedExisting =
               call.name === 'check_design' && typeof scriptInput.scriptId === 'string' && scriptInput.patches === undefined;
             const script = call.name === 'check_design' ? await scripts.resolve(scriptInput, base) : undefined;
+            if (call.name === 'check_design' && bit !== undefined) scripts.setLastBit?.(bit);
             const rollbackResolved = () => {
               if (script) scripts.rollback(script.scriptId, previousLatest, !reusedExisting, base);
+              if (call.name === 'check_design' && bit !== undefined) scripts.setLastBit?.(previousLastBit);
             };
             const scriptSource = script?.source ?? '';
             const cacheKey = `${call.name}:${views}:${effectiveBit ?? ''}:${script ? scriptSource : JSON.stringify(scriptInput)}`;
@@ -583,9 +585,9 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
               } else {
                 const checkStage = options.finalize ? 'geometry-only' : 'complete';
                 const acceptance = acceptanceOf(checked, checkStage);
-                if (acceptance.stabilityBlocked) consecutiveStabilityFailures++;
-                else if (!checked.scriptError) consecutiveStabilityFailures = 0;
                 const geometryPassed = checked.ok && acceptance.ok;
+                if (acceptance.stabilityBlocked) consecutiveStabilityFailures++;
+                else if (checkStage === 'complete' && geometryPassed && !checked.scriptError) consecutiveStabilityFailures = 0;
                 if (geometryPassed) {
                   latestCandidate = checked;
                   if (script)

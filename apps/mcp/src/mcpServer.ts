@@ -462,8 +462,6 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
 
         if (acceptance.stabilityBlocked) {
           nextState.consecutiveStabilityFailures = (nextState.consecutiveStabilityFailures ?? 0) + 1;
-        } else if (!checked.scriptError) {
-          nextState.consecutiveStabilityFailures = 0;
         }
 
         const passed = checked.ok && acceptance.ok;
@@ -645,7 +643,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
 
         if (full.report) {
           appendUniqueWarnings(full.report, [
-            ...structuralWarnings(full.report, full.document),
+            ...structuralWarnings(full.report, full.document, full.parts),
             ...fixedSizeWarnings(session.baseDoc, full.document),
           ]);
         }
@@ -662,12 +660,15 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           stage: 'complete',
         });
 
+        const passed = full.ok && acceptance.ok;
         const nextSessionState: StoredSessionState = {
           ...session.state,
-          consecutiveStabilityFailures: acceptance.stabilityBlocked ? (session.state.consecutiveStabilityFailures ?? 0) + 1 : 0,
+          consecutiveStabilityFailures: acceptance.stabilityBlocked
+            ? (session.state.consecutiveStabilityFailures ?? 0) + 1
+            : passed && !full.scriptError
+              ? 0
+              : (session.state.consecutiveStabilityFailures ?? 0),
         };
-
-        const passed = full.ok && acceptance.ok;
         if (!passed) {
           await updateAgentSession(env.DB, {
             sessionId: session.id,
@@ -711,12 +712,10 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         const resolvedTitle = title?.trim() || autoTitle(full.document);
         let documentToSave = structuredClone(full.document);
         let cleanedReportWarnings = full.report.warnings ?? [];
-        let strippedStarterName: string | undefined;
         if (mode === 'new') {
           const stripped = stripUnusedStarterPart(session.baseDoc, documentToSave, cleanedReportWarnings);
           documentToSave = stripped.document;
           cleanedReportWarnings = stripped.warnings ?? cleanedReportWarnings;
-          strippedStarterName = stripped.strippedPartName;
         }
         if (isUntitledName(documentToSave.name)) {
           documentToSave.name = resolvedTitle;
@@ -785,7 +784,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         const compactReport = compactCadReport(full.document, full.report);
         const overallSize = overallAssemblySize(full.report);
         const partSummaries = compactReport.parts
-          .filter(part => part.outline && part.name !== strippedStarterName)
+          .filter(part => part.outline)
           .map(part => ({
             name: part.name,
             thickness: part.thickness,

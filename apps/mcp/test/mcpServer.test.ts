@@ -761,4 +761,117 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     const savedDoc = JSON.parse(row!.document_json) as CadDocument;
     expect(savedDoc.parts.map(p => p.name)).toEqual(['End', 'Rail']);
   });
+
+  it('preserves consecutiveStabilityFailures across geometry-only passes so repeated complete-stage CAM failures trigger retry escape', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `u-cam-retry-${crypto.randomUUID()}`;
+
+    const makeFrame = (relieved: boolean) =>
+      editCad(
+        createCadDocument(),
+        d => {
+          const post = d.newPart('Post', { thickness: 18 });
+          post.profile.rect({ at: [0, 0], w: 60, h: 120 });
+          post.drawOn('right', { offset: 0 });
+          const rail = d.newPart('Rail', { thickness: 18 });
+          rail.profile.rect({ at: [18, 40], w: 80, h: 30 });
+          rail.drawOn('front', { offset: '-21', inward: true });
+          d.joint(rail, post, {
+            style: 'tabs',
+            count: 1,
+            shoulder: 5,
+            fit: 0.1,
+            cornerRelief: relieved ? { dogbone: 1.5 } : 'off',
+          });
+        },
+        { toolpaths: false }
+      );
+
+    let finalizeAttempt = 0;
+    const camSandboxFactory = (): CadSandbox => ({
+      async check(source): Promise<CadEditResult> {
+        return makeFrame(!source.includes('// fixed-chiseled'));
+      },
+      async finalize(checked): Promise<CadEditResult> {
+        finalizeAttempt++;
+        if (finalizeAttempt === 2) {
+          // Simulate a scriptError on finalize: must NOT reset consecutiveStabilityFailures!
+          return { ...checked, ok: false, scriptError: 'transient finalize error' };
+        }
+        const isFixed = finalizeAttempt >= 4;
+        const { inspectCadDocument } = await import('@wbcnc/cad-script');
+        const inspected = await inspectCadDocument(structuredClone(checked.document), new Map(), {
+          toolpaths: true,
+          bit: isFixed ? 3.175 : 6,
+        });
+        return { ...inspected, ok: inspected.report.ok };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: camSandboxFactory });
+
+    // Attempt 1: check_design passes geometry-only -> finalize_design fails CAM corner-unreachable (count -> 1).
+    const c1 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { source: '// cam-fail-1\nexport default d => {};', bit: 6, views: false },
+        })
+      )
+    ) as { ok: boolean; sessionId: string };
+    expect(c1.ok).toBe(true);
+    const f1 = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } }))
+    ) as { ok: boolean; next: string; requirements: { checks: Array<{ requirement: string }> } };
+    expect(f1.ok).toBe(false);
+    expect(f1.requirements.checks.some(c => c.requirement === 'stability:corner-unreachable')).toBe(true);
+    expect(f1.next).not.toContain('interlocking-frame');
+
+    // Attempt 2: geometry-only pass MUST NOT reset count (stays 1); finalize scriptError MUST NOT reset count (stays 1).
+    const c2 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { sessionId: c1.sessionId, source: '// cam-fail-2\nexport default d => {};', bit: 6, views: false },
+        })
+      )
+    ) as { ok: boolean };
+    expect(c2.ok).toBe(true);
+    const f2 = await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } });
+    expect(f2.result?.isError).toBe(true);
+
+    // Attempt 3: geometry-only pass MUST NOT reset count (stays 1); finalize CAM failure increments 1 -> 2 -> triggers retry escape!
+    const c3 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { sessionId: c1.sessionId, source: '// cam-fail-3\nexport default d => {};', bit: 6, views: false },
+        })
+      )
+    ) as { ok: boolean };
+    expect(c3.ok).toBe(true);
+    const f3 = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } }))
+    ) as { ok: boolean; next: string };
+    expect(f3.ok).toBe(false);
+    expect(f3.next).toContain('interlocking-frame');
+
+    // Attempt 4: passing complete check resets counter to 0.
+    const c4 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { sessionId: c1.sessionId, source: '// fixed-chiseled\nexport default d => {};', bit: 3.175, views: false },
+        })
+      )
+    ) as { ok: boolean };
+    expect(c4.ok).toBe(true);
+    const f4 = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } }))
+    ) as { ok: boolean };
+    expect(f4.ok).toBe(true);
+  });
 });

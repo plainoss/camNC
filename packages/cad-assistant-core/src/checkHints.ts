@@ -61,8 +61,9 @@ export function checkNextStep(checked: {
       ),
     ]),
   ];
+  const hasStabilityFailure = unmet.some(check => check.requirement.startsWith('stability:'));
   const retryEscape =
-    (checked.consecutiveStabilityFailures ?? 0) >= 2
+    hasStabilityFailure && (checked.consecutiveStabilityFailures ?? 0) >= 2
       ? ` Repeated stability failures (${checked.consecutiveStabilityFailures} in a row): call cad_script_example with name 'interlocking-frame' (for inset mortise-and-tenon frames) or 'slotted-box' (for flush finger-jointed boxes) to follow a verified layout, or ask the user to clarify constraints instead of retrying the same failing topology.`
       : '';
   return `Not a valid candidate yet. ${notYet} Next: ${steps.slice(0, 4).join(' ')}${steps.length > 4 ? ` (+${steps.length - 4} more)` : ''}${retryEscape}`;

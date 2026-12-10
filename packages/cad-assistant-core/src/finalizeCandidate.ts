@@ -51,7 +51,7 @@ export async function finalizeBrowserCandidate(
     const trusted = await raceAbort(inspectCadDocument(candidate, new Map(), { toolpaths: true, bit: options.bit, signal }), signal);
     if (signal.aborted) return stopped(candidate);
     const retained = checked.report.warnings.filter(warning => kRetainedWarningCodes.has(warning.code));
-    const structural = structuralWarnings(trusted.report, candidate);
+    const structural = structuralWarnings(trusted.report, candidate, trusted.parts);
     const known = new Set(trusted.report.warnings.map(warning => JSON.stringify(warning)));
     for (const warning of [...retained, ...structural]) {
       const key = JSON.stringify(warning);

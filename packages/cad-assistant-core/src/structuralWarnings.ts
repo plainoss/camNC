@@ -1,13 +1,22 @@
 import {
   activeDesign,
   cadCopyName,
+  cadDrawnOnSupports,
+  cadFolderForPart,
   cadPartReferenceMatches,
+  consumedTools,
+  effectivePlacement,
+  evaluateCadDocument,
+  evaluatedPartCopy,
   isCadBody,
   physicalJoinedCopies,
   type CadDocument,
   type CadPart,
+  type CadPlacement,
+  type EvaluatedCadPart,
 } from '@wbcnc/cad';
 import type { CadReport, CadReportIssue } from '@wbcnc/cad-script';
+import { boxesTouch, seatsInSketchCut, worldBoxOf, type WorldBox } from './stabilityGeometry';
 
 type Body = NonNullable<CadReport['assembly']>['parts'][number];
 const round = (value: number) => Math.round(value);
@@ -145,12 +154,12 @@ function bodiesWithProducedStepCuts(report: CadReport, active: CadDocument): Set
     const step = partCutById.get(entry.stepId);
     if (!step || step.suppressed) continue;
     for (const cut of entry.cuts) {
-      const targetPart = active.parts.find(p => p.name === cut.target);
-      const tNames = targetPart && step.targets.includes(targetPart.id) ? bodyNamesForPart(targetPart) : [cut.target];
-      const toolPart = active.parts.find(p => p.name === cut.tool);
-      const uNames = toolPart && step.tools.includes(toolPart.id) ? bodyNamesForPart(toolPart) : [cut.tool];
+      const targetPart = active.parts.find(p => p.name === cut.target && step.targets.includes(p.id));
+      // stepReport.ts intentionally omits ordinary target family copies, so expand family target references here;
+      // tool names are already reported per exact copy in stepReport.ts, so never over-credit unhit sibling tool copies.
+      const tNames = targetPart ? bodyNamesForPart(targetPart) : [cut.target];
       for (const name of tNames) connected.add(name);
-      for (const name of uNames) connected.add(name);
+      connected.add(cut.tool);
     }
   }
   return connected;
@@ -164,7 +173,7 @@ function isBodyJoined(
   constructionJoinedKeys: ReadonlySet<string>,
   producedCutBodies: ReadonlySet<string> | undefined,
   pinSupported: ReadonlyMap<string, [string, string]>,
-  bodyByPartId: ReadonlyMap<string, Body>
+  bodyByInstanceKey: ReadonlyMap<string, Body>
 ): boolean {
   const { part, copyId } = owner;
   if (constructionJoinedKeys.has(`${part.id}:${copyId ?? ''}`)) return true;
@@ -176,11 +185,13 @@ function isBodyJoined(
     part.drawnOn.on.partId !== part.id &&
     activePartIds.has(part.drawnOn.on.partId)
   ) {
-    if (Math.abs(part.drawnOn.offset) <= kFlushDrawOnTol) return true;
+    const hostKey = `${part.drawnOn.on.partId}:${part.drawnOn.on.copyId ?? ''}`;
+    const host = bodyByInstanceKey.get(hostKey);
+    const touchesHost = Boolean(host && touches(body, host, 0.2));
+    if (Math.abs(part.drawnOn.offset) <= kFlushDrawOnTol && touchesHost) return true;
     // Tilted panels (e.g. pitched roofs) positioned via drawOn + rotate still attach when seated flush against the host.
-    const host = bodyByPartId.get(part.drawnOn.on.partId);
     const hasTurn = Boolean(part.moved && 'turn' in part.moved && part.moved.turn);
-    if (hasTurn && host && touches(body, host, 0.2)) return true;
+    if (hasTurn && touchesHost) return true;
   }
   if (part.addTo && activePartIds.has(part.addTo)) return true;
   if (producedCutBodies !== undefined) return producedCutBodies.has(body.name);
@@ -190,41 +201,124 @@ function isBodyJoined(
 }
 
 /** Rough physical sanity from placed boxes and assembly connections: floating, unjoined elevated, tipping, or thin parts. */
-export function structuralWarnings(report: CadReport, document?: CadDocument): CadReportIssue[] {
+export function structuralWarnings(
+  report: CadReport,
+  document?: CadDocument,
+  evaluatedParts?: readonly EvaluatedCadPart[]
+): CadReportIssue[] {
   const bodies = report.assembly?.parts ?? [];
   if (!bodies.length) return [];
   const warnings: CadReportIssue[] = [];
   const low = [0, 1, 2].map(axis => Math.min(...bodies.map(body => body.at[axis]!)));
   const high = [0, 1, 2].map(axis => Math.max(...bodies.map(body => body.at[axis]! + body.size[axis]!)));
+
+  const active = bodies.length > 1 && document ? physicalJoinedCopies(activeDesign(document)) : undefined;
+  const consumed = active ? consumedTools(active) : undefined;
+  const owners = active ? assemblyBodyOwners(active) : undefined;
+  const folderBodyCount = new Map<string, number>();
+  const supports = active ? cadDrawnOnSupports(active) : undefined;
+  if (active && consumed && supports) {
+    for (const part of active.parts) {
+      if (!isCadBody(active, part) || consumed.has(part.id)) continue;
+      const folderKey = cadFolderForPart(active, part.id)?.id ?? '__root__';
+      const baseCount = effectivePlacement(part, supports) ? 1 : 0;
+      const copyCount = (part.copies ?? []).filter(copy => Boolean(copy.placement)).length;
+      folderBodyCount.set(folderKey, (folderBodyCount.get(folderKey) ?? 0) + baseCount + copyCount);
+    }
+  }
+  const isStandaloneWorkplaneFolder = (body: Body): boolean => {
+    if (!active || !owners) return false;
+    const z = body.at[2]!;
+    const otherZs = bodies.filter(other => other !== body).map(other => other.at[2]!);
+    const nearFloor = Math.abs(z) <= 5 || (otherZs.length > 0 && Math.abs(z - Math.min(...otherZs)) <= 5);
+    if (!nearFloor) return false;
+    const matched = owners.get(body.name);
+    if (!matched?.length) return false;
+    return matched.every(({ part }) => {
+      const folderKey = cadFolderForPart(active, part.id)?.id ?? '__root__';
+      return (folderBodyCount.get(folderKey) ?? 0) < 2;
+    });
+  };
+
   if (bodies.length > 1)
     for (const body of bodies)
-      if (!bodies.some(other => other !== body && touches(body, other)))
+      if (!bodies.some(other => other !== body && touches(body, other)) && !isStandaloneWorkplaneFolder(body))
         warnings.push({
           code: 'floating-part',
           part: body.name,
           message: `${body.name} touches no other part, so nothing holds it. Move it onto or into a neighbouring part and join it.`,
         });
-  if (bodies.length > 1 && document) {
-    const active = physicalJoinedCopies(activeDesign(document));
+  if (bodies.length > 1 && active && consumed && owners && supports) {
     const activePartIds = new Set(active.parts.filter(part => isCadBody(active, part)).map(part => part.id));
     const activeCuts = active.partCuts ?? [];
-    const owners = assemblyBodyOwners(active);
     const constructionJoinedKeys = constructionJoinedBodies(active);
     const producedCutBodies = bodiesWithProducedStepCuts(report, active);
     const pinSupported = pinSupportedShelfPartners(report, active);
-    const bodyByPartId = new Map<string, Body>();
+    const bodyByInstanceKey = new Map<string, Body>();
     for (const body of bodies) {
       const matched = owners.get(body.name);
-      const primary = matched?.find(item => !item.copyId);
-      if (primary) bodyByPartId.set(primary.part.id, body);
+      if (!matched?.length) continue;
+      for (const item of matched) {
+        const key = `${item.part.id}:${item.copyId ?? ''}`;
+        if (!bodyByInstanceKey.has(key)) bodyByInstanceKey.set(key, body);
+      }
     }
+
+    let sketchInstances: Array<{ key: string; shape: EvaluatedCadPart; placement: CadPlacement; box: WorldBox }> | undefined;
+    const getSketchInstances = () => {
+      if (sketchInstances) return sketchInstances;
+      const resolvedParts = evaluatedParts ?? evaluateCadDocument(active).parts;
+      const evalByPartId = new Map(resolvedParts.map(p => [p.partId, p]));
+      const list: Array<{ key: string; shape: EvaluatedCadPart; placement: CadPlacement; box: WorldBox }> = [];
+      for (const part of active.parts) {
+        if (!isCadBody(active, part) || consumed.has(part.id)) continue;
+        const evalPart = evalByPartId.get(part.id);
+        if (!evalPart?.outline.length) continue;
+        const basePlacement = effectivePlacement(part, supports);
+        if (basePlacement) {
+          list.push({ key: `${part.id}:`, shape: evalPart, placement: basePlacement, box: worldBoxOf(evalPart, basePlacement) });
+        }
+        for (const copy of part.copies ?? []) {
+          if (!copy.placement) continue;
+          const shape = evaluatedPartCopy(evalPart, copy);
+          if (!shape.outline.length) continue;
+          list.push({ key: `${part.id}:${copy.id}`, shape, placement: copy.placement, box: worldBoxOf(shape, copy.placement) });
+        }
+      }
+      sketchInstances = list;
+      return list;
+    };
+    const isSeatedInAnySketchCut = (owner: BodyOwner): boolean => {
+      const instances = getSketchInstances();
+      const myKey = `${owner.part.id}:${owner.copyId ?? ''}`;
+      const mine = instances.find(item => item.key === myKey);
+      if (!mine) return false;
+      return instances.some(
+        other =>
+          other.key !== myKey &&
+          boxesTouch(mine.box, other.box, 0.1) &&
+          (seatsInSketchCut(mine.shape, mine.placement, other.shape, other.placement) ||
+            seatsInSketchCut(other.shape, other.placement, mine.shape, mine.placement))
+      );
+    };
+
     for (const body of bodies) {
       if (body.at[2]! <= low[2]! + 1) continue;
       const matched = owners.get(body.name);
       if (!matched?.length) continue;
       if (
-        !matched.some(owner =>
-          isBodyJoined(body, owner, activeCuts, activePartIds, constructionJoinedKeys, producedCutBodies, pinSupported, bodyByPartId)
+        !matched.some(
+          owner =>
+            isBodyJoined(
+              body,
+              owner,
+              activeCuts,
+              activePartIds,
+              constructionJoinedKeys,
+              producedCutBodies,
+              pinSupported,
+              bodyByInstanceKey
+            ) || isSeatedInAnySketchCut(owner)
         )
       )
         warnings.push({

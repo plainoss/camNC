@@ -204,7 +204,7 @@ export class DynamicWorkerSandbox implements CadSandbox {
       const retained = (raw.report.warnings ?? []).filter(warning => warning.code === 'close-straight');
       appendUniqueWarnings(trusted.report, [
         ...retained,
-        ...structuralWarnings(trusted.report, candidate),
+        ...structuralWarnings(trusted.report, candidate, trusted.parts),
         ...fixedSizeWarnings(base, candidate),
       ]);
       return { ...trusted, ok: trusted.report.ok };
@@ -222,7 +222,10 @@ export class DynamicWorkerSandbox implements CadSandbox {
     const retainedFixed = options.base
       ? fixedSizeWarnings(options.base, finalized.document)
       : (checked.report.warnings ?? []).filter(warning => kFixedWarningCodes.has(warning.code));
-    appendUniqueWarnings(finalized.report, [...structuralWarnings(finalized.report, finalized.document), ...retainedFixed]);
+    appendUniqueWarnings(finalized.report, [
+      ...structuralWarnings(finalized.report, finalized.document, finalized.parts),
+      ...retainedFixed,
+    ]);
     return finalized;
   }
 

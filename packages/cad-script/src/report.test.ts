@@ -142,6 +142,24 @@ describe('report edge notches', () => {
     expect(svg.match(/class="notch"[^>]*fill="#fee2e2"/g)).toHaveLength(2);
     expect(svg.match(/>notch<\/text>/g)).toHaveLength(2);
   });
+
+  it('highlights blind edge-breaking notches red in the flat SVG while keeping depth visible', async () => {
+    const { parts, report } = await edit(null, d => {
+      const part = d.newPart('Side', { thickness: 18 });
+      part.profile.rect({ at: [0, 0], w: 80, h: 60 });
+      part.place({ at: [0, 0, 0] });
+      const tool = d.newPart('Rabbet', { thickness: 6 });
+      tool.profile.rect({ at: [-5, 10], w: 15, h: 20 });
+      tool.place({ at: [0, 0, 12] });
+      d.subtract(part, { with: tool, clearance: 0 });
+    });
+    expect(report.errors).toEqual([]);
+    const svg = renderCadSvg(parts.slice(0, 1));
+    expect(svg.match(/class="blind-notch"/g)).toHaveLength(1);
+    expect(svg.match(/class="blind-notch"[^>]*stroke="#dc2626"/g)).toHaveLength(1);
+    expect(svg.match(/class="blind-notch"[^>]*fill="#fee2e2"/g)).toHaveLength(1);
+    expect(svg).toContain('>6 mm notch</text>');
+  });
 });
 
 describe('report missing pattern copies', () => {
