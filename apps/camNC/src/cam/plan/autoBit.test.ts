@@ -40,6 +40,8 @@ describe('picking a bit for the depth', () => {
     const ball = own({ diameter: 6, name: '6 mm ball', fluteLength: 50, shape: 'ball' });
     expect(pickBitForDepth([...kBuiltInBits, long, unknown, ball], 40.6)).toBe(long);
     expect(pickBitForDepth([...kBuiltInBits, own({ diameter: 6, name: 'my 6 mm', fluteLength: 32 })], 28)?.name).toBe('my 6 mm');
+    const own3mm = own({ diameter: 3, name: 'my 3 mm', fluteLength: 14 });
+    expect(pickBitForDepth([...kBuiltInBits, own3mm], 6.6)).toBe(own3mm);
   });
 });
 

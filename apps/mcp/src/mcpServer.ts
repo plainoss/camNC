@@ -33,6 +33,7 @@ import type { Env } from './env';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI, renderPreviewWidgetHtml } from './previewWidget';
 import { rasterizeSvgToPngBase64 } from './rasterize';
 import { appendUniqueWarnings, createCadSandbox, type CadSandboxFactoryOptions, type SandboxDrawing } from './sandbox';
+import { registerSettingsTools } from './settingsTools';
 import { preserveStableIdsByName } from './stableIds';
 import {
   createAgentSession,
@@ -78,6 +79,7 @@ Remote MCP workflow:
 - To modify the user's open design in camNC, call get_open_design first (requires the user's "Chat link" toggle to be enabled in camNC) to obtain a sessionId.
 - To create a brand-new design, omit sessionId on your first check_design call, then pass the returned sessionId on subsequent repairs.
 - Reuse scriptId + expectedHash + short exact oldText/newText patches on repairs instead of resending full source.
+- Use get_app_settings and update_app_settings to inspect or configure the user's camNC bits (built-in bits include 1/8" flat 3.175mm, 1/8" compression, 3 mm flat, 6 mm flat, 8 mm flat, and 6 mm ball end), per-bit cutting data, clamp/screw hold hardware, machine bounds, controller connection, machine preferences, macros, and visualizer/depth settings; updates persist to the user's account and sync live to open camNC tabs.
 - Never generate G-code or claim machining acceptance.
 
 Core script reference:
@@ -254,6 +256,8 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
       ],
     })
   );
+
+  registerSettingsTools(server, env, userId);
 
   server.registerTool(
     'cad_script_guide',

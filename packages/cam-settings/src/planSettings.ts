@@ -87,6 +87,7 @@ export function roundBallFor(p: Pick<PlanSettingsV1, 'roundBall'>, offered: Libr
 export const kBuiltInBits: LibraryTool[] = [
   kDefaultBit,
   { number: 2, diameter: 3.175, name: '1/8″ compression', flutes: 2, fluteLength: 25, feed: 2400, plungeFeed: 360, rpm: 15000 },
+  { number: 5, diameter: 3, name: '3 mm flat', flutes: 2, fluteLength: 12 },
   { number: 3, diameter: 6, name: '6 mm flat', flutes: 2, fluteLength: 32, feed: 1800, plungeFeed: 330, rpm: 30000 },
   { number: 4, diameter: 8, name: '8 mm flat', flutes: 2, fluteLength: 32, feed: 3000, plungeFeed: 480, rpm: 30000 },
   kRoundBall,

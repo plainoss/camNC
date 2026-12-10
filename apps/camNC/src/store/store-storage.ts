@@ -66,6 +66,31 @@ function setSyncStatus(next: SettingsSyncStatus) {
   for (const listener of syncListeners) listener();
 }
 
+export function clearSettingsSyncError() {
+  if (syncStatus.state === 'error') {
+    toast?.dismiss?.(kSyncErrorToastId);
+    setSyncStatus({ state: 'idle' });
+  }
+}
+
+export function getSettingsSyncEpoch() {
+  return uploadEpoch;
+}
+
+export function getLocalSettingsSaveSeq() {
+  return localSaveSeq;
+}
+
+export function discardPendingSettingsUpload() {
+  if (throttleTimer !== null) {
+    clearTimeout(throttleTimer);
+    throttleTimer = null;
+  }
+  pendingPayload = null;
+  hasPendingPayload = false;
+  queuedUpload = null;
+}
+
 export function getSettingsSyncStatus(): SettingsSyncStatus {
   return syncStatus;
 }
@@ -196,6 +221,7 @@ let hasPendingPayload = false;
 let inFlightUpload: Promise<void> | null = null;
 let queuedUpload: { serialized: unknown; keepalive?: boolean } | null = null;
 let uploadEpoch = 0;
+let localSaveSeq = 0;
 let unloadListenerAttached = false;
 
 async function uploadSerialized(serialized: unknown, epoch: number, options?: { keepalive?: boolean }) {
@@ -249,6 +275,7 @@ function enqueueUpload(serialized: unknown, options?: { keepalive?: boolean }): 
 }
 
 function scheduleUpload(value: unknown) {
+  localSaveSeq++;
   const enriched = buildFullSyncPayload(value as { state?: Record<string, unknown>; version?: number }) ?? value;
   const serialized = superjson.serialize(enriched);
   const elapsed = Date.now() - lastUploadAt;

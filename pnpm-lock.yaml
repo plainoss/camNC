@@ -895,6 +895,12 @@ importers:
       '@wbcnc/cad-script':
         specifier: workspace:*
         version: link:../../packages/cad-script
+      '@wbcnc/cam':
+        specifier: workspace:*
+        version: link:../../packages/cam
+      '@wbcnc/cam-settings':
+        specifier: workspace:*
+        version: link:../../packages/cam-settings
       zod:
         specifier: 'catalog:'
         version: 3.25.76

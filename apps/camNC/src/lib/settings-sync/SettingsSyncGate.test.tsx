@@ -1,13 +1,15 @@
 import { useCuttingData } from '@/cam/cuttingData';
 import { kDefaultHardware, useHoldHardware } from '@/cam/holdHardware';
 import { useToolLibrary } from '@/cam/toolLibrary';
-import { cancelPendingSettingsSave, getServerSettingsState, resetSyncedUserStores } from '@/store/store-storage';
+import { cancelPendingSettingsSave, getServerSettingsState, getSettingsSyncStatus, resetSyncedUserStores } from '@/store/store-storage';
 import { useStore } from '@/store/store';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import superjson from 'superjson';
+import { Box2 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reloadSyncedSettings } from './reloadSyncedSettings';
 import { SettingsSyncGate } from './SettingsSyncGate';
-import { clearSettingsSyncState, setSettingsAuth } from './settings-api';
+import { clearSettingsSyncState, getSettingsEtag, setSettingsAuth } from './settings-api';
 
 const authState = vi.hoisted(() => ({
   isLoaded: true,
@@ -219,5 +221,101 @@ describe('SettingsSyncGate', () => {
     expect(useStore.getState().machine).toBeNull();
     expect(useToolLibrary.getState().bits).toEqual([]);
     expect(getServerSettingsState()).toBeNull();
+  });
+
+  it('reloads MCP-written superjson settings (including Box2 machineBounds) live without echoing PUT, refreshes ETag, and ignores stale sign-out responses', async () => {
+    // Exact superjson envelope shape produced by apps/mcp/src/appSettings.ts.
+    const mcpWrittenPayload = {
+      json: {
+        state: {
+          toolDiameter: 3,
+          machine: { host: 'chat-cnc.local', variant: 'v4' },
+          machineBounds: { min: [0, 0], max: [600, 400] },
+          machinePrefs: {
+            jogStepXY: 10,
+            jogStepZ: 1,
+            jogFeedXY: 4000,
+            jogFeedZ: 600,
+            keyboardJog: false,
+            probePlateThickness: 1.5,
+            probeMaxTravel: 50,
+            probeFeed: 100,
+            spindleSwitch: 'controller',
+          },
+          toolLibrary: {
+            bits: [{ id: 'chat-3mm', source: 'custom', number: 1, diameter: 3, name: '3 mm upcut', flutes: 2, fluteLength: 18 }],
+            imports: [],
+          },
+          cuttingData: { '5|3|3 mm flat@oak': { feed: 1500, stepdown: 1.2 } },
+          holdHardware: { clamp: { d: 14, w: 12, height: 18 }, screw: { d: 8, height: 3 } },
+        },
+        version: 4,
+      },
+      meta: {
+        values: {
+          'state.machineBounds': [['custom', 'Box2']],
+        },
+      },
+    };
+
+    const fetchMock = vi.spyOn(window, 'fetch').mockImplementation(async (_url, init) => {
+      if (!init?.method || init.method === 'GET') {
+        return new Response(JSON.stringify({ settings: mcpWrittenPayload, updatedAt: '2026-12-10T10:00:00Z' }), {
+          status: 200,
+          headers: { ETag: '"etag-chat-1"' },
+        });
+      }
+      return new Response(JSON.stringify({ updatedAt: '2026-12-10T10:01:00Z' }), {
+        status: 200,
+        headers: { ETag: '"etag-chat-2"' },
+      });
+    });
+
+    setSettingsAuth(async () => 'token');
+    const reloaded = await reloadSyncedSettings();
+    expect(reloaded).toBe(true);
+    expect(getSettingsEtag()).toBe('"etag-chat-1"');
+    expect(getSettingsSyncStatus().state).toBe('idle');
+
+    // Box2 custom type deserializes to a real Three.js Box2 instance.
+    const bounds = useStore.getState().machineBounds;
+    expect(bounds).toBeInstanceOf(Box2);
+    expect(bounds!.min.toArray()).toEqual([0, 0]);
+    expect(bounds!.max.toArray()).toEqual([600, 400]);
+    expect(useStore.getState().machine).toEqual({ host: 'chat-cnc.local', variant: 'v4' });
+    expect(useStore.getState().machinePrefs).toMatchObject({ probePlateThickness: 1.5, spindleSwitch: 'controller', jogFeedXY: 4000 });
+    expect(useToolLibrary.getState().bits.map(b => b.name)).toEqual(['3 mm upcut']);
+    expect(useCuttingData.getState().saved).toEqual({ '5|3|3 mm flat@oak': { feed: 1500, stepdown: 1.2 } });
+    expect(useHoldHardware.getState().hardware.clamp.d).toBe(14);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
+
+    // Subsequent local edit uses the refreshed ETag so it does not hit 412 Conflict.
+    act(() => {
+      useStore.getState().setToolDiameter(6);
+    });
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1));
+    const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect((putCall[1]!.headers as Record<string, string>)['If-Match']).toBe('"etag-chat-1"');
+
+    // If user signs out while a reload fetch is in flight, its late response is ignored.
+    let resolveLate: ((resp: Response) => void) | undefined;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>(resolve => {
+          resolveLate = resolve;
+        })
+    );
+    const pendingReload = reloadSyncedSettings();
+    await waitFor(() => expect(resolveLate).toBeDefined());
+    resetSyncedUserStores();
+    resolveLate!(
+      new Response(JSON.stringify({ settings: mcpWrittenPayload, updatedAt: '2026-12-10T10:02:00Z' }), {
+        status: 200,
+        headers: { ETag: '"etag-late"' },
+      })
+    );
+    expect(await pendingReload).toBe(false);
+    expect(useStore.getState().machine).toBeNull();
+    expect(useToolLibrary.getState().bits).toEqual([]);
   });
 });
