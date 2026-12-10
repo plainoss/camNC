@@ -52,7 +52,7 @@ const linePass = (line: PathsD[number], z: number, feed: number, plungeFeed: num
 };
 
 const loopPass = (loop: PathsD[number], z: number, feed: number, plungeFeed: number): Pass => {
-  const pts: Vec3[] = [...loop, loop[0]].map(q => [q.x, q.y, z]);
+  const pts: Vec3[] = [...loop, loop[0]!].map(q => [q.x, q.y, z]);
   return { pts, feeds: pts.map((_, i) => (i ? feed : plungeFeed)), link: 'retract', phase: 'finish' };
 };
 
@@ -66,10 +66,10 @@ function islands(region: PathsD): PathsD[] {
   for (const hole of region.filter(loop => areaD(loop) < 0)) {
     let owner = -1;
     outer.forEach((loop, i) => {
-      if (pointInPolygonD(hole[0], loop) === PointInPolygonResult.IsOutside) return;
-      if (owner < 0 || areaD(loop) < areaD(outer[owner])) owner = i;
+      if (pointInPolygonD(hole[0]!, loop) === PointInPolygonResult.IsOutside) return;
+      if (owner < 0 || areaD(loop) < areaD(outer[owner]!)) owner = i;
     });
-    if (owner >= 0) pieces[owner].push(hole);
+    if (owner >= 0) pieces[owner]!.push(hole);
   }
   return pieces;
 }
@@ -92,7 +92,7 @@ function outlineDistance(region: PathsD) {
   const grid = new Map<string, [number, number, number, number][]>();
   for (const loop of region)
     loop.forEach((a, i) => {
-      const b = loop[(i + 1) % loop.length];
+      const b = loop[(i + 1) % loop.length]!;
       const edge: [number, number, number, number] = [a.x, a.y, b.x, b.y];
       for (let cx = Math.floor(Math.min(a.x, b.x) / cell); cx <= Math.floor(Math.max(a.x, b.x) / cell); cx++)
         for (let cy = Math.floor(Math.min(a.y, b.y) / cell); cy <= Math.floor(Math.max(a.y, b.y) / cell); cy++) {
@@ -119,7 +119,7 @@ function joined(passes: Pass[], region: PathsD, reach: (depth: number) => number
   for (const pass of passes) {
     const last = out.at(-1);
     const from = last?.pts.at(-1),
-      to = pass.pts[0];
+      to = pass.pts[0]!;
     if (last && from) {
       const gap = Math.hypot(to[0] - from[0], to[1] - from[1]);
       let ok = gap <= kMaxJoin && insideRegion(region, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
@@ -163,15 +163,15 @@ function nearestFirst(passes: Pass[], from: { x: number; y: number }): Pass[] {
     let best = 0,
       bestD = Infinity;
     left.forEach((p, i) => {
-      const d = (p.pts[0][0] - at.x) ** 2 + (p.pts[0][1] - at.y) ** 2;
+      const d = (p.pts[0]![0] - at.x) ** 2 + (p.pts[0]![1] - at.y) ** 2;
       if (d < bestD) {
         bestD = d;
         best = i;
       }
     });
     const [next] = left.splice(best, 1);
-    out.push(next);
-    const end = next.pts.at(-1)!;
+    out.push(next!);
+    const end = next!.pts.at(-1)!;
     at = { x: end[0], y: end[1] };
   }
   return out;
@@ -287,7 +287,7 @@ export function carvingOperations(
     const feeds: number[] = [];
     for (let k = 0; k < steps; k++) {
       const at = k === steps - 1 ? z : stockTop - ((k + 1) * depth) / steps;
-      const along = closed ? [...path, path[0]] : k % 2 ? [...path].reverse() : path;
+      const along = closed ? [...path, path[0]!] : k % 2 ? [...path].reverse() : path;
       along.forEach((q, i) => {
         pts.push([q.x, q.y, at]);
         feeds.push(i ? feed : plunge);
@@ -330,7 +330,7 @@ export function carvingOperations(
       reached = union(reached, offset(centre, last + kCovered));
     }
     const open = clipLines(
-      level.map(loop => [...loop, loop[0]]),
+      level.map(loop => [...loop, loop[0]!]),
       difference(offset(region, -(r - kVCarveStep / 2)), reached)
     ).filter(line => pathLength(line, false) > kMinStretch);
     walls.push(...open.map(line => inSteps(line, z, false)));
@@ -363,7 +363,7 @@ export function carvingOperations(
       if (!level.length || (clearTool && d > R + flatStep)) break;
       const paths = left
         ? clipLines(
-            level.map(loop => [...loop, loop[0]]),
+            level.map(loop => [...loop, loop[0]!]),
             left
           )
         : level;

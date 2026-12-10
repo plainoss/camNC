@@ -25,26 +25,51 @@ export function studioState(document) {
       partCuts: (document.partCuts ?? []).map(cut => cut.id),
     },
     partCuts: document.partCuts?.length ?? 0,
-    patterns: Object.fromEntries(document.parts.map(part => [part.name, part.pattern ? {
-      id: part.pattern.id, axis: part.pattern.axis, count: part.pattern.count,
-      countExpression: part.pattern.countExpression ?? null, spacing: part.pattern.spacing,
-      spacingExpression: part.pattern.spacingExpression ?? null,
-      circular: part.pattern.circular ? {
-        origin: [...part.pattern.circular.origin], axis: [...part.pattern.circular.axis],
-        angle: part.pattern.circular.angle, angleExpression: part.pattern.circular.angleExpression ?? null,
-        equalSpacing: part.pattern.circular.equalSpacing !== false, opposite: !!part.pattern.circular.opposite,
-      } : null,
-    } : null])),
-    offsets: Object.fromEntries(document.parts.map(part => [part.name, part.drawnOn ? {
-      value: part.drawnOn.offset, expression: part.drawnOn.offsetExpression ?? null,
-    } : null])),
+    patterns: Object.fromEntries(
+      document.parts.map(part => [
+        part.name,
+        part.pattern
+          ? {
+              id: part.pattern.id,
+              axis: part.pattern.axis,
+              count: part.pattern.count,
+              countExpression: part.pattern.countExpression ?? null,
+              spacing: part.pattern.spacing,
+              spacingExpression: part.pattern.spacingExpression ?? null,
+              circular: part.pattern.circular
+                ? {
+                    origin: [...part.pattern.circular.origin],
+                    axis: [...part.pattern.circular.axis],
+                    angle: part.pattern.circular.angle,
+                    angleExpression: part.pattern.circular.angleExpression ?? null,
+                    equalSpacing: part.pattern.circular.equalSpacing !== false,
+                    opposite: !!part.pattern.circular.opposite,
+                  }
+                : null,
+            }
+          : null,
+      ])
+    ),
+    offsets: Object.fromEntries(
+      document.parts.map(part => [
+        part.name,
+        part.drawnOn
+          ? {
+              value: part.drawnOn.offset,
+              expression: part.drawnOn.offsetExpression ?? null,
+            }
+          : null,
+      ])
+    ),
     copyIds: Object.fromEntries(document.parts.map(part => [part.name, (part.copies ?? []).map(copy => copy.id)])),
     cutExpressions: (document.partCuts ?? []).map(cut => cut.clearanceExpression ?? null),
     cutReferences: (document.partCuts ?? []).map(cut => ({ id: cut.id, tools: [...cut.tools], targets: [...cut.targets] })),
     // A step is a Boolean (its operation) or a Joint (its style and count), so a plain cut shows as a Subtract.
     cutSettings: (document.partCuts ?? []).map(cut => ({
       ...(cut.operation === undefined ? {} : { operation: cut.operation }),
-      clearance: cut.clearance, suppressed: !!cut.suppressed, keepTools: !cut.consumeTools,
+      clearance: cut.clearance,
+      suppressed: !!cut.suppressed,
+      keepTools: !cut.consumeTools,
       tools: cut.tools.map(referenceName).sort(),
       targets: cut.targets.map(referenceName).sort(),
       ...(cut.joint === undefined ? {} : { joint: structuredClone(cut.joint) }),
@@ -61,7 +86,8 @@ export function studioContent(document) {
 export function checkStudio(expected, actual, checkpoints = new Map()) {
   const failures = [];
   const equal = (label, want, got) => {
-    if (JSON.stringify(want) !== JSON.stringify(got)) failures.push(`studio/${label}: wanted ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+    if (JSON.stringify(want) !== JSON.stringify(got))
+      failures.push(`studio/${label}: wanted ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
   };
   for (const [key, wanted] of Object.entries(expected)) {
     if (key === 'extrudeRegions') {
@@ -88,14 +114,17 @@ export function checkStudio(expected, actual, checkpoints = new Map()) {
       failures.push(...checkRows(key, wanted, actual[key]));
     } else if (key === 'planes') {
       // Per plane, only the named fields: `view` (drawn in the 3D view) and `list` (its row shown or hidden).
-      for (const [name, fields] of Object.entries(wanted)) for (const [field, value] of Object.entries(fields)) equal(`${key}/${name}/${field}`, value, actual.planes?.[name]?.[field]);
+      for (const [name, fields] of Object.entries(wanted))
+        for (const [field, value] of Object.entries(fields)) equal(`${key}/${name}/${field}`, value, actual.planes?.[name]?.[field]);
     } else if (key === 'camera') {
       if (wanted === null || !actual.camera) equal(key, wanted, actual.camera ?? null);
       else {
         if ('view' in wanted) equal(`${key}/view`, wanted.view, actual.camera.view);
         // The view direction within `degrees` (1 by default), so rounding and fitting noise don't fail it.
         if (wanted.direction && !(angleBetween(wanted.direction, actual.camera.direction) <= (wanted.degrees ?? 1)))
-          failures.push(`studio/camera/direction: wanted ${JSON.stringify(wanted.direction)}, got ${JSON.stringify(actual.camera.direction)}`);
+          failures.push(
+            `studio/camera/direction: wanted ${JSON.stringify(wanted.direction)}, got ${JSON.stringify(actual.camera.direction)}`
+          );
       }
     } else if (['variables', 'copies', 'measurements', 'section'].includes(key)) {
       for (const [name, value] of Object.entries(wanted)) equal(`${key}/${name}`, value, actual[key]?.[name]);
@@ -111,27 +140,35 @@ export function checkStudio(expected, actual, checkpoints = new Map()) {
       if (!before) failures.push(`studio/${key}: unknown checkpoint ${wanted}`);
       else {
         for (const [index, previous] of before.identities.entries()) {
-          const name = before.sourceParts[index], current = actual.identities[actual.sourceParts.indexOf(name)];
+          const name = before.sourceParts[index],
+            current = actual.identities[actual.sourceParts.indexOf(name)];
           // IDs belong to named source parts and copy slots. A flat set would
           // miss identities swapped between panels or between shelf instances.
           for (const [slot, id] of previous.entries()) equal(`${key}/${name}/${slot}`, id, current?.[slot]);
         }
       }
     } else if (key === 'addedCopyIdsSince') {
-      const before = checkpoints.get(wanted.checkpoint), current = actual.copyIds?.[wanted.part] ?? [];
+      const before = checkpoints.get(wanted.checkpoint),
+        current = actual.copyIds?.[wanted.part] ?? [];
       if (!before) failures.push(`studio/${key}: unknown checkpoint ${wanted.checkpoint}`);
       else {
         const previous = before.copyIds?.[wanted.part] ?? [];
         // Copy index names the visible shelf instance, so retaining a set while
         // swapping existing IDs between slots would still break edit identity.
-        equal(`${key}/retained`, true, previous.every((id, index) => current[index] === id));
+        equal(
+          `${key}/retained`,
+          true,
+          previous.every((id, index) => current[index] === id)
+        );
         equal(`${key}/added`, wanted.count, current.filter(id => !previous.includes(id)).length);
         equal(`${key}/unique`, current.length, new Set(current).size);
       }
     } else if (key === 'copyMembershipSince') {
-      const before = checkpoints.get(wanted.checkpoint), count = wanted.copies;
+      const before = checkpoints.get(wanted.checkpoint),
+        count = wanted.copies;
       if (!before) failures.push(`studio/${key}: unknown checkpoint ${wanted.checkpoint}`);
-      else if (!Number.isInteger(count) || count < 0 || count > (before.copyIds[wanted.part]?.length ?? -1)) failures.push(`studio/${key}: invalid retained copy count for ${wanted.part}`);
+      else if (!Number.isInteger(count) || count < 0 || count > (before.copyIds[wanted.part]?.length ?? -1))
+        failures.push(`studio/${key}: invalid retained copy count for ${wanted.part}`);
       else {
         equal(`${key}/sources`, before.sourceParts, actual.sourceParts);
         for (const [index, name] of before.sourceParts.entries()) {
@@ -144,18 +181,28 @@ export function checkStudio(expected, actual, checkpoints = new Map()) {
     } else if (key === 'samePatternIdsSince') {
       const before = checkpoints.get(wanted);
       if (!before) failures.push(`studio/${key}: unknown checkpoint ${wanted}`);
-      else for (const [name, pattern] of Object.entries(before.patterns)) if (pattern) equal(`${key}/${name}`, pattern.id, actual.patterns?.[name]?.id);
+      else
+        for (const [name, pattern] of Object.entries(before.patterns))
+          if (pattern) equal(`${key}/${name}`, pattern.id, actual.patterns?.[name]?.id);
     } else if (key === 'thicknesses') {
       for (const [name, value] of Object.entries(wanted)) {
         if (!Number.isFinite(actual.thicknesses[name]) || Math.abs(actual.thicknesses[name] - value) > 0.001)
           failures.push(`studio/thicknesses/${name}: wanted ${value}, got ${actual.thicknesses[name]}`);
       }
-    } else if (['sourceParts', 'partCuts', 'dialog', 'listedParts', 'partIssues', 'workspacePartCount'].includes(key)) equal(key, wanted, actual[key]);
+    } else if (['sourceParts', 'partCuts', 'dialog', 'listedParts', 'partIssues', 'workspacePartCount'].includes(key))
+      equal(key, wanted, actual[key]);
     else if (['sameIdsSince', 'sameFeatureIdsSince', 'sameCutReferencesSince', 'unchangedSince'].includes(key)) {
       const checkpoint = checkpoints.get(wanted);
       if (!checkpoint) failures.push(`studio/${key}: unknown checkpoint ${wanted}`);
       else {
-        const field = key === 'sameIdsSince' ? 'identities' : key === 'sameFeatureIdsSince' ? 'featureIds' : key === 'sameCutReferencesSince' ? 'cutReferences' : 'content';
+        const field =
+          key === 'sameIdsSince'
+            ? 'identities'
+            : key === 'sameFeatureIdsSince'
+              ? 'featureIds'
+              : key === 'sameCutReferencesSince'
+                ? 'cutReferences'
+                : 'content';
         equal(key, checkpoint[field], actual[field]);
       }
     } else failures.push(`studio/unsupported expectation: ${key}`);

@@ -11,13 +11,17 @@ license = "Apache-2.0"
 name = "camnc_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = []
+devtools = ["tauri/devtools", "tauri-runtime-cef/devtools"]
+
 [build-dependencies]
 tauri-build = { version = "=3.0.0-alpha.4", features = [] }
 
 [dependencies]
 tauri = { version = "=3.0.0-alpha.5", features = [] }
 # Chromium (CEF) instead of the system webview, so the app behaves like camNC in Chrome on every platform.
-tauri-runtime-cef = { version = "=3.0.0-alpha.6", features = ["devtools"] }
+tauri-runtime-cef = "=3.0.0-alpha.6"
 tauri-plugin-shell = "=3.0.0-alpha.3"
 tauri-plugin-websocket = "=3.0.0-alpha.2"
 tauri-plugin-http = "=3.0.0-alpha.3"
@@ -34,3 +38,8 @@ getrandom = "0.3"
 url = "2"
 percent-encoding = "2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+urlpattern = "0.6"

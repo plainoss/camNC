@@ -1,5 +1,6 @@
 import { startOverBoard, type BoardV1 } from '@/cam/boards';
 import type { CuttingData } from '@/cam/cuttingData';
+import type { HoldHardware } from '@/cam/holdHardware';
 import type { CamJobV1 } from '@/cam/jobDb';
 import type { StoredBit } from '@/cam/toolLibrary';
 import type { SpindleSwitch } from '@wbcnc/cam';
@@ -16,6 +17,7 @@ export interface RehearsalSnapshot {
   model: Uint8Array;
   bits: StoredBit[];
   cutting: Record<string, Partial<CuttingData>>;
+  holdHardware?: HoldHardware;
   pauseEachTab: boolean;
   spindle: SpindleSwitch;
 }
@@ -25,7 +27,7 @@ export function makeSnapshot(
   job: CamJobV1,
   model: Uint8Array,
   boards: BoardV1[],
-  settings: Pick<RehearsalSnapshot, 'bits' | 'cutting' | 'pauseEachTab' | 'spindle'>,
+  settings: Pick<RehearsalSnapshot, 'bits' | 'cutting' | 'pauseEachTab' | 'spindle'> & { holdHardware?: HoldHardware },
   now = Date.now()
 ): RehearsalSnapshot {
   return structuredClone({

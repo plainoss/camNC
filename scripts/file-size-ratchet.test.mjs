@@ -108,7 +108,10 @@ test('--staged counts staged content as the hook will format it, not the raw ind
   mkdirSync(join(root, 'scripts'));
   mkdirSync(join(root, 'apps/a/src'), { recursive: true });
   writeFileSync(join(root, 'scripts/file-size-ceilings.json'), JSON.stringify({ limit: 10, ceilings: { 'apps/a/src/listed.ts': 12 } }));
-  writeFileSync(join(root, 'biome.json'), JSON.stringify({ files: { includes: ['**', '!apps/a/src/ignored.ts'] }, formatter: { lineWidth: 40 } }));
+  writeFileSync(
+    join(root, 'biome.json'),
+    JSON.stringify({ files: { includes: ['**', '!apps/a/src/ignored.ts'] }, formatter: { lineWidth: 40 } })
+  );
   // One line that Biome expands to one line per element.
   const oneLiner = `export const xs = [${Array.from({ length: 12 }, (_, i) => `'item${i}'`).join(', ')}];\n`;
   // Twenty-two lines (one number per line) that Biome joins into a few.
@@ -133,10 +136,7 @@ test('--staged counts staged content as the hook will format it, not the raw ind
 test('the files the ratchet formats are the ones the hook formats with Biome', () => {
   const hook = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))['nano-staged'];
   const [glob] = Object.entries(hook).find(([, command]) => command.startsWith('biome format --write'));
-  for (const ext of glob
-    .match(/\{(.*)\}/)[1]
-    .split(','))
-    assert(FORMATTED_AT_COMMIT.test(`x.${ext}`), ext);
+  for (const ext of glob.match(/\{(.*)\}/)[1].split(',')) assert(FORMATTED_AT_COMMIT.test(`x.${ext}`), ext);
   assert(!FORMATTED_AT_COMMIT.test('x.mjs') && !FORMATTED_AT_COMMIT.test('x.js'));
 });
 
@@ -173,8 +173,20 @@ test('--base fails a listed file that grew since the base, even below its ceilin
 
 test('checkGrowth only reports listed files that the base has', () => {
   const config = { ceilings: { 'a.ts': 30, 'b.ts': 30 } };
-  const sizes = new Map([['a.ts', 12], ['b.ts', 12], ['c.ts', 12]]);
-  const errors = checkGrowth(sizes, new Map([['a.ts', 10], ['c.ts', 1]]), config, 'main');
+  const sizes = new Map([
+    ['a.ts', 12],
+    ['b.ts', 12],
+    ['c.ts', 12],
+  ]);
+  const errors = checkGrowth(
+    sizes,
+    new Map([
+      ['a.ts', 10],
+      ['c.ts', 1],
+    ]),
+    config,
+    'main'
+  );
   assert.equal(errors.length, 1);
   assert.match(errors[0], /a\.ts has 12 lines, 2 more than at main/);
 });

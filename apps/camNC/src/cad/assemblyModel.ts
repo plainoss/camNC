@@ -23,8 +23,8 @@ import {
   type CadPlacement,
 } from '@wbcnc/cad';
 import { Matrix4, Vector3 } from 'three';
-import type { BodyMesh, CamPartInfo } from '@/cam/camTypes';
-import { nativePart } from '@/cam/nativeCadModel';
+import type { BodyMesh, CamPartInfo } from '@/viewport/modelTypes';
+import { nativePart } from '@/viewport/nativeCadModel';
 import { studioGeometry } from './studioGeometry';
 import { assemblyDisplayPlacements } from './assemblyDisplayPlacements';
 

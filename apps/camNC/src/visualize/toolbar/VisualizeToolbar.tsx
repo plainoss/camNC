@@ -8,7 +8,6 @@ import {
   useStore,
   useToolpathOpacity,
 } from '@/store/store';
-import { NumberInput } from '@heroui/react';
 import { Button } from '@wbcnc/ui/components/button';
 import {
   Dialog,
@@ -19,6 +18,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@wbcnc/ui/components/dialog';
+import { NumberInput } from '@wbcnc/ui/components/number-input';
 import { Popover, PopoverContent, PopoverTrigger } from '@wbcnc/ui/components/popover';
 import { Slider } from '@wbcnc/ui/components/slider';
 import { cn } from '@wbcnc/ui/lib/utils';

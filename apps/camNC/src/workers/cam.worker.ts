@@ -1,14 +1,27 @@
-import { loadStep, loadStl, planBoard, type CamSettings, type OnProgress, type StepBody } from '@wbcnc/cam';
+import { loadSolidKernel, loadStep, loadStl, planBoard, type CamSettings, type OnProgress, type StepBody } from '@wbcnc/cam';
 import * as Comlink from 'comlink';
-// Lazy: this worker only starts when a model is opened, and occt only loads the wasm on the first STEP file.
+// Lazy: this worker only starts when a model is opened, and occt/manifold only load wasm when needed.
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
+import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import type { BoardRequest, ModelImport, PlanResult } from '../cam/camTypes';
-import type { CadDocument } from '@wbcnc/cad';
+import type { CadDocument, CadSolveResult } from '@wbcnc/cad';
 import { nativeCadModel } from '../cam/nativeCadModel';
 import { modelOfBodies, partSource, type ModelEntry } from '../cam/importedModel';
 
+export const MAX_MODELS = 16;
+
 /** Parts of the models imported in this worker, by model key, so generating G-code needs no re-import. */
 const models = new Map<string, Map<string, ModelEntry>>();
+
+function cacheModel(key: string, entries: Map<string, ModelEntry>) {
+  if (models.has(key)) {
+    models.delete(key);
+  } else if (models.size >= MAX_MODELS) {
+    const oldest = models.keys().next().value;
+    if (oldest !== undefined) models.delete(oldest);
+  }
+  models.set(key, entries);
+}
 
 async function readBodies(bytes: Uint8Array, fileName: string): Promise<{ bodies: StepBody[]; readMs: number }> {
   if (/\.stl$/i.test(fileName)) {
@@ -21,9 +34,10 @@ async function readBodies(bytes: Uint8Array, fileName: string): Promise<{ bodies
 
 const api = {
   /** Native design -> exact solved profiles, without STEP serialization or mesh feature extraction. */
-  async importDesign(document: CadDocument, key: string): Promise<ModelImport> {
-    const { model, entries } = await nativeCadModel(document);
-    models.set(key, entries);
+  async importDesign(document: CadDocument, key: string, preSolved?: CadSolveResult): Promise<ModelImport> {
+    await loadSolidKernel(manifoldWasm);
+    const { model, entries } = await nativeCadModel(document, preSolved);
+    cacheModel(key, entries);
     return Comlink.transfer(
       model,
       model.meshes.flatMap(m => [m.positions.buffer as ArrayBuffer, m.indices.buffer as ArrayBuffer])
@@ -33,7 +47,7 @@ const api = {
   async importModel(bytes: Uint8Array, fileName: string, key = fileName): Promise<ModelImport> {
     const { bodies, readMs } = await readBodies(bytes, fileName);
     const { model, entries } = modelOfBodies(bodies, readMs);
-    models.set(key, entries);
+    cacheModel(key, entries);
     return Comlink.transfer(
       model,
       model.meshes.flatMap(m => [m.positions.buffer as ArrayBuffer, m.indices.buffer as ArrayBuffer])
@@ -49,7 +63,9 @@ const api = {
     onProgress?: OnProgress
   ): Promise<PlanResult> {
     try {
-      return planBoard(board, settings, partSource(models.get(key)), { ...options, onProgress: onProgress && throttled(onProgress) });
+      const entry = models.get(key);
+      if (entry) cacheModel(key, entry);
+      return planBoard(board, settings, partSource(entry), { ...options, onProgress: onProgress && throttled(onProgress) });
     } finally {
       // The page's end of the callback stays open until it's let go.
       (onProgress as Comlink.Remote<OnProgress> | undefined)?.[Comlink.releaseProxy]();

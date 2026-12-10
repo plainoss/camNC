@@ -1,8 +1,8 @@
 import { createPlateDocument, evaluateCadDocument } from '@wbcnc/cad';
 import { expect, it, vi } from 'vitest';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
-import { defaultProvider } from './keyStore';
-import type { AssistantMessage } from './provider';
+import { defaultProvider } from '@/lib/ai/keyStore';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 const call = (args: Record<string, unknown>, name = 'check_design'): AssistantMessage => ({
   role: 'assistant',

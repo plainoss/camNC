@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Vec3 } from '../geom';
 import { brepProblems } from '../step/brep';
 import { meshBrep } from '../step/meshBrep';
@@ -133,5 +133,51 @@ describe('a revolved profile', () => {
     expect(() => revolvedSolid(across, yAxis, 360)).toThrow('The profile crosses the revolve axis.');
     expect(() => revolvedSolid(ring, yAxis, 0)).toThrow();
     expect(() => revolvedSolid(ring, yAxis, 400)).toThrow();
+  });
+});
+
+describe('loadSolidKernel retry', () => {
+  it('clears cached loading promise on rejection so subsequent calls can retry and succeed', async () => {
+    vi.resetModules();
+    const setup = vi.fn();
+    const fakeModule = { setup };
+    const loader = vi.fn().mockRejectedValueOnce(new Error('transient wasm failure')).mockResolvedValueOnce(fakeModule);
+    vi.doMock('manifold-3d/manifold', () => ({ default: loader }));
+    try {
+      const fresh = await import('./kernel');
+      await expect(fresh.loadSolidKernel('/bad.wasm')).rejects.toThrow('transient wasm failure');
+      expect(fresh.solidKernel()).toBeNull();
+      await expect(fresh.loadSolidKernel('/good.wasm')).resolves.toBe(fakeModule);
+      expect(setup).toHaveBeenCalledTimes(1);
+      expect(fresh.solidKernel()).toBe(fakeModule);
+      expect(loader).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.doUnmock('manifold-3d/manifold');
+      vi.resetModules();
+    }
+  });
+
+  it('clears cached loading promise if setup throws synchronously', async () => {
+    vi.resetModules();
+    const setup = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('setup failed');
+      })
+      .mockImplementationOnce(() => {});
+    const fakeModule = { setup };
+    const loader = vi.fn().mockResolvedValue(fakeModule);
+    vi.doMock('manifold-3d/manifold', () => ({ default: loader }));
+    try {
+      const fresh = await import('./kernel');
+      await expect(fresh.loadSolidKernel()).rejects.toThrow('setup failed');
+      expect(fresh.solidKernel()).toBeNull();
+      await expect(fresh.loadSolidKernel()).resolves.toBe(fakeModule);
+      expect(setup).toHaveBeenCalledTimes(2);
+      expect(fresh.solidKernel()).toBe(fakeModule);
+    } finally {
+      vi.doUnmock('manifold-3d/manifold');
+      vi.resetModules();
+    }
   });
 });

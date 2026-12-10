@@ -1,6 +1,6 @@
 import { createPlateDocument } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
-import type { BodyMesh } from '@/cam/camTypes';
+import type { BodyMesh } from '@/viewport/modelTypes';
 import { assemblyModel } from './assemblyModel';
 import { sectionModel } from './sectionModel';
 

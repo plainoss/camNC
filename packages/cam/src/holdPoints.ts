@@ -80,7 +80,7 @@ export function edgeDir(p: P2, board: { w: number; h: number }): P2 {
     { x: -1, y: 0 },
     { x: 0, y: -1 },
     { x: 1, y: 0 },
-  ][i];
+  ][i]!;
 }
 
 /** A clamp pushed against its edge: the footprint's centre moved to d / 2 in from it. */
@@ -121,12 +121,14 @@ export function heldByPoints(points: P2[], centre: P2, outline: P2[]): boolean {
   if (points.length < 2) return false;
   // The farthest pair.
   let far = 0,
-    a = points[0],
-    b = points[1];
+    a = points[0]!,
+    b = points[1]!;
   for (let i = 0; i < points.length; i++)
     for (let j = i + 1; j < points.length; j++) {
-      const d = Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y);
-      if (d > far) [far, a, b] = [d, points[i], points[j]];
+      const pi = points[i]!,
+        pj = points[j]!;
+      const d = Math.hypot(pi.x - pj.x, pi.y - pj.y);
+      if (d > far) [far, a, b] = [d, pi, pj];
     }
   if (far < 1e-6) return false;
   const along = { x: (b.x - a.x) / far, y: (b.y - a.y) / far };
@@ -155,7 +157,7 @@ export function holdClashes(points: HoldPoint[], cuts: { r: number; pts: [number
     return cuts.some(({ r, pts }) => {
       const keep = pathClearance(h, r) - 0.5;
       for (let i = 1; i < pts.length; i++) {
-        const [a, b] = [pts[i - 1], pts[i]];
+        const [a, b] = [pts[i - 1]!, pts[i]!];
         if (Math.min(a[2], b[2]) >= over) continue;
         if ((box ? segRectDist(a, b, box) : segDist(h, a, b) - h.d / 2) < keep) return true;
       }
@@ -202,8 +204,8 @@ function segRectDist(a: [number, number, number], b: [number, number, number], r
 function polygonArea(poly: P2[]) {
   let s = 0;
   for (let i = 0; i < poly.length; i++) {
-    const a = poly[i],
-      b = poly[(i + 1) % poly.length];
+    const a = poly[i]!,
+      b = poly[(i + 1) % poly.length]!;
     s += a.x * b.y - b.x * a.y;
   }
   return s / 2;
@@ -212,8 +214,8 @@ function polygonArea(poly: P2[]) {
 /** Inside a counterclockwise convex polygon (or on its edge). */
 function insideConvex(p: P2, poly: P2[]) {
   for (let i = 0; i < poly.length; i++) {
-    const a = poly[i],
-      b = poly[(i + 1) % poly.length];
+    const a = poly[i]!,
+      b = poly[(i + 1) % poly.length]!;
     if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) < -1e-6) return false;
   }
   return true;
@@ -227,7 +229,7 @@ function convexHull(points: P2[]): P2[] {
   const half = (list: P2[]) => {
     const h: P2[] = [];
     for (const p of list) {
-      while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
+      while (h.length >= 2 && cross(h[h.length - 2]!, h[h.length - 1]!, p) <= 0) h.pop();
       h.push(p);
     }
     return h.slice(0, -1);

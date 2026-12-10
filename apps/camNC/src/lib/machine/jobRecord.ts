@@ -390,7 +390,3 @@ export function loadJobProgress(host: string, demo = isDemoMode()): Promise<JobP
   if (demo) return Promise.resolve(structuredClone(demoProgress.get(host) ?? null));
   return withStore<JobProgressLog | undefined>(kProgressStore, 'readonly', store => store.get(host)).then(p => p ?? null);
 }
-
-export function clearJobProgress(host: string, demo = isDemoMode()) {
-  return clearProgressIn(host, demo);
-}

@@ -131,8 +131,9 @@ export function layoutInlineConstraints(sketch: CadSketch, scale: number): Inlin
   };
   const endpointIds = curveEndpointIds;
   const joinedAnchor = (refs: CadEntity[]) => {
-    if (refs.length !== 2) return null;
-    const joint = equivalent.match(endpointIds(refs[0]), endpointIds(refs[1]));
+    const [first, second] = refs;
+    if (!first || !second || refs.length !== 2) return null;
+    const joint = equivalent.match(endpointIds(first), endpointIds(second));
     return joint ? (points.get(joint[0]) ?? null) : null;
   };
   const tangentAnchor = (refs: CadEntity[]) => {
@@ -191,7 +192,8 @@ export function layoutInlineConstraints(sketch: CadSketch, scale: number): Inlin
         const p = curveAnchor(e);
         return p ? [p] : [];
       });
-      add(shared ?? (anchors.length === 2 ? midpoint(anchors[0], anchors[1]) : (anchors[0] ?? null)));
+      const [firstAnchor, secondAnchor] = anchors;
+      add(shared ?? (firstAnchor && secondAnchor && anchors.length === 2 ? midpoint(firstAnchor, secondAnchor) : (firstAnchor ?? null)));
     }
   }
   for (const point of points.values())

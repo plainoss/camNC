@@ -11,8 +11,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "module": "ESNext",
-    "moduleResolution": "bundler",
-    "types": ["@webgpu/types"],
+    "moduleResolution": "bundler"
   },
   "include": [
     "**/*.ts",

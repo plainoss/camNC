@@ -6,7 +6,7 @@ import { pathLength } from './geom';
 import { certifyStockLinks } from './stockPlan';
 import { DEFAULT_SETTINGS, profileOperation, type PartCam, type Pass } from './toolpaths';
 
-const tool = DEFAULT_SETTINGS.tools[0];
+const tool = DEFAULT_SETTINGS.tools[0]!;
 const settings = { ...DEFAULT_SETTINGS, maxStepdown: 1.5, cornerFeed: false as const };
 const minimum = (pass: Pass) => Math.min(...pass.pts.map(point => point[2]));
 const program = (operation: ReturnType<typeof profileOperation>): PartCam => ({ stockTop: 12, warnings: [], operations: [operation] });
@@ -43,7 +43,7 @@ describe('profile finishing and depth transitions', () => {
     expect(operation.passes.every(pass => pass.phase === 'rough')).toBe(true);
     expect(operation.passes.at(-1)!.pts.every(point => point[2] === floor)).toBe(true);
     const depths = [12, ...uniqueDepths(operation.passes)];
-    for (let i = 1; i < depths.length; i++) expect(depths[i - 1] - depths[i]).toBeLessThanOrEqual(12 + 1e-9);
+    for (let i = 1; i < depths.length; i++) expect(depths[i - 1]! - depths[i]!).toBeLessThanOrEqual(12 + 1e-9);
     const laps = operation.passes.filter(pass => !pass.entry);
     expect(laps.filter(pass => minimum(pass) === floor)).toHaveLength(1);
     expect(laps.at(-1)!.pts[0]).toEqual(laps.at(-1)!.pts.at(-1));
@@ -75,8 +75,8 @@ describe('profile finishing and depth transitions', () => {
     const finish = operation.passes.filter(pass => pass.phase === 'finish');
     expect(uniqueDepths(finish)).toEqual([settings.finalZ]);
     expect(finish).toHaveLength(2);
-    expect(finish[0].entry).toBe('ramp');
-    expect(finish[0].pts[0][2]).toBe(minimum(rough.at(-1)!));
+    expect(finish[0]!.entry).toBe('ramp');
+    expect(finish[0]!.pts[0]![2]).toBe(minimum(rough.at(-1)!));
     expect(finish.at(-1)!.entry).toBeUndefined();
     expect(finish.at(-1)!.pts[0]).toEqual(finish.at(-1)!.pts.at(-1));
     expect(length(finish.at(-1)!)).toBeGreaterThan(160);
@@ -92,8 +92,8 @@ describe('profile finishing and depth transitions', () => {
     const depths = [12, ...uniqueDepths(finish)];
     expect(depths.length).toBeGreaterThan(10);
     expect(depths.at(-1)).toBe(settings.finalZ);
-    for (let i = 1; i < depths.length; i++) expect(depths[i - 1] - depths[i]).toBeLessThanOrEqual(0.6 + 1e-9);
-    expect(finish[0].pts[0][2]).toBe(12);
+    for (let i = 1; i < depths.length; i++) expect(depths[i - 1]! - depths[i]!).toBeLessThanOrEqual(0.6 + 1e-9);
+    expect(finish[0]!.pts[0]![2]).toBe(12);
     const laps = finish.filter(pass => !pass.entry);
     expect(laps).toHaveLength(depths.length - 1);
     for (const lap of laps) expect(lap.pts[0]).toEqual(lap.pts.at(-1));
@@ -108,8 +108,8 @@ describe('profile finishing and depth transitions', () => {
     const rough = operation.passes.filter(pass => pass.phase === 'rough');
     const finish = operation.passes.filter(pass => pass.phase === 'finish');
     const depths = [minimum(rough.at(-1)!), ...uniqueDepths(finish)];
-    expect(finish[0].pts[0]).toEqual(rough.at(-1)!.pts.at(-1));
-    for (let i = 1; i < depths.length; i++) expect(depths[i - 1] - depths[i]).toBeLessThanOrEqual(0.4 + 1e-9);
+    expect(finish[0]!.pts[0]).toEqual(rough.at(-1)!.pts.at(-1));
+    for (let i = 1; i < depths.length; i++) expect(depths[i - 1]! - depths[i]!).toBeLessThanOrEqual(0.4 + 1e-9);
     expect(depths.at(-1)).toBe(settings.finalZ);
   });
 
@@ -121,14 +121,13 @@ describe('profile finishing and depth transitions', () => {
     const rough = operation.passes.filter(pass => pass.phase === 'rough');
     expect(rough.length).toBeGreaterThan(4);
     for (let i = 1; i < rough.length; i++) {
-      expect(rough[i].link).toBe('direct');
-      expect(rough[i].pts[0]).toEqual(rough[i - 1].pts.at(-1));
+      expect(rough[i]!.link).toBe('direct');
+      expect(rough[i]!.pts[0]).toEqual(rough[i - 1]!.pts.at(-1));
     }
     const resolved = certifyStockLinks(program(operation), { plungeFeed: 480, pathTolerance: 0.02 });
     expect(resolved.retractedLinks).toBe(0);
     expect(
-      resolved.cam.operations[0].passes
-        .filter(pass => pass.phase === 'rough')
+      resolved.cam.operations[0]!.passes.filter(pass => pass.phase === 'rough')
         .slice(1)
         .every(pass => pass.clearLink)
     ).toBe(true);
@@ -137,7 +136,7 @@ describe('profile finishing and depth transitions', () => {
     for (let i = 1; i < rough.length; i++) expect(blocks[i]).not.toMatch(/^G0 /m);
     for (const pass of rough)
       for (let i = 1; i < pass.pts.length; i++) {
-        const [a, b] = [pass.pts[i - 1], pass.pts[i]];
+        const [a, b] = [pass.pts[i - 1]!, pass.pts[i]!];
         if (b[2] >= a[2]) continue;
         expect(pass.roles?.[i]).toBe('ramp');
         expect(pass.feeds[i]).toBeLessThanOrEqual(480);
@@ -167,8 +166,8 @@ describe('profile finishing and depth transitions', () => {
       tabs: { height: 3, width: 6, minCount: 1, spacing: 200, centers: [{ x: seam[0], y: seam[1] }] },
     });
     const resolved = certifyStockLinks(program(operation), { plungeFeed: 480, pathTolerance: 0.02 });
-    const passes = resolved.cam.operations[0].passes;
-    for (let i = 1; i < passes.length; i++) if (passes[i].link === 'direct') expect(passes[i].pts[0]).toEqual(passes[i - 1].pts.at(-1));
+    const passes = resolved.cam.operations[0]!.passes;
+    for (let i = 1; i < passes.length; i++) if (passes[i]!.link === 'direct') expect(passes[i]!.pts[0]).toEqual(passes[i - 1]!.pts.at(-1));
     const last = operation.passes.at(-1)!;
     expect(last.pts[0]).toEqual(last.pts.at(-1));
     expect(last.pts.some(point => point[2] === 3)).toBe(true);
@@ -192,6 +191,6 @@ describe('profile finishing and depth transitions', () => {
     const lastRough = operation.passes.filter(pass => pass.phase === 'rough').at(-1)!;
     expect(uniqueDepths(finish)).toEqual([-6]);
     expect(minimum(lastRough) + 6).toBeLessThanOrEqual(1.5 + 1e-9);
-    expect(finish[0].pts[0][2]).toBe(minimum(lastRough));
+    expect(finish[0]!.pts[0]![2]).toBe(minimum(lastRough));
   });
 });

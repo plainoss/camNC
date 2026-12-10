@@ -4,15 +4,17 @@ import { performance } from 'node:perf_hooks';
 
 /** File durations are summed CPU/page time, not the wall time of a parallel run. */
 export function summarizeFiles(files, root) {
-  return files.map(file => ({
-    file: path.relative(root, file.filepath).split(path.sep).join('/'),
-    state: file.result?.state ?? 'not-run',
-    testsMs: file.result?.duration ?? 0,
-    collectMs: file.collectDuration ?? 0,
-    setupMs: file.setupDuration ?? 0,
-    environmentMs: file.environmentLoad ?? 0,
-    prepareMs: file.prepareDuration ?? 0,
-  })).sort((a, b) => b.testsMs + b.collectMs - a.testsMs - a.collectMs);
+  return files
+    .map(file => ({
+      file: path.relative(root, file.filepath).split(path.sep).join('/'),
+      state: file.result?.state ?? 'not-run',
+      testsMs: file.result?.duration ?? 0,
+      collectMs: file.collectDuration ?? 0,
+      setupMs: file.setupDuration ?? 0,
+      environmentMs: file.environmentLoad ?? 0,
+      prepareMs: file.prepareDuration ?? 0,
+    }))
+    .sort((a, b) => b.testsMs + b.collectMs - a.testsMs - a.collectMs);
 }
 
 /**
@@ -42,8 +44,14 @@ function testsWhere(files, root, matches) {
 }
 
 export default class TimingReporter {
-  constructor({ suite = 'tests' } = {}) { this.suite = suite; }
-  onInit(ctx) { this.root = ctx.config.root; this.shard = ctx.config.shard; this.started = performance.now(); }
+  constructor({ suite = 'tests' } = {}) {
+    this.suite = suite;
+  }
+  onInit(ctx) {
+    this.root = ctx.config.root;
+    this.shard = ctx.config.shard;
+    this.started = performance.now();
+  }
   onFinished(files = [], errors = []) {
     const run = process.env.GITHUB_RUN_ID ?? 'local';
     // The non-gating run of quarantined tests (scripts/test-quarantine.mjs) reports its failures, and keeps the shard
@@ -52,14 +60,20 @@ export default class TimingReporter {
       for (const test of failedTests(files, this.root)) console.log(`QUARANTINE FAILED [run ${run}] ${test}`);
       return;
     }
-    const report = { suite: this.suite, shard: this.shard, wallMs: performance.now() - this.started,
-      unhandledErrors: errors.length, files: summarizeFiles(files, this.root) };
+    const report = {
+      suite: this.suite,
+      shard: this.shard,
+      wallMs: performance.now() - this.started,
+      unhandledErrors: errors.length,
+      files: summarizeFiles(files, this.root),
+    };
     const directory = path.join(this.root, 'test-results');
     mkdirSync(directory, { recursive: true });
     const shard = this.shard ? `-${this.shard.index}-of-${this.shard.count}` : '';
     writeFileSync(path.join(directory, `${this.suite}${shard}.json`), JSON.stringify(report, null, 2) + '\n');
     console.log(`\n${this.suite}: ${(report.wallMs / 1000).toFixed(1)} s wall; slowest files (tests / collection):`);
-    for (const file of report.files.slice(0, 10)) console.log(`  ${(file.testsMs / 1000).toFixed(2)}s / ${(file.collectMs / 1000).toFixed(2)}s ${file.file}`);
+    for (const file of report.files.slice(0, 10))
+      console.log(`  ${(file.testsMs / 1000).toFixed(2)}s / ${(file.collectMs / 1000).toFixed(2)}s ${file.file}`);
     // Tagged with the run, since turbo replays these lines from its cache in later runs that retried nothing.
     for (const test of retriedTests(files, this.root)) console.log(`RETRIED [run ${run}] ${test}`);
   }

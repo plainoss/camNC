@@ -1,21 +1,13 @@
 {
   "extends": "@wbcnc/typescript-config/base.json",
   "compilerOptions": {
-    "paths": {
-      "@/*": [
-        "./*"
-      ],
-    },
-    "jsx": "react-jsx",
-    "jsxImportSource": "react",
     "skipLibCheck": true,
     "noEmit": true,
     "module": "ESNext",
-    "moduleResolution": "bundler",
+    "moduleResolution": "bundler"
   },
   "include": [
-    "**/*.ts",
-    "**/*.tsx",
+    "src/**/*.ts"
   ],
   "exclude": [
     "node_modules"

@@ -38,7 +38,7 @@ vi.mock('./jobRecord', async original => ({
   saveJobProgress: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@wbcnc/ui/components/sonner', () => ({
-  toast: Object.assign(vi.fn(), { success: vi.fn(), info: vi.fn() }),
+  toast: Object.assign(vi.fn(), { success: vi.fn(), info: vi.fn(), error: vi.fn(), dismiss: vi.fn() }),
 }));
 
 let dispose: (() => void) | undefined;

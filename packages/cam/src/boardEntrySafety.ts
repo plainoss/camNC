@@ -17,8 +17,8 @@ function segmentDistance(a: Pt, b: Pt, c: Pt, d: Pt): number {
 function insideOutline(point: Pt, outline: PathsD[number]): boolean {
   let winding = 0;
   for (let i = 0; i < outline.length; i++) {
-    const a = outline[i],
-      b = outline[(i + 1) % outline.length],
+    const a = outline[i]!,
+      b = outline[(i + 1) % outline.length]!,
       side = cross(a, b, point);
     if (a.y <= point.y && b.y > point.y && side > 0) winding++;
     else if (a.y > point.y && b.y <= point.y && side < 0) winding--;
@@ -61,7 +61,7 @@ export function pocketOperationClashes(operation: Operation, neighbors: PathsD, 
         return false;
       if (insideOutline(a, outline) || insideOutline(b, outline)) return true;
       return outline.some((point, index) => {
-        const distance = segmentDistance(a, b, point, outline[(index + 1) % outline.length]);
+        const distance = segmentDistance(a, b, point, outline[(index + 1) % outline.length]!);
         return !Number.isFinite(distance) || distance <= radius;
       });
     });
@@ -71,7 +71,7 @@ export function pocketOperationClashes(operation: Operation, neighbors: PathsD, 
     const first = pass.pts[0];
     if (!first) continue;
     if (clashes(first, first) || (last && pass.link === 'direct' && clashes(last, first))) return true;
-    for (let i = 1; i < pass.pts.length; i++) if (clashes(pass.pts[i - 1], pass.pts[i])) return true;
+    for (let i = 1; i < pass.pts.length; i++) if (clashes(pass.pts[i - 1]!, pass.pts[i]!)) return true;
     last = pass.pts.at(-1);
   }
   return false;

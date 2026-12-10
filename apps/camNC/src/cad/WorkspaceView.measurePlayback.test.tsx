@@ -1,10 +1,10 @@
 import { createPlateDocument } from '@wbcnc/cad';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import WorkspaceView from './WorkspaceView';
 
-vi.mock('@/cam/model/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
+vi.mock('@/viewport/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
 
 let frames: Map<number, FrameRequestCallback>;
 let nextFrame = 0;

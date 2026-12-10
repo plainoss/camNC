@@ -1,7 +1,7 @@
 import { createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { expect, it, vi } from 'vitest';
-import { defaultProvider } from '../keyStore';
-import type { AssistantMessage } from '../provider';
+import { defaultProvider } from '@/lib/ai/keyStore';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import { runLiveTask } from './liveRun';
 
 vi.mock('../scriptCheck', () => ({

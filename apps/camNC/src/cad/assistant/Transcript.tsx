@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
 import type { CadProposal } from '@wbcnc/cad-editor/proposal';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import { assistantQuestion } from './loop';
 import { ReplyOptions } from './ReplyOptions';
 import { WorkSteps } from './WorkSteps';

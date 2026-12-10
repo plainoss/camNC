@@ -155,15 +155,15 @@ describe('tab placement', () => {
     expect(h).toMatchObject({ how: 'placed', moved: true });
     expect(h.tabs).toHaveLength(2);
     // On the path, a bit radius outside the outline.
-    expect(h.tabs[0].x).toBeCloseTo(80, 0);
-    expect(h.tabs[0].y).toBeLessThan(20);
-    expect(h.tabs[0].y).toBeGreaterThan(17);
-    expect(h.tabs[1].y).toBeCloseTo(70, 0);
-    expect(h.tabs[1].x).toBeGreaterThan(220);
+    expect(h.tabs[0]!.x).toBeCloseTo(80, 0);
+    expect(h.tabs[0]!.y).toBeLessThan(20);
+    expect(h.tabs[0]!.y).toBeGreaterThan(17);
+    expect(h.tabs[1]!.y).toBeCloseTo(70, 0);
+    expect(h.tabs[1]!.x).toBeGreaterThan(220);
     // Turned 90°: the same spots on the part, wherever that is on the board.
     const turned = planTabs(roomy([{ ...part, tabsAt, rotated: true }], 240, 260), {}).get('p')!;
-    expect(turned.tabs[0].y).toBeCloseTo(80, 0);
-    expect(turned.tabs[0].x).toBeGreaterThan(20 + 100);
+    expect(turned.tabs[0]!.y).toBeCloseTo(80, 0);
+    expect(turned.tabs[0]!.x).toBeGreaterThan(20 + 100);
     // And the program has them.
     const cam = camBoard(roomy([{ ...part, tabsAt }]), {});
     expect(cam.holding?.find(x => x.id === 'p')).toMatchObject({ how: 'placed', moved: true });
@@ -197,7 +197,7 @@ describe('tab placement', () => {
       { x: 500, y: 0 },
       { x: 500, y: 180 },
       { x: 0, y: 180 },
-    ].filter((p, i, a) => !i || p.x !== a[i - 1].x || p.y !== a[i - 1].y);
+    ].filter((p, i, a) => !i || p.x !== a[i - 1]!.x || p.y !== a[i - 1]!.y);
     const f = { ...plain(), footprint: [hook], outlines: [hook] };
     const part = { id: 'h', name: 'h', features: f, size: [500, 180, 8] as [number, number, number], x: 40, y: 40, rotated: false };
     const held = planTabs(roomy([part], 580, 260), {}).get('h')!;
@@ -221,7 +221,7 @@ describe('tab placement', () => {
     const at = (minCount: number) => planTabs({ ...roomy([part], 90, 80), tabs: { ...DEFAULT_TABS, minCount } }, {}).get('s')!;
     const counts = [2, 3, 4, 5, 6, 8].map(n => at(n).tabs.length);
     // Never fewer for a higher Min #, never none.
-    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]);
+    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]!);
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(2);
     const many = at(8);
     expect(many.how).toBe('placed');
@@ -402,9 +402,9 @@ describe('tab placement', () => {
       '(CAMNC PAUSE take-out; n=2/2; part=b)',
     ]);
     // Between the pause and the next cut: spindle on and a dwell first, no XY move while paused.
-    const after = lines.slice(pauses[0] + 1, pauses[0] + 3);
+    const after = lines.slice(pauses[0]! + 1, pauses[0]! + 3);
     expect(after).toEqual(['M3 S15000', 'G4 P3']);
-    expect(lines.slice(pauses[0] + 1, pauses[0] + 3).some(l => /[XY]-?\d/.test(l))).toBe(false);
+    expect(lines.slice(pauses[0]! + 1, pauses[0]! + 3).some(l => /[XY]-?\d/.test(l))).toBe(false);
     expect(checkGcodeSafety(gcode, { stockTop: 8, size: [210.4, 218.4], minZ: -0.3, toolRadius: 3.175 / 2 })).toEqual([]);
   });
 });
