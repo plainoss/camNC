@@ -1,8 +1,9 @@
 name: Deploy
 
-# Builds and deploys the camnc Workers from GitHub Actions: production on every push to main, and a preview version
-# of camnc-preview on every pull request from this repository. The phone camera page (camnc-webrtc-cam) deploys on
-# pushes to main that change it or its workspace dependencies. Replaces Cloudflare Workers Builds, whose build
+# Builds and deploys the camnc Workers from GitHub Actions: production camnc-mcp and camnc on every push to main,
+# and a preview version of camnc-preview on every pull request from this repository. camnc-mcp and the phone camera page
+# (camnc-webrtc-cam) deploy on pushes to main that change them or their workspace dependencies; camnc depends on camnc-mcp
+# so the DesignBridge Durable Object exists before camnc binds to it. Replaces Cloudflare Workers Builds, whose build
 # minutes the account can run out of. Needs the CLOUDFLARE_API_TOKEN secret (Workers Scripts and D1 edit) and the
 # CLERK_PUBLISHABLE_KEY_PRODUCTION and CLERK_PUBLISHABLE_KEY_PREVIEW variables.
 
@@ -18,13 +19,69 @@ permissions:
   contents: read
 
 jobs:
+  deploy-mcp:
+    name: Deploy camnc-mcp
+    if: github.event_name == 'push'
+    concurrency:
+      group: deploy-mcp
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so turbo can diff against the commit before this push.
+          fetch-depth: 0
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
+      # Deploys when @wbcnc/mcp or one of its workspace dependencies changed (turbo also counts lockfile and global
+      # changes), when this workflow changed, or when the previous commit is unknown (first push, force push).
+      - name: Check whether the MCP worker changed
+        id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet "$BEFORE" HEAD -- .github/workflows/deploy.yml; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            affected=$(TURBO_SCM_BASE="$BEFORE" TURBO_SCM_HEAD=HEAD pnpm --silent turbo ls --affected --output json)
+            if echo "$affected" | jq -e '.packages.items[] | select(.name == "@wbcnc/mcp")' > /dev/null; then
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          cat "$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.changed.outputs.deploy == 'true'
+        run: pnpm turbo run build --filter @wbcnc/mcp
+      - name: Deploy
+        if: steps.changed.outputs.deploy == 'true'
+        working-directory: apps/mcp
+        run: pnpm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Verify MCP metadata
+        if: steps.changed.outputs.deploy == 'true'
+        run: |
+          curl -fsS --retry 3 --retry-delay 2 https://mcp.camnc.app/.well-known/oauth-protected-resource/mcp \
+            | jq -e '.resource == "https://mcp.camnc.app/mcp"' > /dev/null
+
   deploy:
     name: Deploy ${{ github.event_name == 'push' && 'camnc' || 'camnc-preview' }}
+    needs: deploy-mcp
     # Fork PRs get no token. Mergify's batch drafts are validated by CI and never previewed.
+    # always() prevents GitHub Actions from auto-skipping deploy on PRs where deploy-mcp is skipped.
     if: >-
-      github.event_name == 'push' ||
+      always() && !cancelled() &&
+      (needs.deploy-mcp.result == 'success' || needs.deploy-mcp.result == 'skipped') &&
+      (github.event_name == 'push' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      !startsWith(github.head_ref, 'mergify/merge-queue/'))
+      !startsWith(github.head_ref, 'mergify/merge-queue/')))
     # Job level: a preview is superseded by the PR's next commit, while production deploys run one after another.
     concurrency:
       group: deploy-${{ github.event.pull_request.number || 'production' }}

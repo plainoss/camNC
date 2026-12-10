@@ -34,7 +34,7 @@ export function handleProtectedResourceMetadata(request: Request, env: Env): Res
     {
       resource: env.MCP_RESOURCE_URL,
       authorization_servers: [env.CLERK_ISSUER_URL],
-      scopes_supported: ['openid', 'profile', 'email', 'offline_access'],
+      scopes_supported: ['profile', 'email', 'offline_access'],
       bearer_methods_supported: ['header'],
     },
     {

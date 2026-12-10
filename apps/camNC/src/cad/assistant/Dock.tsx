@@ -37,8 +37,10 @@ import { readRequirements, confirmRequirements, subscribeRequirements, bindPropo
 import { checkAssistantSvg } from './svgCheck';
 import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
+import { isDemoMode } from '@/lib/demo/demo-mode';
+import { isDesktopApp } from '@/lib/desktop/is-desktop';
 import { assistantDebugHistory } from './debugHistory';
-import { ConnectAgentsPanel } from '@/cam/agent/ConnectAgentsDialog';
+import { AssistantSetup, ChatLinkSetup } from './AssistantSetup';
 
 export function AssistantDock({
   document,
@@ -338,6 +340,7 @@ export function AssistantDock({
       if (mounted.current) setError('The history could not be copied to the clipboard.');
     }
   };
+  const canChatLink = !isDemoMode() && !isDesktopApp();
   return (
     <aside className="cad-assistant-dock" aria-label="Design assistant" onKeyDown={event => event.stopPropagation()}>
       <header>
@@ -388,15 +391,33 @@ export function AssistantDock({
             id: 'connection',
             label: 'Connection',
             content: (
-              <ProviderSettings
-                value={credentials}
-                onSave={value => {
-                  setCredentials(value);
-                  if (value) settingsDialog.close();
-                }}
-              />
+              <>
+                <ProviderSettings
+                  value={credentials}
+                  onSave={value => {
+                    setCredentials(value);
+                    if (value) settingsDialog.close();
+                  }}
+                />
+                {canChatLink && (
+                  <div className="cad-assistant-promo">
+                    <button type="button" className="cad-assistant-promo-btn" onClick={() => settingsDialog.setSection('chat-agents')}>
+                      Prefer no API key? Use Claude, ChatGPT, or Gemini with Chat link →
+                    </button>
+                  </div>
+                )}
+              </>
             ),
           },
+          ...(canChatLink
+            ? [
+                {
+                  id: 'chat-agents',
+                  label: 'Chat link',
+                  content: <ChatLinkSetup documentId={document.id} />,
+                },
+              ]
+            : []),
           {
             id: 'brief',
             label: 'Brief',
@@ -407,16 +428,11 @@ export function AssistantDock({
             label: 'Cost and limits',
             content: <RunSettings value={runSettings} usage={usage} disabled={running} onChange={setRunSettings} />,
           },
-          {
-            id: 'chat-agents',
-            label: 'Chat agents',
-            content: <ConnectAgentsPanel />,
-          },
         ]}
       />
       {!credentials ? (
-        // First run: connecting is the only thing to do, so it is the dock's content rather than a dialog.
-        <ProviderSettings value={credentials} onSave={setCredentials} />
+        // First run: Chat link is the recommended zero-key entry point, with BYO API key behind a disclosure.
+        <AssistantSetup documentId={document.id} value={credentials} onSave={setCredentials} />
       ) : (
         <>
           <BriefChips

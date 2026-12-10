@@ -767,18 +767,32 @@ test('every CI test run reports its results to Mergify, and fork PRs without the
 test('Deploy ships production only from main pushes and previews only same-repository PRs', () => {
   const workflow = parse(read('.github/workflows/deploy.yml'));
   assert.deepEqual(workflow.on.push.branches, ['main']);
-  const { deploy, 'setup-smoke': smoke } = workflow.jobs;
-  const evaluate = new Function('github', 'startsWith', `return (${deploy.if});`);
-  const runs = github => evaluate({ repository: 'plainoss/camNC', ...github }, (value, prefix) => value.startsWith(prefix));
+  const { 'deploy-mcp': deployMcp, deploy, 'setup-smoke': smoke } = workflow.jobs;
+  assert.equal(deployMcp.if, "github.event_name == 'push'");
+  assert.equal(deploy.needs, 'deploy-mcp');
+  const expr = deploy.if.replaceAll('needs.deploy-mcp.', "needs['deploy-mcp'].");
+  const evaluate = new Function('github', 'startsWith', 'always', 'cancelled', 'needs', `return (${expr});`);
+  const runs = (github, { mcpResult = 'success', isCancelled = false } = {}) =>
+    evaluate(
+      { repository: 'plainoss/camNC', ...github },
+      (value, prefix) => value.startsWith(prefix),
+      () => true,
+      () => isCancelled,
+      { 'deploy-mcp': { result: mcpResult } }
+    );
   const pr = (head, repo = 'plainoss/camNC') => ({
     event_name: 'pull_request',
     head_ref: head,
     event: { pull_request: { head: { repo: { full_name: repo } } } },
   });
   assert.equal(runs({ event_name: 'push' }), true);
-  assert.equal(runs(pr('feat/x')), true);
-  assert.equal(runs(pr('feat/x', 'someone/camNC')), false, 'fork PRs have no token');
-  assert.equal(runs(pr('mergify/merge-queue/abc')), false, 'queue batches are not previewed');
+  assert.equal(runs({ event_name: 'push' }, { mcpResult: 'skipped' }), true);
+  assert.equal(runs({ event_name: 'push' }, { mcpResult: 'failure' }), false, 'camnc must wait for camnc-mcp');
+  assert.equal(runs({ event_name: 'push' }, { mcpResult: 'cancelled' }), false);
+  assert.equal(runs({ event_name: 'push' }, { isCancelled: true }), false);
+  assert.equal(runs(pr('feat/x'), { mcpResult: 'skipped' }), true);
+  assert.equal(runs(pr('feat/x', 'someone/camNC'), { mcpResult: 'skipped' }), false, 'fork PRs have no token');
+  assert.equal(runs(pr('mergify/merge-queue/abc'), { mcpResult: 'skipped' }), false, 'queue batches are not previewed');
   const step = name => deploy.steps.find(candidate => candidate.name === name);
   assert.equal(step('Deploy production').if, "github.event_name == 'push'");
   assert.match(step('Deploy production').run, /pnpm run deploy$/);
