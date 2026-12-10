@@ -7,7 +7,7 @@ import { getJobChecklist } from '@/lib/machine/workflow';
 import { getMachineBounds, useStore } from '@/store/store';
 import { TooltipProvider } from '@wbcnc/ui/components/tooltip';
 import { DemoFluidnc } from '@wbcnc/fluidnc/demo';
-import { cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { cleanup, render, renderHook } from '@testing-library/react';
 import { Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanResult } from '../camTypes';
@@ -54,7 +54,7 @@ function Stage() {
   return <CamQueueCard />;
 }
 
-/** Board `size` with a program spanning `path`, loaded with the queue card's Load button at controller zero `zero`. */
+/** Board `size` with a program spanning `path`, auto-loaded by the queue card at controller zero `zero`. */
 function load(size: [number, number], path: [number, number], zero: { x: number; y: number; z: number }) {
   getCncApi().currentZero.value = zero;
   queueBoard(size, path);
@@ -63,7 +63,6 @@ function load(size: [number, number], path: [number, number], zero: { x: number;
       <Stage />
     </TooltipProvider>
   );
-  fireEvent.click(within(screen.getByRole('region', { name: 'CAM job' })).getByRole('button', { name: 'Load program' }));
   const s = useStore.getState();
   const bounds = s.toolpath!.getBounds();
   const bed = getMachineBounds()!;

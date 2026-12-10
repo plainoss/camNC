@@ -81,6 +81,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  const api = getCncApi();
+  api.zZeroedAt.value = null;
+  api.zInvalidatedReason.value = null;
+  api.currentZero.value = null;
+  api.status.value = null;
   useCamMachine.setState(useCamMachine.getInitialState(), true);
   useStore.setState(s => {
     s.toolpath = null;
@@ -94,8 +99,9 @@ describe('the machine queue card', () => {
     setQueue([board('A')], [blocked]);
     render(view());
     expect(card().getByRole('alert').textContent).toMatch(/screw or clamp is in the bit’s way/);
-    expect(card().getByRole('button', { name: 'Load program' })).toHaveProperty('disabled', true);
+    expect(card().queryByRole('button', { name: /^Load / })).toBeNull();
     expect(card().getByRole('button', { name: 'Done, next' })).toHaveProperty('disabled', true);
+    expect(loadedGcode()).toBeUndefined();
     // Picking it from the list doesn't load it either.
     fireEvent.click(queueEntry(/Board A · ⌀3.175/));
     expect(loadedGcode()).toBeUndefined();
@@ -105,7 +111,6 @@ describe('the machine queue card', () => {
     const fine = plan([3.175, 6]);
     setQueue([board('A')], [fine]);
     const { rerender } = render(view());
-    fireEvent.click(card().getByRole('button', { name: 'Load program' }));
     expect(loadedGcode()).toBe(fine.programs[0].gcode);
 
     getCncApi().jobStartedAt.value = Date.now();
@@ -130,7 +135,6 @@ describe('the machine queue card', () => {
     const fine = plan([3.175]);
     setQueue([board('A')], [fine]);
     const { rerender } = render(view());
-    fireEvent.click(card().getByRole('button', { name: 'Load program' }));
     expect(loadedGcode()).toBe(fine.programs[0].gcode);
 
     setQueue([board('A')], [plan([3.175], 'a', { holdClash: [{ x: 1, y: 1 }] })]);
@@ -143,7 +147,6 @@ describe('the machine queue card', () => {
     const fine = plan([3.175]);
     setQueue([board('A')], [fine]);
     const { rerender } = render(view());
-    fireEvent.click(card().getByRole('button', { name: 'Load program' }));
 
     setQueue([board('A')], [undefined], { errors: ['Open the model again'] });
     rerender(view());
@@ -156,7 +159,6 @@ describe('the machine queue card', () => {
     const a = plan([3.175], 'a', { sideB: plan([3.175], 'b'), flip: { registration: 'dowels', dowelDiameter: 6 } });
     setQueue([board('A')], [a]);
     const { rerender } = render(view());
-    fireEvent.click(card().getByRole('button', { name: 'Load program' }));
     expect(loadedGcode()).toBe(a.programs[0].gcode);
 
     fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
@@ -178,19 +180,20 @@ describe('the machine queue card', () => {
     const old = plan([3.175], 'old');
     setQueue([board('A'), board('B')], [old, plan([3.175], 'other')]);
     const { rerender } = render(view());
-    fireEvent.click(card().getByRole('button', { name: 'Load program' }));
     expect(useCamMachine.getState().active).toBe('A:bit:0');
 
     setQueue([board('A'), board('B')], [old, plan([3.175], 'other')], {}, ['A']);
     rerender(view());
     expect(useCamMachine.getState().active).toBe('A:bit:0');
     expect(loadedGcode()).toBeUndefined();
+    expect(card().getByRole('status').textContent).toMatch(/Updating program/);
     expect(card().getByRole('button', { name: 'Done, next' })).toHaveProperty('disabled', true);
 
     const fresh = plan([3.175], 'new');
     setQueue([board('A'), board('B')], [fresh, plan([3.175], 'other')]);
     rerender(view());
     expect(loadedGcode()).toBe(fresh.programs[0].gcode);
+    expect(card().queryByRole('status')).toBeNull();
   });
 
   it('a board not planned yet doesn’t take the active entry with it, and doesn’t load another board', () => {
@@ -207,18 +210,48 @@ describe('the machine queue card', () => {
     expect(loadedGcode()).toBe(a.programs[1].gcode);
   });
 
-  it('nothing loads by itself after taking the job: no older program stays either way', () => {
-    setQueue([board('A')], [plan([3.175])]);
+  it('loads the first ready entry automatically after taking the job, without a Load button', () => {
+    const a = plan([3.175]);
+    setQueue([board('A')], [a]);
     render(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(loadedGcode()).toBe(a.programs[0].gcode);
+    expect(useCamMachine.getState().overlay).toMatchObject({ w: 100, h: 80 });
+    expect(card().queryByRole('button', { name: /^Load / })).toBeNull();
+  });
+
+  it('first arrival on a pending board clears any older program, waits, then auto-loads once planned', () => {
+    useStore.getState().updateToolpath(gcodeOf('unrelated'), 'old.gcode');
+    setQueue([board('A')], [undefined]);
+    const { rerender } = render(view());
     expect(useCamMachine.getState().active).toBeNull();
     expect(loadedGcode()).toBeUndefined();
-    expect(card().getByRole('button', { name: 'Load program' })).toHaveProperty('disabled', false);
+    expect(card().getByRole('status').textContent).toMatch(/Making its programs/);
+    expect(card().queryByText(/Updating program/)).toBeNull();
+
+    const a = plan([3.175]);
+    setQueue([board('A')], [a]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(loadedGcode()).toBe(a.programs[0].gcode);
+  });
+
+  it('does not show Updating program for a protected snapshot while its board replans in the background', () => {
+    const a = plan([3.175], 'frozen');
+    const queue = setQueue([board('A')], [a], {}, ['A']);
+    useCamMachine.setState({ active: queue[0].key });
+    hook.value = {
+      ...hook.value,
+      snapshot: { active: queue[0].key, doneId: queue[0].doneId, gcode: a.programs[0].gcode, designRevision: 1 },
+    };
+    render(view());
+    expect(card().getByRole('status').textContent).toMatch(/Protected setup/);
+    expect(card().queryByText(/Updating program/)).toBeNull();
   });
 
   it('the last one done: nothing stays loaded to run again', () => {
     setQueue([board('A')], [plan([3.175])]);
     const { rerender } = render(view());
-    fireEvent.click(card().getByRole('button', { name: 'Load program' }));
     fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
     setQueue([board('A')], [plan([3.175])]);
     rerender(view());
@@ -274,23 +307,54 @@ describe('the machine queue card', () => {
   });
 
   it('clears Z when a different bit is automatically loaded, and retains it when the same entry redraws', () => {
+    const api = getCncApi();
     useStore.getState().setToolDiameter(3.175);
-    getCncApi().zZeroedAt.value = 123;
+    api.zZeroedAt.value = 123;
+    api.zInvalidatedReason.value = null;
     useCamMachine.setState({ active: 'A:bit:1' });
     setQueue([board('A')], [plan([3.175, 6])]);
     const { rerender } = render(view());
     expect(useStore.getState().toolDiameter).toBe(6);
-    expect(getCncApi().zZeroedAt.value).toBeNull();
-    getCncApi().zZeroedAt.value = 456;
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    api.zZeroedAt.value = 456;
+    api.zInvalidatedReason.value = null;
     rerender(view());
-    expect(getCncApi().zZeroedAt.value).toBe(456);
+    expect(api.zZeroedAt.value).toBe(456);
+    expect(api.zInvalidatedReason.value).toBeNull();
+  });
+
+  it('auto-loading the first entry with the same bit preserves verified Z0 and does not claim a bit swap', () => {
+    const api = getCncApi();
+    useStore.getState().setToolDiameter(6);
+    api.zZeroedAt.value = 123;
+    api.zInvalidatedReason.value = null;
+    setQueue([board('A')], [plan([6])]);
+    render(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(api.zZeroedAt.value).toBe(123);
+    expect(api.zInvalidatedReason.value).toBeNull();
+    api.zZeroedAt.value = null;
+  });
+
+  it('auto-loading on a fresh unzeroed controller does not report a bit swap', () => {
+    const api = getCncApi();
+    useStore.getState().setToolDiameter(3);
+    api.zZeroedAt.value = null;
+    api.zInvalidatedReason.value = null;
+    api.currentZero.value = { x: 0, y: 0, z: 0 };
+    api.status.value = null;
+    setQueue([board('A')], [plan([6])]);
+    render(view());
+    expect(useStore.getState().toolDiameter).toBe(6);
+    expect(api.zInvalidatedReason.value).toBeNull();
+    api.currentZero.value = null;
   });
 
   it('marks the program done, not just its place in the queue', () => {
     const a = plan([3.175], 'a');
     const queue = setQueue([board('A')], [a]);
     render(view());
-    fireEvent.click(card().getByRole('button', { name: 'Load program' }));
     fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
     expect(useCamMachine.getState().done).toEqual([queue[0].doneId]);
   });
