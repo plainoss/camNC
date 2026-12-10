@@ -57,6 +57,7 @@
     "@wbcnc/cad": "workspace:*",
     "@wbcnc/cad-assistant-core": "workspace:*",
     "@wbcnc/cad-editor": "workspace:*",
+    "@wbcnc/cad-mesh": "workspace:*",
     "@wbcnc/cad-script": "workspace:*",
     "@wbcnc/cam": "workspace:*",
     "@wbcnc/cam-settings": "workspace:*",

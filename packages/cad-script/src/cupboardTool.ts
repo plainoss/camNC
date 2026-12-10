@@ -1,11 +1,13 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { assemblyReport, evaluateCadDocument, parseCadDocument } from '@wbcnc/cad';
 import { cupboard } from './cupboard';
 import { editCad } from './edit';
 import { compactCadReport } from './compactReport';
+import { PREVIEW_TOOL_META, summarizeCheckPayload } from './mcpPreview';
 import { renderCadSvg } from './render';
 
 const filename = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Use a saved design name: letters, digits, - and _ only.');
@@ -13,9 +15,11 @@ const dimension = z.number().positive().max(10_000);
 
 /** Uses the same one-shot builder as Insert. It produces design files, never programs or editor applies. */
 export function registerCupboardTool(server: McpServer, directory: string, options: { toolpaths?: boolean } = {}) {
-  server.registerTool(
+  registerAppTool(
+    server,
     'insert_cupboard',
     {
+      title: 'Insert Cupboard',
       description:
         'Build a cupboard as an ordinary folder of parts, joints, pin holes, a shelf pattern and variables. Optionally start from a saved design name in this tool directory. Writes a candidate JSON and SVG for the user to review; never applies to an open editor.',
       inputSchema: {
@@ -32,6 +36,7 @@ export function registerCupboardTool(server: McpServer, directory: string, optio
           .optional()
           .describe('Assembly origin in mm; defaults to beside the existing design.'),
       },
+      _meta: PREVIEW_TOOL_META,
       annotations: { title: 'Insert cupboard', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ name, from, folderName, width, height, depth, board, shelves, at }) => {
@@ -62,6 +67,7 @@ export function registerCupboardTool(server: McpServer, directory: string, optio
             { type: 'text' as const, text: report },
             { type: 'text' as const, text: 'No file was changed; the candidate needs repair.' },
           ],
+          structuredContent: summarizeCheckPayload(name, false, report),
           isError: true,
         };
       await mkdir(directory, { recursive: true });
@@ -74,6 +80,7 @@ export function registerCupboardTool(server: McpServer, directory: string, optio
           { type: 'text' as const, text: report },
           { type: 'text' as const, text: `Wrote candidate ${document} and ${drawing}. Apply only after reviewing it in the editor.` },
         ],
+        structuredContent: summarizeCheckPayload(name, true, report),
         isError: false,
       };
     }
