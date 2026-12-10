@@ -66,13 +66,6 @@ function setSyncStatus(next: SettingsSyncStatus) {
   for (const listener of syncListeners) listener();
 }
 
-export function clearSettingsSyncError() {
-  if (syncStatus.state === 'error') {
-    toast?.dismiss?.(kSyncErrorToastId);
-    setSyncStatus({ state: 'idle' });
-  }
-}
-
 export function getSettingsSyncEpoch() {
   return uploadEpoch;
 }
@@ -105,30 +98,28 @@ export function readCamSyncSnapshot(): Required<CamSyncSnapshot> {
   };
 }
 
-let isHydrating = false;
+let hydratingDepth = 0;
 
 export function runWithoutSync<T>(fn: () => T): T {
-  const prev = isHydrating;
-  isHydrating = true;
+  hydratingDepth++;
   try {
     return fn();
   } finally {
-    isHydrating = prev;
+    hydratingDepth--;
   }
 }
 
 export async function runWithoutSyncAsync<T>(fn: () => Promise<T>): Promise<T> {
-  const prev = isHydrating;
-  isHydrating = true;
+  hydratingDepth++;
   try {
     return await fn();
   } finally {
-    isHydrating = prev;
+    hydratingDepth--;
   }
 }
 
 export function isSyncHydrating() {
-  return isHydrating;
+  return hydratingDepth > 0;
 }
 
 export function applyCamSyncSnapshot(snapshot: CamSyncSnapshot | null | undefined) {
@@ -207,6 +198,14 @@ export function setServerSettings(serialized: unknown) {
 export function getServerSettingsState(): CamSyncSnapshot | null {
   const parsed = serverSettings as { state?: CamSyncSnapshot } | null;
   return parsed?.state ?? null;
+}
+
+export function getServerSettingsSnapshot(): unknown {
+  return serverSettings;
+}
+
+export function restoreServerSettingsSnapshot(snapshot: unknown) {
+  serverSettings = snapshot;
 }
 
 let lastUploadAt = 0;
@@ -322,7 +321,7 @@ export function cancelPendingSettingsSave() {
 }
 
 export function scheduleSyncedSettingsSave() {
-  if (isDemoMode() || isHydrating) return;
+  if (isDemoMode() || hydratingDepth > 0) return;
   const payload = buildFullSyncPayload();
   if (!payload) return;
   scheduleUpload(payload);
@@ -353,7 +352,7 @@ export function createStorage() {
     },
     // See https://github.com/pmndrs/zustand/discussions/2125
     setItem: (name, value) => {
-      if (isDemoMode() || isHydrating) return;
+      if (isDemoMode() || hydratingDepth > 0) return;
       localStorage.setItem(name, superjson.stringify(value));
       if (name === 'settings') serverSettings = null;
       scheduleUpload(value);

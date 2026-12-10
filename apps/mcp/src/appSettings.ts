@@ -19,6 +19,7 @@ import {
   kMaterialKeys,
   kSettingsVersion,
   parseStoredEnvelope,
+  readCleanStateField,
   readCuttingData,
   readDepthSettings,
   readHoldHardware,
@@ -189,7 +190,43 @@ function assertPositiveInt(value: unknown, label: string, max?: number): number 
 }
 
 function nextToolNumber(bits: LibraryTool[]): number {
-  return Math.max(0, ...bits.map(b => b.number)) + 1;
+  return (
+    Math.max(
+      0,
+      ...bits
+        .map(b => b.number)
+        .filter(isFiniteNumber)
+        .map(Math.floor)
+    ) + 1
+  );
+}
+
+function normalizeAndValidateMachineHost(input: string): string {
+  const normalized = input
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+  if (!normalized || normalized.length > 255 || /[\s@/?#\\]/.test(normalized) || normalized.endsWith(':')) {
+    throw new Error('machine.host must be a valid host (IP address or hostname, optionally with port).');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(`http://${normalized}`);
+  } catch {
+    throw new Error('machine.host must be a valid host (IP address or hostname, optionally with port).');
+  }
+  if (
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash ||
+    (parsed.port !== '' && Number(parsed.port) < 1)
+  ) {
+    throw new Error('machine.host must be a valid host (IP address or hostname, optionally with port).');
+  }
+  return parsed.host;
 }
 
 export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: AppSettingsPatch): AppliedSettingsResult {
@@ -213,19 +250,31 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
 
   const envelope = structuredClone(inputEnvelope);
   if (envelope.json.version === 3) {
-    // Normalize legacy v3 probePlateThickness: 0 before bumping version to v4 (v3 -> v4 only changes probePlateThickness).
+    // Normalize legacy v3 probePlateThickness: 0 or undefined (including superjson ['undefined'] markers) before bumping to v4.
     const rawPrefs = readStateField(envelope, 'machinePrefs');
-    if (isPlainObject(rawPrefs) && (rawPrefs.probePlateThickness === 0 || rawPrefs.probePlateThickness === undefined)) {
+    const cleanPrefs = readCleanStateField(envelope, 'machinePrefs');
+    if (
+      isPlainObject(rawPrefs) &&
+      isPlainObject(cleanPrefs) &&
+      (cleanPrefs.probePlateThickness === 0 || cleanPrefs.probePlateThickness === undefined)
+    ) {
       envelope.json.state.machinePrefs = { ...rawPrefs, probePlateThickness: null };
       clearMetaPath(envelope, 'state.machinePrefs.probePlateThickness');
     }
     envelope.json.version = kSettingsVersion;
-  } else if (envelope.json.version < 3 && patch.machinePrefs?.probePlateThickness === 0) {
-    // Keep version < 3 untouched so camNC still runs v0/v1/v2 camera/bounds migrations, except when an explicit
-    // probePlateThickness: 0 requires v4 semantics (otherwise camNC's v4 migration would reset it to null).
-    delete envelope.json.state.fluidncToken;
-    clearMetaPath(envelope, 'state.fluidncToken');
-    envelope.json.version = kSettingsVersion;
+  } else if (envelope.json.version < 3) {
+    // Keep version < 3 untouched so camNC still runs v0/v1/v2 camera/bounds migrations; reject mutations whose semantics
+    // conflict with unmigrated legacy settings rather than skipping migrations or letting legacy fields resurrect them.
+    if (patch.machinePrefs?.probePlateThickness === 0) {
+      throw new Error(
+        `Stored settings use a legacy schema (v${envelope.json.version}). Open camNC once while signed in to migrate them before setting probePlateThickness to 0.`
+      );
+    }
+    if (patch.machineBounds === null) {
+      throw new Error(
+        `Stored settings use a legacy schema (v${envelope.json.version}). Open camNC once while signed in to migrate them before clearing machineBounds.`
+      );
+    }
   }
 
   const changes: string[] = [];
@@ -290,27 +339,59 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
         );
       }
       const next: StoredBit = { ...toolLibrary.bits[idx]! };
-      if (item.diameter !== undefined) next.diameter = assertPositive(item.diameter, 'bit.diameter', 25);
+      let hasField = false;
+      if (item.diameter !== undefined) {
+        next.diameter = assertPositive(item.diameter, 'bit.diameter', 25);
+        hasField = true;
+      }
       if (item.name !== undefined) {
         const trimmed = item.name.trim();
         if (!trimmed || trimmed.length > 120) throw new Error('bit.name must be 1–120 characters.');
         next.name = trimmed;
+        hasField = true;
       }
       if (item.shape !== undefined) {
         if (item.shape === 'ball') next.shape = 'ball';
         else delete next.shape;
+        hasField = true;
       }
-      if (item.number !== undefined) next.number = assertPositiveInt(item.number, 'bit.number', 9999);
-      if (item.flutes === null) delete next.flutes;
-      else if (item.flutes !== undefined) next.flutes = assertPositiveInt(item.flutes, 'bit.flutes', 12);
-      if (item.fluteLength === null) delete next.fluteLength;
-      else if (item.fluteLength !== undefined) next.fluteLength = assertPositive(item.fluteLength, 'bit.fluteLength', 200);
-      if (item.stickout === null) delete next.stickout;
-      else if (item.stickout !== undefined) next.stickout = assertPositive(item.stickout, 'bit.stickout', 200);
+      if (item.number !== undefined) {
+        next.number = assertPositiveInt(item.number, 'bit.number', 9999);
+        hasField = true;
+      }
+      if (item.flutes === null) {
+        delete next.flutes;
+        hasField = true;
+      } else if (item.flutes !== undefined) {
+        next.flutes = assertPositiveInt(item.flutes, 'bit.flutes', 12);
+        hasField = true;
+      }
+      if (item.fluteLength === null) {
+        delete next.fluteLength;
+        hasField = true;
+      } else if (item.fluteLength !== undefined) {
+        next.fluteLength = assertPositive(item.fluteLength, 'bit.fluteLength', 200);
+        hasField = true;
+      }
+      if (item.stickout === null) {
+        delete next.stickout;
+        hasField = true;
+      } else if (item.stickout !== undefined) {
+        next.stickout = assertPositive(item.stickout, 'bit.stickout', 200);
+        hasField = true;
+      }
       for (const field of kBitLibraryCuttingFields) {
         const val = item[field];
-        if (val === null) delete next[field];
-        else if (val !== undefined) next[field] = assertPositive(val, `bit.${field}`);
+        if (val === null) {
+          delete next[field];
+          hasField = true;
+        } else if (val !== undefined) {
+          next[field] = assertPositive(val, `bit.${field}`);
+          hasField = true;
+        }
+      }
+      if (!hasField) {
+        throw new Error(`bits.update for "${item.id}" must provide at least one field to update.`);
       }
       const nextKey = bitKey(next);
       if (kBuiltInBits.some(b => bitKey(b) === nextKey) || toolLibrary.bits.some((b, j) => j !== idx && bitKey(b) === nextKey)) {
@@ -344,6 +425,7 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
       throw new Error('cuttingData must include at least one set or reset entry.');
     }
     const cuttingData = readCuttingData(envelope);
+    let cuttingDataChanged = false;
     const allKnownBits: LibraryTool[] = [...kBuiltInBits, ...toolLibrary.bits];
     const knownBitKeys = new Set(allKnownBits.map(bitKey));
 
@@ -397,6 +479,7 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
       }
       cuttingData[key] = { ...cuttingData[key], ...validated };
       changes.push(`Updated cutting data for ${key}`);
+      cuttingDataChanged = true;
     }
 
     for (const item of resetEntries ?? []) {
@@ -409,19 +492,28 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
       if (!item.fields || item.fields.length === 0) {
         delete cuttingData[key];
         changes.push(`Reset cutting data for ${key}`);
+        cuttingDataChanged = true;
       } else {
         let next = { ...existing };
+        const removedFields: CuttingField[] = [];
         for (const field of item.fields) {
-          next = without(next, field);
+          if (Object.hasOwn(next, field)) {
+            next = without(next, field);
+            removedFields.push(field);
+          }
         }
+        if (removedFields.length === 0) continue;
         if (Object.keys(next).length === 0) delete cuttingData[key];
         else cuttingData[key] = next;
-        changes.push(`Reset cutting data fields (${item.fields.join(', ')}) for ${key}`);
+        changes.push(`Reset cutting data fields (${removedFields.join(', ')}) for ${key}`);
+        cuttingDataChanged = true;
       }
     }
 
-    envelope.json.state.cuttingData = cuttingData;
-    clearMetaPath(envelope, 'state.cuttingData');
+    if (cuttingDataChanged) {
+      envelope.json.state.cuttingData = cuttingData;
+      clearMetaPath(envelope, 'state.cuttingData');
+    }
   }
 
   // 3. Hold hardware
@@ -490,8 +582,7 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
       envelope.json.state.machine = null;
       changes.push('Cleared machine connection');
     } else {
-      const host = patch.machine.host.trim();
-      if (!host || host.length > 255) throw new Error('machine.host must be a non-empty host string.');
+      const host = normalizeAndValidateMachineHost(patch.machine.host);
       const existing = readMachine(envelope);
       const next: MachineConnectionSettings = { host };
       if (patch.machine.variant === 'v4' || patch.machine.variant === 'v3-81') {
@@ -507,25 +598,51 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
   // 6. Machine preferences
   if (patch.machinePrefs) {
     const p = patch.machinePrefs;
-    if (Object.keys(p).length === 0) throw new Error('machinePrefs must update at least one preference.');
     const next = readMachinePrefs(envelope);
-    if (p.jogStepXY !== undefined) next.jogStepXY = assertPositive(p.jogStepXY, 'machinePrefs.jogStepXY', 1000);
-    if (p.jogStepZ !== undefined) next.jogStepZ = assertPositive(p.jogStepZ, 'machinePrefs.jogStepZ', 500);
-    if (p.jogFeedXY !== undefined) next.jogFeedXY = assertPositive(p.jogFeedXY, 'machinePrefs.jogFeedXY', 50000);
-    if (p.jogFeedZ !== undefined) next.jogFeedZ = assertPositive(p.jogFeedZ, 'machinePrefs.jogFeedZ', 20000);
-    if (p.keyboardJog !== undefined) next.keyboardJog = Boolean(p.keyboardJog);
-    if (p.probePlateThickness === null) next.probePlateThickness = null;
-    else if (p.probePlateThickness !== undefined) {
-      next.probePlateThickness = assertRange(p.probePlateThickness, 'machinePrefs.probePlateThickness', 0, 100);
+    let changed = false;
+    if (p.jogStepXY !== undefined) {
+      next.jogStepXY = assertPositive(p.jogStepXY, 'machinePrefs.jogStepXY', 1000);
+      changed = true;
     }
-    if (p.probeMaxTravel !== undefined) next.probeMaxTravel = assertPositive(p.probeMaxTravel, 'machinePrefs.probeMaxTravel', 500);
-    if (p.probeFeed !== undefined) next.probeFeed = assertPositive(p.probeFeed, 'machinePrefs.probeFeed', 10000);
+    if (p.jogStepZ !== undefined) {
+      next.jogStepZ = assertPositive(p.jogStepZ, 'machinePrefs.jogStepZ', 500);
+      changed = true;
+    }
+    if (p.jogFeedXY !== undefined) {
+      next.jogFeedXY = assertPositive(p.jogFeedXY, 'machinePrefs.jogFeedXY', 50000);
+      changed = true;
+    }
+    if (p.jogFeedZ !== undefined) {
+      next.jogFeedZ = assertPositive(p.jogFeedZ, 'machinePrefs.jogFeedZ', 20000);
+      changed = true;
+    }
+    if (p.keyboardJog !== undefined) {
+      next.keyboardJog = Boolean(p.keyboardJog);
+      changed = true;
+    }
+    if (p.probePlateThickness === null) {
+      next.probePlateThickness = null;
+      changed = true;
+    } else if (p.probePlateThickness !== undefined) {
+      next.probePlateThickness = assertRange(p.probePlateThickness, 'machinePrefs.probePlateThickness', 0, 100);
+      changed = true;
+    }
+    if (p.probeMaxTravel !== undefined) {
+      next.probeMaxTravel = assertPositive(p.probeMaxTravel, 'machinePrefs.probeMaxTravel', 500);
+      changed = true;
+    }
+    if (p.probeFeed !== undefined) {
+      next.probeFeed = assertPositive(p.probeFeed, 'machinePrefs.probeFeed', 10000);
+      changed = true;
+    }
     if (p.spindleSwitch !== undefined) {
       if (p.spindleSwitch !== 'hand' && p.spindleSwitch !== 'controller') {
         throw new Error('machinePrefs.spindleSwitch must be "hand" or "controller".');
       }
       next.spindleSwitch = p.spindleSwitch;
+      changed = true;
     }
+    if (!changed) throw new Error('machinePrefs must update at least one preference.');
     envelope.json.state.machinePrefs = next;
     clearMetaPath(envelope, 'state.machinePrefs');
     changes.push('Updated machine preferences');
@@ -571,6 +688,9 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
       for (const item of update ?? []) {
         const idx = macros.findIndex(m => m.id === item.id);
         if (idx < 0) throw new Error(`Unknown macro id "${item.id}".`);
+        if (item.name === undefined && item.kind === undefined && item.content === undefined) {
+          throw new Error(`macros.update for "${item.id}" must provide name, kind, or content.`);
+        }
         const prev = macros[idx]!;
         const clean = validateMacro({
           name: item.name ?? prev.name,
@@ -612,13 +732,29 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
 
   if (patch.depthSettings) {
     const d = patch.depthSettings;
-    if (Object.keys(d).length === 0) throw new Error('depthSettings must update at least one field.');
     const next = readDepthSettings(envelope);
-    if (d.frameRateLimit !== undefined) next.frameRateLimit = assertRange(d.frameRateLimit, 'depthSettings.frameRateLimit', 0.01, 60);
-    if (d.bgMargin !== undefined) next.bgMargin = assertRange(d.bgMargin, 'depthSettings.bgMargin', 0, 75);
-    if (d.renderMargin !== undefined) next.renderMargin = assertRange(d.renderMargin, 'depthSettings.renderMargin', 0, 75);
-    if (d.minMaskVal !== undefined) next.minMaskVal = assertRange(d.minMaskVal, 'depthSettings.minMaskVal', 0, 0.5);
-    if (d.thresholdOffset !== undefined) next.thresholdOffset = assertRange(d.thresholdOffset, 'depthSettings.thresholdOffset', 0, 1);
+    let changed = false;
+    if (d.frameRateLimit !== undefined) {
+      next.frameRateLimit = assertRange(d.frameRateLimit, 'depthSettings.frameRateLimit', 0.01, 60);
+      changed = true;
+    }
+    if (d.bgMargin !== undefined) {
+      next.bgMargin = assertRange(d.bgMargin, 'depthSettings.bgMargin', 0, 75);
+      changed = true;
+    }
+    if (d.renderMargin !== undefined) {
+      next.renderMargin = assertRange(d.renderMargin, 'depthSettings.renderMargin', 0, 75);
+      changed = true;
+    }
+    if (d.minMaskVal !== undefined) {
+      next.minMaskVal = assertRange(d.minMaskVal, 'depthSettings.minMaskVal', 0, 0.5);
+      changed = true;
+    }
+    if (d.thresholdOffset !== undefined) {
+      next.thresholdOffset = assertRange(d.thresholdOffset, 'depthSettings.thresholdOffset', 0, 1);
+      changed = true;
+    }
+    if (!changed) throw new Error('depthSettings must update at least one field.');
     envelope.json.state.depthSettings = next;
     clearMetaPath(envelope, 'state.depthSettings');
     changes.push('Updated depth settings');
@@ -630,7 +766,10 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
     const sources = isPlainObject(rawSources) ? rawSources : {};
     let cameraChanged = false;
     if (patch.camera.activeCamId !== undefined) {
-      if (patch.camera.activeCamId !== null && !Object.hasOwn(sources, patch.camera.activeCamId)) {
+      if (
+        patch.camera.activeCamId !== null &&
+        (!Object.hasOwn(sources, patch.camera.activeCamId) || !isPlainObject(sources[patch.camera.activeCamId]))
+      ) {
         throw new Error(`Unknown camera id "${patch.camera.activeCamId}".`);
       }
       envelope.json.state.activeCamId = patch.camera.activeCamId;
@@ -689,7 +828,7 @@ export async function updateUserAppSettings(
   userId: string,
   patch: AppSettingsPatch
 ): Promise<{
-  updatedAt: string;
+  updatedAt: string | null;
   changes: string[];
   addedBits: Array<StoredBit & { bitKey: string }>;
   settings: AppSettingsView;
@@ -702,6 +841,15 @@ export async function updateUserAppSettings(
 
     const currentEnvelope = parseStoredEnvelope(existing?.settings ?? null);
     const applied = applyAppSettingsPatch(currentEnvelope, patch);
+    if (applied.changes.length === 0) {
+      const updatedAt = existing?.updated_at ?? null;
+      return {
+        updatedAt,
+        changes: [],
+        addedBits: [],
+        settings: buildAppSettingsView(currentEnvelope, { hasSavedSettings: Boolean(existing), updatedAt }),
+      };
+    }
     const serialized = JSON.stringify(applied.envelope);
 
     const nowMs = Date.now();

@@ -222,6 +222,7 @@ export class DesignBridge extends DurableObject<Env> {
     if (typeof body?.updatedAt !== 'string' || !body.updatedAt) {
       return Response.json({ error: 'invalid_updated_at' }, { status: 400 });
     }
+    this.closeStaleSockets();
     const payload = {
       t: 'settings_updated' as const,
       updatedAt: body.updatedAt,

@@ -1,14 +1,15 @@
 import { resolveCutting } from '@wbcnc/cam-settings';
-import { env, SELF } from 'cloudflare:test';
+import { env, runInDurableObject, SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import {
   applyAppSettingsPatch,
   buildAppSettingsView,
   kSettingsVersion,
   parseStoredEnvelope,
+  updateUserAppSettings,
   type SuperjsonEnvelope,
 } from '../src/appSettings';
-import { BRIDGE_KEEPALIVE_PONG } from '../src/bridge';
+import { BRIDGE_KEEPALIVE_PONG, BRIDGE_STALE_AFTER_MS, type BridgeTabAttachment } from '../src/bridge';
 import { createHandler } from '../src/index';
 
 function createAuthedHandler() {
@@ -46,7 +47,7 @@ async function mcpPost(handler: ReturnType<typeof createHandler>, token: string,
     result?: {
       isError?: boolean;
       content?: Array<{ type: string; text?: string }>;
-      tools?: Array<{ name: string }>;
+      tools?: Array<{ name: string; annotations?: Record<string, unknown> }>;
     };
   };
 }
@@ -327,15 +328,268 @@ describe('appSettings pure envelope helpers', () => {
     const patchedV2 = applyAppSettingsPatch(legacyV2, { bits: { add: [{ diameter: 3, name: 'my 3 mm' }] } });
     expect(patchedV2.envelope.json.version).toBe(2);
   });
+
+  it('handles v3 superjson-undefined probePlateThickness and rejects conflicting < v3 legacy mutations', () => {
+    // v3 with probePlateThickness serialized by superjson as null + ['undefined'] meta marker.
+    const legacyV3Undefined: SuperjsonEnvelope = {
+      json: {
+        state: {
+          machinePrefs: { jogStepXY: 10, probePlateThickness: null },
+        },
+        version: 3,
+      },
+      meta: {
+        values: {
+          'state.machinePrefs.probePlateThickness': ['undefined'],
+        },
+      },
+    };
+    const migratedV3 = applyAppSettingsPatch(legacyV3Undefined, { toolDiameter: 4 });
+    expect(migratedV3.envelope.json.version).toBe(kSettingsVersion);
+    expect((migratedV3.envelope.json.state.machinePrefs as Record<string, unknown>).probePlateThickness).toBeNull();
+    expect(migratedV3.envelope.meta?.values?.['state.machinePrefs.probePlateThickness']).toBeUndefined();
+
+    // < v3 with probePlateThickness: 0 or machineBounds: null must be rejected with an actionable migration error.
+    const legacyV2: SuperjsonEnvelope = {
+      json: {
+        state: {
+          camSources: {
+            cam1: {
+              name: 'Top',
+              url: 'http://cam.local',
+              maxResolution: [1280, 720],
+              machineBounds: { min: [0, 0], max: [500, 300] },
+            },
+          },
+          fluidncToken: 'legacy',
+        },
+        version: 2,
+      },
+    };
+    expect(() =>
+      applyAppSettingsPatch(legacyV2, {
+        machinePrefs: { probePlateThickness: 0 },
+      })
+    ).toThrow(/legacy schema \(v2\).*open camNC once/i);
+    expect(() =>
+      applyAppSettingsPatch(legacyV2, {
+        machineBounds: null,
+      })
+    ).toThrow(/legacy schema \(v2\).*open camNC once/i);
+    // Input envelope was not mutated.
+    expect(legacyV2.json.version).toBe(2);
+
+    // Safe mutations on < v3 (positive probePlateThickness, non-null machineBounds) succeed and preserve version 2.
+    const safeV2 = applyAppSettingsPatch(legacyV2, {
+      machinePrefs: { probePlateThickness: 1.5 },
+      machineBounds: { xmin: 0, ymin: 0, xmax: 600, ymax: 400 },
+    });
+    expect(safeV2.envelope.json.version).toBe(2);
+    expect((safeV2.envelope.json.state.machinePrefs as Record<string, unknown>).probePlateThickness).toBe(1.5);
+  });
+
+  it('normalizes and validates machine.host, enforces non-empty updates, filters corrupted bit numbers, and guards camera.activeCamId', () => {
+    const base = parseStoredEnvelope(null);
+
+    // Valid host normalization (scheme, case, whitespace, trailing slashes, IPv6, variant preservation).
+    const host1 = applyAppSettingsPatch(base, { machine: { host: '  http://192.168.1.20/  ', variant: 'v4' } });
+    expect(host1.envelope.json.state.machine).toEqual({ host: '192.168.1.20', variant: 'v4' });
+    const host1Again = applyAppSettingsPatch(host1.envelope, { machine: { host: 'https://192.168.1.20///' } });
+    expect(host1Again.envelope.json.state.machine).toEqual({ host: '192.168.1.20', variant: 'v4' });
+    const hostCase = applyAppSettingsPatch(base, { machine: { host: 'fluidnc.local', variant: 'v4' } });
+    const hostCaseAgain = applyAppSettingsPatch(hostCase.envelope, { machine: { host: 'HTTP://FLUIDNC.LOCAL/' } });
+    expect(hostCaseAgain.envelope.json.state.machine).toEqual({ host: 'fluidnc.local', variant: 'v4' });
+    const hostIpv6 = applyAppSettingsPatch(base, { machine: { host: 'http://[::1]:8080/' } });
+    expect(hostIpv6.envelope.json.state.machine).toEqual({ host: '[::1]:8080' });
+
+    // Invalid hosts rejected (including empty query/hash/backslash/trailing-colon/port-0 edge cases).
+    for (const badHost of [
+      '',
+      '   ',
+      'http://',
+      'https:///',
+      'user@192.168.1.20',
+      ':80@evil.com',
+      'fluidnc.local extra',
+      'fluidnc.local/path',
+      'fluidnc.local?x=1',
+      'fluidnc.local#frag',
+      '192.168.1.20?',
+      '192.168.1.20#',
+      '192.168.1.20\\',
+      '192.168.1.20/?',
+      '192.168.1.20/#',
+      '192.168.1.20:',
+      '192.168.1.20:0',
+      'http://192.168.1.20:0/',
+      'fluidnc.local:99999',
+    ]) {
+      expect(() => applyAppSettingsPatch(base, { machine: { host: badHost } }), `expected "${badHost}" to fail`).toThrow(/machine\.host/i);
+    }
+
+    // machinePrefs and depthSettings reject objects whose keys are all undefined or unknown.
+    expect(() => applyAppSettingsPatch(base, { machinePrefs: { jogStepXY: undefined } })).toThrow(/at least one preference/i);
+    expect(() => applyAppSettingsPatch(base, { depthSettings: { frameRateLimit: undefined } })).toThrow(/at least one field/i);
+
+    // bits.update and macros.update require at least one editable field.
+    const withBitAndMacro = applyAppSettingsPatch(base, {
+      bits: { add: [{ diameter: 3, name: 'Test 3 mm' }] },
+      macros: { add: [{ name: 'Home', kind: 'gcode', content: '$H' }] },
+    });
+    const bitId = withBitAndMacro.addedBits[0]!.id;
+    const macroId = (withBitAndMacro.envelope.json.state.macros as Array<{ id: string; name: string }>).find(m => m.name === 'Home')!.id;
+    expect(() => applyAppSettingsPatch(withBitAndMacro.envelope, { bits: { update: [{ id: bitId }] } })).toThrow(/at least one field/i);
+    expect(() => applyAppSettingsPatch(withBitAndMacro.envelope, { macros: { update: [{ id: macroId }] } })).toThrow(
+      /name, kind, or content/i
+    );
+
+    // cuttingData.reset for an already-unset field logs no change; mixed fields only log the field that existed.
+    const withCutting = applyAppSettingsPatch(base, {
+      cuttingData: { set: [{ bitKey: '5|3|3 mm flat', material: 'oak', values: { feed: 1500, stepdown: 1.2 } }] },
+    });
+    const noopReset = applyAppSettingsPatch(withCutting.envelope, {
+      cuttingData: { reset: [{ bitKey: '5|3|3 mm flat', material: 'oak', fields: ['rpm'] }] },
+    });
+    expect(noopReset.changes).toEqual([]);
+    const partialReset = applyAppSettingsPatch(withCutting.envelope, {
+      cuttingData: { reset: [{ bitKey: '5|3|3 mm flat', material: 'oak', fields: ['rpm', 'feed'] }] },
+    });
+    expect(partialReset.changes).toEqual(['Reset cutting data fields (feed) for 5|3|3 mm flat@oak']);
+    expect((partialReset.envelope.json.state.cuttingData as Record<string, unknown>)['5|3|3 mm flat@oak']).toEqual({ stepdown: 1.2 });
+
+    // nextToolNumber ignores corrupted non-finite numbers instead of producing NaN.
+    const corruptedBits: SuperjsonEnvelope = {
+      json: {
+        state: {
+          toolLibrary: {
+            bits: [
+              { id: 'c1', source: 'custom', number: Number.NaN, diameter: 3, name: 'NaN bit' },
+              { id: 'c2', source: 'custom', number: Number.POSITIVE_INFINITY, diameter: 4, name: 'Inf bit' },
+              { id: 'c3', source: 'custom', number: 'bad', diameter: 5, name: 'Str bit' },
+              { id: 'c4', source: 'custom', number: 3.7, diameter: 6, name: 'Float bit' },
+            ],
+            imports: [],
+          },
+        },
+        version: kSettingsVersion,
+      },
+    };
+    const nextBit = applyAppSettingsPatch(corruptedBits, { bits: { add: [{ diameter: 2, name: '2 mm flat' }] } });
+    expect(nextBit.addedBits[0]!.number).toBe(4);
+    expect(Number.isInteger(nextBit.addedBits[0]!.number)).toBe(true);
+
+    // camera.activeCamId rejects non-plain-object entries in camSources (matching camera.update).
+    const badCamEnv: SuperjsonEnvelope = {
+      json: {
+        state: {
+          camSources: { bad: 'not-an-object', arr: [] },
+        },
+        version: kSettingsVersion,
+      },
+    };
+    expect(() => applyAppSettingsPatch(badCamEnv, { camera: { activeCamId: 'bad' } })).toThrow(/Unknown camera id/);
+    expect(() => applyAppSettingsPatch(badCamEnv, { camera: { activeCamId: 'arr' } })).toThrow(/Unknown camera id/);
+  });
+
+  it('retries D1 CAS conflicts in updateUserAppSettings and throws after exhausting retries', async () => {
+    // 1. Concurrent UPDATE conflict: attempt 1 misses CAS because another writer updated the row, attempt 2 merges both.
+    let row: { settings: string; updated_at: string } | null = {
+      settings: JSON.stringify({ json: { state: { toolDiameter: 3 }, version: kSettingsVersion } }),
+      updated_at: '2026-12-10T10:00:00.000Z',
+    };
+    let updateCalls = 0;
+
+    const createMockDb = (onWrite: (sql: string, args: unknown[]) => { id: string } | null): D1Database =>
+      ({
+        prepare(sql: string) {
+          return {
+            bind(...args: unknown[]) {
+              return {
+                async first() {
+                  if (sql.startsWith('SELECT')) {
+                    return row ? { ...row } : null;
+                  }
+                  return onWrite(sql, args);
+                },
+              };
+            },
+          };
+        },
+      }) as unknown as D1Database;
+
+    const retryUpdateDb = createMockDb((sql, args) => {
+      if (sql.startsWith('UPDATE')) {
+        updateCalls++;
+        if (updateCalls === 1) {
+          // Simulate a concurrent writer setting toolpathOpacity before our first UPDATE lands.
+          row = {
+            settings: JSON.stringify({ json: { state: { toolDiameter: 3, toolpathOpacity: 0.5 }, version: kSettingsVersion } }),
+            updated_at: '2026-12-10T10:00:00.050Z',
+          };
+          return null;
+        }
+        const [serialized, updatedAt, _userId, expectedUpdatedAt] = args as [string, string, string, string];
+        if (row?.updated_at !== expectedUpdatedAt) return null;
+        row = { settings: serialized, updated_at: updatedAt };
+        return { id: 'u1' };
+      }
+      return null;
+    });
+
+    const merged = await updateUserAppSettings(retryUpdateDb, 'u1', { toolDiameter: 6 });
+    expect(updateCalls).toBe(2);
+    expect(merged.settings.toolDiameter).toBe(6);
+    expect(merged.settings.toolpathOpacity).toBe(0.5);
+
+    // 2. Concurrent INSERT conflict: row didn't exist initially, another writer inserts before our INSERT, retry succeeds via UPDATE.
+    row = null;
+    let insertCalls = 0;
+    let postInsertUpdateCalls = 0;
+    const retryInsertDb = createMockDb((sql, args) => {
+      if (sql.startsWith('INSERT')) {
+        insertCalls++;
+        row = {
+          settings: JSON.stringify({ json: { state: { toolpathOpacity: 0.7 }, version: kSettingsVersion } }),
+          updated_at: '2026-12-10T10:01:00.000Z',
+        };
+        return null;
+      }
+      if (sql.startsWith('UPDATE')) {
+        postInsertUpdateCalls++;
+        const [serialized, updatedAt, _userId, expectedUpdatedAt] = args as [string, string, string, string];
+        if (row?.updated_at !== expectedUpdatedAt) return null;
+        row = { settings: serialized, updated_at: updatedAt };
+        return { id: 'u2' };
+      }
+      return null;
+    });
+
+    const insertedAfterRace = await updateUserAppSettings(retryInsertDb, 'u2', { toolDiameter: 8 });
+    expect(insertCalls).toBe(1);
+    expect(postInsertUpdateCalls).toBe(1);
+    expect(insertedAfterRace.settings.toolDiameter).toBe(8);
+    expect(insertedAfterRace.settings.toolpathOpacity).toBe(0.7);
+
+    // 3. Exhausting all CAS retries throws a clear retry error.
+    let failingAttempts = 0;
+    const alwaysConflictDb = createMockDb(() => {
+      failingAttempts++;
+      return null;
+    });
+    await expect(updateUserAppSettings(alwaysConflictDb, 'u2', { toolDiameter: 5 })).rejects.toThrow(/updated concurrently/i);
+    expect(failingAttempts).toBe(3);
+  });
 });
 
 describe('MCP app settings tools & DesignBridge live sync', () => {
-  it('lists get_app_settings and update_app_settings tools', async () => {
+  it('lists get_app_settings and update_app_settings tools with accurate annotations', async () => {
     const handler = createAuthedHandler();
     const list = await mcpPost(handler, 'user-settings-list', { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
-    const names = (list.result?.tools ?? []).map(t => t.name);
-    expect(names).toContain('get_app_settings');
-    expect(names).toContain('update_app_settings');
+    const tools = list.result?.tools ?? [];
+    const getTool = tools.find(t => t.name === 'get_app_settings');
+    const updateTool = tools.find(t => t.name === 'update_app_settings');
+    expect(getTool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    expect(updateTool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
   });
 
   it('reads defaults including the built-in 3 mm flat bit, configures bits/cutting/machine settings, and pushes settings_updated to live tabs', async () => {
@@ -443,7 +697,66 @@ describe('MCP app settings tools & DesignBridge live sync', () => {
     expect(badRemove.isError).toBe(true);
     expect(badRemove.text).toMatch(/Unknown stored bit id/);
 
+    // 7. No-op cuttingData.reset skips D1 write and DesignBridge push.
+    const beforeNoop = await callTool(handler, userId, 'get_app_settings', { section: 'cuttingData' });
+    const noopRes = await callTool(handler, userId, 'update_app_settings', {
+      cuttingData: { reset: [{ bitKey: '5|3|3 mm flat', material: 'plywood', fields: ['rpm'] }] },
+    });
+    expect(noopRes.isError).toBe(false);
+    expect(noopRes.parsed.changes).toEqual([]);
+    expect(noopRes.parsed.notifiedTabs).toBe(0);
+    expect(noopRes.parsed.updatedAt).toBe(beforeNoop.parsed.updatedAt);
+
+    // No-op on a fresh user with no DB row does not insert a row or notify tabs.
+    const freshUserId = `user-noop-${crypto.randomUUID()}`;
+    const freshNoop = await callTool(handler, freshUserId, 'update_app_settings', {
+      cuttingData: { reset: [{ bitKey: '5|3|3 mm flat', material: 'oak' }] },
+    });
+    expect(freshNoop.isError).toBe(false);
+    expect(freshNoop.parsed.changes).toEqual([]);
+    expect(freshNoop.parsed.updatedAt).toBeNull();
+    expect(freshNoop.parsed.settings.hasSavedSettings).toBe(false);
+    expect(freshNoop.parsed.notifiedTabs).toBe(0);
+
     tab.ws.close(1000, 'done');
     otherTab.ws.close(1000, 'done');
+  });
+
+  it('closes stale bridge sockets before counting notifiedTabs in handleNotifySettings', async () => {
+    const userId = `user-stale-${crypto.randomUUID()}`;
+    const staleTab = await connectBridgeWs(userId);
+    const freshTab = await connectBridgeWs(userId);
+
+    // Tag both sockets so we reliably mark staleTab (not freshTab) regardless of getWebSockets() order.
+    staleTab.ws.send(JSON.stringify({ t: 'tab_state', tabId: 'stale-tab', chatLinkEnabled: false }));
+    freshTab.ws.send(JSON.stringify({ t: 'tab_state', tabId: 'fresh-tab', chatLinkEnabled: false }));
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    const stub = env.DESIGN_BRIDGE.get(env.DESIGN_BRIDGE.idFromName(userId));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sockets = state.getWebSockets();
+      expect(sockets).toHaveLength(2);
+      const staleSocket = sockets.find(ws => (ws.deserializeAttachment() as BridgeTabAttachment).tabId === 'stale-tab');
+      expect(staleSocket).toBeDefined();
+      const att = staleSocket!.deserializeAttachment() as BridgeTabAttachment;
+      staleSocket!.serializeAttachment({
+        ...att,
+        joinedAt: Date.now() - BRIDGE_STALE_AFTER_MS - 5_000,
+      });
+    });
+
+    const notifyRes = await stub.fetch('https://bridge/internal/notify-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updatedAt: '2026-12-10T12:00:00.000Z', summary: 'Updated bit' }),
+    });
+    expect(notifyRes.status).toBe(200);
+    expect(await notifyRes.json()).toEqual({ ok: true, notified: 1 });
+
+    const msg = await freshTab.next(m => m.t === 'settings_updated');
+    expect(msg.summary).toBe('Updated bit');
+
+    staleTab.ws.close(1000, 'done');
+    freshTab.ws.close(1000, 'done');
   });
 });

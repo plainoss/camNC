@@ -338,7 +338,7 @@ export function registerSettingsTools(server: McpServer, env: Env, userId: strin
       annotations: {
         title: 'Update app settings',
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: false,
       },
@@ -377,22 +377,24 @@ export function registerSettingsTools(server: McpServer, env: Env, userId: strin
         };
 
         const result = await updateUserAppSettings(env.DB, userId, patch);
-        const summary = result.changes.slice(0, 3).join('; ');
 
         let notifiedTabs = 0;
-        try {
-          const stub = env.DESIGN_BRIDGE.get(env.DESIGN_BRIDGE.idFromName(userId));
-          const notifyRes = await stub.fetch('https://bridge/internal/notify-settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ updatedAt: result.updatedAt, summary }),
-          });
-          if (notifyRes.ok) {
-            const data = (await notifyRes.json()) as { notified?: unknown };
-            if (typeof data.notified === 'number') notifiedTabs = data.notified;
+        if (result.changes.length > 0 && result.updatedAt) {
+          const summary = result.changes.slice(0, 3).join('; ');
+          try {
+            const stub = env.DESIGN_BRIDGE.get(env.DESIGN_BRIDGE.idFromName(userId));
+            const notifyRes = await stub.fetch('https://bridge/internal/notify-settings', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ updatedAt: result.updatedAt, summary }),
+            });
+            if (notifyRes.ok) {
+              const data = (await notifyRes.json()) as { notified?: unknown };
+              if (typeof data.notified === 'number') notifiedTabs = data.notified;
+            }
+          } catch {
+            // Best-effort push; settings are already persisted in D1 and will hydrate on next reload.
           }
-        } catch {
-          // Best-effort push; settings are already persisted in D1 and will hydrate on next reload.
         }
 
         return textResult({

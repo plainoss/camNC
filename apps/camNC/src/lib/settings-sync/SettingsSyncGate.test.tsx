@@ -1,7 +1,13 @@
 import { useCuttingData } from '@/cam/cuttingData';
 import { kDefaultHardware, useHoldHardware } from '@/cam/holdHardware';
 import { useToolLibrary } from '@/cam/toolLibrary';
-import { cancelPendingSettingsSave, getServerSettingsState, getSettingsSyncStatus, resetSyncedUserStores } from '@/store/store-storage';
+import {
+  cancelPendingSettingsSave,
+  getServerSettingsState,
+  getSettingsSyncStatus,
+  hasPendingSettingsUpload,
+  resetSyncedUserStores,
+} from '@/store/store-storage';
 import { useStore } from '@/store/store';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import superjson from 'superjson';
@@ -393,5 +399,258 @@ describe('SettingsSyncGate', () => {
     expect(await reloadSyncedSettings()).toBe(false);
     expect(useStore.getState().toolDiameter).toBe(9);
     expect(getSettingsEtag()).toBe('"etag-base"');
+  });
+
+  it('preserves unsaved local edits, currentEtag, and conflict/error status when reloadSyncedSettings runs after a 412 or offline PUT failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const chatPayload = {
+      json: {
+        state: { toolDiameter: 3 },
+        version: 4,
+      },
+    };
+    let getCount = 0;
+    let putStatus = 412;
+
+    vi.spyOn(window, 'fetch').mockImplementation(async (_url, init) => {
+      if (!init?.method || init.method === 'GET') {
+        getCount++;
+        return new Response(JSON.stringify({ settings: chatPayload, updatedAt: '2026-12-10T10:00:00Z' }), {
+          status: 200,
+          headers: { ETag: getCount === 1 ? '"etag-base"' : '"etag-chat"' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'failed' }), { status: putStatus });
+    });
+
+    setSettingsAuth(async () => 'token');
+    expect(await reloadSyncedSettings()).toBe(true);
+    expect(getSettingsEtag()).toBe('"etag-base"');
+
+    // Local edit fails with 412 conflict; once settled, inFlightUpload is null but syncStatus is error/conflict.
+    act(() => {
+      useStore.getState().setToolDiameter(8);
+    });
+    await waitFor(() => expect(getSettingsSyncStatus()).toMatchObject({ state: 'error', conflict: true }));
+    await waitFor(() => expect(hasPendingSettingsUpload()).toBe(false));
+
+    // Incoming settings_updated notification must NOT overwrite local edit, advance ETag, or clear the conflict error.
+    const getsBefore = getCount;
+    expect(await reloadSyncedSettings()).toBe(false);
+    expect(getCount).toBe(getsBefore);
+    expect(useStore.getState().toolDiameter).toBe(8);
+    expect(getSettingsEtag()).toBe('"etag-base"');
+    expect(getSettingsSyncStatus()).toMatchObject({ state: 'error', conflict: true });
+
+    // Offline / 500 failure must also block auto-reload so unsaved local edits stay intact.
+    resetSyncedUserStores();
+    setSettingsAuth(async () => 'token');
+    getCount = 0;
+    putStatus = 500;
+    expect(await reloadSyncedSettings()).toBe(true);
+    expect(getSettingsEtag()).toBe('"etag-base"');
+
+    act(() => {
+      useStore.getState().setToolDiameter(10);
+    });
+    await waitFor(() => expect(getSettingsSyncStatus()).toMatchObject({ state: 'error', conflict: false }));
+    await waitFor(() => expect(hasPendingSettingsUpload()).toBe(false));
+
+    expect(await reloadSyncedSettings()).toBe(false);
+    expect(useStore.getState().toolDiameter).toBe(10);
+    expect(getSettingsEtag()).toBe('"etag-base"');
+    expect(getSettingsSyncStatus()).toMatchObject({ state: 'error', conflict: false });
+  });
+
+  it('does not advance currentEtag or leave half-applied state if deserialization/rehydration fails or if sign-out happens during rehydration', async () => {
+    const validPayload = {
+      json: {
+        state: {
+          toolDiameter: 3,
+          toolLibrary: {
+            bits: [{ id: 'good-bit', source: 'custom', number: 1, diameter: 3, name: 'Good bit' }],
+            imports: [],
+          },
+        },
+        version: 4,
+      },
+    };
+    const fetchMock = vi
+      .spyOn(window, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ settings: validPayload, updatedAt: '2026-12-10T10:00:00Z' }), {
+          status: 200,
+          headers: { ETag: '"etag-good"' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            settings: {
+              json: { state: { toolDiameter: 6 }, version: 4 },
+              meta: { values: { 'state.machineBounds': [['custom', 'UnknownType']] } },
+            },
+            updatedAt: '2026-12-10T10:01:00Z',
+          }),
+          { status: 200, headers: { ETag: '"etag-bad-deserialize"' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            settings: {
+              json: {
+                state: {
+                  toolDiameter: 6,
+                  toolLibrary: {
+                    bits: [{ id: 'bad-bit', source: 'custom', number: 2, diameter: 6, name: 'Should not apply' }],
+                    imports: [],
+                  },
+                },
+                version: 4,
+              },
+            },
+            updatedAt: '2026-12-10T10:01:30Z',
+          }),
+          {
+            status: 200,
+            headers: { ETag: '"etag-bad-rehydrate"' },
+          }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ settings: { json: { state: { toolDiameter: 7 }, version: 4 } }, updatedAt: '2026-12-10T10:02:00Z' }),
+          {
+            status: 200,
+            headers: { ETag: '"etag-signed-out"' },
+          }
+        )
+      );
+
+    setSettingsAuth(async () => 'token');
+    expect(await reloadSyncedSettings()).toBe(true);
+    expect(getSettingsEtag()).toBe('"etag-good"');
+    expect(useToolLibrary.getState().bits.map(b => b.id)).toEqual(['good-bit']);
+
+    // 1. superjson deserialization throws: currentEtag, CAM stores, and serverSettings stay intact.
+    await expect(reloadSyncedSettings()).rejects.toThrow(/unknown custom/i);
+    expect(getSettingsEtag()).toBe('"etag-good"');
+    expect(useToolLibrary.getState().bits.map(b => b.id)).toEqual(['good-bit']);
+    expect((getServerSettingsState() as { toolDiameter?: number } | null)?.toolDiameter).toBe(3);
+
+    // 2. rehydrate() throws: currentEtag, CAM stores, and serverSettings stay rolled back (no split-brain state).
+    const rehydrateSpy = vi.spyOn(useStore.persist, 'rehydrate').mockRejectedValueOnce(new Error('rehydrate failed'));
+    await expect(reloadSyncedSettings()).rejects.toThrow('rehydrate failed');
+    expect(getSettingsEtag()).toBe('"etag-good"');
+    expect(useToolLibrary.getState().bits.map(b => b.id)).toEqual(['good-bit']);
+    expect((getServerSettingsState() as { toolDiameter?: number } | null)?.toolDiameter).toBe(3);
+    rehydrateSpy.mockRestore();
+
+    // 3. Sign-out occurring while rehydrate() is awaiting: currentEtag must remain null (not "etag-signed-out").
+    const signOutRehydrateSpy = vi.spyOn(useStore.persist, 'rehydrate').mockImplementationOnce(async () => {
+      resetSyncedUserStores();
+    });
+    expect(await reloadSyncedSettings()).toBe(false);
+    expect(getSettingsEtag()).toBeNull();
+    signOutRehydrateSpy.mockRestore();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('coalesces overlapping reloadSyncedSettings calls per pass without double-resolving true when a follow-up pass is skipped or superseded', async () => {
+    const resolvers: Array<(resp: Response) => void> = [];
+    vi.spyOn(window, 'fetch').mockImplementation((_url, init) => {
+      if (init?.method === 'PUT') {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'conflict' }), { status: 412 }));
+      }
+      return new Promise<Response>(resolve => {
+        resolvers.push(resolve);
+      });
+    });
+
+    setSettingsAuth(async () => 'token');
+
+    // 1. Three overlapping calls: pass 1 runs for p1, p2 is superseded by p3, pass 2 runs once for p3.
+    const p1 = reloadSyncedSettings();
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+    const p2 = reloadSyncedSettings();
+    const p3 = reloadSyncedSettings();
+
+    // Superseded p2 resolves false immediately without starting an extra GET.
+    expect(await p2).toBe(false);
+    expect(resolvers).toHaveLength(1);
+
+    resolvers[0]!(
+      new Response(JSON.stringify({ settings: { json: { state: { toolDiameter: 4 }, version: 4 } }, updatedAt: 't1' }), {
+        status: 200,
+        headers: { ETag: '"etag-1"' },
+      })
+    );
+    expect(await p1).toBe(true);
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+
+    resolvers[1]!(
+      new Response(JSON.stringify({ settings: { json: { state: { toolDiameter: 5 }, version: 4 } }, updatedAt: 't2' }), {
+        status: 200,
+        headers: { ETag: '"etag-2"' },
+      })
+    );
+    expect(await p3).toBe(true);
+    expect(useStore.getState().toolDiameter).toBe(5);
+    expect(getSettingsEtag()).toBe('"etag-2"');
+
+    // 2. Queued follow-up pass skipped due to local edit: first call resolves true, second call resolves false.
+    const q1 = reloadSyncedSettings();
+    await waitFor(() => expect(resolvers).toHaveLength(3));
+    const q2 = reloadSyncedSettings();
+
+    resolvers[2]!(
+      new Response(JSON.stringify({ settings: { json: { state: { toolDiameter: 6 }, version: 4 } }, updatedAt: 't3' }), {
+        status: 200,
+        headers: { ETag: '"etag-3"' },
+      })
+    );
+    // Wait until pass 1 resolves, and trigger a local edit right before pass 2 applies.
+    expect(await q1).toBe(true);
+    await waitFor(() => expect(resolvers).toHaveLength(4));
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    act(() => {
+      useStore.getState().setToolDiameter(9);
+    });
+    resolvers[3]!(
+      new Response(JSON.stringify({ settings: { json: { state: { toolDiameter: 3 }, version: 4 } }, updatedAt: 't4' }), {
+        status: 200,
+        headers: { ETag: '"etag-4"' },
+      })
+    );
+    expect(await q2).toBe(false);
+    expect(useStore.getState().toolDiameter).toBe(9);
+    expect(getSettingsEtag()).toBe('"etag-3"');
+
+    // 3. Account switch while a reload is in flight and another is queued must cancel the queued pass without fetching for the new account.
+    resetSyncedUserStores();
+    setSettingsAuth(async () => 'token-user-a');
+    const fetchesBeforeSwitch = resolvers.length;
+    const a1 = reloadSyncedSettings();
+    await waitFor(() => expect(resolvers).toHaveLength(fetchesBeforeSwitch + 1));
+    const a2 = reloadSyncedSettings();
+
+    // Switch to User B while User A's pass 1 is in flight and pass 2 is queued.
+    resetSyncedUserStores();
+    setSettingsAuth(async () => 'token-user-b');
+
+    resolvers[fetchesBeforeSwitch]!(
+      new Response(JSON.stringify({ settings: { json: { state: { toolDiameter: 11 }, version: 4 } }, updatedAt: 'ta' }), {
+        status: 200,
+        headers: { ETag: '"etag-user-a"' },
+      })
+    );
+    expect(await a1).toBe(false);
+    expect(await a2).toBe(false);
+    // Queued User A reload must NOT start a GET for User B.
+    expect(resolvers).toHaveLength(fetchesBeforeSwitch + 1);
+    expect(getSettingsEtag()).toBeNull();
+    expect(useStore.getState().toolDiameter).toBe(3);
   });
 });

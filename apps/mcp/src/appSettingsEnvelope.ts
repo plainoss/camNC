@@ -273,7 +273,7 @@ export function readStateField(envelope: SuperjsonEnvelope, key: string): unknow
   return envelope.json.state[key];
 }
 
-function readCleanStateField(envelope: SuperjsonEnvelope, key: string): unknown {
+export function readCleanStateField(envelope: SuperjsonEnvelope, key: string): unknown {
   const raw = readStateField(envelope, key);
   if (raw === undefined || raw === null || typeof raw !== 'object') return raw;
   return stripSuperjsonUndefineds(envelope, `state.${key}`, structuredClone(raw));
