@@ -40,6 +40,7 @@ let currentDesignName = '';
 let loadSeq = 0;
 let receivedToolNotification = false;
 let sceneInitError: string | null = null;
+let standaloneTimer: ReturnType<typeof setTimeout> | null = null;
 
 function formatMm(value: number): string {
   return Number.isFinite(value) ? String(Math.round(value * 10) / 10) : '?';
@@ -272,7 +273,12 @@ app.onhostcontextchanged = ctx => {
 
 app.onteardown = async () => {
   ++loadSeq;
+  if (standaloneTimer !== null) {
+    clearTimeout(standaloneTimer);
+    standaloneTimer = null;
+  }
   scene?.dispose();
+  scene = null;
   return {};
 };
 
@@ -281,7 +287,8 @@ app
   .then(() => {
     applyHostContext(app.getHostContext());
     // When a host opens or reloads the pane standalone without replaying a tool result, load the latest saved design.
-    setTimeout(() => {
+    standaloneTimer = setTimeout(() => {
+      standaloneTimer = null;
       if (!receivedToolNotification && scene && app.getHostCapabilities()?.serverTools) {
         void fetchAndRender();
       }
