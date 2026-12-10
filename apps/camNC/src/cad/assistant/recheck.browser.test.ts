@@ -1,6 +1,6 @@
 import { createCadDocument, createPlateDocument } from '@wbcnc/cad';
 import { afterEach, expect, it } from 'vitest';
-import { buildAssistantRecipe } from './recipeCatalog';
+import { buildAssistantRecipe } from '@wbcnc/cad-assistant-core';
 import { proposalOrigin, recheckAssistantCandidate, tweakableParameters } from './recheck';
 import { confirmRequirements, requirementProposalRefusal } from './requirementStore';
 

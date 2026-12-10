@@ -12,13 +12,20 @@ import {
 } from '@wbcnc/cad';
 import { addedUnplannedFurniturePieces, furniturePieces } from '@wbcnc/cad-script';
 import type { AssistantRequirementCheck } from './requirements';
-import type { AssistantMessage } from './provider';
+
+export interface AssistantConversationMessage {
+  role: 'user' | 'assistant' | 'tool';
+  /** Application-authored design lifecycle event rather than a user request. */
+  event?: boolean;
+  proposalOutcome?: 'applied' | 'discarded';
+  text: string;
+}
 
 /** The requests the construction patterns cover: a chair or a stool. A bench or a seat board alone isn't matched. */
 const kSeatingRequest = /\b(?:chairs?|stools?)\b/i;
 /** "not a chair", "no stool", "isn't a chair": the word names what the piece is not. */
 const kNegatedSeating = /\b(?:not|no|isn't|without)\s+(?:an?\s+|the\s+)?(?:chairs?|stools?)\b/gi;
-/** Non-load-bearing miniature, toy, or dollhouse pieces are exempt from the load-bearing seating gate. */
+/** Miniature/toy/dollhouse requests are non-load-bearing and exempt from the full-scale load-bearing seating gate. */
 const kNonLoadBearingRequest = /\b(?:doll(?:'?s)?\s*houses?|miniatures?|mini|toys?|scale\s+models?)\b/i;
 const kNegatedNonLoadBearing =
   /\b(?:not|no|isn't|without)\s+(?:an?\s+|the\s+)?(?:doll(?:'?s)?\s*houses?|miniatures?|mini|toys?|scale\s+models?)\b/gi;
@@ -69,7 +76,7 @@ function isMiniatureGeometry(base: CadDocument, document: CadDocument): boolean 
  * The user's requests still open in this conversation: those since the last proposal they applied. A chair built and
  * applied earlier doesn't hold a later "now add a shelf" to the seating rule.
  */
-export function openRequests(messages: readonly AssistantMessage[]): string[] {
+export function openRequests(messages: readonly AssistantConversationMessage[]): string[] {
   const applied = messages.findLastIndex(message => message.proposalOutcome === 'applied');
   return messages
     .slice(applied + 1)

@@ -1,5 +1,6 @@
 import { zodValidator } from '@tanstack/zod-adapter';
 import { z } from 'zod';
+import { AgentInbox } from '@/cam/agent/AgentInbox';
 import { SampleProjectCard } from '@/cam/samples/SampleProjectCard';
 import { PageHeader } from '@/components/page-header';
 import { CamPage } from '@/cam/CamPage';
@@ -107,6 +108,7 @@ function CamIndex() {
           </p>
         )}
         <SampleProjectCard autoOpen={!!sample} />
+        <AgentInbox />
 
         {!!jobs?.length && (
           <section className="flex flex-col gap-2">
@@ -128,6 +130,7 @@ function CamIndex() {
                       <span className="truncate text-xs text-muted-foreground">
                         {job.origin?.kind === 'sample' && 'Sample project · '}
                         {job.origin?.kind === 'designFile' && 'Imported design · '}
+                        {job.origin?.kind === 'agent' && 'Created from Chat · '}
                         {job.carving ? 'Carving' : job.design ? 'Native design' : job.fileName}
                         {job.parts.length > 0 && ` · ${parts} ${parts === 1 ? 'part' : 'parts'} to mill`} · {kWhen.format(job.updatedAt)}
                       </span>

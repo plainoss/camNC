@@ -1,17 +1,8 @@
-import {
-  addRectangle,
-  createCadDocument,
-  createCadPart,
-  createPlateDocument,
-  setCadConstruction,
-  type CadConstruction,
-  type CadDocument,
-} from '@wbcnc/cad';
+import { addRectangle, createCadPart, createPlateDocument, setCadConstruction, type CadConstruction, type CadDocument } from '@wbcnc/cad';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultProvider } from './keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
 import type { AssistantMessage } from './provider';
-import { seatingConstructionCheck, openRequests } from './seatingGate';
 
 const board = (name: string, z: number) => {
   const part = createCadPart(name, 18);
@@ -53,93 +44,7 @@ function planned(document: CadDocument, count = document.parts.length): CadDocum
   );
 }
 
-describe('seating construction gate', () => {
-  const base = createCadDocument('Empty');
-  it('refuses new chair or stool pieces that no construction plan joins', () => {
-    const check = seatingConstructionCheck(base, looseStool(base), ['Build a stool.']);
-    expect(check).toMatchObject({ passed: false, actual: ['Seat', 'Frame top'] });
-    expect(check?.message).toMatch(/frameStool, panelChair or stepStool/);
-    // Planning only the frame still leaves the loose seat.
-    expect(seatingConstructionCheck(base, planned(looseStool(base), 1), ['A chair, please'])?.actual).toEqual(['Seat']);
-  });
-
-  it('accepts planned pieces, other requests and pieces already in the open design', () => {
-    expect(seatingConstructionCheck(base, planned(looseStool(base)), ['Build a stool.'])).toBeUndefined();
-    expect(seatingConstructionCheck(base, looseStool(base), ['Build a shelf.'])).toBeUndefined();
-    const existing = looseStool(base);
-    expect(seatingConstructionCheck(existing, existing, ['Make the stool taller.'])).toBeUndefined();
-    // Saying what a piece is not doesn't ask for seating.
-    expect(seatingConstructionCheck(base, looseStool(base), ["It's a plant stand, not a stool."])).toBeUndefined();
-    expect(seatingConstructionCheck(base, looseStool(base), ['A low table, no chair.'])).toBeUndefined();
-    expect(seatingConstructionCheck(base, looseStool(base), ['Not a chair: a stool, please.'])?.passed).toBe(false);
-  });
-
-  it('holds only the requests since the last applied proposal to the seating rule', () => {
-    const user = (text: string): AssistantMessage => ({ role: 'user', text });
-    const applied: AssistantMessage = { role: 'user', event: true, proposalOutcome: 'applied', text: 'Application event (data): applied.' };
-    const discarded: AssistantMessage = { ...applied, proposalOutcome: 'discarded' };
-    // A stool applied earlier doesn't make a later shelf a seating request.
-    const later = openRequests([
-      user('Build a stool.'),
-      { role: 'assistant', text: 'Proposal: a stool.' },
-      applied,
-      user('Now add a shelf.'),
-    ]);
-    expect(later).toEqual(['Now add a shelf.']);
-    expect(seatingConstructionCheck(base, looseStool(base), later)).toBeUndefined();
-    // While the stool is still being worked out, the answers to its questions stay part of it.
-    const open = openRequests([user('Build a stool.'), { role: 'assistant', text: 'Question: how tall?' }, user('650 mm.')]);
-    expect(seatingConstructionCheck(base, looseStool(base), open)?.passed).toBe(false);
-    // A discarded proposal leaves the request open.
-    expect(openRequests([user('Build a stool.'), discarded, user('Taller.')])).toEqual(['Build a stool.', 'Taller.']);
-  });
-
-  it('exempts miniature, toy, and dollhouse seating requests from the load-bearing gate', () => {
-    for (const prompt of [
-      'Build a dollhouse chair.',
-      'Build a doll house stool.',
-      "Build a doll's house chair.",
-      'Make a miniature stool.',
-      'Design a mini chair.',
-      'Create a toy stool.',
-      'Build a scale model chair.',
-    ]) {
-      expect(seatingConstructionCheck(base, looseStool(base), [prompt])).toBeUndefined();
-    }
-    // Negated miniature/toy phrasing still requires load-bearing construction.
-    expect(seatingConstructionCheck(base, looseStool(base), ['Not a toy chair: build a kids step stool.'])?.passed).toBe(false);
-  });
-
-  it('exempts newly added solid parts when all are <= 6mm thick or overall height < 150mm', () => {
-    const thinBoard = (name: string, z: number, thickness: number) => {
-      const part = createCadPart(name, thickness);
-      part.sketch = addRectangle(part.sketch, { x: 0, y: 0, width: 100, height: 100, dimensioned: true, positioned: true });
-      part.placement = { position: [0, 0, z], rotation: [0, 0, 0, 1] };
-      return part;
-    };
-    const thinChair: CadDocument = {
-      ...base,
-      revision: base.revision + 1,
-      parts: [...base.parts, thinBoard('Seat', 200, 3), thinBoard('Back', 203, 6)],
-    };
-    expect(seatingConstructionCheck(base, thinChair, ['Build a chair.'])).toBeUndefined();
-
-    const shortStool: CadDocument = {
-      ...base,
-      revision: base.revision + 1,
-      parts: [...base.parts, board('Seat', 100), board('Leg', 0)],
-    };
-    expect(seatingConstructionCheck(base, shortStool, ['Build a stool.'])).toBeUndefined();
-
-    // Mixed thicknesses where one new part exceeds 6mm and overall height >= 150mm is still gated.
-    const mixedTallChair: CadDocument = {
-      ...base,
-      revision: base.revision + 1,
-      parts: [...base.parts, thinBoard('Seat', 200, 4), thinBoard('Side', 0, 18)],
-    };
-    expect(seatingConstructionCheck(base, mixedTallChair, ['Build a chair.'])?.passed).toBe(false);
-  });
-
+describe('seating construction gate integration with assistant loop', () => {
   it('keeps the assistant from proposing a loose stool, and proposes it once a plan joins every piece', async () => {
     const plate = createPlateDocument();
     for (const [document, expected] of [

@@ -1,14 +1,14 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { cadScriptExamples, cadScriptReference } from './assets';
 import { registerCupboardTool } from './cupboardTool';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
-const examplesDir = path.join(packageDir, 'examples');
 
 /**
  * Runs the check CLI in a process of its own, so every check imports the script afresh and a crash can't take the server.
@@ -74,22 +74,25 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
       description:
         'How to write a camNC design script: the API, what the check reports, and the names of worked examples. Read it before writing the first design.',
       inputSchema: {},
+      annotations: { title: 'CAD script guide', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
-      const readme = await readFile(path.join(packageDir, 'README.md'), 'utf8');
-      const examples = (await readdir(examplesDir)).filter(file => file.endsWith('.cad.ts')).map(file => file.replace(/\.cad\.ts$/, ''));
-      return text(`${readme}\n\nExamples, readable with cad_script_example: ${examples.join(', ')}.`);
+      const examples = Object.keys(cadScriptExamples);
+      return text(`${cadScriptReference}\n\nExamples, readable with cad_script_example: ${examples.join(', ')}.`);
     }
   );
 
   server.registerTool(
     'cad_script_example',
-    { description: 'The source of one worked example design.', inputSchema: { name: z.string() } },
+    {
+      description: 'The source of one worked example design.',
+      inputSchema: { name: z.string() },
+      annotations: { title: 'CAD script example', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
     async ({ name }) => {
-      const examples = (await readdir(examplesDir)).filter(file => file.endsWith('.cad.ts'));
-      const file = examples.find(candidate => candidate === `${name}.cad.ts`);
-      if (!file) return { ...text(`No example ${name}. There are: ${examples.join(', ')}.`), isError: true };
-      return text(await readFile(path.join(examplesDir, file), 'utf8'));
+      const example = Object.hasOwn(cadScriptExamples, name) ? cadScriptExamples[name] : undefined;
+      if (!example) return { ...text(`No example ${name}. There are: ${Object.keys(cadScriptExamples).join(', ')}.`), isError: true };
+      return text(example);
     }
   );
 
@@ -111,6 +114,13 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
           .object({ part: z.string(), cut: z.string(), axis: z.enum(['x', 'y']).optional(), at: z.number().finite().optional() })
           .optional()
           .describe('Draw a local section through this physical part and evaluated cut ID or unambiguous handle.'),
+      },
+      annotations: {
+        title: 'Check design script',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
       },
     },
     async ({ name, source, views, section }) => {
@@ -150,7 +160,11 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
 
   server.registerTool(
     'read_design',
-    { description: 'The script saved under a name, to edit it.', inputSchema: { name: nameSchema } },
+    {
+      description: 'The script saved under a name, to edit it.',
+      inputSchema: { name: nameSchema },
+      annotations: { title: 'Read design script', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
     async ({ name }) => {
       const { script } = files(name);
       return text(await readFile(script, 'utf8').catch(() => `No design ${name} in ${dir}.`));

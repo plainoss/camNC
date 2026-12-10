@@ -5,7 +5,7 @@
  */
 import { commands } from '@vitest/browser/context';
 import { describe, expect, it } from 'vitest';
-import { assistantExamples } from '../examples';
+import { assistantExamples } from '@wbcnc/cad-assistant-core';
 import { kLivePlaceholderKey, liveEnv, liveFetch, liveProvider } from '@/test/live/page';
 import { requestAssistant } from '../provider';
 import { runLiveTask, type LiveRun } from './liveRun';

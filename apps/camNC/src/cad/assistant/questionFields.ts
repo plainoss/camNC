@@ -1,4 +1,4 @@
-import { requirementLengths, validateAssistantRequirements, type AssistantRequirements } from './requirements';
+import { requirementLengths, validateAssistantRequirements, type AssistantRequirements } from '@wbcnc/cad-assistant-core';
 
 /** A typed answer the user fills in or confirms. A requirement name makes the answer an app-checked requirement. */
 export interface AssistantQuestionField {

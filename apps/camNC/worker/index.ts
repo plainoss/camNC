@@ -1,11 +1,13 @@
 import { createClerkClient } from '@clerk/backend';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
+import { type AgentApiOptions, handleAgentApi } from './agentApi';
 import { users } from './schema';
 
 export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  DESIGN_BRIDGE?: DurableObjectNamespace;
   CLERK_SECRET_KEY: string;
   CLERK_PUBLISHABLE_KEY: string;
   /** PEM public key of the Clerk instance, lets us verify sessions without a network call. */
@@ -17,10 +19,18 @@ export interface UserProfile {
   email: string;
 }
 
+export interface BridgeTicket {
+  ticket: string;
+  expiresAt: number;
+}
+
+export type BridgeTicketIssuer = (userId: string, env: Env) => Promise<BridgeTicket | null>;
+
 /** Auth hooks, replaced in tests. */
 export interface Auth {
   getUserId(request: Request, env: Env): Promise<string | null>;
   getProfile(userId: string, env: Env): Promise<UserProfile>;
+  issueBridgeTicket?: BridgeTicketIssuer;
 }
 
 function clerk(env: Env) {
@@ -83,11 +93,14 @@ async function handleSettings(request: Request, env: Env, auth: Auth): Promise<R
   return Response.json({ error: 'method not allowed' }, { status: 405, headers: { Allow: 'GET, PUT' } });
 }
 
-export function createHandler(auth: Auth): ExportedHandler<Env> {
+export function createHandler(auth: Auth, agentOptions?: AgentApiOptions): ExportedHandler<Env> {
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
       if (url.pathname === '/api/settings') return handleSettings(request, env, auth);
+      if (url.pathname === '/api/agent' || url.pathname.startsWith('/api/agent/')) {
+        return handleAgentApi(request, env, auth, agentOptions);
+      }
       if (url.pathname.startsWith('/api/')) return Response.json({ error: 'not found' }, { status: 404 });
       return env.ASSETS.fetch(request);
     },
