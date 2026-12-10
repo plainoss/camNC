@@ -6,7 +6,15 @@ import { toast } from '@wbcnc/ui/components/sonner';
 import superjson from 'superjson';
 import { Vector2 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cancelPendingSettingsSave, createStorage, getSettingsSyncStatus, setServerSettings } from './store-storage';
+import {
+  cancelPendingSettingsSave,
+  createStorage,
+  getSettingsSyncStatus,
+  isSyncHydrating,
+  runWithoutSync,
+  runWithoutSyncAsync,
+  setServerSettings,
+} from './store-storage';
 
 const value = { state: { toolDiameter: 6, offset: new Vector2(1, 2) }, version: 1 };
 
@@ -213,5 +221,62 @@ describe('createStorage', () => {
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(getSettingsSyncStatus().state).toBe('idle');
     expect(toastSpy).not.toHaveBeenCalled();
+  });
+
+  it('uses a ref counter so overlapping runWithoutSyncAsync calls cleanly restore isSyncHydrating()', async () => {
+    let resolveA!: () => void;
+    let resolveB!: () => void;
+    let rejectC!: (err: Error) => void;
+
+    expect(isSyncHydrating()).toBe(false);
+
+    const callA = runWithoutSyncAsync(
+      () =>
+        new Promise<void>(resolve => {
+          resolveA = resolve;
+        })
+    );
+    const callB = runWithoutSyncAsync(async () => {
+      await new Promise<void>(resolve => {
+        resolveB = resolve;
+      });
+      // Nested synchronous runWithoutSync while async call B is active.
+      runWithoutSync(() => {
+        expect(isSyncHydrating()).toBe(true);
+      });
+      expect(isSyncHydrating()).toBe(true);
+    });
+    const callC = runWithoutSyncAsync(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectC = reject;
+        })
+    );
+
+    expect(isSyncHydrating()).toBe(true);
+
+    // A finishes before B (out-of-order relative to entry); hydrating must stay true until B and C finish.
+    resolveA();
+    await callA;
+    expect(isSyncHydrating()).toBe(true);
+
+    // C rejects while B is still active; hydrating must stay true until B finishes.
+    rejectC(new Error('boom'));
+    await expect(callC).rejects.toThrow('boom');
+    expect(isSyncHydrating()).toBe(true);
+
+    // Finishing the last active call cleanly restores isSyncHydrating() to false.
+    resolveB();
+    await callB;
+    expect(isSyncHydrating()).toBe(false);
+
+    // Subsequent writes persist to localStorage and upload to the cloud normally.
+    const fetchMock = vi
+      .spyOn(window, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ updatedAt: 't' }), { status: 200, headers: { ETag: '"ok"' } }));
+    setSettingsAuth(async () => 'token');
+    createStorage().setItem('settings', value as any);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem('settings')).not.toBeNull();
   });
 });
