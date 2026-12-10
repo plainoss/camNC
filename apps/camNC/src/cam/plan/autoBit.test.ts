@@ -82,7 +82,7 @@ describe('the job’s automatic bit', () => {
   });
 
   it('never changes a bit the user chose, even the default one', () => {
-    const six: PlanSettingsV1 = { ...kDefaultPlan, bit: kBuiltInBits[2]! };
+    const six: PlanSettingsV1 = { ...kDefaultPlan, bit: kBuiltInBits.find(b => b.diameter === 6)! };
     expect(autoBitPlan(six, [board(40)], kBuiltInBits, fresh)).toBeUndefined();
     const chosen = chosenByUser(autoBitPlan(undefined, [board(40)], kBuiltInBits, fresh)!);
     expect(chosen.autoBit).toBeUndefined();

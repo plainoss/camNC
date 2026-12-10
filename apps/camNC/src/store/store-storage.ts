@@ -2,7 +2,7 @@ import { useCuttingData, type CuttingData } from '@/cam/cuttingData';
 import { kDefaultHardware, useHoldHardware, type HoldHardware } from '@/cam/holdHardware';
 import { useToolLibrary, type LibraryImportRecord, type StoredBit } from '@/cam/toolLibrary';
 import { isDemoMode } from '@/lib/demo/demo-mode';
-import { saveUserSettings, SettingsConflictError } from '@/lib/settings-sync/settings-api';
+import { clearSettingsSyncState, saveUserSettings, SettingsConflictError } from '@/lib/settings-sync/settings-api';
 import { toast } from '@wbcnc/ui/components/sonner';
 import superjson from 'superjson';
 import { Box2, Matrix3, Vector2, Vector3 } from 'three';
@@ -81,14 +81,8 @@ export function getLocalSettingsSaveSeq() {
   return localSaveSeq;
 }
 
-export function discardPendingSettingsUpload() {
-  if (throttleTimer !== null) {
-    clearTimeout(throttleTimer);
-    throttleTimer = null;
-  }
-  pendingPayload = null;
-  hasPendingPayload = false;
-  queuedUpload = null;
+export function hasPendingSettingsUpload() {
+  return hasPendingPayload || inFlightUpload !== null || queuedUpload !== null;
 }
 
 export function getSettingsSyncStatus(): SettingsSyncStatus {
@@ -182,6 +176,7 @@ export function buildFullSyncPayload(base?: { state?: Record<string, unknown>; v
 
 export function resetSyncedUserStores() {
   cancelPendingSettingsSave();
+  clearSettingsSyncState();
   setServerSettings(null);
   setSyncStatus({ state: 'idle' });
   runWithoutSync(() => {

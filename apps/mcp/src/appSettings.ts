@@ -212,13 +212,19 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
   }
 
   const envelope = structuredClone(inputEnvelope);
-  if (envelope.json.version < kSettingsVersion) {
-    // Normalize legacy v3 probePlateThickness: 0 before bumping version to v4.
+  if (envelope.json.version === 3) {
+    // Normalize legacy v3 probePlateThickness: 0 before bumping version to v4 (v3 -> v4 only changes probePlateThickness).
     const rawPrefs = readStateField(envelope, 'machinePrefs');
     if (isPlainObject(rawPrefs) && (rawPrefs.probePlateThickness === 0 || rawPrefs.probePlateThickness === undefined)) {
       envelope.json.state.machinePrefs = { ...rawPrefs, probePlateThickness: null };
       clearMetaPath(envelope, 'state.machinePrefs.probePlateThickness');
     }
+    envelope.json.version = kSettingsVersion;
+  } else if (envelope.json.version < 3 && patch.machinePrefs?.probePlateThickness === 0) {
+    // Keep version < 3 untouched so camNC still runs v0/v1/v2 camera/bounds migrations, except when an explicit
+    // probePlateThickness: 0 requires v4 semantics (otherwise camNC's v4 migration would reset it to null).
+    delete envelope.json.state.fluidncToken;
+    clearMetaPath(envelope, 'state.fluidncToken');
     envelope.json.version = kSettingsVersion;
   }
 
@@ -241,9 +247,17 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
       if (name.length > 120) throw new Error('bit.name must be 120 characters or fewer.');
       let number = item.number !== undefined ? assertPositiveInt(item.number, 'bit.number', 9999) : nextToolNumber(toolLibrary.bits);
       if (item.number === undefined) {
-        // Avoid generating a default tool number whose bitKey would collide with a built-in bit.
-        while (kBuiltInBits.some(b => bitKey(b) === bitKey({ number, diameter, name }))) {
+        // Avoid generating a default tool number whose bitKey would collide with a built-in or existing stored bit.
+        while (
+          kBuiltInBits.some(b => bitKey(b) === bitKey({ number, diameter, name })) ||
+          toolLibrary.bits.some(b => bitKey(b) === bitKey({ number, diameter, name }))
+        ) {
           number += 1;
+        }
+      } else {
+        const candidateKey = bitKey({ number, diameter, name });
+        if (kBuiltInBits.some(b => bitKey(b) === candidateKey) || toolLibrary.bits.some(b => bitKey(b) === candidateKey)) {
+          throw new Error(`Bit key "${candidateKey}" collides with an existing bit; choose a different tool number or name.`);
         }
       }
       const newBit: StoredBit = {
@@ -298,6 +312,10 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
         if (val === null) delete next[field];
         else if (val !== undefined) next[field] = assertPositive(val, `bit.${field}`);
       }
+      const nextKey = bitKey(next);
+      if (kBuiltInBits.some(b => bitKey(b) === nextKey) || toolLibrary.bits.some((b, j) => j !== idx && bitKey(b) === nextKey)) {
+        throw new Error(`Bit key "${nextKey}" collides with an existing bit; choose a different tool number or name.`);
+      }
       toolLibrary.bits[idx] = next;
       changes.push(`Updated bit "${next.name}" (⌀${next.diameter} mm)`);
       toolLibraryChanged = true;
@@ -345,11 +363,15 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
         identity = bitKey(found);
       } else {
         identity = entry.bitKey!.trim();
-        if (!identity || identity.includes('@')) {
+        if (!identity) {
           throw new Error(`Invalid bitKey "${entry.bitKey}".`);
         }
-        if (requireKnownBit && !knownBitKeys.has(identity)) {
-          throw new Error(`Unknown bitKey "${identity}". Call get_app_settings to list valid bitKey values.`);
+        if (requireKnownBit) {
+          if (!knownBitKeys.has(identity)) {
+            throw new Error(`Unknown bitKey "${identity}". Call get_app_settings to list valid bitKey values.`);
+          }
+        } else if (identity.endsWith(`@${entry.material}`)) {
+          throw new Error(`Invalid bitKey "${entry.bitKey}": omit the "@${entry.material}" material suffix.`);
         }
       }
       return `${identity}@${entry.material}`;
@@ -379,6 +401,9 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
 
     for (const item of resetEntries ?? []) {
       const key = resolveKey(item, false);
+      for (const field of item.fields ?? []) {
+        if (!kCuttingFieldSet.has(field)) throw new Error(`Unknown cuttingData field "${field}".`);
+      }
       const existing = cuttingData[key];
       if (!existing) continue;
       if (!item.fields || item.fields.length === 0) {
@@ -387,7 +412,6 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
       } else {
         let next = { ...existing };
         for (const field of item.fields) {
-          if (!kCuttingFieldSet.has(field)) throw new Error(`Unknown cuttingData field "${field}".`);
           next = without(next, field);
         }
         if (Object.keys(next).length === 0) delete cuttingData[key];
@@ -616,6 +640,7 @@ export function applyAppSettingsPatch(inputEnvelope: SuperjsonEnvelope, patch: A
     }
     if (patch.camera.update) {
       const { id, name, arucoTagSize } = patch.camera.update;
+      if (!Object.hasOwn(sources, id)) throw new Error(`Unknown camera id "${id}".`);
       const target = sources[id];
       if (!isPlainObject(target)) throw new Error(`Unknown camera id "${id}".`);
       if (name === undefined && arucoTagSize === undefined) {

@@ -163,9 +163,69 @@ export function escapeSuperjsonSegment(segment: string): string {
   return segment.replace(/\./g, '\\.');
 }
 
+export function parseSuperjsonPath(path: string): string[] {
+  const result: string[] = [];
+  let segment = '';
+  for (let i = 0; i < path.length; i++) {
+    const char = path.charAt(i);
+    if (char === '\\' && path.charAt(i + 1) === '.') {
+      segment += '.';
+      i++;
+      continue;
+    }
+    if (char === '.') {
+      result.push(segment);
+      segment = '';
+      continue;
+    }
+    segment += char;
+  }
+  result.push(segment);
+  return result;
+}
+
 function isSuperjsonUndefined(envelope: SuperjsonEnvelope, path: string): boolean {
   const marker = envelope.meta?.values?.[path];
   return Array.isArray(marker) && marker[0] === 'undefined';
+}
+
+/**
+ * Removes properties marked as `['undefined']` in `envelope.meta.values` from a cloned JSON subtree.
+ * Without this, reading a subtree and clearing its `meta.values` entries turns superjson `null` placeholders
+ * for `undefined` fields (e.g. `bit.shape`, `bit.feed`, `preset.feed`) into literal `null` values on client reload.
+ */
+function stripSuperjsonUndefineds<T>(envelope: SuperjsonEnvelope, rootPath: string, value: T): T {
+  const values = envelope.meta?.values;
+  if (!values || !isPlainObject(values)) return value;
+  const prefix = `${rootPath}.`;
+  for (const [metaPath, descriptor] of Object.entries(values)) {
+    if (!metaPath.startsWith(prefix)) continue;
+    if (!Array.isArray(descriptor) || descriptor[0] !== 'undefined') continue;
+    const segments = parseSuperjsonPath(metaPath.slice(prefix.length));
+    if (segments.length === 0) continue;
+    let cursor: unknown = value;
+    for (let i = 0; i < segments.length - 1; i++) {
+      const seg = segments[i]!;
+      if (Array.isArray(cursor)) {
+        const idx = Number(seg);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= cursor.length) {
+          cursor = undefined;
+          break;
+        }
+        cursor = cursor[idx];
+      } else if (isPlainObject(cursor) && Object.hasOwn(cursor, seg)) {
+        cursor = cursor[seg];
+      } else {
+        cursor = undefined;
+        break;
+      }
+    }
+    const leaf = segments[segments.length - 1]!;
+    if (isPlainObject(cursor) && Object.hasOwn(cursor, leaf)) {
+      delete cursor[leaf];
+    }
+  }
+  return value;
 }
 
 export function clearMetaPath(envelope: SuperjsonEnvelope, path: string): void {
@@ -213,6 +273,12 @@ export function readStateField(envelope: SuperjsonEnvelope, key: string): unknow
   return envelope.json.state[key];
 }
 
+function readCleanStateField(envelope: SuperjsonEnvelope, key: string): unknown {
+  const raw = readStateField(envelope, key);
+  if (raw === undefined || raw === null || typeof raw !== 'object') return raw;
+  return stripSuperjsonUndefineds(envelope, `state.${key}`, structuredClone(raw));
+}
+
 export function parseStoredEnvelope(raw: string | null): SuperjsonEnvelope {
   if (!raw) {
     return { json: { state: {}, version: kSettingsVersion } };
@@ -246,21 +312,21 @@ export function parseStoredEnvelope(raw: string | null): SuperjsonEnvelope {
 }
 
 export function readToolLibrary(envelope: SuperjsonEnvelope): { bits: StoredBit[]; imports: LibraryImportRecord[] } {
-  const raw = readStateField(envelope, 'toolLibrary');
+  const raw = readCleanStateField(envelope, 'toolLibrary');
   if (Array.isArray(raw)) {
-    return { bits: structuredClone(raw) as StoredBit[], imports: [] };
+    return { bits: raw.filter(isPlainObject) as unknown as StoredBit[], imports: [] };
   }
   if (isPlainObject(raw)) {
     return {
-      bits: Array.isArray(raw.bits) ? (structuredClone(raw.bits) as StoredBit[]) : [],
-      imports: Array.isArray(raw.imports) ? (structuredClone(raw.imports) as LibraryImportRecord[]) : [],
+      bits: Array.isArray(raw.bits) ? (raw.bits.filter(isPlainObject) as unknown as StoredBit[]) : [],
+      imports: Array.isArray(raw.imports) ? (raw.imports.filter(isPlainObject) as unknown as LibraryImportRecord[]) : [],
     };
   }
   return { bits: [], imports: [] };
 }
 
 export function readCuttingData(envelope: SuperjsonEnvelope): Record<string, Partial<CuttingData>> {
-  const raw = readStateField(envelope, 'cuttingData');
+  const raw = readCleanStateField(envelope, 'cuttingData');
   if (!isPlainObject(raw)) return {};
   const out: Record<string, Partial<CuttingData>> = {};
   for (const [k, v] of Object.entries(raw)) {
@@ -278,7 +344,7 @@ export function readCuttingData(envelope: SuperjsonEnvelope): Record<string, Par
 }
 
 export function readHoldHardware(envelope: SuperjsonEnvelope): HoldHardware {
-  const raw = readStateField(envelope, 'holdHardware');
+  const raw = readCleanStateField(envelope, 'holdHardware');
   if (!isPlainObject(raw)) return structuredClone(kDefaultHardware);
   const rawClamp = isPlainObject(raw.clamp) ? raw.clamp : {};
   const rawScrew = isPlainObject(raw.screw) ? raw.screw : {};
@@ -306,7 +372,7 @@ function readPoint2(value: unknown): [number, number] | null {
 }
 
 export function readMachineBounds(envelope: SuperjsonEnvelope): MachineBounds | null {
-  const raw = readStateField(envelope, 'machineBounds');
+  const raw = readCleanStateField(envelope, 'machineBounds');
   if (!isPlainObject(raw)) return null;
   const min = readPoint2(raw.min);
   const max = readPoint2(raw.max);
@@ -315,18 +381,18 @@ export function readMachineBounds(envelope: SuperjsonEnvelope): MachineBounds | 
 }
 
 export function readMachine(envelope: SuperjsonEnvelope): MachineConnectionSettings | null {
-  const raw = readStateField(envelope, 'machine');
+  const raw = readCleanStateField(envelope, 'machine');
   if (!isPlainObject(raw) || typeof raw.host !== 'string' || !raw.host.trim()) return null;
   const variant = raw.variant === 'v4' || raw.variant === 'v3-81' ? raw.variant : undefined;
   return { host: raw.host, ...(variant ? { variant } : {}) };
 }
 
 export function readMachinePrefs(envelope: SuperjsonEnvelope): MachinePrefs {
-  const raw = readStateField(envelope, 'machinePrefs');
+  const raw = readCleanStateField(envelope, 'machinePrefs');
   if (!isPlainObject(raw)) return { ...kDefaultMachinePrefs };
   const version = envelope.json.version;
   let probePlateThickness: number | null;
-  if (raw.probePlateThickness === null || isSuperjsonUndefined(envelope, 'state.machinePrefs.probePlateThickness')) {
+  if (raw.probePlateThickness === null || raw.probePlateThickness === undefined) {
     probePlateThickness = null;
   } else if (isFiniteNumber(raw.probePlateThickness)) {
     // Match settings-migration.ts v4: legacy default 0 becomes null.
@@ -349,7 +415,7 @@ export function readMachinePrefs(envelope: SuperjsonEnvelope): MachinePrefs {
 }
 
 export function readMacros(envelope: SuperjsonEnvelope): Macro[] {
-  const raw = readStateField(envelope, 'macros');
+  const raw = readCleanStateField(envelope, 'macros');
   if (!Array.isArray(raw)) return structuredClone(kDefaultMacros);
   const out: Macro[] = [];
   for (const item of raw) {
@@ -367,7 +433,7 @@ export function readMacros(envelope: SuperjsonEnvelope): Macro[] {
 }
 
 export function readDepthSettings(envelope: SuperjsonEnvelope): DepthSettings {
-  const raw = readStateField(envelope, 'depthSettings');
+  const raw = readCleanStateField(envelope, 'depthSettings');
   if (!isPlainObject(raw)) return { ...kDefaultDepthSettings };
   return {
     frameRateLimit: isFiniteNumber(raw.frameRateLimit) ? raw.frameRateLimit : kDefaultDepthSettings.frameRateLimit,

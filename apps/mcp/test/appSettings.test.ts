@@ -1,3 +1,4 @@
+import { resolveCutting } from '@wbcnc/cam-settings';
 import { env, SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import {
@@ -198,6 +199,133 @@ describe('appSettings pure envelope helpers', () => {
       })
     ).toThrow(/replace cannot be combined/);
     expect(base.json.state).toEqual({});
+  });
+
+  it('rejects prototype keys in camera.update without polluting Object.prototype', () => {
+    const base = parseStoredEnvelope(null);
+    expect(() =>
+      applyAppSettingsPatch(base, {
+        camera: { update: { id: '__proto__', name: 'polluted', arucoTagSize: 99 } },
+      })
+    ).toThrow(/Unknown camera id/);
+    expect(() =>
+      applyAppSettingsPatch(base, {
+        camera: { update: { id: 'constructor', name: 'polluted' } },
+      })
+    ).toThrow(/Unknown camera id/);
+    expect('name' in {}).toBe(false);
+    expect('arucoTagSize' in {}).toBe(false);
+  });
+
+  it('strips superjson undefined markers in toolLibrary so patching bits never corrupts existing bits into null feeds', () => {
+    // Exact superjson shape saved by camNC for a Fusion-imported bit (mergeLibrary sets unset fields to undefined)
+    // and a UI-added flat custom bit (shape: undefined).
+    const existing: SuperjsonEnvelope = {
+      json: {
+        state: {
+          toolLibrary: {
+            bits: [
+              {
+                id: 'fusion-1',
+                source: 'library',
+                library: 'Local.json',
+                number: 1,
+                diameter: 3,
+                name: '3mm upcut',
+                shape: null,
+                feed: null,
+                plungeFeed: null,
+                stepdown: null,
+                stepover: null,
+                rpm: null,
+                presets: [{ id: 'p1', name: 'Hardwood', feed: null, stepdown: 1.5 }],
+              },
+            ],
+            imports: [],
+          },
+        },
+        version: 4,
+      },
+      meta: {
+        values: {
+          'state.toolLibrary.bits.0.shape': ['undefined'],
+          'state.toolLibrary.bits.0.feed': ['undefined'],
+          'state.toolLibrary.bits.0.plungeFeed': ['undefined'],
+          'state.toolLibrary.bits.0.stepdown': ['undefined'],
+          'state.toolLibrary.bits.0.stepover': ['undefined'],
+          'state.toolLibrary.bits.0.rpm': ['undefined'],
+          'state.toolLibrary.bits.0.presets.0.feed': ['undefined'],
+        },
+      },
+    };
+
+    const view = buildAppSettingsView(existing, { hasSavedSettings: true, updatedAt: '2026-12-10T00:00:00Z' });
+    expect(view.bits[0]!.shape).toBeUndefined();
+    expect(view.bits[0]!.feed).toBeUndefined();
+    expect(view.bits[0]!.presets?.[0]?.feed).toBeUndefined();
+
+    const applied = applyAppSettingsPatch(existing, {
+      bits: { add: [{ diameter: 4, name: '4 mm flat' }] },
+    });
+    const savedBits = (applied.envelope.json.state.toolLibrary as { bits: Array<Record<string, unknown>> }).bits;
+    expect(savedBits).toHaveLength(2);
+    expect('shape' in savedBits[0]!).toBe(false);
+    expect('feed' in savedBits[0]!).toBe(false);
+    expect('stepdown' in savedBits[0]!).toBe(false);
+    expect('rpm' in savedBits[0]!).toBe(false);
+    expect('feed' in (savedBits[0]!.presets as Array<Record<string, unknown>>)[0]!).toBe(false);
+    // Cutting resolution still falls back to numeric material defaults rather than null.
+    const resolved = resolveCutting(savedBits[0]! as never, 'oak', undefined, undefined).values;
+    expect(resolved.feed).toBe(1800);
+    expect(resolved.stepdown).toBe(1.5);
+    expect(resolved.rpm).toBe(15000);
+  });
+
+  it('rejects explicit bitKey collisions on add and update, allows @ in known bit names, and preserves < v3 version', () => {
+    const base = parseStoredEnvelope(null);
+    // Explicit number colliding with built-in 3 mm flat (T5) is rejected so offeredBits() never silently drops it.
+    expect(() =>
+      applyAppSettingsPatch(base, {
+        bits: { add: [{ number: 5, diameter: 3, name: '3 mm flat' }] },
+      })
+    ).toThrow(/collides with an existing bit/i);
+
+    const added = applyAppSettingsPatch(base, {
+      bits: {
+        add: [
+          { number: 10, diameter: 3, name: '3 mm @ 18k' },
+          { number: 11, diameter: 4, name: '4 mm flat' },
+        ],
+      },
+    });
+    const secondId = added.addedBits[1]!.id;
+    // Updating second bit to collide with built-in or first bit is rejected.
+    expect(() =>
+      applyAppSettingsPatch(added.envelope, {
+        bits: { update: [{ id: secondId, number: 5, diameter: 3, name: '3 mm flat' }] },
+      })
+    ).toThrow(/collides with an existing bit/i);
+    expect(() =>
+      applyAppSettingsPatch(added.envelope, {
+        bits: { update: [{ id: secondId, number: 10, diameter: 3, name: '3 mm @ 18k' }] },
+      })
+    ).toThrow(/collides with an existing bit/i);
+
+    // Known bitKey containing '@' works in cuttingData.set; invalid reset field throws even if unset.
+    const withCutting = applyAppSettingsPatch(added.envelope, {
+      cuttingData: { set: [{ bitKey: '10|3|3 mm @ 18k', material: 'oak', values: { feed: 1700 } }] },
+    });
+    expect((withCutting.envelope.json.state.cuttingData as Record<string, unknown>)['10|3|3 mm @ 18k@oak']).toEqual({ feed: 1700 });
+    expect(() =>
+      applyAppSettingsPatch(added.envelope, {
+        cuttingData: { reset: [{ bitKey: '10|3|3 mm @ 18k', material: 'oak', fields: ['notAField' as never] }] },
+      })
+    ).toThrow(/Unknown cuttingData field/);
+
+    // Legacy v2 settings keep version 2 when patching bits so camNC still runs v0/v1/v2 migrations on next load.
+    const legacyV2: SuperjsonEnvelope = { json: { state: { fluidncToken: 'old' }, version: 2 } };
+    const patchedV2 = applyAppSettingsPatch(legacyV2, { bits: { add: [{ diameter: 3, name: 'my 3 mm' }] } });
+    expect(patchedV2.envelope.json.version).toBe(2);
   });
 });
 

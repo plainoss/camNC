@@ -315,7 +315,83 @@ describe('SettingsSyncGate', () => {
       })
     );
     expect(await pendingReload).toBe(false);
+    expect(getSettingsEtag()).toBeNull();
     expect(useStore.getState().machine).toBeNull();
     expect(useToolLibrary.getState().bits).toEqual([]);
+  });
+
+  it('does not discard pending local edits or poison currentEtag when a local edit races with reloadSyncedSettings', async () => {
+    const chatPayload = {
+      json: {
+        state: {
+          toolDiameter: 3,
+          toolLibrary: {
+            bits: [{ id: 'chat-bit', source: 'custom', number: 1, diameter: 3, name: '3 mm from chat' }],
+            imports: [],
+          },
+        },
+        version: 4,
+      },
+    };
+
+    const putHeaders: Array<Record<string, string>> = [];
+    let resolveChatGet: ((resp: Response) => void) | undefined;
+    let getCount = 0;
+
+    vi.spyOn(window, 'fetch').mockImplementation(async (_url, init) => {
+      if (!init?.method || init.method === 'GET') {
+        getCount++;
+        if (getCount === 1) {
+          return new Response(
+            JSON.stringify({
+              settings: { json: { state: { toolDiameter: 3 }, version: 4 } },
+              updatedAt: '2026-12-10T10:00:00Z',
+            }),
+            { status: 200, headers: { ETag: '"etag-base"' } }
+          );
+        }
+        return new Promise<Response>(resolve => {
+          resolveChatGet = resolve;
+        });
+      }
+      putHeaders.push({ ...((init.headers as Record<string, string>) ?? {}) });
+      return new Response(JSON.stringify({ error: 'precondition failed' }), { status: 412 });
+    });
+
+    setSettingsAuth(async () => 'token');
+    expect(await reloadSyncedSettings()).toBe(true);
+    expect(getSettingsEtag()).toBe('"etag-base"');
+
+    // Start reloadSyncedSettings while a local edit happens mid-flight.
+    const racingReload = reloadSyncedSettings();
+    await waitFor(() => expect(resolveChatGet).toBeDefined());
+
+    act(() => {
+      useStore.getState().setToolDiameter(8);
+    });
+    // Wait for the immediate local PUT (sent with If-Match: "etag-base").
+    await waitFor(() => expect(putHeaders).toHaveLength(1));
+    expect(putHeaders[0]!['If-Match']).toBe('"etag-base"');
+
+    // Now the in-flight GET returns Chat's newer settings + ETag.
+    resolveChatGet!(
+      new Response(JSON.stringify({ settings: chatPayload, updatedAt: '2026-12-10T10:01:00Z' }), {
+        status: 200,
+        headers: { ETag: '"etag-chat"' },
+      })
+    );
+    expect(await racingReload).toBe(false);
+    // Local edit is kept and currentEtag was NOT poisoned with "etag-chat".
+    expect(useStore.getState().toolDiameter).toBe(8);
+    expect(useToolLibrary.getState().bits).toEqual([]);
+    expect(getSettingsEtag()).toBe('"etag-base"');
+
+    // A second throttled local edit started BEFORE reloadSyncedSettings must also not be discarded.
+    act(() => {
+      useStore.getState().setToolDiameter(9);
+    });
+    expect(await reloadSyncedSettings()).toBe(false);
+    expect(useStore.getState().toolDiameter).toBe(9);
+    expect(getSettingsEtag()).toBe('"etag-base"');
   });
 });
