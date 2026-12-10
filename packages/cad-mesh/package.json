@@ -1,0 +1,33 @@
+{
+  "name": "@wbcnc/cad-mesh",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./previewCodec": "./src/previewCodec.ts",
+    "./serialize": "./src/serialize.ts",
+    "./layoutFlat": "./src/layoutFlat.ts",
+    "./modelGeometry": "./src/modelGeometry.ts"
+  },
+  "scripts": {
+    "test": "vitest",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint --max-warnings 0"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@wbcnc/cad": "workspace:*",
+    "@wbcnc/cam": "workspace:*",
+    "three": "catalog:"
+  },
+  "devDependencies": {
+    "@mergifyio/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/three": "catalog:",
+    "@wbcnc/typescript-config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
