@@ -14,7 +14,7 @@ export function modelGeometry(mesh: BodyMesh): BufferGeometry {
   let top = 0;
   for (let i = 0; i < n; i++) top = Math.max(top, (zs[i] = v.fromArray(mesh.positions, i * 3).applyMatrix4(flat).z));
   const colors = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) colors.fill(0.55 + 0.45 * (top > 0 ? zs[i] / top : 1), i * 3, i * 3 + 3);
+  for (let i = 0; i < n; i++) colors.fill(0.55 + 0.45 * (top > 0 ? zs[i]! / top : 1), i * 3, i * 3 + 3);
   indexed.setAttribute('color', new BufferAttribute(colors, 3));
   // STL import welds vertices for connected-body detection. Averaging every incident face normal would make its
   // square pocket walls and outer edges look rounded. Split display corners at creases (60°), leaving CAM topology intact.

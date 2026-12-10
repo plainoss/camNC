@@ -28,7 +28,7 @@ export function layoutFlat(meshes: BodyMesh[], parts: Pick<CamPartInfo, 'id' | '
       rowH = 0;
     }
     rowT = part.thickness;
-    out[i] = new THREE.Matrix4().makeTranslation(x, y - h, 0).multiply(new THREE.Matrix4().fromArray(meshes[i].flat));
+    out[i] = new THREE.Matrix4().makeTranslation(x, y - h, 0).multiply(new THREE.Matrix4().fromArray(meshes[i]!.flat));
     x += w + kGap;
     maxX = Math.max(maxX, x - kGap);
     rowH = Math.max(rowH, h);
