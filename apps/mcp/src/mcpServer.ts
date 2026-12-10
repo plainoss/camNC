@@ -13,12 +13,13 @@ import {
   cutterCheck,
   cutterFitNotes,
   evaluateDesignStability,
+  evaluateMillingSides,
+  evaluateSeatingConstruction,
   fixedSizeWarnings,
   kDefaultCheckBit,
   normalizeAssistantViews,
   readAssistantGuide,
   readAssistantReport,
-  seatingConstructionCheck,
   stripUnusedStarterPart,
   structuralWarnings,
   validateAssistantRequirements,
@@ -79,6 +80,7 @@ Remote MCP workflow:
 - To modify the user's open design in camNC, call get_open_design first (requires the user's "Chat link" toggle to be enabled in camNC) to obtain a sessionId.
 - To create a brand-new design, omit sessionId on your first check_design call, then pass the returned sessionId on subsequent repairs.
 - Reuse scriptId + expectedHash + short exact oldText/newText patches on repairs instead of resending full source.
+- Pass the user's request (and any follow-up confirmations such as custom seating joinery, non-default construction choices, cutter size, or consent to two-sided milling) in check_design's requestText so acceptance checks honor their explicit preferences. Because the server does not see your chat transcript, spell out what was confirmed (for example "User confirmed two-sided milling is acceptable" or "User confirmed custom glued chair", not just "Yes").
 - Use get_app_settings and update_app_settings to inspect or configure the user's camNC bits (built-in bits include 1/8" flat 3.175mm, 1/8" compression, 3 mm flat, 6 mm flat, 8 mm flat, and 6 mm ball end), per-bit cutting data, clamp/screw hold hardware, machine bounds, controller connection, machine preferences, macros, and visualizer/depth settings; updates persist to the user's account and sync live to open camNC tabs.
 - Never generate G-code or claim machining acceptance.
 
@@ -158,6 +160,7 @@ function evaluateAcceptance(params: {
   report?: CadReport;
   parts?: readonly import('@wbcnc/cad').EvaluatedCadPart[];
   bit?: number;
+  scriptError?: string;
   stage: 'geometry-only' | 'complete';
 }): { ok: boolean; checks: AssistantRequirementCheck[]; stabilityBlocked: boolean; hasOpenNotches: boolean } {
   const req = params.requirements;
@@ -184,12 +187,29 @@ function evaluateAcceptance(params: {
         })
       : { warnings: [], blockingChecks: [], hasOpenNotches: false };
 
-  if (params.report && stability.warnings.length) {
-    appendUniqueWarnings(params.report, stability.warnings);
+  const seating = evaluateSeatingConstruction(params.baseDoc, params.candidateDoc, params.requests);
+  const milling = params.scriptError
+    ? { twoSidedParts: [] }
+    : evaluateMillingSides({
+        base: params.baseDoc,
+        document: params.candidateDoc,
+        parts: params.parts,
+        report: params.report,
+        requests: params.requests,
+      });
+
+  const extraWarnings = [
+    ...stability.warnings,
+    ...(seating.warning ? [seating.warning] : []),
+    ...(milling.warning ? [milling.warning] : []),
+  ];
+  if (params.report && extraWarnings.length) {
+    appendUniqueWarnings(params.report, extraWarnings);
   }
 
   const extra = [
-    seatingConstructionCheck(params.baseDoc, params.candidateDoc, params.requests),
+    seating.check,
+    milling.check,
     cutterCheck(params.requests, params.baseDoc, params.candidateDoc, params.bit),
     ...stability.blockingChecks,
   ].filter((item): item is AssistantRequirementCheck => item !== undefined);
@@ -376,7 +396,12 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           ),
         bit: z.number().min(0.5).max(25).optional().describe('Flat cutter diameter in mm (0.5–25).'),
         requirements: z.record(z.unknown()).optional().describe('Confirmed dimensional/count requirements in mm.'),
-        requestText: z.string().optional().describe('User request summary for seating and cutter-fit checks.'),
+        requestText: z
+          .string()
+          .optional()
+          .describe(
+            'User request or follow-up (including explicit joinery/construction choices, cutter size, or confirmation of two-sided milling / custom seating—spell out what was confirmed, not just "Yes") for seating, stability, cutter-fit, and milling-side checks.'
+          ),
       },
       annotations: {
         title: 'Check design',
@@ -419,7 +444,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         if (args.requestText && args.requestText.trim()) {
           const trimmed = args.requestText.trim();
           const currentRequests = nextState.requests ?? [];
-          if (!currentRequests.includes(trimmed)) {
+          if (currentRequests.at(-1) !== trimmed) {
             nextState.requests = [...currentRequests, trimmed];
           }
         }
@@ -461,6 +486,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           report: checked.report,
           parts: checked.parts,
           bit: effectiveBit,
+          scriptError: checked.scriptError,
           stage: 'geometry-only',
         });
 
@@ -661,6 +687,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           report: full.report,
           parts: full.parts,
           bit: effectiveBit,
+          scriptError: full.scriptError,
           stage: 'complete',
         });
 

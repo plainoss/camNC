@@ -11,10 +11,12 @@ import {
   cutterCheck,
   cutterFitNotes,
   evaluateDesignStability,
+  evaluateMillingSides,
+  evaluateSeatingConstruction,
+  kInformationalWarningCodes,
   normalizeAssistantViews,
   openRequests,
   readAssistantReport,
-  seatingConstructionCheck,
   svgAssistantTool,
   validateAssistantRequirements,
   type AssistantRecipeName,
@@ -208,13 +210,30 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
             stage,
           })
         : { warnings: [], blockingChecks: [], hasOpenNotches: false };
-    if (stability.warnings.length) {
-      appendReportWarnings(checked.trustedReport, stability.warnings);
-      appendReportWarnings(checked.detailReport, stability.warnings);
-      appendReportWarnings(checked.report, stability.warnings);
+    const seating = evaluateSeatingConstruction(base, checked.document, requests, messages);
+    const milling = checked.scriptError
+      ? { twoSidedParts: [] }
+      : evaluateMillingSides({
+          base,
+          document: checked.document,
+          parts: checked.parts,
+          report: checked.trustedReport ?? (checked.report as CadReport | undefined),
+          requests,
+          messages,
+        });
+    const extraWarnings = [
+      ...stability.warnings,
+      ...(seating.warning ? [seating.warning] : []),
+      ...(milling.warning ? [milling.warning] : []),
+    ];
+    if (extraWarnings.length) {
+      appendReportWarnings(checked.trustedReport, extraWarnings);
+      appendReportWarnings(checked.detailReport, extraWarnings);
+      appendReportWarnings(checked.report, extraWarnings);
     }
     const failed = [
-      seatingConstructionCheck(base, checked.document, requests),
+      seating.check,
+      milling.check,
       cutterCheck(requests, base, checked.document, checked.bit),
       ...stability.blockingChecks,
     ].filter(check => check !== undefined);
@@ -298,7 +317,7 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
     const reportData = (checked.detailReport ?? checked.report ?? {}) as { errors?: unknown; warnings?: unknown };
     const errors = Array.isArray(reportData.errors) ? reportData.errors : [];
     const warnings = (Array.isArray(reportData.warnings) ? reportData.warnings : []).filter(
-      issue => (issue as { code?: unknown } | undefined)?.code !== 'empty-sketch'
+      issue => !kInformationalWarningCodes.has(String((issue as { code?: unknown } | undefined)?.code ?? ''))
     );
     return errors.length > 0 || warnings.length > 0;
   };
