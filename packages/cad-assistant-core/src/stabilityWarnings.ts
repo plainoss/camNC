@@ -46,7 +46,8 @@ import {
   allowsOpenEdgeNotch,
   allowsSeparateFloatingParts,
   allowsUnjoinedParts,
-  allowsUnmachinedCornersOrCuts,
+  allowsUnmachinedCuts,
+  allowsUnreachedCorners,
   isGlueFreePreference,
 } from './userPreferences';
 
@@ -511,7 +512,8 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
   const openNotchAllowed = allowsOpenEdgeNotch(requests);
   const unjoinedAllowed = allowsUnjoinedParts(requests);
   const floatingAllowed = allowsSeparateFloatingParts(requests);
-  const unmachinedAllowed = allowsUnmachinedCornersOrCuts(requests);
+  const unreachedCornersAllowed = allowsUnreachedCorners(requests);
+  const unmachinedCutsAllowed = allowsUnmachinedCuts(requests);
   const partById = new Map(active.parts.map(p => [p.id, p]));
   const evalByPartId = new Map(parts.map(p => [p.partId, p]));
   const cutStepById = new Map((active.partCuts ?? []).map(step => [step.id, step]));
@@ -869,7 +871,7 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
       if (!isTouchedFloating(w.part) || floatingAllowed) continue;
       addBlock('floating-part', w.message, w.part ?? 'floating part', 'all parts seated and joined');
     } else if (stage === 'complete' && w.code === 'toolpath-missing') {
-      if (!isTouchedToolpathMissing(w) || unmachinedAllowed) continue;
+      if (!isTouchedToolpathMissing(w) || unmachinedCutsAllowed) continue;
       addBlock('toolpath-missing', w.message, w.part ?? 'toolpath', 'all cuts reachable by the planned cutter');
     }
   }
@@ -912,7 +914,7 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
         const message =
           matchingWarning?.message ??
           `Relieved opening ${reach.ref} in ${rp.name} still has ${reach.unreached} unreachable corner(s) for the planned cutter.`;
-        if (!unmachinedAllowed) {
+        if (!unreachedCornersAllowed) {
           addBlock('corner-unreachable', message, `${rp.name}:${reach.ref}`, 'dogbone-relieved corners reachable by planned cutter');
         }
       }

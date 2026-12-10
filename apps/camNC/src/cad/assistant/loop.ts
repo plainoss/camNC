@@ -13,6 +13,7 @@ import {
   evaluateDesignStability,
   evaluateMillingSides,
   evaluateSeatingConstruction,
+  kInformationalWarningCodes,
   normalizeAssistantViews,
   openRequests,
   readAssistantReport,
@@ -210,14 +211,16 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
           })
         : { warnings: [], blockingChecks: [], hasOpenNotches: false };
     const seating = evaluateSeatingConstruction(base, checked.document, requests, messages);
-    const milling = evaluateMillingSides({
-      base,
-      document: checked.document,
-      parts: checked.parts,
-      report: checked.trustedReport ?? (checked.report as CadReport | undefined),
-      requests,
-      messages,
-    });
+    const milling = checked.scriptError
+      ? { twoSidedParts: [] }
+      : evaluateMillingSides({
+          base,
+          document: checked.document,
+          parts: checked.parts,
+          report: checked.trustedReport ?? (checked.report as CadReport | undefined),
+          requests,
+          messages,
+        });
     const extraWarnings = [
       ...stability.warnings,
       ...(seating.warning ? [seating.warning] : []),
@@ -314,7 +317,7 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
     const reportData = (checked.detailReport ?? checked.report ?? {}) as { errors?: unknown; warnings?: unknown };
     const errors = Array.isArray(reportData.errors) ? reportData.errors : [];
     const warnings = (Array.isArray(reportData.warnings) ? reportData.warnings : []).filter(
-      issue => (issue as { code?: unknown } | undefined)?.code !== 'empty-sketch'
+      issue => !kInformationalWarningCodes.has(String((issue as { code?: unknown } | undefined)?.code ?? ''))
     );
     return errors.length > 0 || warnings.length > 0;
   };

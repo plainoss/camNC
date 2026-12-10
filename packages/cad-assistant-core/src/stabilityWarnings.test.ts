@@ -1519,5 +1519,38 @@ describe('evaluateDesignStability', () => {
         stage: 'complete',
       }).blockingChecks.some(c => c.requirement === 'stability:corner-unreachable')
     ).toBe(false);
+
+    // 5. Medium #7: "no dogbones" / hand-chiseling MUST NOT bypass `stability:toolpath-missing` (only secondary-bit / explicit override does).
+    const narrowSlot = await editCad(
+      createCadDocument(),
+      d => {
+        const plate = d.newPart('Plate', { thickness: 18 });
+        plate.profile.rect({ at: [0, 0], w: 120, h: 80 });
+        const top = plate.sketchOn('top');
+        top.rect({ at: [40, 25], w: 2, h: 30 });
+        plate.cut(top.regionAt(41, 40), { depth: 6 });
+      },
+      { toolpaths: false }
+    );
+    const narrowCam = await inspectCadDocument(narrowSlot.document, new Map(), { toolpaths: true, bit: 6 });
+    expect(narrowCam.report.warnings.some(w => w.code === 'toolpath-missing')).toBe(true);
+    expect(
+      evaluateDesignStability({
+        document: narrowCam.document,
+        report: narrowCam.report,
+        parts: narrowCam.parts,
+        requests: ['Build a plate with no dogbones, I will chisel corners by hand.'],
+        stage: 'complete',
+      }).blockingChecks.some(c => c.requirement === 'stability:toolpath-missing')
+    ).toBe(true);
+    expect(
+      evaluateDesignStability({
+        document: narrowCam.document,
+        report: narrowCam.report,
+        parts: narrowCam.parts,
+        requests: ['Build a plate, I will finish narrow slots with a smaller bit later.'],
+        stage: 'complete',
+      }).blockingChecks.some(c => c.requirement === 'stability:toolpath-missing')
+    ).toBe(false);
   }, 30_000);
 });

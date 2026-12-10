@@ -202,6 +202,33 @@ describe('evaluateMillingSides on real CAD designs', () => {
     expect(stoolSingleSidedOnly.check?.message).toMatch(/explicitly requested single-sided milling only/i);
     expect(stoolSingleSidedOnly.check?.message).not.toMatch(/ask the user/i);
 
+    // Medium #9: explicitly switching to frameStool on a later turn supersedes the earlier single-sided-only constraint.
+    const stoolSwitchedBack = evaluateMillingSides({
+      document: stool.document,
+      parts: stool.parts,
+      report: stool.report,
+      requests: ['Build a 650 mm bar stool, single-sided only (no flipping).', 'Actually, switch to frameStool.'],
+    });
+    expect(stoolSwitchedBack.check).toBeUndefined();
+    expect(stoolSwitchedBack.warning?.code).toBe('two-sided-milling');
+
+    // Minor #3: an unplanned plain copy of a two-sided construction member must STILL be blocked even though the base member is planned.
+    const stoolWithUnplannedPlainCopy = structuredClone(stool.document);
+    const plannedTwoSidedPart = stoolWithUnplannedPlainCopy.parts.find(part => stoolDefault.twoSidedParts.includes(part.name));
+    expect(plannedTwoSidedPart).toBeDefined();
+    plannedTwoSidedPart!.copies = [
+      ...(plannedTwoSidedPart!.copies ?? []),
+      { id: 'unplanned-plain-copy', placement: { position: [900, 0, 0], rotation: [0, 0, 0, 1] } },
+    ];
+    const unplannedCopyEval = evaluateMillingSides({
+      document: stoolWithUnplannedPlainCopy,
+      parts: stool.parts,
+      report: stool.report,
+      requests: ['Build a 650 mm bar stool.'],
+    });
+    expect(unplannedCopyEval.check?.passed).toBe(false);
+    expect(unplannedCopyEval.check?.actual).toHaveLength(1);
+
     // Name collision with a construction member must NOT exempt an unplanned two-sided part in another folder.
     const stoolWithCustomCollision = await editCad(
       stool.document,
@@ -300,7 +327,7 @@ describe('evaluateMillingSides on real CAD designs', () => {
     ).toMatchObject({ requirement: 'single-sided milling', passed: false, actual: ['Plate'] });
   }, 60_000);
 
-  it('falls back to report metadata when evaluated parts are not supplied, including base+copy cross-face cuts', () => {
+  it('falls back to report metadata without concatenating base and copy cuts, and keys base parts by partId', async () => {
     const doc = createCadDocument();
     const report: CadReport = {
       ok: true,
@@ -329,16 +356,91 @@ describe('evaluateMillingSides on real CAD designs', () => {
           sketches: [],
           copyFeatures: [
             {
+              // Medium #5: underside-only copy of a top-pocket base (complete cut list) is single-sided!
               ref: 'leg:copy1',
               name: 'Leg 2',
               cuts: [{ ref: 'under-pocket', side: 'underside', from: 0, to: 6, through: false, at: [10, 60], size: [40, 20] }],
+            },
+            {
+              // A copy whose own cut list has both top and underside cuts IS two-sided.
+              ref: 'leg:copy2',
+              name: 'Leg 3',
+              cuts: [
+                { ref: 'copy-top', side: 'top', from: 0, to: 6, through: false, at: [10, 10], size: [40, 20] },
+                { ref: 'copy-under', side: 'underside', from: 0, to: 6, through: false, at: [10, 60], size: [40, 20] },
+              ],
             },
           ],
         },
       ],
     };
     const res = evaluateMillingSides({ document: doc, report, requests: ['Build a cabinet.'] });
-    expect(res.twoSidedParts).toEqual(['Panel', 'Leg 2']);
+    expect(res.twoSidedParts).toEqual(['Panel', 'Leg 3']);
     expect(res.check?.passed).toBe(false);
+
+    // Minor #4: identically named parts across folders do not collide in report-fallback mode.
+    const existingTwoSidedBase = await editCad(
+      createCadDocument(),
+      d => {
+        d.folder('Old', f => {
+          const panel = f.newPart('Divider', { thickness: 18 });
+          panel.profile.rect({ at: [0, 0], w: 200, h: 120 });
+          const top = panel.sketchOn('top');
+          top.rect({ at: [20, 20], w: 50, h: 20 });
+          panel.cut(top.regionAt(45, 30), { depth: 6 });
+          const under = panel.sketchOn('underside');
+          under.rect({ at: [-150, 70], w: 50, h: 20 });
+          panel.cut(under.regionAt(-125, 80), { depth: 6 });
+        });
+      },
+      { toolpaths: false }
+    );
+    const addedSameName = await editCad(
+      existingTwoSidedBase.document,
+      d => {
+        d.folder('New', f => {
+          const panel = f.newPart('Divider', { thickness: 18 });
+          panel.profile.rect({ at: [400, 0], w: 200, h: 120 });
+          const top = panel.sketchOn('top');
+          top.rect({ at: [420, 20], w: 50, h: 20 });
+          panel.cut(top.regionAt(445, 30), { depth: 6 });
+          const under = panel.sketchOn('underside');
+          under.rect({ at: [-550, 70], w: 50, h: 20 });
+          panel.cut(under.regionAt(-525, 80), { depth: 6 });
+        });
+      },
+      { toolpaths: false }
+    );
+    // Omit `parts` to exercise report-fallback keying by partId.
+    const fallbackCollision = evaluateMillingSides({
+      base: existingTwoSidedBase.document,
+      document: addedSameName.document,
+      report: addedSameName.report,
+      requests: ['Add a second divider.'],
+    });
+    expect(fallbackCollision.check).toMatchObject({ requirement: 'single-sided milling', passed: false, actual: ['Divider'] });
+
+    // Suppressed folder part before duplicate-named parts shifts report.parts indices relative to document.parts:
+    // report-fallback must still key each active Divider to its own partId and catch the newly added one.
+    const withSuppressedPrefix = structuredClone(addedSameName.document);
+    const suppressedPart = structuredClone(withSuppressedPrefix.parts[0]!);
+    suppressedPart.id = 'suppressed-prefix-part';
+    suppressedPart.name = 'IgnoredPrefix';
+    withSuppressedPrefix.folders = [
+      { id: 'suppressed-folder', name: 'Suppressed', partIds: [suppressedPart.id], suppressed: true },
+      ...(withSuppressedPrefix.folders ?? []),
+    ];
+    withSuppressedPrefix.parts = [suppressedPart, ...withSuppressedPrefix.parts];
+    const activeOnlyReport: CadReport = {
+      ...addedSameName.report,
+      parts: addedSameName.report.parts.filter(rp => rp.name === 'Divider'),
+    };
+    const shiftedFallback = evaluateMillingSides({
+      base: existingTwoSidedBase.document,
+      document: withSuppressedPrefix,
+      report: activeOnlyReport,
+      requests: ['Add a second divider.'],
+    });
+    expect(shiftedFallback.check).toMatchObject({ requirement: 'single-sided milling', passed: false, actual: ['Divider'] });
   });
 });

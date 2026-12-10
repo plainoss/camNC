@@ -56,15 +56,15 @@ function reportCutsNeedTwoSides(cuts: readonly SidedCutLike[]): boolean {
   return hasTopNonThroughCut(cuts) && hasUndersideNonThroughCut(cuts);
 }
 
-function reportPartTwoSidedEntries(rp: CadReportPart): { key?: string; name: string }[] {
+function reportPartTwoSidedEntries(rp: CadReportPart, partId?: string): TwoSidedEntry[] {
   const baseCuts = rp.cuts ?? [];
   const baseTwoSided = ((rp.cam?.pockets ?? 0) > 0 && (rp.cam?.undersidePockets ?? 0) > 0) || reportCutsNeedTwoSides(baseCuts);
-  const found: { key?: string; name: string }[] = [];
-  if (baseTwoSided) found.push({ name: rp.name });
+  const found: TwoSidedEntry[] = [];
+  if (baseTwoSided) found.push({ ...(partId && { key: `${partId}:` }), name: rp.name });
   for (const copy of rp.copyFeatures ?? []) {
+    // In CadReport, copyFeatures[i].cuts is already the copy's complete cut list (from evaluated.copyCuts[id]), not a delta.
     const copyCuts = copy.cuts ?? [];
-    if (!copyCuts.length && baseTwoSided) continue;
-    if (reportCutsNeedTwoSides([...baseCuts, ...copyCuts])) {
+    if (reportCutsNeedTwoSides(copyCuts)) {
       found.push({ ...(copy.ref && { key: copy.ref }), name: copy.name || rp.name });
     }
   }
@@ -77,19 +77,23 @@ function resolveBaseTwoSided(base: CadDocument | undefined): { keys: Set<string>
   if (!base || !base.parts.some(hasDrawnGeometry)) return { keys, names };
   try {
     let active: CadDocument | undefined;
+    let evaluated: readonly EvaluatedCadPart[] | undefined;
     try {
       const solved = solveCadDocumentNow(base);
-      if (solved.status === 'solved') active = physicalJoinedCopies(activeDesign(solved.document));
+      if (solved.status === 'solved') {
+        active = physicalJoinedCopies(activeDesign(solved.document));
+        evaluated = solved.parts;
+      }
     } catch {
       // PlaneGCS may not be initialized in synthetic unit tests; fall back to variable/placement resolution below.
     }
-    if (!active) {
+    if (!active || !evaluated) {
       const prepared = resolveUpTo(resolveDatumPlanes(applyCadVariables(resolveExtrudeSteps(base))));
       const firstEval = evaluateCadDocument(prepared);
       const resolved = resolvePartPatterns(resolveDrawnPlacements(prepared, firstEval.parts).document);
       active = physicalJoinedCopies(activeDesign(resolved));
+      evaluated = evaluateCadDocument(active).parts;
     }
-    const evaluated = evaluateCadDocument(active).parts;
     const consumed = consumedTools(active);
     const evalById = new Map(evaluated.map(part => [part.partId, part]));
 
@@ -143,6 +147,8 @@ interface TwoSidedEntry {
   /** Stable part/copy key (`${partId}:${copyId ?? ''}`) when evaluated parts or report refs are available. */
   key?: string;
   name: string;
+  /** Base part key when this entry is an identical plain copy inheriting cuts from a flagged base part. */
+  plainCopyOfKey?: string;
 }
 
 function findTwoSidedEntries(options: Pick<MillingSidesOptions, 'base' | 'document' | 'parts' | 'report'>): TwoSidedEntry[] {
@@ -171,17 +177,20 @@ function findTwoSidedEntries(options: Pick<MillingSidesOptions, 'base' | 'docume
       const baseWasTwoSided = baseTwoSided.keys.has(`${part.id}:`);
       const nowTwoSided = partNeedsTwoSidedMilling(evalPart);
       const baseFlagged = nowTwoSided && !baseWasTwoSided;
-      if (baseFlagged) add({ key: `${part.id}:`, name: part.name });
+      const baseKey = `${part.id}:`;
+      if (baseFlagged) add({ key: baseKey, name: part.name });
 
       for (const [index, copy] of (part.copies ?? []).entries()) {
         const copyKey = `${part.id}:${copy.id}`;
         if (baseTwoSided.keys.has(copyKey)) continue;
-        // Skip identical plain copies when their base part is already flagged in this evaluation.
         const hasOwnCuts = Boolean(evalPart.copyCuts?.[copy.id]?.length);
-        if (baseFlagged && !hasOwnCuts) continue;
         const copyShape = evaluatedPartCopy(evalPart, copy);
         if (copyShape.outline.length && partNeedsTwoSidedMilling(copyShape)) {
-          add({ key: copyKey, name: cadCopyName(part, index) });
+          add({
+            key: copyKey,
+            name: cadCopyName(part, index),
+            ...(baseFlagged && !hasOwnCuts && { plainCopyOfKey: baseKey }),
+          });
         }
       }
     }
@@ -189,19 +198,69 @@ function findTwoSidedEntries(options: Pick<MillingSidesOptions, 'base' | 'docume
   }
 
   // Fallback when evaluated `parts` are not supplied (e.g. lightweight mocked checks): inspect report parts/warnings.
-  for (const rp of report?.parts ?? []) {
-    for (const entry of reportPartTwoSidedEntries(rp)) {
+  const active = activeDesign(document);
+  const consumed = consumedTools(active);
+  const activeBodies = active.parts.filter(part => isCadBody(active, part) && !consumed.has(part.id));
+  const docPartIds = new Set(document.parts.map(part => part.id));
+  const usedPartIds = new Set<string>();
+  const reportParts = report?.parts ?? [];
+
+  const claimPart = (part: { id: string } | undefined): string | undefined => {
+    if (!part) return undefined;
+    usedPartIds.add(part.id);
+    return part.id;
+  };
+  const resolveReportPartId = (index: number, rp: CadReportPart): string | undefined => {
+    for (const copy of rp.copyFeatures ?? []) {
+      const refPartId = copy.ref?.split(':')[0];
+      if (refPartId && docPartIds.has(refPartId)) return claimPart({ id: refPartId });
+    }
+    if (reportParts.length === active.parts.length) {
+      const byActiveIndex = active.parts[index];
+      if (byActiveIndex && byActiveIndex.name === rp.name && !usedPartIds.has(byActiveIndex.id)) {
+        return claimPart(byActiveIndex);
+      }
+    }
+    if (reportParts.length === document.parts.length) {
+      const byDocIndex = document.parts[index];
+      if (byDocIndex && byDocIndex.name === rp.name && !usedPartIds.has(byDocIndex.id)) {
+        return claimPart(byDocIndex);
+      }
+    }
+    for (const pool of [activeBodies, active.parts, document.parts]) {
+      const match = pool.find(part => part.name === rp.name && !usedPartIds.has(part.id));
+      if (match) return claimPart(match);
+    }
+    return undefined;
+  };
+
+  for (let i = 0; i < reportParts.length; i++) {
+    const rp = reportParts[i]!;
+    const partId = resolveReportPartId(i, rp);
+    for (const entry of reportPartTwoSidedEntries(rp, partId)) {
       if (entry.key ? !baseTwoSided.keys.has(entry.key) : !baseTwoSided.names.has(entry.name)) {
         add(entry);
       }
     }
   }
   for (const warning of report?.warnings ?? []) {
-    if (warning.code === 'joint-two-faces' && warning.part && !baseTwoSided.names.has(warning.part)) {
+    if (
+      warning.code === 'joint-two-faces' &&
+      warning.part &&
+      !baseTwoSided.names.has(warning.part) &&
+      !found.some(entry => entry.name === warning.part)
+    ) {
       add({ name: warning.part });
     }
   }
   return found;
+}
+
+function collapsePlainCopies(entries: readonly TwoSidedEntry[], keepKeys?: ReadonlySet<string>): TwoSidedEntry[] {
+  const presentKeys = new Set(entries.map(entry => entry.key).filter((key): key is string => Boolean(key)));
+  return entries.filter(
+    entry => !entry.plainCopyOfKey || !presentKeys.has(entry.plainCopyOfKey) || (entry.key !== undefined && keepKeys?.has(entry.key))
+  );
 }
 
 function uniqueNames(entries: readonly TwoSidedEntry[]): string[] {
@@ -221,7 +280,7 @@ function uniqueNames(entries: readonly TwoSidedEntry[]): string[] {
  * compared to `base`.
  */
 export function findTwoSidedParts(options: Pick<MillingSidesOptions, 'base' | 'document' | 'parts' | 'report'>): string[] {
-  return uniqueNames(findTwoSidedEntries(options));
+  return uniqueNames(collapsePlainCopies(findTwoSidedEntries(options)));
 }
 
 function constructionMemberSet(document: CadDocument): { keys: Set<string>; names: Set<string> } {
@@ -258,15 +317,14 @@ function constructionMemberSet(document: CadDocument): { keys: Set<string>; name
 export function evaluateMillingSides(options: MillingSidesOptions): MillingSidesEvaluation {
   const twoSidedEntries = findTwoSidedEntries(options);
   if (!twoSidedEntries.length) return { twoSidedParts: [] };
-  const twoSidedParts = uniqueNames(twoSidedEntries);
 
   const requests = options.requests ?? [];
-  const listed =
-    twoSidedParts.length > 6 ? `${twoSidedParts.slice(0, 6).join(', ')} (+${twoSidedParts.length - 6} more)` : twoSidedParts.join(', ');
-  const single = twoSidedParts.length === 1;
-  const partField = single ? { part: twoSidedParts[0] } : {};
-
   if (allowsTwoSidedMilling(requests, options.messages)) {
+    const twoSidedParts = uniqueNames(collapsePlainCopies(twoSidedEntries));
+    const listed =
+      twoSidedParts.length > 6 ? `${twoSidedParts.slice(0, 6).join(', ')} (+${twoSidedParts.length - 6} more)` : twoSidedParts.join(', ');
+    const single = twoSidedParts.length === 1;
+    const partField = single ? { part: twoSidedParts[0] } : {};
     return {
       twoSidedParts,
       warning: {
@@ -281,9 +339,18 @@ export function evaluateMillingSides(options: MillingSidesOptions): MillingSides
   const plannedMembers = requireSingleSided
     ? { keys: new Set<string>(), names: new Set<string>() }
     : constructionMemberSet(options.document);
-  const blockedEntries = twoSidedEntries.filter(entry =>
+  // Only collapse plain copies when their base part itself is also blocked; an unplanned plain copy of a
+  // planned construction member must still be blocked.
+  const rawBlocked = twoSidedEntries.filter(entry =>
     entry.key ? !plannedMembers.keys.has(entry.key) : !plannedMembers.names.has(entry.name)
   );
+  const blockedEntries = collapsePlainCopies(rawBlocked);
+  const blockedKeys = new Set(blockedEntries.map(entry => entry.key).filter((key): key is string => Boolean(key)));
+  const twoSidedParts = uniqueNames(collapsePlainCopies(twoSidedEntries, blockedKeys));
+  const listed =
+    twoSidedParts.length > 6 ? `${twoSidedParts.slice(0, 6).join(', ')} (+${twoSidedParts.length - 6} more)` : twoSidedParts.join(', ');
+  const single = twoSidedParts.length === 1;
+  const partField = single ? { part: twoSidedParts[0] } : {};
   const blockedParts = uniqueNames(blockedEntries);
 
   if (!blockedParts.length) {

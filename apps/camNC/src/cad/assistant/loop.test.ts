@@ -1175,3 +1175,144 @@ it('blocks unrequested two-sided milling by default, then accepts it when the us
   expect(res2.status).toBe('proposal');
   expect(res2.report?.warnings.some(w => w.code === 'two-sided-milling')).toBe(true);
 });
+
+it('auto-finalizes in one check_design call when only accepted informational disclaimers (two-sided-milling / custom-seating-unverified) are present', async () => {
+  const { frameStool } = await import('@wbcnc/cad-script');
+  const base = createCadDocument();
+
+  // Case 1: frameStool carries a non-blocking two-sided-milling disclaimer — must still auto-finalize in one call.
+  const stool = await editCad(base, frameStool(), { toolpaths: false });
+  const stoolOptions = setup();
+  stoolOptions.base = base;
+  stoolOptions.messages = [{ role: 'user', text: 'Build a 650 mm bar stool.' }];
+  stoolOptions.check = vi.fn(async () => ({
+    ok: true,
+    document: structuredClone(stool.document),
+    report: structuredClone(stool.report),
+    trustedReport: structuredClone(stool.report),
+    parts: stool.parts,
+  }));
+  stoolOptions.finalize = vi.fn(async checked => ({
+    ...checked,
+    ok: true,
+    report: structuredClone(stool.report),
+    trustedReport: structuredClone(stool.report),
+    parts: stool.parts,
+  }));
+  const stoolReplies: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 's1', name: 'check_design', arguments: { source: 'd => { /* frameStool */ }' } }] },
+    { role: 'assistant', text: 'Proposal: 650 mm frameStool.' },
+  ];
+  stoolOptions.request = vi.fn(async () => stoolReplies.shift()!);
+  const stoolRes = await runDesignAssistant(stoolOptions);
+  expect(stoolRes.status).toBe('proposal');
+  expect(stoolOptions.finalize).toHaveBeenCalledTimes(1);
+  const stoolTool = JSON.parse(stoolRes.messages.find(m => m.role === 'tool' && m.callId === 's1')!.text) as {
+    ok: boolean;
+    stage: string;
+    next: string;
+  };
+  expect(stoolTool.ok).toBe(true);
+  expect(stoolTool.stage).toBe('complete');
+  expect(stoolTool.next).not.toContain('Fix any that matter');
+  expect(stoolRes.report?.warnings.some(w => w.code === 'two-sided-milling')).toBe(true);
+
+  // Case 2: explicit custom glued chair carries custom-seating-unverified disclaimer — must also auto-finalize in one call.
+  const customChair = await editCad(
+    base,
+    d => {
+      const side = d.newPart('Side', { thickness: 18 });
+      side.profile.rect({ at: [0, 0], w: 400, h: 450 });
+      side.drawOn('right', { offset: 0 });
+      const seat = d.newPart('Seat', { thickness: 18 });
+      seat.profile.rect({ at: [18, 40], w: 382, h: 320 });
+      seat.drawOn('top', { offset: 360 });
+      d.joint(seat, side, { style: 'tabs', count: 2, shoulder: 20 });
+    },
+    { toolpaths: false }
+  );
+  const chairOptions = setup();
+  chairOptions.base = base;
+  chairOptions.messages = [{ role: 'user', text: 'Build a glued custom chair.' }];
+  chairOptions.check = vi.fn(async () => ({
+    ok: true,
+    document: structuredClone(customChair.document),
+    report: structuredClone(customChair.report),
+    trustedReport: structuredClone(customChair.report),
+    parts: customChair.parts,
+  }));
+  chairOptions.finalize = vi.fn(async checked => ({
+    ...checked,
+    ok: true,
+    report: structuredClone(customChair.report),
+    trustedReport: structuredClone(customChair.report),
+    parts: customChair.parts,
+  }));
+  const chairReplies: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 'ch1', name: 'check_design', arguments: { source: 'd => { /* custom chair */ }' } }] },
+    { role: 'assistant', text: 'Proposal: custom glued chair.' },
+  ];
+  chairOptions.request = vi.fn(async () => chairReplies.shift()!);
+  const chairRes = await runDesignAssistant(chairOptions);
+  expect(chairRes.status).toBe('proposal');
+  expect(chairOptions.finalize).toHaveBeenCalledTimes(1);
+  const chairTool = JSON.parse(chairRes.messages.find(m => m.role === 'tool' && m.callId === 'ch1')!.text) as {
+    ok: boolean;
+    stage: string;
+    next: string;
+  };
+  expect(chairTool.ok).toBe(true);
+  expect(chairTool.stage).toBe('complete');
+  expect(chairTool.next).not.toContain('Fix any that matter');
+  expect(chairRes.report?.warnings.some(w => w.code === 'custom-seating-unverified')).toBe(true);
+
+  // Case 3: explicitly accepted two-sided divider carries a non-blocking two-sided-milling disclaimer — must auto-finalize in one call.
+  const twoSidedDivider = await editCad(
+    base,
+    d => {
+      const divider = d.newPart('Divider', { thickness: 18 });
+      divider.profile.rect({ at: [0, 0], w: 200, h: 120 });
+      const top = divider.sketchOn('top');
+      top.rect({ at: [20, 20], w: 60, h: 30 });
+      divider.cut(top.regionAt(50, 35), { depth: 6 });
+      const under = divider.sketchOn('underside');
+      under.rect({ at: [-150, 70], w: 60, h: 30 });
+      divider.cut(under.regionAt(-120, 85), { depth: 6 });
+    },
+    { toolpaths: false }
+  );
+  const dividerOptions = setup();
+  dividerOptions.base = base;
+  dividerOptions.messages = [{ role: 'user', text: 'Build a divider with pockets on both faces (two-sided milling is fine).' }];
+  dividerOptions.check = vi.fn(async () => ({
+    ok: true,
+    document: structuredClone(twoSidedDivider.document),
+    report: structuredClone(twoSidedDivider.report),
+    trustedReport: structuredClone(twoSidedDivider.report),
+    parts: twoSidedDivider.parts,
+  }));
+  dividerOptions.finalize = vi.fn(async checked => ({
+    ...checked,
+    ok: true,
+    report: structuredClone(twoSidedDivider.report),
+    trustedReport: structuredClone(twoSidedDivider.report),
+    parts: twoSidedDivider.parts,
+  }));
+  const dividerReplies: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 'd1', name: 'check_design', arguments: { source: 'd => { /* two-sided divider */ }' } }] },
+    { role: 'assistant', text: 'Proposal: two-sided divider.' },
+  ];
+  dividerOptions.request = vi.fn(async () => dividerReplies.shift()!);
+  const dividerRes = await runDesignAssistant(dividerOptions);
+  expect(dividerRes.status).toBe('proposal');
+  expect(dividerOptions.finalize).toHaveBeenCalledTimes(1);
+  const dividerTool = JSON.parse(dividerRes.messages.find(m => m.role === 'tool' && m.callId === 'd1')!.text) as {
+    ok: boolean;
+    stage: string;
+    next: string;
+  };
+  expect(dividerTool.ok).toBe(true);
+  expect(dividerTool.stage).toBe('complete');
+  expect(dividerTool.next).not.toContain('Fix any that matter');
+  expect(dividerRes.report?.warnings.some(w => w.code === 'two-sided-milling')).toBe(true);
+});

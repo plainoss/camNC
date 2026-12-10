@@ -160,6 +160,7 @@ function evaluateAcceptance(params: {
   report?: CadReport;
   parts?: readonly import('@wbcnc/cad').EvaluatedCadPart[];
   bit?: number;
+  scriptError?: string;
   stage: 'geometry-only' | 'complete';
 }): { ok: boolean; checks: AssistantRequirementCheck[]; stabilityBlocked: boolean; hasOpenNotches: boolean } {
   const req = params.requirements;
@@ -187,13 +188,15 @@ function evaluateAcceptance(params: {
       : { warnings: [], blockingChecks: [], hasOpenNotches: false };
 
   const seating = evaluateSeatingConstruction(params.baseDoc, params.candidateDoc, params.requests);
-  const milling = evaluateMillingSides({
-    base: params.baseDoc,
-    document: params.candidateDoc,
-    parts: params.parts,
-    report: params.report,
-    requests: params.requests,
-  });
+  const milling = params.scriptError
+    ? { twoSidedParts: [] }
+    : evaluateMillingSides({
+        base: params.baseDoc,
+        document: params.candidateDoc,
+        parts: params.parts,
+        report: params.report,
+        requests: params.requests,
+      });
 
   const extraWarnings = [
     ...stability.warnings,
@@ -483,6 +486,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           report: checked.report,
           parts: checked.parts,
           bit: effectiveBit,
+          scriptError: checked.scriptError,
           stage: 'geometry-only',
         });
 
@@ -683,6 +687,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           report: full.report,
           parts: full.parts,
           bit: effectiveBit,
+          scriptError: full.scriptError,
           stage: 'complete',
         });
 
