@@ -180,4 +180,38 @@ describe('createStorage', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(fetchMock.mock.calls[1]![1]?.keepalive).toBeUndefined();
   });
+
+  it('does not drop new account saves or leak error toasts when signing out during an in-flight PUT', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const toastSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'err');
+    let rejectOld!: (err: Error) => void;
+    const fetchMock = vi
+      .spyOn(window, 'fetch')
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((_, reject) => {
+            rejectOld = reject;
+          })
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ updatedAt: 't2' }), { status: 200, headers: { ETag: '"etag-new"' } }));
+
+    setSettingsAuth(async () => 'old-token');
+    const storage = createStorage();
+    storage.setItem('settings', { state: { toolDiameter: 3 }, version: 1 } as any);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    // Switch account while old PUT is still in flight.
+    cancelPendingSettingsSave();
+    setSettingsAuth(async () => 'new-token');
+    storage.setItem('settings', { state: { toolDiameter: 8 }, version: 1 } as any);
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect((fetchMock.mock.calls[1]![1]!.headers as Record<string, string>).Authorization).toBe('Bearer new-token');
+
+    // Old in-flight PUT rejects later; must not overwrite status or show error toast for the new session.
+    rejectOld(new Error('network error'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(getSettingsSyncStatus().state).toBe('idle');
+    expect(toastSpy).not.toHaveBeenCalled();
+  });
 });

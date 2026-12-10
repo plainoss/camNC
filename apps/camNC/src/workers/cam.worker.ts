@@ -63,7 +63,9 @@ const api = {
     onProgress?: OnProgress
   ): Promise<PlanResult> {
     try {
-      return planBoard(board, settings, partSource(models.get(key)), { ...options, onProgress: onProgress && throttled(onProgress) });
+      const entry = models.get(key);
+      if (entry) cacheModel(key, entry);
+      return planBoard(board, settings, partSource(entry), { ...options, onProgress: onProgress && throttled(onProgress) });
     } finally {
       // The page's end of the callback stays open until it's let go.
       (onProgress as Comlink.Remote<OnProgress> | undefined)?.[Comlink.releaseProxy]();

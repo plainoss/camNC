@@ -198,14 +198,17 @@ let queuedUpload: { serialized: unknown; keepalive?: boolean } | null = null;
 let uploadEpoch = 0;
 let unloadListenerAttached = false;
 
-async function uploadSerialized(serialized: unknown, options?: { keepalive?: boolean }) {
+async function uploadSerialized(serialized: unknown, epoch: number, options?: { keepalive?: boolean }) {
+  if (epoch !== uploadEpoch) return;
   setSyncStatus({ state: 'saving' });
   try {
     await saveUserSettings(serialized, options);
+    if (epoch !== uploadEpoch) return;
     toast?.dismiss?.(kSyncErrorToastId);
     setSyncStatus({ state: 'idle' });
   } catch (err) {
     console.error(err);
+    if (epoch !== uploadEpoch) return;
     const conflict = err instanceof SettingsConflictError;
     const message = conflict ? err.message : 'Could not save your settings to the cloud. Changes are kept on this device.';
     setSyncStatus({ state: 'error', message, conflict });
@@ -233,7 +236,7 @@ function enqueueUpload(serialized: unknown, options?: { keepalive?: boolean }): 
     };
     while (current) {
       if (epoch !== uploadEpoch) break;
-      await uploadSerialized(current.serialized, current.keepalive ? { keepalive: true } : undefined);
+      await uploadSerialized(current.serialized, epoch, current.keepalive ? { keepalive: true } : undefined);
       if (epoch !== uploadEpoch) break;
       current = queuedUpload;
       queuedUpload = null;
@@ -289,6 +292,7 @@ export function cancelPendingSettingsSave() {
     throttleTimer = null;
   }
   uploadEpoch++;
+  inFlightUpload = null;
   queuedUpload = null;
   pendingPayload = null;
   hasPendingPayload = false;

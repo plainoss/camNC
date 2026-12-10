@@ -59,6 +59,9 @@ describe('signal worker', () => {
     expect((await a.next()).t).toBe('welcome');
 
     for (const origin of [
+      'https://camnc.plainoss.workers.dev',
+      'https://camnc-preview.plainoss.workers.dev',
+      'https://camnc-webrtc-cam.plainoss.workers.dev',
       'https://pr-1-camnc-web.acct.workers.dev',
       'https://camnc.vercel.app',
       'https://camnc-git-main.vercel.app',
@@ -87,8 +90,12 @@ describe('signal worker', () => {
       expect(res.status, `expected ${badOrigin} to be rejected`).toBe(403);
     }
 
-    const previewPatterns = 'https://*-camnc.*.workers.dev,https://*-camnc-*.*.workers.dev';
+    const previewPatterns =
+      'https://camnc.*.workers.dev,https://camnc-*.*.workers.dev,https://*-camnc.*.workers.dev,https://*-camnc-*.*.workers.dev';
+    expect(isOriginAllowed('https://camnc.plainoss.workers.dev', previewPatterns)).toBe(true);
+    expect(isOriginAllowed('https://camnc-webrtc-cam.plainoss.workers.dev', previewPatterns)).toBe(true);
     expect(isOriginAllowed('https://pr-1-camnc-web.acct.workers.dev', previewPatterns)).toBe(true);
+    expect(isOriginAllowed('https://camncevil.plainoss.workers.dev', previewPatterns)).toBe(false);
     expect(isOriginAllowed('https://unrelated.workers.dev', previewPatterns)).toBe(false);
     expect(isOriginAllowed('http://localhost:80.evil.com', 'http://localhost:*')).toBe(false);
     expect(isOriginAllowed('https://camncevil.vercel.app', 'https://camnc.vercel.app,https://camnc-*.vercel.app')).toBe(false);

@@ -229,7 +229,7 @@ jobs:
           fi
       # node --test does not create the directory of its report.
       - name: Create the JUnit report directory
-        run: mkdir -p apps/camNC/test-results/junit
+        run: mkdir -p apps/camNC/test-results/junit apps/camnc-desktop/test-results/junit packages/public-config/test-results/junit
       # A module that never finishes importing hits no test timeout, so bound the step. Turbo groups logs in CI, which
       # would leave a hung run with no output; stream them to show which files finished.
       # The Vitest suites report to Mergify themselves. The Cloudflare Workers suite writes a JUnit report instead, and
@@ -286,16 +286,19 @@ jobs:
           test_step_outcome: ${{ steps.tests.outcome }}
       # Node's junit reporter leaves top-level tests outside any <testsuite>, which Mergify's parser rejects.
       - name: Group node --test results into a suite
-        if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
-        run: node scripts/node-test-junit.mjs apps/camNC/test-results/junit/node-test.xml
+        if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/*/test-results/junit/node-test.xml', 'packages/*/test-results/junit/node-test.xml') != ''
+        run: |
+          shopt -s nullglob
+          files=(apps/*/test-results/junit/node-test.xml packages/*/test-results/junit/node-test.xml)
+          [ "${#files[@]}" -gt 0 ] && node scripts/node-test-junit.mjs "${files[@]}"
       - name: Upload node --test results to Mergify
-        if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/camNC/test-results/junit/node-test.xml') != ''
+        if: (success() || failure()) && env.HAS_MERGIFY_TOKEN == 'true' && hashFiles('apps/*/test-results/junit/node-test.xml', 'packages/*/test-results/junit/node-test.xml') != ''
         # Reporting only, like the upload above.
         continue-on-error: true
         uses: mergifyio/gha-mergify-ci@9a7adba0627bb4ff8f170b0e9854171b5b3e6235 # v29
         with:
           token: ${{ secrets.MERGIFY_TOKEN }}
-          report_path: apps/camNC/test-results/junit/node-test.xml
+          report_path: '*/*/test-results/junit/node-test.xml'
           job_name: Tests (${{ matrix.suite }}, node --test)
           test_step_outcome: ${{ steps.tests.outcome }}
       # Like the root test script: both gates run one after the other on a runner whose functional tests have finished,

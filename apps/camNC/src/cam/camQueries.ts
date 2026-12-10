@@ -30,6 +30,7 @@ interface CamWorkerClient {
 
 let client: CamWorkerClient | undefined;
 let worker: Comlink.Remote<CamWorkerAPI> | undefined;
+const workerResetListeners = new Set<() => void>();
 
 function failClient(target: CamWorkerClient, error: Error) {
   if (client === target) {
@@ -40,6 +41,7 @@ function failClient(target: CamWorkerClient, error: Error) {
   target.pending.clear();
   (target.remote as { [Comlink.releaseProxy]?: () => void })[Comlink.releaseProxy]?.();
   target.raw.terminate?.();
+  for (const listener of workerResetListeners) listener();
 }
 
 function wrapPending(target: CamWorkerClient): Comlink.Remote<CamWorkerAPI> {
@@ -121,6 +123,15 @@ export function useCamJob(id: string) {
  */
 export function useCamModel(job: CamJobV1 | null | undefined) {
   const queryClient = useQueryClient();
+  const key = job ? modelKey(job) : '';
+  useEffect(() => {
+    if (!key) return;
+    const onReset = () => void queryClient.invalidateQueries({ queryKey: camKeys.model(key) });
+    workerResetListeners.add(onReset);
+    return () => {
+      workerResetListeners.delete(onReset);
+    };
+  }, [queryClient, key]);
   const jobParts = job?.parts;
   const select = useCallback(
     (model: ModelImport): ModelImport => ({ ...model, parts: withPartNames(model.parts, jobParts ?? []) }),
@@ -128,7 +139,7 @@ export function useCamModel(job: CamJobV1 | null | undefined) {
   );
   return useQuery({
     select,
-    queryKey: camKeys.model(job ? modelKey(job) : ''),
+    queryKey: camKeys.model(key),
     enabled: !!job,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
