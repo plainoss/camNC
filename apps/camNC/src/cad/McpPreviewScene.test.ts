@@ -65,4 +65,10 @@ it('renders a rotatable 3D cupboard preview, switches view/display modes, and pi
 
   scene.clearSelection();
   expect(selected.at(-1)).toBeNull();
+
+  // Clearing the scene removes meshes so a subsequent click picks nothing.
+  scene.clear();
+  await nextFrame();
+  await userEvent.click(canvas);
+  expect(selected.at(-1)).toBeNull();
 });

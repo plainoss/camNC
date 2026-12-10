@@ -217,6 +217,17 @@ export class PreviewScene {
     this.scheduleRender();
   }
 
+  clear(): void {
+    this.clearMeshes();
+    this.decoded = null;
+    this.clashIds.clear();
+    if (this.selectedIndex !== null) {
+      this.selectedIndex = null;
+      this.onSelect(null);
+    }
+    this.scheduleRender();
+  }
+
   dispose(): void {
     this.disposed = true;
     if (this.rafId !== null) {
@@ -245,8 +256,12 @@ export class PreviewScene {
     for (const entry of this.entries) {
       const index = entry.mesh.userData.entryIndex as number;
       const matrix = matrices[index];
-      if (matrix) entry.mesh.matrix.copy(matrix);
+      if (matrix) {
+        entry.mesh.matrix.copy(matrix);
+        entry.mesh.matrixWorldNeedsUpdate = true;
+      }
     }
+    this.root.updateMatrixWorld(true);
   }
 
   private applyDisplay(): void {
@@ -256,10 +271,11 @@ export class PreviewScene {
       const index = entry.mesh.userData.entryIndex as number;
       const color = index === this.selectedIndex ? kSelected : this.clashIds.has(entry.partId) ? kClash : kWood;
       entry.material.color.set(color);
+      const transparencyChanged = entry.material.transparent !== translucent;
       entry.material.transparent = translucent;
       entry.material.opacity = translucent ? 0.35 : 1;
       entry.material.depthWrite = !translucent;
-      entry.material.needsUpdate = true;
+      if (transparencyChanged) entry.material.needsUpdate = true;
       entry.edges.visible = showEdges;
     }
   }

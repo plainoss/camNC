@@ -155,12 +155,14 @@ it('refuses a name that would reach outside its folder', async () => {
 it('inserts two independent cupboards through the same builder as the studio', async () => {
   const first = await client.callTool({ name: 'insert_cupboard', arguments: { name: 'first-cupboard', width: 600, shelves: 3 } });
   expect(first.isError).toBe(false);
+  expect(first.structuredContent).toMatchObject({ name: 'first-cupboard', ok: true });
   const original = await readFile(path.join(dir, 'first-cupboard.json'), 'utf8');
   const second = await client.callTool({
     name: 'insert_cupboard',
     arguments: { name: 'two-cupboards', from: 'first-cupboard', width: 400, shelves: 2 },
   });
   expect(second.isError).toBe(false);
+  expect(second.structuredContent).toMatchObject({ name: 'two-cupboards', ok: true });
   const start = JSON.parse(original),
     inserted = JSON.parse(await readFile(path.join(dir, 'two-cupboards.json'), 'utf8'));
   expect(inserted.folders).toHaveLength(2);
@@ -219,6 +221,28 @@ it('serves compact 3D preview meshes for checked designs via preview_design and 
   expect(missing.isError).toBe(true);
   const traversal = await client.callTool({ name: 'read_design_preview', arguments: { name: '../secrets' } });
   expect(traversal.isError).toBe(true);
+
+  const missingPreview = await client.callTool({ name: 'preview_design', arguments: { name: 'does-not-exist' } });
+  expect(missingPreview.isError).toBe(true);
+  expect(missingPreview.structuredContent).toMatchObject({ name: 'does-not-exist', ok: false });
+  const traversalPreview = await client.callTool({ name: 'preview_design', arguments: { name: '../secrets' } });
+  expect(traversalPreview.isError).toBe(true);
+
+  // Empty directory reports a clean error instead of throwing.
+  const emptyDir = await mkdtemp(path.join(tmpdir(), 'cad-script-mcp-empty-'));
+  const emptyServer = createCadScriptServer(emptyDir, { runCheck: inProcessCheck, toolpaths: false, previewHtmlPath });
+  const [emptyClientTransport, emptyServerTransport] = InMemoryTransport.createLinkedPair();
+  await emptyServer.connect(emptyServerTransport);
+  const emptyClient = new Client({ name: 'empty-test', version: '0.0.1' });
+  await emptyClient.connect(emptyClientTransport);
+  onTestFinished(async () => {
+    await emptyClient.close();
+    await emptyServer.close();
+    await rm(emptyDir, { recursive: true, force: true });
+  });
+  const emptyPreview = await emptyClient.callTool({ name: 'preview_design', arguments: {} });
+  expect(emptyPreview.isError).toBe(true);
+  expect(emptyPreview.structuredContent).toMatchObject({ ok: false, available: [] });
 }, 60_000);
 
 it('wires the real stdio MCP server and subprocess check_design entrypoint end to end', async () => {

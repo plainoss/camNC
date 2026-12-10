@@ -67,6 +67,7 @@ export default defineConfig({
       '@react-three/fiber',
       '@react-three/drei',
       'occt-import-js',
+      'three/examples/jsm/controls/OrbitControls.js',
       'three/examples/jsm/utils/BufferGeometryUtils.js',
       // Only a dependency of @wbcnc/cam, so not resolvable from here by its bare name: unresolved, Vite discovers it
       // mid-run and reloads the page, failing whichever test file is running.
