@@ -10,6 +10,7 @@ import {
   createAssistantScriptSession,
   cutterCheck,
   cutterFitNotes,
+  evaluateDesignStability,
   normalizeAssistantViews,
   openRequests,
   readAssistantReport,
@@ -179,13 +180,46 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
   const finalized = new WeakMap<AssistantCheck, AssistantCheck>();
   // Only the request still open counts: one before an applied proposal is done, so a later shelf isn't held to it.
   const requests = openRequests(messages);
-  const acceptanceOf = (checked: AssistantCheck) => {
+  let consecutiveStabilityFailures = 0;
+  const appendReportWarnings = (target: unknown, warnings: readonly { code: string; message: string; part?: string }[]) => {
+    if (!warnings.length || !target || typeof target !== 'object') return;
+    const container = target as { warnings?: unknown };
+    if (!Array.isArray(container.warnings)) return;
+    const known = new Set(container.warnings.map(item => JSON.stringify(item)));
+    for (const warning of warnings) {
+      const key = JSON.stringify(warning);
+      if (!known.has(key)) {
+        known.add(key);
+        container.warnings.push(warning);
+      }
+    }
+  };
+  const acceptanceOf = (checked: AssistantCheck, stage: 'geometry-only' | 'complete') => {
     const accepted = confirmedAcceptance(checked);
+    const stability =
+      checked.trustedReport && checked.parts?.length
+        ? evaluateDesignStability({
+            base,
+            document: checked.document,
+            report: checked.trustedReport,
+            parts: checked.parts,
+            requests,
+            bit: checked.bit,
+            stage,
+          })
+        : { warnings: [], blockingChecks: [], hasOpenNotches: false };
+    if (stability.warnings.length) {
+      appendReportWarnings(checked.trustedReport, stability.warnings);
+      appendReportWarnings(checked.detailReport, stability.warnings);
+      appendReportWarnings(checked.report, stability.warnings);
+    }
     const failed = [
       seatingConstructionCheck(base, checked.document, requests),
       cutterCheck(requests, base, checked.document, checked.bit),
+      ...stability.blockingChecks,
     ].filter(check => check !== undefined);
-    return failed.length ? { ok: false, checks: [...accepted.checks, ...failed] } : accepted;
+    const stabilityBlocked = stability.blockingChecks.length > 0;
+    return failed.length ? { ok: false, checks: [...accepted.checks, ...failed], stabilityBlocked } : { ...accepted, stabilityBlocked };
   };
   const confirmedAcceptance = (checked: AssistantCheck) =>
     Object.keys(requirements).length
@@ -224,16 +258,20 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
     if (existing) return existing;
     options.onActivity?.('Running the complete final check…');
     const candidateSnapshot = JSON.stringify(candidate.document);
-    const full = await options.finalize!(structuredClone(candidate), runSignal);
+    const rawFull = await options.finalize!(structuredClone(candidate), runSignal);
+    // Preserve the candidate's checked bit when finalize returns a fresh inspect result without a bit field (e.g. Dock.tsx).
+    const full = candidate.bit !== undefined && rawFull.bit === undefined ? { ...rawFull, bit: candidate.bit } : rawFull;
     if (JSON.stringify(full.document) !== candidateSnapshot)
       throw new Error('Final verification changed the candidate. Check that geometry again.');
     if (!runSignal.aborted) finalized.set(candidate, full);
     return full;
   };
   const completeCheckResult = (full: AssistantCheck, extra: Record<string, unknown> = {}): { text: string; isError: boolean } => {
-    const acceptance = acceptanceOf(full);
-    latestReport = full.detailReport ?? full.report;
+    const acceptance = acceptanceOf(full, 'complete');
     const ok = full.ok && acceptance.ok;
+    if (acceptance.stabilityBlocked) consecutiveStabilityFailures++;
+    else if (ok && !full.scriptError) consecutiveStabilityFailures = 0;
+    latestReport = full.detailReport ?? full.report;
     if (!runSignal.aborted && ok) proposal = cadProposal(base, full.document);
     if (!ok) latestCandidate = undefined;
     // A stopped script built nothing: the unchanged design's report would only bury the error.
@@ -243,9 +281,15 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
         stage: 'complete',
         ...(!full.scriptError && { report: full.report }),
         ...extra,
-        requirements: acceptance,
+        requirements: { ok: acceptance.ok, checks: acceptance.checks },
         ...(full.scriptError && { scriptError: full.scriptError }),
-        next: checkNextStep({ ...full, ok, stage: 'complete', requirements: acceptance.checks }),
+        next: checkNextStep({
+          ...full,
+          ok,
+          stage: 'complete',
+          requirements: acceptance.checks,
+          consecutiveStabilityFailures,
+        }),
       }),
       isError: !!full.scriptError,
     };
@@ -387,7 +431,8 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
     }
     // The application, not the model, says what a proposal's mortises were checked for and which ones won't seat.
     if (!answer.calls?.length && proposal && latestCandidate && /^\s*Proposal:\s*\S/i.test(answer.text)) {
-      const notes = cutterFitNotes(requests, base, proposal.document, (finalized.get(latestCandidate) ?? latestCandidate).trustedReport);
+      const verified = finalized.get(latestCandidate) ?? latestCandidate;
+      const notes = cutterFitNotes(requests, base, proposal.document, verified.trustedReport, verified.bit);
       if (notes.length)
         answer = { ...answer, text: `${answer.text}\n\nCutter fit, checked by the app:\n${notes.map(note => `- ${note}`).join('\n')}` };
     }
@@ -494,6 +539,8 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
               throw new Error('check_design bit is a flat bit diameter in mm, from 0.5 to 25.');
             if (requestedFinalize !== undefined && (call.name !== 'check_design' || typeof requestedFinalize !== 'boolean'))
               throw new Error('check_design finalize must be a boolean.');
+            const previousLastBit = call.name === 'check_design' ? scripts.lastBit?.() : undefined;
+            const effectiveBit = call.name === 'check_design' ? (bit !== undefined ? bit : previousLastBit) : undefined;
             const requestedViews = normalizeAssistantViews(call.arguments.views ?? (referenceImages ? true : false));
             const views = options.config.images
               ? Array.isArray(call.arguments.views)
@@ -504,11 +551,13 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
             const reusedExisting =
               call.name === 'check_design' && typeof scriptInput.scriptId === 'string' && scriptInput.patches === undefined;
             const script = call.name === 'check_design' ? await scripts.resolve(scriptInput, base) : undefined;
+            if (call.name === 'check_design' && bit !== undefined) scripts.setLastBit?.(bit);
             const rollbackResolved = () => {
               if (script) scripts.rollback(script.scriptId, previousLatest, !reusedExisting, base);
+              if (call.name === 'check_design' && bit !== undefined) scripts.setLastBit?.(previousLastBit);
             };
             const scriptSource = script?.source ?? '';
-            const cacheKey = `${call.name}:${views}:${bit ?? ''}:${script ? scriptSource : JSON.stringify(scriptInput)}`;
+            const cacheKey = `${call.name}:${views}:${effectiveBit ?? ''}:${script ? scriptSource : JSON.stringify(scriptInput)}`;
             try {
               let checked = cache.get(cacheKey);
               if (checked) usage.reusedChecks++;
@@ -517,10 +566,13 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
                 usage.checks = checks;
                 options.onActivity?.(`Checking attempt ${checks} of ${maxChecks}…`);
                 checked = script
-                  ? await options.check(scriptSource, structuredClone(base), runSignal, { views, ...(bit !== undefined && { bit }) })
+                  ? await options.check(scriptSource, structuredClone(base), runSignal, {
+                      views,
+                      ...(effectiveBit !== undefined && { bit: effectiveBit }),
+                    })
                   : await options.svg!.check(scriptInput, runSignal, { views });
                 // finalize_design plans toolpaths for this candidate, with the bit it was checked for.
-                if (bit !== undefined) checked = { ...checked, bit };
+                if (effectiveBit !== undefined) checked = { ...checked, bit: effectiveBit };
                 if (!runSignal.aborted) cache.set(cacheKey, checked);
               }
               latestReport = checked.detailReport ?? checked.report;
@@ -531,8 +583,11 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
                   ? 'Stopped by the user. No proposal was offered.'
                   : 'Run deadline reached. No proposal was offered.';
               } else {
-                const acceptance = acceptanceOf(checked);
+                const checkStage = options.finalize ? 'geometry-only' : 'complete';
+                const acceptance = acceptanceOf(checked, checkStage);
                 const geometryPassed = checked.ok && acceptance.ok;
+                if (acceptance.stabilityBlocked) consecutiveStabilityFailures++;
+                else if (checkStage === 'complete' && geometryPassed && !checked.scriptError) consecutiveStabilityFailures = 0;
                 if (geometryPassed) {
                   latestCandidate = checked;
                   if (script)
@@ -568,7 +623,7 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
                     options.onActivity?.(proposal ? `Attempt ${checks} checked. Reviewing the result.` : `Attempt ${checks} needs repair.`);
                   }
                 } else {
-                  const stage = options.finalize ? 'geometry-only' : 'complete';
+                  const stage = checkStage;
                   text = JSON.stringify({
                     ok: geometryPassed,
                     stage,
@@ -577,9 +632,15 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
                     ...(script && { scriptId: script.scriptId, hash: script.hash }),
                     ...(script?.recipe && { recipe: script.recipe, parameters: script.parameters }),
                     ...(checked.asset !== undefined && { asset: checked.asset }),
-                    ...(acceptance.checks.length && { requirements: acceptance }),
+                    ...(acceptance.checks.length && { requirements: { ok: acceptance.ok, checks: acceptance.checks } }),
                     ...(checked.scriptError && { scriptError: checked.scriptError }),
-                    next: checkNextStep({ ...checked, ok: geometryPassed, stage, requirements: acceptance.checks }),
+                    next: checkNextStep({
+                      ...checked,
+                      ok: geometryPassed,
+                      stage,
+                      requirements: acceptance.checks,
+                      consecutiveStabilityFailures,
+                    }),
                   });
                   isError = !!checked.scriptError;
                   images = options.config.images ? checked.images : undefined;

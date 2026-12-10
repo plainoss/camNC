@@ -38,6 +38,9 @@ export interface AssistantScriptSession {
   matches(current: CadDocument): boolean;
   /** Reverts a resolved entry whose scriptId/hash was never returned to the model (e.g. aborted or throwing check). */
   rollback(scriptId: string, previousLatest: AssistantScriptRecord | undefined, drop: boolean, current?: CadDocument): void;
+  /** Last explicit cutter bit diameter checked in this session, persisted across patch repairs and turns. */
+  lastBit?(): number | undefined;
+  setLastBit?(bit: number | undefined): void;
 }
 
 const encoder = new TextEncoder();
@@ -55,6 +58,7 @@ export function createAssistantScriptSession(base: CadDocument, options: Assista
     throw new Error('Script session limits must be positive integers.');
   const scripts = new Map<string, AssistantScriptRecord>();
   let latestRecord: AssistantScriptRecord | undefined;
+  let storedLastBit: number | undefined;
   // Revision is part of the snapshot: editing and then undoing must not revive an earlier script session.
   const matches = (current: CadDocument): boolean => JSON.stringify(current) === snapshot;
   const assertBase = (current: CadDocument) => {
@@ -147,7 +151,11 @@ export function createAssistantScriptSession(base: CadDocument, options: Assista
     latestRecord = record;
     return record;
   };
-  return Object.freeze({ resolve, get, latest, matches, rollback });
+  const lastBit = (): number | undefined => storedLastBit;
+  const setLastBit = (bit: number | undefined): void => {
+    storedLastBit = bit;
+  };
+  return Object.freeze({ resolve, get, latest, matches, rollback, lastBit, setLastBit });
 }
 
 const documentSessions = new Map<string, AssistantScriptSession>();

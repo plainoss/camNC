@@ -3,6 +3,7 @@ export * from './edit';
 export * from './inspect';
 export type { CadPhysicalReportBody, CadSpatialReport, CadSpatialReportOperation } from './spatialReport';
 export * from './render';
+export * from './notch';
 export * from './fullReport';
 export * from './compactReport';
 export * from './views/render';

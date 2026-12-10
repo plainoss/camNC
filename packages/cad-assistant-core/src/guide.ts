@@ -40,8 +40,8 @@ Studio axes: X right, Y back, Z up. Draw profile BEFORE drawOn(plane, { offset, 
 p.drawOn(other.face('+x'), { offset: 0 }) attaches to a face: face('+z')/'top' is studio-aligned (u=+X, v=+Y, +Z); face('underside') flips V (u=+X, v=-Y, -Z); edge faces run CCW so face('+y') has u=-X (prefer drawOn('front', { offset: '-y', inward: true }) for u=+X).
 p.pattern({ axis: 'z', count: 3, spacing: '100mm' }) returns copies excluding p; p.copy({ at, x, y, mirrored?, name? }) adds a copy.
 p.rotate({ about: [x, y, z], axis: 'x'|'y'|'z', degrees }) tilts roofs/stands; p.move({ by: [dx, dy, dz], turn }) turns then moves. Never float parts with a 0.05mm gap; seat flush (0mm) with joinery.
-d.subtract(target, { with: [tools], clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) houses tools (source includes copies; 'off' keeps square).
-d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width, shoulder, fit, cornerRelief }) creates tenons & mortises (prefer to drawn tenons). Keep edge - 2*shoulder >= 3*cutter (avoids joint-narrow/blocked CAM holding tabs). style: 'half' laps crossing boards, 'fingers' (count) at corners.
+d.subtract(target, { with: [tools], clearance: 'fit', cornerRelief: { dogbone: 'cutter' } }) houses overlapping tools (0mm touch = no-op; angled = preview-only).
+d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width, shoulder, fit, cornerRelief }) makes tenons & mortises; inset >= 1.5*board from outer edges (edge - 2*shoulder >= 3*cutter, board >= 4mm for 3.175mm bit). 'half' laps crosses; 'fingers' (count >= 3) at flush corners.
 sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats holes/curves; cutting seed region cuts all. Counts/steps accept expressions.
 d.detachCopy('Shelf 2', 'Cable shelf') detaches a copy (see editing help before detaching mirrored copies or deleting).
 cupboard({ name?, width?, height?, depth?, board?, shelves?, at? })(d) inserts an editable cupboard (expression strings, shelves number, at XYZ mm).
@@ -51,7 +51,7 @@ panelChair({ name?, width?, depth?, seatWidth?, seatDepth?, height?, seatHeight?
 Seating patterns save a construction plan; on errors adjust options, don't redraw joints (editing d.part('Seat').profile.clear() to fillet corners keeps the plan & underside pilot holes).
 p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }) checks geometry facts (not hole positions/diameters).
 Inspect report cuts, placements, diagnostics, and lost-cut/joint costs; a passing check alone does not prove visual match or machining.
-Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')} for details. Read worked examples (e.g. pitched-dollhouse, angled-stand) before complex builds. Do not invent API methods.`;
+Retrieve cad_script_guide with section: ${Object.keys(guideSections).join(', ')}. Read examples (interlocking-frame, slotted-box, pitched-dollhouse, angled-stand) before complex builds. Do not invent API methods.`;
 
 export function readAssistantGuide(section?: string): string {
   if (!section) return assistantGuide;
