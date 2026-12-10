@@ -1,4 +1,5 @@
 import { getCncApi } from '@/lib/fluidnc/machine';
+import { kWcoZTolerance } from '@/lib/machine/zZero';
 import { useStore } from '@/store/store';
 import { Button } from '@wbcnc/ui/components/button';
 import { Checkbox } from '@wbcnc/ui/components/checkbox';
@@ -37,6 +38,10 @@ const holdKindName = (e: QueueEntry) => (e.board.request?.holdPoints?.[0]?.kind 
 
 function invalidateBitSwapZ() {
   const api = getCncApi();
+  const wcoZ = api.status?.value?.wco?.z ?? api.currentZero?.value?.z ?? null;
+  const hasPriorZ = wcoZ !== null && Math.abs(wcoZ) > kWcoZTolerance;
+  // Don't claim "Bit changed" on an unzeroed controller that has neither a verified nor a prior Z0.
+  if (api.zZeroedAt.value === null && !hasPriorZ) return;
   if (typeof api.invalidateZZero === 'function') api.invalidateZZero('bit-swap');
   else api.zZeroedAt.value = null;
 }
@@ -76,7 +81,10 @@ export function CamQueueCard() {
     if (program && gcode) {
       if (force || useStore.getState().toolpath?.gcode !== gcode) {
         // Auto-loading another bit clears Z zero, just like switching entries directly.
-        if (program.diameter !== useStore.getState().toolDiameter || (e.key !== active && program.diameter !== e.bitBefore))
+        if (
+          program.diameter !== useStore.getState().toolDiameter ||
+          (e.key !== active && e.bitBefore !== undefined && program.diameter !== e.bitBefore)
+        )
           invalidateBitSwapZ();
         loadIntoMachineView({ gcode, size: e.plan!.size, bits: [program.diameter] }, `${job?.name} ${entryTitle(e)}.gcode`);
       }
@@ -122,7 +130,7 @@ export function CamQueueCard() {
   const load = (e: QueueEntry) => {
     if (isManufacturingLocked()) return;
     const bit = entryProgram(e)?.diameter;
-    if (e.key !== active && bit !== undefined && bit !== e.bitBefore) invalidateBitSwapZ();
+    if (e.key !== active && bit !== undefined && e.bitBefore !== undefined && bit !== e.bitBefore) invalidateBitSwapZ();
     setActive(e.key);
     show(e, true);
   };

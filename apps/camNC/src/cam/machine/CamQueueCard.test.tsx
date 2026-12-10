@@ -81,6 +81,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  const api = getCncApi();
+  api.zZeroedAt.value = null;
+  api.zInvalidatedReason.value = null;
+  api.currentZero.value = null;
+  api.status.value = null;
   useCamMachine.setState(useCamMachine.getInitialState(), true);
   useStore.setState(s => {
     s.toolpath = null;
@@ -302,16 +307,48 @@ describe('the machine queue card', () => {
   });
 
   it('clears Z when a different bit is automatically loaded, and retains it when the same entry redraws', () => {
+    const api = getCncApi();
     useStore.getState().setToolDiameter(3.175);
-    getCncApi().zZeroedAt.value = 123;
+    api.zZeroedAt.value = 123;
+    api.zInvalidatedReason.value = null;
     useCamMachine.setState({ active: 'A:bit:1' });
     setQueue([board('A')], [plan([3.175, 6])]);
     const { rerender } = render(view());
     expect(useStore.getState().toolDiameter).toBe(6);
-    expect(getCncApi().zZeroedAt.value).toBeNull();
-    getCncApi().zZeroedAt.value = 456;
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    api.zZeroedAt.value = 456;
+    api.zInvalidatedReason.value = null;
     rerender(view());
-    expect(getCncApi().zZeroedAt.value).toBe(456);
+    expect(api.zZeroedAt.value).toBe(456);
+    expect(api.zInvalidatedReason.value).toBeNull();
+  });
+
+  it('auto-loading the first entry with the same bit preserves verified Z0 and does not claim a bit swap', () => {
+    const api = getCncApi();
+    useStore.getState().setToolDiameter(6);
+    api.zZeroedAt.value = 123;
+    api.zInvalidatedReason.value = null;
+    setQueue([board('A')], [plan([6])]);
+    render(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(api.zZeroedAt.value).toBe(123);
+    expect(api.zInvalidatedReason.value).toBeNull();
+    api.zZeroedAt.value = null;
+  });
+
+  it('auto-loading on a fresh unzeroed controller does not report a bit swap', () => {
+    const api = getCncApi();
+    useStore.getState().setToolDiameter(3);
+    api.zZeroedAt.value = null;
+    api.zInvalidatedReason.value = null;
+    api.currentZero.value = { x: 0, y: 0, z: 0 };
+    api.status.value = null;
+    setQueue([board('A')], [plan([6])]);
+    render(view());
+    expect(useStore.getState().toolDiameter).toBe(6);
+    expect(api.zInvalidatedReason.value).toBeNull();
+    api.currentZero.value = null;
   });
 
   it('marks the program done, not just its place in the queue', () => {
