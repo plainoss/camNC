@@ -1,6 +1,12 @@
 import { addRectangle, createCadDocument, createCadPart, setCadConstruction, type CadConstruction, type CadDocument } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
-import { openRequests, seatingConstructionCheck, type AssistantConversationMessage } from './seatingGate';
+import {
+  evaluateSeatingConstruction,
+  openRequests,
+  seatingConstructionCheck,
+  seatingConstructionNotice,
+  type AssistantConversationMessage,
+} from './seatingGate';
 
 const board = (name: string, z: number) => {
   const part = createCadPart(name, 18);
@@ -132,5 +138,62 @@ describe('seating construction gate', () => {
       parts: [...base.parts, thinBoard('Seat', 200, 4), thinBoard('Side', 0, 18)],
     };
     expect(seatingConstructionCheck(base, mixedTallChair, ['Build a chair.'])?.passed).toBe(false);
+  });
+
+  it('allows explicit custom/glued/flush/blind-mortise seating past the hard block with a clear unverified disclaimer', () => {
+    const customChairRequest = ['Build a glued modern chair with non-overlapping flush blind mortise-and-tenon joints.'];
+    expect(seatingConstructionCheck(base, looseStool(base), customChairRequest)).toBeUndefined();
+    const evaluation = evaluateSeatingConstruction(base, looseStool(base), customChairRequest);
+    expect(evaluation.check).toBeUndefined();
+    expect(evaluation.warning).toMatchObject({ code: 'custom-seating-unverified' });
+    expect(evaluation.warning?.message).toMatch(/frameStool, panelChair, or stepStool/);
+    expect(seatingConstructionNotice(base, looseStool(base), customChairRequest)).toEqual(evaluation.warning);
+
+    // Generic requests still default to the verified patterns (no unverified notice, hard block enforced).
+    for (const generic of [
+      'Build a chair.',
+      'Build a modern chair.',
+      'Build a dining chair.',
+      'Build a glued stool.',
+      'Build a glue-free chair.',
+    ]) {
+      const res = evaluateSeatingConstruction(base, looseStool(base), [generic]);
+      expect(res.check?.passed, generic).toBe(false);
+      expect(res.warning, generic).toBeUndefined();
+    }
+
+    // Switching back to the standard pattern re-enables the gate.
+    expect(
+      seatingConstructionCheck(base, looseStool(base), [
+        'Build a custom glued chair.',
+        'Actually, use the standard panelChair pattern instead.',
+      ])?.passed
+    ).toBe(false);
+
+    // Confirming an assistant ask_user question about custom seating also unlocks the gate with the disclaimer.
+    const confirmedMessages: AssistantConversationMessage[] = [
+      { role: 'user', text: 'Build a sleek minimalist chair.' },
+      {
+        role: 'assistant',
+        text: '',
+        calls: [
+          {
+            name: 'ask_user',
+            arguments: {
+              question: 'panelChair uses protruding keyed through-tenons. Would you like a custom unverified chair instead?',
+            },
+          },
+        ],
+      },
+      { role: 'user', text: 'Yes' },
+    ];
+    const confirmedEval = evaluateSeatingConstruction(
+      base,
+      looseStool(base),
+      ['Build a sleek minimalist chair.', 'Yes'],
+      confirmedMessages
+    );
+    expect(confirmedEval.check).toBeUndefined();
+    expect(confirmedEval.warning?.code).toBe('custom-seating-unverified');
   });
 });

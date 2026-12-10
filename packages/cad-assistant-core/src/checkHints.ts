@@ -23,6 +23,12 @@ const hints: Record<string, (issue: Issue) => string> = {
 const notYet = 'Do not reply with Proposal: until a check passes.';
 
 /**
+ * Warning codes that are informational disclaimers once acceptance passes (not geometry defects to repair or
+ * reasons to hold back auto-finalize). They stay on the report so the proposal UI still surfaces them.
+ */
+export const kInformationalWarningCodes: ReadonlySet<string> = new Set(['empty-sketch', 'custom-seating-unverified', 'two-sided-milling']);
+
+/**
  * One short next step for a check result. Without it, models often answered "Proposal:" after a failed check;
  * with it, live runs repaired or asked instead.
  */
@@ -41,8 +47,11 @@ export function checkNextStep(checked: {
   const report = (checked.report ?? {}) as { errors?: unknown; warnings?: unknown };
   const unmet = (checked.requirements ?? []).filter(check => !check.passed);
   if (checked.ok) {
-    // The empty first sketch of a new studio is no warning about the candidate.
-    const warnings = [...new Set(issues(report.warnings).map(issue => String(issue.code)))].filter(code => code !== 'empty-sketch');
+    // Exclude empty-sketch and accepted informational disclaimers (two-sided-milling, custom-seating-unverified)
+    // so checkHints does not nudge the model to "fix" already-accepted notices.
+    const warnings = [...new Set(issues(report.warnings).map(issue => String(issue.code)))].filter(
+      code => !kInformationalWarningCodes.has(code)
+    );
     const then =
       checked.stage === 'geometry-only'
         ? 'call finalize_design for this candidate before any Proposal:.'

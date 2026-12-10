@@ -40,7 +40,21 @@ describe('checkNextStep', () => {
     expect(checkNextStep({ ok: true, report: { warnings: [{ code: 'thin-profile' }] }, stage: 'complete' })).toMatch(
       /warnings \(thin-profile\).*Proposal: and mention the remaining warnings/
     );
-    // An unused sketch is not a problem with the design.
+    // An unused sketch and accepted non-blocking disclaimers do not trigger warning-repair nudges.
     expect(checkNextStep({ ok: true, report: { warnings: [{ code: 'empty-sketch' }] }, stage: 'complete' })).not.toContain('warnings');
+    expect(
+      checkNextStep({
+        ok: true,
+        report: { warnings: [{ code: 'two-sided-milling' }, { code: 'custom-seating-unverified' }] },
+        stage: 'complete',
+      })
+    ).not.toContain('Fix any that matter');
+    expect(
+      checkNextStep({
+        ok: true,
+        report: { warnings: [{ code: 'two-sided-milling' }, { code: 'thin-profile' }] },
+        stage: 'complete',
+      })
+    ).toMatch(/warnings \(thin-profile\).*Fix any that matter/);
   });
 });

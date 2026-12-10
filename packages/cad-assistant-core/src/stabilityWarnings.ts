@@ -42,13 +42,20 @@ import {
   type WorldBox,
 } from './stabilityGeometry';
 
+import {
+  allowsOpenEdgeNotch,
+  allowsSeparateFloatingParts,
+  allowsUnjoinedParts,
+  allowsUnmachinedCuts,
+  allowsUnreachedCorners,
+  isGlueFreePreference,
+} from './userPreferences';
+
 export { breaksOuterEdge, stripUnusedStarterPart };
 
 const kRootFolderKey = '__root__';
 const kFlushDrawOnTol = 0.05;
 const kPinShelfGapMax = 4;
-const kGlueFreePattern =
-  /\b(?:glue[- ]?free|no[- ]?glue|without\s+glue|snap[- ]?fit|press[- ]?fit|dry[- ]?fit|interlocking|friction[- ]?fit|no\s+fasteners?)\b/i;
 
 export interface StabilityCheckOptions {
   /** Base document before edits; when it contains real geometry, checks scope to added/modified parts, steps and folders. */
@@ -76,7 +83,7 @@ export interface StabilityCheckResult {
   hasOpenNotches: boolean;
 }
 
-export const isGlueFreeRequest = (requests: readonly string[] = []): boolean => requests.some(text => kGlueFreePattern.test(text));
+export const isGlueFreeRequest = (requests: readonly string[] = []): boolean => isGlueFreePreference(requests);
 
 const instanceKey = (partId: string, copyId?: string): string => `${partId}:${copyId ?? ''}`;
 
@@ -502,6 +509,11 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
   const active = physicalJoinedCopies(activeDesign(document));
   const scope = computeDiffScope(base, active);
   const glueFree = isGlueFreeRequest(requests);
+  const openNotchAllowed = allowsOpenEdgeNotch(requests);
+  const unjoinedAllowed = allowsUnjoinedParts(requests);
+  const floatingAllowed = allowsSeparateFloatingParts(requests);
+  const unreachedCornersAllowed = allowsUnreachedCorners(requests);
+  const unmachinedCutsAllowed = allowsUnmachinedCuts(requests);
   const partById = new Map(active.parts.map(p => [p.id, p]));
   const evalByPartId = new Map(parts.map(p => [p.partId, p]));
   const cutStepById = new Map((active.partCuts ?? []).map(step => [step.id, step]));
@@ -592,9 +604,13 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
       if (isMortiseJoint && !isHousedDado && edgeBreak) {
         hasOpenNotches = true;
         const edges = whichEdgeBroken(cut, shape.outline);
-        const message = `Joint (${style}) of ${toolName} into ${name} breaks out the ${edges.join('/')} edge of ${name}, creating an open edge notch instead of an enclosed mortise slot so ${toolName} can slide or fall out. Fix: inset ${toolName} by >= 1.5*board from the edge, extend ${name} by >= board past the slot, or use style: 'fingers' (count >= 3) at flush box corners.`;
+        const message = openNotchAllowed
+          ? `Joint (${style}) of ${toolName} into ${name} breaks out the ${edges.join('/')} edge of ${name}, creating an open edge notch. Allowed because your request asked for open edge notches/bridle joints; note that ${toolName} can slide out unless glued, fastened, or intended to slide.`
+          : `Joint (${style}) of ${toolName} into ${name} breaks out the ${edges.join('/')} edge of ${name}, creating an open edge notch instead of an enclosed mortise slot so ${toolName} can slide or fall out. Fix: inset ${toolName} by >= 1.5*board from the edge, extend ${name} by >= board past the slot, or use style: 'fingers' (count >= 3) at flush box corners.`;
         addWarning({ code: 'open-joint-notch', part: name, message });
-        addBlock('open-joint-notch', message, name, 'enclosed mortise slot with solid outer wood cheeks');
+        if (!openNotchAllowed) {
+          addBlock('open-joint-notch', message, name, 'enclosed mortise slot with solid outer wood cheeks');
+        }
       } else if (isMortiseJoint && !isHousedDado && !edgeBreak) {
         const cheek = minDistanceBetweenPolygons(cut.outline, shape.outline);
         const minRequired = Math.min(Math.max(shape.thickness * 0.75, 2.0), 10);
@@ -696,12 +712,14 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
       if ((adj.get(member.key)?.size ?? 0) === 0) {
         // When editing an existing design, do not hard-block pre-existing loose parts that were already unjoined in the same folder.
         if (baseGraph && baseGraph.metaByKey.get(member.key)?.folderKey === folderKey && baseGraph.unjoinedKeys.has(member.key)) continue;
-        const message = `${member.name} has no real mechanical joint or housing connecting it to any neighbor. Join it with d.joint or overlapping d.subtract so it cannot shift or fall out.`;
+        const message = unjoinedAllowed
+          ? `${member.name} has no CNC mechanical joint or housing connecting it to a neighbor (allowed as requested; assemble with glue, fasteners, or as a loose/separate piece).`
+          : `${member.name} has no real mechanical joint or housing connecting it to any neighbor. Join it with d.joint or overlapping d.subtract so it cannot shift or fall out.`;
         const alreadyWarned = (report.warnings ?? []).some(w => w.code === 'unjoined-part' && w.part === member.name);
         if (!alreadyWarned) {
           addWarning({ code: 'unjoined-part', part: member.name, message });
         }
-        addBlock('unjoined-part', message, member.name);
+        if (!unjoinedAllowed) addBlock('unjoined-part', message, member.name);
       }
     }
 
@@ -717,9 +735,11 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
     }
     if (shouldBlockDisconnected) {
       const folderName = folderKey === kRootFolderKey ? 'Assembly' : (active.folders?.find(f => f.id === folderKey)?.name ?? 'Folder');
-      const message = `${folderName} splits into ${components} mechanically disconnected subassemblies that are not joined together.`;
+      const message = unjoinedAllowed
+        ? `${folderName} splits into ${components} groups with no CNC joinery between them (allowed as requested; fasten/glue separately or treat as independent pieces).`
+        : `${folderName} splits into ${components} mechanically disconnected subassemblies that are not joined together.`;
       addWarning({ code: 'disconnected-assembly', message });
-      addBlock('disconnected-assembly', message, `${folderName} (${components} disconnected groups)`);
+      if (!unjoinedAllowed) addBlock('disconnected-assembly', message, `${folderName} (${components} disconnected groups)`);
     }
   }
 
@@ -848,10 +868,10 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
       if (!isJointUnresolvedTouched(w)) continue;
       addBlock('joint-unresolved', w.message, w.part ?? 'joint', 'resolved joint meeting its mortise face');
     } else if (w.code === 'floating-part') {
-      if (!isTouchedFloating(w.part)) continue;
+      if (!isTouchedFloating(w.part) || floatingAllowed) continue;
       addBlock('floating-part', w.message, w.part ?? 'floating part', 'all parts seated and joined');
     } else if (stage === 'complete' && w.code === 'toolpath-missing') {
-      if (!isTouchedToolpathMissing(w)) continue;
+      if (!isTouchedToolpathMissing(w) || unmachinedCutsAllowed) continue;
       addBlock('toolpath-missing', w.message, w.part ?? 'toolpath', 'all cuts reachable by the planned cutter');
     }
   }
@@ -894,7 +914,9 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
         const message =
           matchingWarning?.message ??
           `Relieved opening ${reach.ref} in ${rp.name} still has ${reach.unreached} unreachable corner(s) for the planned cutter.`;
-        addBlock('corner-unreachable', message, `${rp.name}:${reach.ref}`, 'dogbone-relieved corners reachable by planned cutter');
+        if (!unreachedCornersAllowed) {
+          addBlock('corner-unreachable', message, `${rp.name}:${reach.ref}`, 'dogbone-relieved corners reachable by planned cutter');
+        }
       }
     }
   }
