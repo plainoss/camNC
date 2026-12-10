@@ -430,7 +430,7 @@ pub async fn onvif_streams(
         r#"<GetCapabilities xmlns="http://www.onvif.org/ver10/device/wsdl"><Category>Media</Category></GetCapabilities>"#,
     )
     .await?;
-    let media_url = element_text(&section(&caps, "Media").unwrap_or(&caps), "XAddr")
+    let media_url = element_text(section(&caps, "Media").unwrap_or(&caps), "XAddr")
         .map(|s| s.trim().to_string())
         .ok_or("the camera did not name its media service")?;
     let media_url = same_host(&media_url, &url);
