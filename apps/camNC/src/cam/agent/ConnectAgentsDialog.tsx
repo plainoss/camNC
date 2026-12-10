@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@wbcnc/ui/components/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@wbcnc/ui/components/dialog';
 import { Check, Copy } from 'lucide-react';
@@ -6,6 +6,7 @@ import { kChatAgentGuides, resolveMcpUrl, type ChatAgentClientId } from './conne
 
 /** Reusable panel displaying the remote MCP endpoint URL and 3-step client setup guides. */
 export function ConnectAgentsPanel({ mcpUrl = resolveMcpUrl() }: { mcpUrl?: string }) {
+  const urlInputId = useId();
   const [selectedClient, setSelectedClient] = useState<ChatAgentClientId>('claude');
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -30,12 +31,12 @@ export function ConnectAgentsPanel({ mcpUrl = resolveMcpUrl() }: { mcpUrl?: stri
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="camnc-mcp-url" className="text-xs font-medium text-muted-foreground">
+        <label htmlFor={urlInputId} className="text-xs font-medium text-muted-foreground">
           Remote MCP Server URL
         </label>
         <div className="flex items-center gap-2">
           <input
-            id="camnc-mcp-url"
+            id={urlInputId}
             type="text"
             readOnly
             value={mcpUrl}
