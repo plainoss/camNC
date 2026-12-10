@@ -360,16 +360,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
 
   // Machine-only binding: the footer now homes, explicitly confirms the probe, then runs.
   const prepareMachineSteps = async () => {
-    // A CAM job's board program has to be in the machine view before homing and probing. Loading a program for another
-    // bit than the one loaded clears Z zero, so a load that lands after the probe would put the footer back on Probe Z
-    // and Run job never shows. Its Load button is disabled until the program is made and hides once it's loaded: wait
-    // for both rather than skipping a disabled button.
-    const load = page.getByRole('button', { name: /^Load (program|tab removal|parts freeing)$/ }).first();
-    if (await load.waitFor({ timeout: 8000 }).then(() => true, () => false)) {
-      await page.waitForFunction(element => !element.disabled, await load.elementHandle(), { timeout: 30_000 });
-      await load.click();
-    }
-    await load.waitFor({ state: 'hidden', timeout: 15_000 });
+    // A CAM job's board program loads automatically into the machine view, and has to land before homing and probing:
+    // loading a program for another bit than the one loaded clears Z zero, which would put the footer back on Probe Z.
+    // "XY when you run" appears in RunFooter once the toolpath is loaded.
+    await page.getByText('XY when you run', { exact: true }).waitFor({ timeout: 30_000 });
     const home = page.getByRole('button', { name: 'Home machine', exact: true });
     const probe = page.getByRole('button', { name: 'Probe Z', exact: true });
     const run = page.getByRole('button', { name: 'Run job', exact: true });

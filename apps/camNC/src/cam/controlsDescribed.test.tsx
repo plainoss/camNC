@@ -155,7 +155,7 @@ describe('CAM controls explain themselves', () => {
     expect(description(screen.getByRole('button', { name: /^Bit: / }))).toMatch(/margin and gap/);
   });
 
-  it('the machine queue: rotation, load, done and leave have names and descriptions', () => {
+  it('the machine queue: done and leave have names and descriptions, with no manual Load button', () => {
     const plan = { size: [400, 300, 8.3], bits: [3.175], programs: [{ tool: 1, diameter: 3.175, gcode: 'G0', timeMin: 3 }] };
     const entry = {
       key: 'b1:bit:0',
@@ -175,7 +175,7 @@ describe('CAM controls explain themselves', () => {
     const card = within(screen.getByRole('region', { name: 'CAM job' }));
     fireEvent.click(card.getByRole('button', { name: /^Board queue/ }));
     expect(description(screen.getByRole('button', { name: 'Leave the CAM job', hidden: true }))).toMatch(/Closes the queue/);
-    expect(description(card.getByRole('button', { name: 'Load program' }))).toMatch(/machine view/);
+    expect(card.queryByRole('button', { name: /^Load / })).toBeNull();
     expect(description(card.getByRole('button', { name: 'Done, next' }))).toMatch(/loads the next program/);
   });
 
@@ -219,16 +219,18 @@ describe('CAM controls explain themselves', () => {
         <CamQueueCard />
       </TooltipProvider>
     );
+    vi.mocked(loadIntoMachineView).mockClear();
     const { rerender } = render(view());
     const card = within(screen.getByRole('region', { name: 'CAM job' }));
-    expect(card.getByRole('button', { name: 'Load parts freeing' })).toHaveProperty('disabled', true);
+    expect(card.queryByRole('button', { name: /^Load / })).toBeNull();
+    expect(card.getByRole('status').textContent).toMatch(/Updating program/);
+    expect(loadIntoMachineView).not.toHaveBeenCalled();
     fireEvent.click(card.getByRole('button', { name: /^Board queue/ }));
     expect(screen.getByText(/1 parts · ≈2 min auto/)).toBeTruthy();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
     queue.value = { ...queue.value, stale: new Set() };
     rerender(view());
-    fireEvent.click(card.getByRole('button', { name: 'Load parts freeing' }));
     expect(vi.mocked(loadIntoMachineView).mock.lastCall?.[0]).toMatchObject({ gcode: '(planned)', bits: [3.175] });
     expect(useCamMachine.getState().overlay?.freeParts).toEqual(release.parts);
   });

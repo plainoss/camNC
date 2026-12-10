@@ -69,7 +69,7 @@ export function CamQueueCard() {
     const gcode = gcodeOf(e);
     if (program && gcode) {
       if (force || useStore.getState().toolpath?.gcode !== gcode) {
-        // This branch can load the next ready entry automatically, without the Load button.
+        // Auto-loading another bit clears Z zero, just like switching entries directly.
         if (program.diameter !== useStore.getState().toolDiameter || (e.key !== active && program.diameter !== e.bitBefore))
           getCncApi().zZeroedAt.value = null;
         loadIntoMachineView({ gcode, size: e.plan!.size, bits: [program.diameter] }, `${job?.name} ${entryTitle(e)}.gcode`);
@@ -125,16 +125,15 @@ export function CamQueueCard() {
   const gcode = current ? gcodeOf(current) : undefined;
   const busy = useMachineBusy();
   const setupLocked = useMachineSetupLocked();
-  const loadedGcode = useStore(s => s.toolpath?.gcode);
   const setupKey = current && JSON.stringify([current.board.board, current.board.request]);
-  // Planned again (a hold moved, the board turned), blocked, gone: what's loaded follows the active entry. Never while a
-  // program runs or is paused partway: it follows once that's done.
+  // First arrival, replanned (thickness changed, a hold moved, the board turned), blocked, or gone: what's loaded
+  // follows the current entry automatically. Never while a program runs or is paused partway: it follows once done.
   useEffect(() => {
-    if (!jobId || !active || setupLocked) return;
+    if (!jobId || setupLocked) return;
     if (!current) {
       clearMachineView();
       setOverlay(null);
-      if (!loading) setActive(null);
+      if (!loading && active !== null) setActive(null);
       return;
     }
     // The active entry's board is being planned: its entry comes back then.
@@ -198,8 +197,7 @@ export function CamQueueCard() {
   const at = current ? queue.indexOf(current) : -1;
   const blockedCount = queue.filter(e => e.kind !== 'pending' && e.blocked).length;
   const stripTitle = current ? entryTitle(current) : (job?.name ?? 'CAM job');
-  // Loaded already: there's nothing for the button to do, and the panel needs the room.
-  const loaded = !!current && active === current.key && !!loadedGcode && loadedGcode === gcodeOf(current);
+  const isStale = !!current && !current.blocked && snapshot?.active !== current.key && !!stale?.has(current.board.board.id);
 
   return (
     <section aria-label="CAM job" className="flex flex-col gap-2">
@@ -509,16 +507,10 @@ export function CamQueueCard() {
               </label>
             </SetupStep>
           )}
-          {current.plan && current.kind !== 'flip' && !loaded && (
-            <Hint text="Puts this program in the machine view, ready to run.">
-              <Button
-                size="sm"
-                className="self-start"
-                disabled={setupLocked || reviewing || !gcodeOf(current)}
-                onClick={() => load(current)}>
-                Load {current.kind === 'tabs' ? 'tab removal' : current.kind === 'free' ? 'parts freeing' : 'program'}
-              </Button>
-            </Hint>
+          {isStale && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Updating program…
+            </p>
           )}
         </fieldset>
       )}

@@ -65,7 +65,6 @@ const entry = (name: RegExp) => {
   fireEvent.click(card().getByRole('button', { name: /^Board queue/ }));
   return within(screen.getByRole('list', { name: 'Board queue' })).findByRole('button', { name }, { timeout: 60_000 });
 };
-const loadButton = () => card().getByRole('button', { name: 'Load program' });
 /** The angles (side A) the job's boards were asked to be planned at, other than lying straight. */
 const plannedAngles = (client: QueryClient) =>
   client
@@ -104,7 +103,8 @@ describe('the machine queue with a real plan', () => {
       timeout: 60_000,
     });
     expect(useStore.getState().toolpath).toBeNull();
-    expect(loadButton()).toHaveProperty('disabled', true);
+    expect(card().queryByRole('button', { name: /^Load / })).toBeNull();
+    expect(card().getByRole('button', { name: 'Done, next' })).toHaveProperty('disabled', true);
   }, 120_000);
 
   it('a turn the job refuses (the sheet was started over since this render): not saved, the zero stays, nothing planned at it', async () => {
