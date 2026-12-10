@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { requirementLengths, validateAssistantRequirements, type AssistantRequirements } from './requirements';
+import { requirementLengths, validateAssistantRequirements, type AssistantRequirements } from '@wbcnc/cad-assistant-core';
 
 const labels: Record<string, string> = {
   width: 'Part outline width',

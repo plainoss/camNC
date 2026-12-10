@@ -12,7 +12,7 @@ import { validateCadDocument, CAD_GEOMETRY_TOLERANCE } from './geometry';
 import type { CadArcEntity, CadDocument, CadLineEntity, CadNurbsEntity, CadPart, CadPointEntity, CadSolveResult } from './types';
 import { isNurbsCurve, rationalCurveData } from './curves';
 import { cadSolverRuntime, initializeCadSolver, poisonedModules, destroyCadSolverWrapper as destroyWrapper } from './solverRuntime';
-export { initializeCadSolver } from './solverRuntime';
+export { initializeCadSolver, type CadSolverInitOptions } from './solverRuntime';
 import { fixedConstraintConflicts } from './fixedConstraints';
 import { pointEquivalence } from './pointEquivalence';
 import { classifyNativeEntities } from './entityFreedom';

@@ -1,4 +1,6 @@
-import pebbleTraySource from '../../../../../packages/cad-script/examples/pebble-tray.cad.ts?raw';
+import { cadScriptExamples } from '@wbcnc/cad-script';
+
+const pebbleTraySource = cadScriptExamples['pebble-tray']!;
 
 export type AssistantRecipeName = 'pebble-tray' | 'cupboard';
 export type AssistantRecipeParameters = Readonly<Record<string, number | string | readonly number[]>>;

@@ -8,6 +8,7 @@ const stopped = (document: CadDocument, message = 'The candidate check was stopp
   scriptError: message,
   report: { ok: false, status: 'invalid', errors: [], warnings: [], parts: [] },
 });
+
 const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> => {
   if (signal.aborted) return Promise.reject(new DOMException('The candidate check was stopped.', 'AbortError'));
   return new Promise<T>((resolve, reject) => {

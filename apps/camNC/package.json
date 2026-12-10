@@ -61,6 +61,7 @@
     "@testing-library/jest-dom": "catalog:",
     "@vitest/browser": "catalog:",
     "@wbcnc/cad": "workspace:*",
+    "@wbcnc/cad-assistant-core": "workspace:*",
     "@wbcnc/cad-editor": "workspace:*",
     "@wbcnc/cad-script": "workspace:*",
     "@wbcnc/cam": "workspace:*",

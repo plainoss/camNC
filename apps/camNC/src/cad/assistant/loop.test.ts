@@ -2,7 +2,7 @@ import { createCadDocument, createPlateDocument } from '@wbcnc/cad';
 import { editCad } from '@wbcnc/cad-script';
 import { describe, expect, it, vi } from 'vitest';
 import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
-import { createAssistantScriptSession } from './scriptSession';
+import { createAssistantScriptSession } from '@wbcnc/cad-assistant-core';
 import { defaultProvider } from './keyStore';
 import type { AssistantMessage } from './provider';
 

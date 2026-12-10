@@ -2,12 +2,10 @@ import { createCadDocument, type CadDocument } from '@wbcnc/cad';
 import { compactCadReport, inspectCadDocument } from '@wbcnc/cad-script';
 import { assessCadTask } from '../../../../../../packages/cad-script/src/tasks/assess';
 import type { CadSavedTask, CadTaskAssessment } from '../../../../../../packages/cad-script/src/tasks/types';
-import { assistantGuide, guideSections } from '../guide';
+import { assistantGuide, createAssistantScriptSession, guideSections, summarizeAssistantReport } from '@wbcnc/cad-assistant-core';
 import { resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions, type AssistantRunResult } from '../loop';
 import type { AssistantMessage } from '../provider';
-import { summarizeAssistantReport } from '../report';
 import { checkScriptInBrowser } from '../scriptCheck';
-import { createAssistantScriptSession } from '../scriptSession';
 import { assessLiveTask } from './liveTasks';
 
 /** A person who accepts the assistant's own suggestion, so single-request benchmarks are not ended by a question. */

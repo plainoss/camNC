@@ -37,6 +37,8 @@ import { acknowledgeCadSession, cadSession, endCadSession, replaceCadSession, sy
 import { openAtMachine } from '@/cam/machine/openAtMachine';
 import { downloadDesignFile } from '@/cam/designFile';
 import { StudioExportButton } from '@/cad/export/StudioExportButton';
+import { isBlankDesign } from '@/cad/studioParts';
+import { setActiveBridgeDesign } from '@/cam/agent/agentBridgeStore';
 import { Download } from 'lucide-react';
 import { useSvgAssetSession } from '@/cad/svg/useSvgAssetSession';
 
@@ -124,6 +126,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
   const stageDestination = useRef<CamStageDestination | null>(null);
   const [navigationPending, setNavigationPending] = useState(false);
   const [status, setStatus] = useState('Draft saved');
+  const [bridgeSeq, setBridgeSeq] = useState(0);
   const [error, setError] = useState<string | null>(session.conflict ? draftConflictMessage : null);
   const returnToContext = async (jobId: string, destination = context) => {
     if (destination.returnTo === 'machine') {
@@ -149,6 +152,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
     if (!keepPendingDesignDraft(initialJob.id, session.saved, document))
       setError('Reload recovery is unavailable. Wait for Draft saved before reloading.');
     setSettings({ name: document.name, lengthUnit: document.lengthUnit });
+    setBridgeSeq(seq => seq + 1);
     if (unitPreference.current !== document.lengthUnit) {
       unitPreference.current = document.lengthUnit;
       setEditorDocument(document);
@@ -240,6 +244,20 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
     if (!prepared) return session.document;
     return faceEdit ? withFaceSketchDocument(faceEdit.base, faceEdit.partId, faceEdit.sketchId, prepared) : prepared;
   };
+  const snapshotGetter = useRef(currentDesign);
+  snapshotGetter.current = currentDesign;
+  useEffect(() => {
+    const doc = session.document;
+    setActiveBridgeDesign({
+      jobId: initialJob.id,
+      sessionId: initialJob.origin?.kind === 'agent' ? initialJob.origin.sessionId : undefined,
+      isAgentOrigin: initialJob.origin?.kind === 'agent',
+      document: doc,
+      isBlank: session.past.length === 0 && !initialJob.design?.accepted && isBlankDesign(doc),
+      getSnapshot: () => snapshotGetter.current(),
+    });
+  }, [initialJob.id, initialJob.origin, initialJob.design?.accepted, session, settings, editorEpoch, faceEdit, bridgeSeq]);
+  useEffect(() => () => setActiveBridgeDesign(null), []);
   const saveToFile = () => downloadDesignFile(currentDesign());
   const restoreSaved = async () => {
     if (recoveryInProgress.current) return;

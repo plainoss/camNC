@@ -1,0 +1,78 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "camnc-mcp",
+  // plainoss account
+  "account_id": "60d502e306ecf0bdad0bb3719d83b30c",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-01",
+  "alias": {
+    "@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm?url": "./src/stubs/empty.ts",
+    "occt-import-js": "./src/stubs/empty.ts",
+    "manifold-3d/manifold": "./src/stubs/empty.ts",
+    "node:module": "./src/stubs/empty.ts"
+  },
+  "rules": [
+    { "type": "Text", "globs": ["**/*.txt"], "fallthrough": false },
+    { "type": "Data", "globs": ["**/*.bin"], "fallthrough": false }
+  ],
+  "observability": { "enabled": true },
+  // Deployed to plainoss; workers.dev stays reachable as a fallback.
+  "routes": [{ "pattern": "mcp.camnc.app", "custom_domain": true }],
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "camnc",
+      "database_id": "7f88bf20-b857-4540-9804-0ee5db7e99b9"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "DESIGN_BRIDGE", "class_name": "DesignBridge" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DesignBridge"] }],
+  "ratelimits": [
+    {
+      "name": "MCP_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 60, "period": 60 }
+    }
+  ],
+  "worker_loaders": [{ "binding": "LOADER" }],
+  "vars": {
+    "CAMNC_APP_URL": "https://run.camnc.app",
+    "MCP_RESOURCE_URL": "https://mcp.camnc.app/mcp",
+    "CLERK_ISSUER_URL": "https://clerk.camnc.app",
+    "ALLOWED_ORIGINS": "https://run.camnc.app,https://camnc.app,https://*.camnc.app,https://camnc*.vercel.app,https://*.workers.dev,http://localhost:*,http://127.0.0.1:*"
+  },
+  // Secrets (wrangler secret put): CLERK_SECRET_KEY, CLERK_PUBLISHABLE_KEY, CLERK_JWT_KEY
+  "env": {
+    "preview": {
+      "name": "camnc-mcp-preview",
+      "routes": [],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "camnc-preview",
+          "database_id": "fcf09ced-d315-410d-bd63-f20383984482"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "DESIGN_BRIDGE", "class_name": "DesignBridge" }]
+      },
+      "ratelimits": [
+        {
+          "name": "MCP_LIMITER",
+          "namespace_id": "1002",
+          "simple": { "limit": 60, "period": 60 }
+        }
+      ],
+      "worker_loaders": [{ "binding": "LOADER" }],
+      "vars": {
+        "CAMNC_APP_URL": "https://camnc-preview.plainoss.workers.dev",
+        "MCP_RESOURCE_URL": "https://camnc-mcp-preview.plainoss.workers.dev/mcp",
+        "CLERK_ISSUER_URL": "https://civil-cub-32.clerk.accounts.dev",
+        "ALLOWED_ORIGINS": "https://run.camnc.app,https://camnc.app,https://*.camnc.app,https://camnc*.vercel.app,https://*.workers.dev,http://localhost:*,http://127.0.0.1:*"
+      }
+    }
+  }
+}

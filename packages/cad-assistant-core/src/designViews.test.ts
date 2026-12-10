@@ -7,6 +7,8 @@ it('normalizes boolean compatibility and preserves explicit bounded view order',
   expect(normalizeAssistantViews(undefined)).toEqual([]);
   expect(normalizeAssistantViews(false)).toEqual([]);
   expect(normalizeAssistantViews(true)).toEqual(['top', 'front', 'right']);
+  expect(normalizeAssistantViews(['iso'])).toEqual(['iso']);
+  expect(normalizeAssistantViews(['iso', 'top', 'front', 'right'])).toEqual(['iso', 'top', 'front', 'right']);
   expect(normalizeAssistantViews([])).toEqual([]);
   const supplied = ['right', 'top'];
   const result = normalizeAssistantViews(supplied);
@@ -16,7 +18,17 @@ it('normalizes boolean compatibility and preserves explicit bounded view order',
 });
 
 it('refuses unknown, duplicate, oversized or executable view selections', () => {
-  for (const input of [null, 'top', {}, ['left'], ['top', 'top'], ['top', 'front', 'right', 'top'], Array(1)])
+  for (const input of [
+    null,
+    'top',
+    {},
+    ['left'],
+    ['top', 'top'],
+    ['iso', 'iso'],
+    ['top', 'front', 'right', 'top'],
+    ['iso', 'top', 'front', 'right', 'top'],
+    Array(1),
+  ])
     expect(() => normalizeAssistantViews(input)).toThrow();
   const accessor = Object.defineProperty(['top'], '0', {
     enumerable: true,

@@ -2,9 +2,8 @@ import { createCadDocument, type CadDocument } from '@wbcnc/cad';
 import { compactCadReport, inspectCadDocument } from '@wbcnc/cad-script';
 import { assessCadTask } from '../../../../../packages/cad-script/src/tasks/assess';
 import type { CadSavedTask, CadTaskAssessment, CadTaskCandidate } from '../../../../../packages/cad-script/src/tasks/types';
-import { assistantGuide, guideSections } from './guide';
+import { assistantGuide, guideSections, summarizeAssistantReport } from '@wbcnc/cad-assistant-core';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
-import { summarizeAssistantReport } from './report';
 
 export interface AssistantTaskBenchmark {
   task: string;

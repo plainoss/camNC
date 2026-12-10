@@ -13,8 +13,8 @@ import { studioCommand } from './studioToolbarTesting';
 const finalizeHook = vi.hoisted(() => ({ wait: undefined as (() => Promise<void>) | undefined }));
 vi.mock('./assistant/provider', { spy: true });
 vi.mock('./assistant/scriptCheck', { spy: true });
-vi.mock('./assistant/finalizeCandidate', async importOriginal => {
-  const actual = await importOriginal<typeof import('./assistant/finalizeCandidate')>();
+vi.mock('@wbcnc/cad-assistant-core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@wbcnc/cad-assistant-core')>();
   return {
     ...actual,
     finalizeBrowserCandidate: vi.fn(async (...args: Parameters<typeof actual.finalizeBrowserCandidate>) => {

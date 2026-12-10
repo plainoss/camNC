@@ -1,9 +1,7 @@
 import { createCadDocument, createPlateDocument, setCadFolderSuppressed } from '@wbcnc/cad';
 import { editCad, inspectCadDocument } from '@wbcnc/cad-script';
-import { cadProposal } from '@wbcnc/cad-editor/proposal';
 import { expect, it } from 'vitest';
 import { checkAssistantRequirements, validateAssistantRequirements } from './requirements';
-import { bindProposalRequirements, confirmRequirements, readRequirements, requirementProposalRefusal } from './requirementStore';
 
 it('checks trusted measured geometry independently of script expectations', async () => {
   const base = createPlateDocument();
@@ -59,27 +57,6 @@ it('refuses removed existing identities and malformed or unsupported requirement
   expect(() => validateAssistantRequirements({ width: NaN })).toThrow();
   expect(() => validateAssistantRequirements({ holeCount: 1.5 })).toThrow();
   expect(() => validateAssistantRequirements({ tolerance: 100 } as never)).toThrow(/Unknown/);
-});
-
-it('invalidates an already reviewed proposal when confirmed requirements change', () => {
-  const base = createPlateDocument();
-  const confirmed = confirmRequirements(base.id, { width: 280 });
-  const proposal = cadProposal(base, base);
-  bindProposalRequirements(proposal, confirmed.revision);
-  expect(requirementProposalRefusal(proposal)).toBeUndefined();
-  confirmRequirements(base.id, { width: 280 });
-  expect(readRequirements(base.id).revision).toBe(confirmed.revision);
-  confirmRequirements(base.id, { width: 300 });
-  expect(requirementProposalRefusal(proposal)).toMatch(/requirements changed/);
-  expect(requirementProposalRefusal(cadProposal(base, base))).toBeUndefined();
-});
-
-it('canonicalizes cleared optional fields without retaining an active empty contract', () => {
-  const base = createPlateDocument();
-  confirmRequirements(base.id, { width: 280 });
-  const cleared = confirmRequirements(base.id, { width: undefined, preserveExistingIds: undefined });
-  expect(cleared.requirements).toEqual({});
-  expect(confirmRequirements(base.id, {}).revision).toBe(cleared.revision);
 });
 
 it('checks board thickness across every outlined part of a multi-part assembly without requiring a single part', async () => {

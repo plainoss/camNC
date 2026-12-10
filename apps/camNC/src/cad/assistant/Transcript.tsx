@@ -5,7 +5,7 @@ import { assistantQuestion } from './loop';
 import { ReplyOptions } from './ReplyOptions';
 import { WorkSteps } from './WorkSteps';
 import { conversationItems } from './stepSummary';
-import type { AssistantRequirements } from './requirements';
+import type { AssistantRequirements } from '@wbcnc/cad-assistant-core';
 
 const starters = [
   {
