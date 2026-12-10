@@ -12,9 +12,9 @@ import {
   scriptSessionForDocument,
   summarizeAssistantReport,
 } from '@wbcnc/cad-assistant-core';
-import { defaultProvider } from './keyStore';
+import { defaultProvider } from '@/lib/ai/keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import { checkScriptInBrowser } from './scriptCheck';
 
 it('checks recipe parameters as editable CAD without leaking folder names into executable code', async () => {

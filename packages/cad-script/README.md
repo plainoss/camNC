@@ -14,7 +14,13 @@ export default design(d => {
   const top = plate.sketchOn('top');
   top.rect({ at: [100, 75], w: 200, h: 150 });
   plate.cut(top.regionAt(200, 150), { depth: 6 });
-  plate.expect({ size: [400, 300], holes: 1, pockets: 1, depths: [6], freedom: 0 });
+  plate.expect({
+    size: [400, 300],
+    holes: 1,
+    pockets: 1,
+    depths: [6],
+    freedom: 0,
+  });
 });
 ```
 
@@ -327,7 +333,12 @@ import { cupboard, design } from '@wbcnc/cad-script';
 
 export default design(d => {
   cupboard({ name: 'Wall cupboard', width: '800mm', shelves: 3 })(d);
-  cupboard({ name: 'Narrow cupboard', width: '450mm', shelves: 4, at: [1000, 0, 0] })(d);
+  cupboard({
+    name: 'Narrow cupboard',
+    width: '450mm',
+    shelves: 4,
+    at: [1000, 0, 0],
+  })(d);
 });
 ```
 
@@ -436,7 +447,12 @@ d.joint([leftRail, rightRail], [headboard, footboard], {
   fit: 'fit', // clearance per side, a length or expression
   cornerRelief: { dogbone: 'cutter' }, // or 'off'
 });
-d.joint([leftRail, rightRail], platform, { count: 2, width: 10, fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+d.joint([leftRail, rightRail], platform, {
+  count: 2,
+  width: 10,
+  fit: 'fit',
+  cornerRelief: { dogbone: 'cutter' },
+});
 d.joint(legB, legA, { style: 'half', fit: 'fit' }); // a half lap where they cross
 d.joint(front, side, { style: 'fingers', count: 'fingers', fit: 'fit' }); // a finger joint at a corner
 ```

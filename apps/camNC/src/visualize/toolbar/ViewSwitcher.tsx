@@ -1,4 +1,4 @@
-import { Button } from '@heroui/react';
+import { Button } from '@wbcnc/ui/components/button';
 import { Kbd } from '@wbcnc/ui/components/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@wbcnc/ui/components/tooltip';
 import { cn } from '@wbcnc/ui/lib/utils';
@@ -24,12 +24,13 @@ function ViewButton({
         {/* Disabled buttons don't receive pointer events, the wrapper keeps the tooltip working. */}
         <span className="inline-flex">
           <Button
+            type="button"
             size="sm"
-            variant="light"
+            variant="ghost"
             aria-label={name}
             aria-pressed={active}
-            isDisabled={disabled}
-            onPress={() => onSelect(view)}
+            disabled={disabled}
+            onClick={() => onSelect(view)}
             className={cn('h-7 min-w-0 rounded-md px-2.5 text-xs', active && 'bg-background font-semibold shadow-sm dark:bg-white/15')}>
             {label}
           </Button>

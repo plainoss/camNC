@@ -1,5 +1,5 @@
 import type { CadDocument } from '@wbcnc/cad';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
+import type { ViewRequest } from '@/viewport/ModelViewport';
 import { assemblyModel, instanceKey } from './assemblyModel';
 import type { StudioCameraState } from './studioCamera';
 import { listedStudioParts } from './studioParts';

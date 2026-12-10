@@ -1,0 +1,39 @@
+import type { CadPoint, EvaluatedCadPart } from './types';
+
+function designBounds(part: EvaluatedCadPart) {
+  return {
+    x0: Math.min(...part.outline.map(p => p.x)),
+    y0: Math.min(...part.outline.map(p => p.y)),
+    x1: Math.max(...part.outline.map(p => p.x)),
+    y1: Math.max(...part.outline.map(p => p.y)),
+  };
+}
+
+/** Shape identity ignores names, labels, solver noise, loop starting vertices, and whole-sketch translation. */
+export function designGeometryFingerprint(part: EvaluatedCadPart) {
+  const bounds = designBounds(part);
+  const ring = (points: CadPoint[]) => {
+    const values = points.map(p => `${+(p.x - bounds.x0).toFixed(6)},${+(p.y - bounds.y0).toFixed(6)}`);
+    const first = values.reduce((best, value, i) => (value < values[best]! ? i : best), 0);
+    return [...values.slice(first), ...values.slice(0, first)].join(';');
+  };
+  const plain = [part.thickness, ring(part.outline), part.holes.map(ring).sort()];
+  const cuts = (part.cuts ?? []).map(cut => [cut.side, cut.from, cut.to, cut.through, ring(cut.outline), cut.islands.map(ring).sort()]);
+  const rounds = (part.rounds ?? []).map(round => [
+    round.side,
+    round.at,
+    round.radius,
+    round.material,
+    ring(round.points),
+    !!round.chamfer,
+    round.edges ?? null,
+  ]);
+  return JSON.stringify([...plain, cuts, rounds]);
+}
+
+/** Content identity for physical stock. */
+export async function designGeometryKey(part: EvaluatedCadPart): Promise<string> {
+  const bytes = new TextEncoder().encode(`native-part-v1:${designGeometryFingerprint(part)}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return `sha256:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+}

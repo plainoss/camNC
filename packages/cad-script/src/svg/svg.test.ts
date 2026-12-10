@@ -29,7 +29,7 @@ describe('bounded exact SVG geometry', () => {
   });
   it('preserves rounded rectangle conics and measured bounds', () => {
     const asset = parseSvgSketch(svg('<rect x="10" y="20" width="80" height="40" rx="10"/>'));
-    expect(asset.contours[0].segments.filter(s => s.kind === 'conic')).toHaveLength(4);
+    expect(asset.contours[0]!.segments.filter(s => s.kind === 'conic')).toHaveLength(4);
     expect(asset.bounds.at).toEqual([10, -60]);
     expect(asset.bounds.size[0]).toBeCloseTo(80, 10);
     expect(asset.bounds.size[1]).toBeCloseTo(40, 10);
@@ -38,13 +38,13 @@ describe('bounded exact SVG geometry', () => {
     const asset = parseSvgSketch(
       svg('<g transform="translate(50 50)"><ellipse cx="0" cy="0" rx="20" ry="10" transform="matrix(-2 0 0.5 3 0 0)"/></g>')
     );
-    expect(asset.contours[0].segments).toHaveLength(4);
-    expect(asset.contours[0].segments.every(s => s.kind === 'conic')).toBe(true);
+    expect(asset.contours[0]!.segments).toHaveLength(4);
+    expect(asset.contours[0]!.segments.every(s => s.kind === 'conic')).toBe(true);
     expect(asset.bounds.at[0]).toBeCloseTo(50 - Math.hypot(40, 5), 8);
     expect(asset.bounds.at[1]).toBeCloseTo(-80, 8);
     expect(asset.bounds.size[0]).toBeCloseTo(2 * Math.hypot(40, 5), 8);
     expect(asset.bounds.size[1]).toBeCloseTo(60, 8);
-    for (const segment of asset.contours[0].segments)
+    for (const segment of asset.contours[0]!.segments)
       for (let t = 0; t <= 1; t += 0.1) {
         const [x, y] = evaluateSegment(segment, t),
           localY = (-y - 50) / 3,
@@ -54,11 +54,11 @@ describe('bounded exact SVG geometry', () => {
   });
   it('normalizes relative H/V/S/T into quadratic/cubic curves', () => {
     const asset = parseSvgSketch(svg('<path d="m10 50 c0 -20 20 -20 20 0 s20 20 20 0 q10 -20 20 0 t20 0 v40 h-80z"/>'));
-    expect(asset.contours[0].segments.filter(s => s.kind === 'bezier').map(s => s.points.length)).toEqual([4, 4, 3, 3]);
+    expect(asset.contours[0]!.segments.filter(s => s.kind === 'bezier').map(s => s.points.length)).toEqual([4, 4, 3, 3]);
   });
   it('closes filled subpaths using SVG implicit fill closure', () => {
-    expect(parseSvgSketch(svg('<polygon points="0,0 100,0 50,100"/>')).contours[0].segments).toHaveLength(3);
-    expect(parseSvgSketch(svg('<path d="M0 0 L100 0 L50 100"/>')).contours[0].closed).toBe(true);
+    expect(parseSvgSketch(svg('<polygon points="0,0 100,0 50,100"/>')).contours[0]!.segments).toHaveLength(3);
+    expect(parseSvgSketch(svg('<path d="M0 0 L100 0 L50 100"/>')).contours[0]!.closed).toBe(true);
   });
   it('fits true cubic extrema rather than the control hull', () => {
     const asset = parseSvgSketch(svg('<path d="M0 0 C0 100 100 100 100 0 Z"/>'));
@@ -123,18 +123,18 @@ describe('fill semantics and rejection boundaries', () => {
 it('imports native constrained curves, solves holes and round-trips while preserving existing entities', async () => {
   const asset = parseSvgSketch(svg('<path fill-rule="evenodd" d="M0 0H100V80H0Z M20 20H80V60H20Z"/>'));
   const part = createCadPart('Imported', 18),
-    origin = structuredClone(part.sketch.entities[0]);
+    origin = structuredClone(part.sketch.entities[0]!);
   part.sketch = appendSvgToSketch(part.sketch, asset, { width: 280, height: 190, preserveAspect: false });
   expect(part.sketch.entities[0]).toEqual(origin);
   expect(part.sketch.entities.every(p => p.type !== 'point' || p.id === origin.id || !p.fixed)).toBe(true);
   const document = { ...createCadDocument('SVG'), parts: [part] };
   const solved = await solveCadDocument(parseCadDocument(JSON.parse(JSON.stringify(document))));
   expect(solved.status, JSON.stringify(solved.diagnostics)).toBe('solved');
-  expect(solved.sketches[0].dof).toBe(0);
+  expect(solved.sketches[0]!.dof).toBe(0);
   const evaluated = evaluateCadDocument(solved.document);
   expect(evaluated.diagnostics).toEqual([]);
-  expect(evaluated.parts[0].holes).toHaveLength(1);
-  expect(Math.abs(polygonArea(evaluated.parts[0].outline))).toBeCloseTo(280 * 190, 5);
+  expect(evaluated.parts[0]!.holes).toHaveLength(1);
+  expect(Math.abs(polygonArea(evaluated.parts[0]!.outline))).toBeCloseTo(280 * 190, 5);
 });
 it('imports native conics/Beziers that remain valid after solving', async () => {
   const asset = parseSvgSketch(svg('<path d="M0 40 C20 0 80 0 100 40 L100 80 A50 20 0 0 1 0 80 Z"/>'));
@@ -145,20 +145,20 @@ it('imports native conics/Beziers that remain valid after solving', async () => 
   const input = parseCadDocument(JSON.parse(JSON.stringify({ ...createCadDocument(), parts: [part] })));
   const solved = await solveCadDocument(input);
   expect(solved.status, JSON.stringify(solved.diagnostics)).toBe('solved');
-  expect(solved.parts[0].outline.length).toBeGreaterThan(5);
+  expect(solved.parts[0]!.outline.length).toBeGreaterThan(5);
   const changed = structuredClone(solved.document),
-    sketch = changed.parts[0].sketch;
+    sketch = changed.parts[0]!.sketch;
   const curve = sketch.entities.find(e => e.type === 'bezier')!;
   if (curve.type !== 'bezier') throw new Error('Expected native Bezier.');
-  const controlId = curve.controlPointIds[1],
+  const controlId = curve.controlPointIds[1]!,
     dimension = sketch.constraints.find(c => c.type === 'positionY' && c.pointId === controlId)!;
   if (dimension.type !== 'positionY') throw new Error('Expected editable position dimension.');
   const y = dimension.value + 1;
   dimension.value = y;
   const resized = await solveCadDocument(parseCadDocument(JSON.parse(JSON.stringify(changed))));
   expect(resized.status, JSON.stringify(resized.diagnostics)).toBe('solved');
-  expect(resized.document.parts[0].sketch.entities.find(e => e.id === controlId)).toMatchObject({ y: expect.closeTo(y, 7) });
-  expect(resized.document.parts[0].sketch.entities.map(e => e.id)).toEqual(sketch.entities.map(e => e.id));
+  expect(resized.document.parts[0]!.sketch.entities.find(e => e.id === controlId)).toMatchObject({ y: expect.closeTo(y, 7) });
+  expect(resized.document.parts[0]!.sketch.entities.map(e => e.id)).toEqual(sketch.entities.map(e => e.id));
 });
 it('deduplicates session handles and returns isolated geometry copies', () => {
   const store = createSvgAssetStore(),
@@ -192,7 +192,7 @@ it('rejects root viewport clipping and preserves a single physical dimension rat
 
 it('ignores legal zero-length commands without importing hidden descriptive geometry', () => {
   const asset = parseSvgSketch(svg('<path d="M0 0L0 0 A10 10 0 0 1 0 0 H100V100H0Z"/>'));
-  expect(asset.contours[0].segments).toHaveLength(4);
+  expect(asset.contours[0]!.segments).toHaveLength(4);
   expect(() => parseSvgSketch(svg('<title><rect width="10" height="10"/></title>'))).toThrow(/descriptive/);
 });
 

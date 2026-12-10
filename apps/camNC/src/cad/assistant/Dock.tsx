@@ -13,23 +13,23 @@ import {
   summarizeAssistantReport,
   type AssistantRequirements,
 } from '@wbcnc/cad-assistant-core';
-import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from './keyStore';
-import type { AssistantImage, AssistantMessage } from './provider';
-import { ProviderSettings } from './ProviderSettings';
+import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from '@/lib/ai/keyStore';
+import type { AssistantImage, AssistantMessage } from '@/lib/ai/provider';
+import { ProviderSettings } from '@/lib/ai/ProviderSettings';
 import { rasterizeAssistantView } from './images';
 import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
 import { BriefChips } from './BriefChips';
 import { Composer } from './Composer';
 import { Transcript } from './Transcript';
-import { AssistantSettingsDialog } from './SettingsDialog';
-import { useAssistantSettings } from './useAssistantSettings';
+import { AssistantSettingsDialog } from '@/lib/ai/SettingsDialog';
+import { useAssistantSettings } from '@/lib/ai/useAssistantSettings';
 import { bindProposalOrigin } from './recheck';
 import { bindProposalWarnings } from './proposalWarnings';
-import { connectionLabel } from './connectionPresets';
+import { connectionLabel } from '@/lib/ai/connectionPresets';
 import { checkScriptInBrowser } from './scriptCheck';
 import { appendConversation, readConversation, recordAssistantEvent, subscribeConversation, writeConversation } from './conversationStore';
-import { RunSettings, type AssistantRunSettings } from './RunSettings';
-import type { AssistantRunUsage } from './runBudget';
+import { RunSettings, type AssistantRunSettings } from '@/lib/ai/RunSettings';
+import type { AssistantRunUsage } from '@/lib/ai/runBudget';
 import './dock.css';
 import type { AssistantSelection } from './selection';
 import { Requirements } from './RequirementSettings';

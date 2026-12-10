@@ -1,6 +1,6 @@
 name: Desktop app
 permissions:
-  contents: write
+  contents: read
 
 # Builds the Tauri desktop app (apps/camnc-desktop) for macOS (Apple silicon), Windows and Linux.
 # - Pull requests that touch it get an unsigned Linux build. The `desktop-all-platforms` label builds macOS and Windows too.
@@ -19,7 +19,8 @@ on:
     types: [opened, synchronize, reopened, labeled]
     paths:
       - 'apps/camnc-desktop/**'
-      - 'apps/camNC/src/lib/desktop/**'
+      - 'apps/camNC/**'
+      - 'packages/**'
       - '.github/workflows/desktop.yml'
 
 concurrency:
@@ -82,13 +83,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: 'pnpm'
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
       - uses: dtolnay/rust-toolchain@stable
         id: rust
       - uses: Swatinem/rust-cache@v2
@@ -134,7 +130,6 @@ jobs:
             ~\AppData\Local\tauri-cef
             ~/.cache/tauri-cef
           key: tauri-cef-${{ matrix.target }}-${{ steps.cef.outputs.version }}
-      - run: pnpm install --frozen-lockfile
       - name: Cache desktop frontend
         uses: actions/cache@v6
         with:
@@ -145,6 +140,11 @@ jobs:
         run: pnpm exec turbo run build --filter=@wbcnc/camNC
       - name: Download go2rtc
         run: node apps/camnc-desktop/scripts/fetch-go2rtc.mjs ${{ matrix.target }}
+      - name: Run Rust clippy and tests
+        working-directory: apps/camnc-desktop/src-tauri
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
       - name: Build
         id: build
         working-directory: apps/camnc-desktop
@@ -195,6 +195,8 @@ jobs:
   release:
     needs: build
     if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { zodValidator } from '@tanstack/zod-adapter';
-import { useTrysteroServer } from '@wbcnc/go2webrtc/trystero';
+import { useSignalCameraServer } from '@wbcnc/go2webrtc/signal-client';
 import { z } from 'zod';
 import { PortraitOrientation } from '../portrait-orientation';
 import { ServerCard } from '../server-card';
@@ -16,12 +16,21 @@ export const Route = createFileRoute('/webrtc-custom')({
 });
 
 function RtcServer({ accessToken }: { accessToken: string }) {
-  const { serverState } = useTrysteroServer({
+  const { serverState } = useSignalCameraServer({
     accessToken,
-    streamFactory: streamFactory,
+    streamFactory,
   });
 
   return <ServerCard status={serverState} />;
+}
+
+export function RtcCameraStreamer({ accessToken }: { accessToken: string }) {
+  return (
+    <div>
+      <PortraitOrientation />
+      <RtcServer accessToken={accessToken} />
+    </div>
+  );
 }
 
 function RouteComponent() {
@@ -29,10 +38,5 @@ function RouteComponent() {
   if (!accessToken) {
     return <div>No accessToken search param</div>;
   }
-  return (
-    <div>
-      <PortraitOrientation />
-      <RtcServer accessToken={accessToken} />
-    </div>
-  );
+  return <RtcCameraStreamer accessToken={accessToken} />;
 }

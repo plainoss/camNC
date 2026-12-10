@@ -189,7 +189,7 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
         ? [index]
         : []
   );
-  if (indexes.some((at, index) => index > 0 && at !== indexes[index - 1] + 1))
+  if (indexes.some((at, index) => index > 0 && at !== indexes[index - 1]! + 1))
     return fail('A script folder must remain a neighbouring run of steps.');
   return { id: folderId, name: current().name };
 }

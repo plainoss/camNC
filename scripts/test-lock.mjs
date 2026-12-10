@@ -55,7 +55,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (file) {
     let told = false;
     while (!tryLock(file)) {
-      if (!told) console.log(`Another test suite holds ${file}; waiting for it to finish. Run focused tests directly for immediate feedback.`);
+      if (!told)
+        console.log(`Another test suite holds ${file}; waiting for it to finish. Run focused tests directly for immediate feedback.`);
       told = true;
       sleep(2000);
     }

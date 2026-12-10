@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { isChatLinkEnabled, resetAgentBridgeStore, setAgentBridgeStatus } from '@/cam/agent/agentBridgeStore';
 import { setDemoModeForTest } from '@/lib/demo/demo-mode';
 import { AssistantDock } from './Dock';
-import { defaultProvider, rememberAssistantCredentials } from './keyStore';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
 
 beforeEach(() => {
   setDemoModeForTest(false);

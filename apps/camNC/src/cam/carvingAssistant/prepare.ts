@@ -4,8 +4,8 @@ import type { CarvingArt, CarvingV1 } from '../carving';
 import { outlineArt } from '../carvingOutline';
 import { sanitizeCarvingSvg } from './sanitize';
 import { checkCarvingInWorker } from './camCheck';
-import { offset, difference, polyArea } from '../../../../../packages/cam/src/geom';
-import { carvingWork } from '../../../../../packages/cam/src/vcarve';
+import { offset, difference, polyArea } from '@wbcnc/cam/geom';
+import { carvingWork } from '@wbcnc/cam/vcarve';
 import { kMaxOutlinePoints } from './curveFlatten';
 
 export type Loop = { x: number; y: number }[];

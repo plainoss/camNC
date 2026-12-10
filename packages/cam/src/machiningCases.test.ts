@@ -87,7 +87,7 @@ function segmentToRectangle(a: Vec3, b: Vec3, box: [number, number, number, numb
   for (const [start, delta, min, max] of [
     [a[0], b[0] - a[0], x0, x1],
     [a[1], b[1] - a[1], y0, y1],
-  ]) {
+  ] as const) {
     if (Math.abs(delta) < 1e-12) {
       if (start < min || start > max) {
         lo = 1;
@@ -200,20 +200,20 @@ describe('default machining output cost', () => {
     expect(curvedOpenBefore.cases.map((entry: { input: unknown }) => entry.input)).toEqual(JSON.parse(ROUND_OPEN_INPUT_TEXT));
     expect(Object.keys(performanceLimits).sort()).toEqual(performanceCases.map(input => input.id).sort());
     for (const entry of before.cases) {
-      const limit = performanceLimits[entry.id],
-        observed = entry.metrics[0];
+      const limit = performanceLimits[entry.id]!,
+        observed = entry.metrics[0]!;
       expect(observed.executableBlocks).toBeGreaterThan(limit.executableBlocks);
       expect(observed.retracts).toBeGreaterThan(limit.retracts);
       expect(observed.estimatedAutomaticSeconds).toBeGreaterThan(limit.estimatedAutomaticSeconds);
       if (entry.input.mode !== 'profiles') expect(observed.tinyFeedLineBlocks).toBeGreaterThan(limit.tinyFeedLineBlocks);
     }
     for (const entry of curvedOpenBefore.cases) {
-      const limit = performanceLimits[entry.id],
-        observed = entry.metrics[0];
-      if (entry.input.pockets[0].boundary.type === 'polygon')
+      const limit = performanceLimits[entry.id]!,
+        observed = entry.metrics[0]!;
+      if (entry.input.pockets[0]!.boundary.type === 'polygon')
         for (const field of ['executableBlocks', 'tinyFeedLineBlocks', 'retracts', 'estimatedAutomaticSeconds', 'feedLineBlocks'] as const)
           expect(observed[field], `historical ${entry.id} ${field}`).toBeGreaterThan(limit[field]!);
-      else if (entry.input.pockets[0].boundary.segments < 512) expect(observed.feedLineBlocks).toBeGreaterThan(limit.feedLineBlocks!);
+      else if (entry.input.pockets[0]!.boundary.segments < 512) expect(observed.feedLineBlocks).toBeGreaterThan(limit.feedLineBlocks!);
     }
   });
 
@@ -224,7 +224,7 @@ describe('default machining output cost', () => {
       expect(result.cam.accuracy?.scope).toBe('features');
       const roles = result.cam.operations.flatMap(operation => operation.passes.flatMap(pass => pass.roles ?? []));
       for (const role of input.expected.requiredRoles ?? []) expect(roles, role).toContain(role);
-      const limit = performanceLimits[input.id];
+      const limit = performanceLimits[input.id]!;
       expect(limit).toBeDefined();
       for (const metric of metrics) {
         for (const field of ['executableBlocks', 'tinyFeedLineBlocks', 'retracts', 'estimatedAutomaticSeconds'] as const)
@@ -233,9 +233,9 @@ describe('default machining output cost', () => {
         if (limit.minimumArcBlocks !== undefined) expect(metric.arcBlocks).toBeGreaterThanOrEqual(limit.minimumArcBlocks);
         expect(metric.timingSkippedMotionCount).toBeLessThanOrEqual(3);
       }
-      const { gcode, cam } = result.programs[0];
-      expect(gcode).toBe(readFileSync(`${CASE_DIRECTORY}/performance/${result.programs[0].file}`, 'utf8'));
-      const radius = cam.operations[0].tool.diameter / 2;
+      const { gcode, cam, file } = result.programs[0]!;
+      expect(gcode).toBe(readFileSync(`${CASE_DIRECTORY}/performance/${file}`, 'utf8'));
+      const radius = cam.operations[0]!.tool.diameter / 2;
       expect(
         checkGcodeSafety(gcode, {
           stockTop: cam.stockTop,
@@ -251,7 +251,7 @@ describe('default machining output cost', () => {
       expect(floor.length).toBeGreaterThan(0);
       expect(Math.min(...cuts.flatMap(move => [move.from[2], move.to[2]]))).toBeCloseTo(input.expected.minimumZ, 3);
       if (input.mode === 'profiles') {
-        const source = input.profiles![0].shape;
+        const source = input.profiles![0]!.shape;
         if (source.type !== 'polygon') throw new Error('Performance profile requires an analytic rectangle');
         const xs = source.points.map(p => p[0]),
           ys = source.points.map(p => p[1]);
@@ -266,11 +266,11 @@ describe('default machining output cost', () => {
           [(x0 + x1) / 2, y1 + radius, 0],
         ] as Vec3[])
           expect(floor.some(move => pointToSegment(point, move.from, move.to) < 0.05)).toBe(true);
-      } else if (input.pockets[0].boundary.type === 'circle') {
-        const source = input.pockets[0].boundary;
+      } else if (input.pockets[0]!.boundary.type === 'circle') {
+        const source = input.pockets[0]!.boundary;
         const polygon = shapePath(source);
         const edges = polygon.map((a, i) => {
-          const b = polygon[(i + 1) % polygon.length];
+          const b = polygon[(i + 1) % polygon.length]!;
           return { a, dx: b.x - a.x, dy: b.y - a.y, length: Math.hypot(b.x - a.x, b.y - a.y) };
         });
         let clearance = Infinity;
@@ -298,7 +298,7 @@ describe('default machining output cost', () => {
           ).toBe(true);
         }
       } else {
-        const polygon = input.pockets[0].boundary.points;
+        const polygon = input.pockets[0]!.boundary.points;
         const x0 = Math.min(...polygon.map(point => point[0])),
           y0 = Math.min(...polygon.map(point => point[1])),
           x1 = Math.max(...polygon.map(point => point[0])),

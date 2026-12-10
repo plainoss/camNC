@@ -3,8 +3,8 @@ import { setChatLinkEnabled, useAgentBridgeStatus, useChatLinkEnabled } from '@/
 import { isDemoMode } from '@/lib/demo/demo-mode';
 import { isDesktopApp } from '@/lib/desktop/is-desktop';
 import { Link2 } from 'lucide-react';
-import { ProviderSettings } from './ProviderSettings';
-import type { AssistantCredentials } from './keyStore';
+import { ProviderSettings } from '@/lib/ai/ProviderSettings';
+import type { AssistantCredentials } from '@/lib/ai/keyStore';
 import './assistantSetup.css';
 
 /** Promotes Remote MCP + Chat link setup and lets users enable live open-design sync for this document. */

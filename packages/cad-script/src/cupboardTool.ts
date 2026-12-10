@@ -37,7 +37,7 @@ export function registerCupboardTool(server: McpServer, directory: string, optio
     async ({ name, from, folderName, width, height, depth, board, shelves, at }) => {
       const start = from ? parseCadDocument(JSON.parse(await readFile(path.join(directory, `${from}.json`), 'utf8'))) : null;
       const placed = start ? (assemblyReport(start, evaluateCadDocument(start).parts)?.parts ?? []) : [];
-      const right = Math.max(0, ...placed.map(part => part.at[0] + part.size[0]));
+      const right = Math.max(0, ...placed.map(part => (part.at[0] ?? 0) + (part.size[0] ?? 0)));
       const result = await editCad(
         start,
         cupboard({

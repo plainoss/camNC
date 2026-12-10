@@ -1,7 +1,7 @@
 /** Browser-side helpers shared by the opt-in live assistant harnesses (see README.md). */
 import { commands } from '@vitest/browser/context';
-import type { ProviderConfig } from '@/cad/assistant/provider';
-import type { AssistantPricing } from '@/cad/assistant/runBudget';
+import type { ProviderConfig } from '@/lib/ai/provider';
+import type { AssistantPricing } from '@/lib/ai/runBudget';
 import type { LiveFetchRequest, LiveFetchResponse, LiveSpend } from './commands';
 import { livePrice } from './prices';
 

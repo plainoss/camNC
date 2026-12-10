@@ -30,12 +30,12 @@ describe('spike 2: 2.5D features', () => {
   it('kinderregal: mortises at 3.8 + rabbet at 3.5 on the sides, rabbet on top/bottom shelves, plain back', async () => {
     const res = await analyze('kinderregal eiche');
     const byName = Object.fromEntries(res.map(r => [r.part.name, r.f]));
-    expect(byName.left.pockets.map(p => p.floorZ)).toEqual([3.8, 3.5]);
-    expect(byName.right.pockets.map(p => p.floorZ)).toEqual([3.8, 3.5]);
-    expect(byName.left.pockets[0].strictRegion).toHaveLength(10);
-    expect(byName['Part 1'].pockets.map(p => p.floorZ)).toEqual([3.5]);
-    expect(byName['Part 2'].pockets).toHaveLength(0);
-    expect(byName.back.pockets).toHaveLength(0);
+    expect(byName.left!.pockets.map(p => p.floorZ)).toEqual([3.8, 3.5]);
+    expect(byName.right!.pockets.map(p => p.floorZ)).toEqual([3.8, 3.5]);
+    expect(byName.left!.pockets[0]!.strictRegion).toHaveLength(10);
+    expect(byName['Part 1']!.pockets.map(p => p.floorZ)).toEqual([3.5]);
+    expect(byName['Part 2']!.pockets).toHaveLength(0);
+    expect(byName.back!.pockets).toHaveLength(0);
     for (const r of res) {
       expect(r.f.outlines).toHaveLength(1);
       expect(r.f.bottomFaces).toHaveLength(0);
@@ -50,7 +50,7 @@ describe('spike 2: 2.5D features', () => {
   it('messerblock klein: curved knife slots are not 2.5D and get flagged before feature extraction', async () => {
     // 350k triangles; extracting features from it takes ~30s, which is why the app should stop at this check.
     const { bodies } = await loadStep(readStep('messerblock klein'));
-    const part = detectFlat(bodies[0]);
+    const part = detectFlat(bodies[0]!);
     expect(part.prismaticRatio).toBeLessThan(0.9);
     expect(part.slopedShare).toBeGreaterThan(0.05);
   });

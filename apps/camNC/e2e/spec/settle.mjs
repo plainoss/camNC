@@ -26,9 +26,7 @@ export async function waitSettled(page, since = null, timeout = SETTLE_TIMEOUT_M
         const now = window.__camncSettled?.();
         const last = window[probe];
         const quiet =
-          !!now &&
-          Object.values(now.pending).every(count => count === 0) &&
-          (since?.load !== now.load || now.revision >= since.revision);
+          !!now && Object.values(now.pending).every(count => count === 0) && (since?.load !== now.load || now.revision >= since.revision);
         window[probe] = quiet ? now : null;
         if (!quiet || last?.load !== now.load || last.revision !== now.revision) return false;
         delete window[probe];

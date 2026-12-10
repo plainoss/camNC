@@ -4,7 +4,7 @@ import startJson from '../../../../../packages/cad-script/fixtures/designs/task-
 import { cadSavedTask } from '../../../../../packages/cad-script/src/tasks/catalogue';
 import { benchmarkAssistantTask } from './taskBenchmark';
 import { checkScriptInBrowser } from './scriptCheck';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import cupboardExample from '../../../../../packages/cad-script/examples/cupboard.cad.ts?raw';
 import plateExample from '../../../../../packages/cad-script/examples/plate.cad.ts?raw';
 import trayExample from '../../../../../packages/cad-script/examples/tray.cad.ts?raw';

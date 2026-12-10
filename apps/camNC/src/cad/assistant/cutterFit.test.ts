@@ -1,9 +1,9 @@
 import { addPartCut, addRectangle, createCadDocument, createCadPart, type CadDocument } from '@wbcnc/cad';
 import type { CadReport } from '@wbcnc/cad-script';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultProvider } from './keyStore';
+import { defaultProvider } from '@/lib/ai/keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 /** A seat and the tenon it is about to be mortised for; `mortised` adds the Subtract. */
 function seat() {

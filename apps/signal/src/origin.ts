@@ -1,7 +1,7 @@
 /**
  * Matches an Origin header against a comma separated allow-list. Entries are
- * exact origins or patterns with `*` wildcards (e.g. `https://*.workers.dev`).
- * A single `*` allows every origin.
+ * exact origins, `host:*` port wildcards, or patterns with `*` DNS-label wildcards
+ * (e.g. `https://*-camnc.*.workers.dev`). A single `*` allows every origin.
  */
 export function isOriginAllowed(origin: string | null, allowList: string): boolean {
   // Non-browser clients send no Origin. The check only keeps other websites
@@ -15,6 +15,9 @@ export function isOriginAllowed(origin: string | null, allowList: string): boole
 }
 
 function patternToRegExp(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*');
-  return new RegExp(`^${escaped}$`);
+  if (pattern === '*') return /.+/;
+  const hasPortWildcard = pattern.endsWith(':*');
+  const base = hasPortWildcard ? pattern.slice(0, -2) : pattern;
+  const escaped = base.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-zA-Z0-9-]+');
+  return hasPortWildcard ? new RegExp(`^${escaped}(?::\\d+)?$`) : new RegExp(`^${escaped}$`);
 }

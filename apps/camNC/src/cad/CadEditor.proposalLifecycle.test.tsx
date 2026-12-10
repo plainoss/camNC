@@ -8,8 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import WorkspaceView from './WorkspaceView';
 import { CadEditor } from './CadEditor';
 import { runDesignAssistant } from './assistant/loop';
-import { createAssistantUsage } from './assistant/runBudget';
-import { defaultProvider, rememberAssistantCredentials } from './assistant/keyStore';
+import { createAssistantUsage } from '@/lib/ai/runBudget';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
 import { readConversation } from './assistant/conversationStore';
 
 vi.mock('./assistant/loop', { spy: true });

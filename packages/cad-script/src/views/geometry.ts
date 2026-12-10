@@ -63,8 +63,8 @@ export function cadViewLines(body: CadViewBody): CadViewLine[] {
       result.push({ body: body.name, kind, ...(cut && { cut }), points: points.map(point => world(point, z)), closed: true });
     if (high === low) return;
     for (const [index, point] of points.entries()) {
-      const previous = points[(index + points.length - 1) % points.length],
-        next = points[(index + 1) % points.length];
+      const previous = points[(index + points.length - 1) % points.length]!,
+        next = points[(index + 1) % points.length]!;
       const ax = point.x - previous.x,
         ay = point.y - previous.y,
         bx = next.x - point.x,

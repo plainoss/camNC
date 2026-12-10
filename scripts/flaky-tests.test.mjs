@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attemptToRead, batchPullRequests, readsRetries, clearsBatches, coveredBy, duplicatesOf, issueFor, issueTitle, parseFailures, quietIssues, shouldLift, QUIET_MS, parseRetries, testedHead } from './flaky-tests.mjs';
+import {
+  attemptToRead,
+  batchPullRequests,
+  readsRetries,
+  clearsBatches,
+  coveredBy,
+  duplicatesOf,
+  issueFor,
+  issueTitle,
+  parseFailures,
+  quietIssues,
+  shouldLift,
+  QUIET_MS,
+  parseRetries,
+  testedHead,
+} from './flaky-tests.mjs';
 
 test('reads failed specs and Vitest tests from a job log, each once', () => {
   const log = [
@@ -71,7 +86,17 @@ test('a failed batch counts as flaky only when a passing batch tested each of it
     [375, '308b'],
     [376, '0b95'],
   ]);
-  assert.equal(coveredBy(failed, new Map([[376, '0b95'], [375, '308b'], [380, 'aaaa']])), true);
+  assert.equal(
+    coveredBy(
+      failed,
+      new Map([
+        [376, '0b95'],
+        [375, '308b'],
+        [380, 'aaaa'],
+      ])
+    ),
+    true
+  );
   // #375 failed at 308b and only passed after a fix at 2e82: that failure was real.
   assert.equal(coveredBy(new Map([[375, '308b']]), new Map([[375, '2e82']])), false);
   assert.equal(coveredBy(failed, new Map([[376, '0b95']])), false);
@@ -94,17 +119,38 @@ test('reads the tests that passed only on a retry from a job log, each once', ()
 
 test('a flake goes to its open issue, else reopens its closed one, else files a new issue', () => {
   const title = 'Flaky test: a > b';
-  assert.deepEqual(issueFor([{ number: 3, title, state: 'CLOSED' }, { number: 9, title, state: 'OPEN' }], title),
-    { action: 'comment', number: 9 });
-  assert.deepEqual(issueFor([
-    { number: 3, title, state: 'CLOSED', stateReason: 'COMPLETED' },
-    { number: 5, title, state: 'CLOSED', stateReason: 'NOT_PLANNED' },
-    { number: 7, title: 'Flaky test: other', state: 'OPEN' },
-  ], title), { action: 'reopen', number: 3 });
-  assert.deepEqual(issueFor([
-    { number: 3, title, state: 'CLOSED', stateReason: 'NOT_PLANNED' },
-    { number: 5, title, state: 'CLOSED', stateReason: 'DUPLICATE' },
-  ], title), { action: 'reopen', number: 3 }, 'with only duplicates closed, the oldest is the original');
+  assert.deepEqual(
+    issueFor(
+      [
+        { number: 3, title, state: 'CLOSED' },
+        { number: 9, title, state: 'OPEN' },
+      ],
+      title
+    ),
+    { action: 'comment', number: 9 }
+  );
+  assert.deepEqual(
+    issueFor(
+      [
+        { number: 3, title, state: 'CLOSED', stateReason: 'COMPLETED' },
+        { number: 5, title, state: 'CLOSED', stateReason: 'NOT_PLANNED' },
+        { number: 7, title: 'Flaky test: other', state: 'OPEN' },
+      ],
+      title
+    ),
+    { action: 'reopen', number: 3 }
+  );
+  assert.deepEqual(
+    issueFor(
+      [
+        { number: 3, title, state: 'CLOSED', stateReason: 'NOT_PLANNED' },
+        { number: 5, title, state: 'CLOSED', stateReason: 'DUPLICATE' },
+      ],
+      title
+    ),
+    { action: 'reopen', number: 3 },
+    'with only duplicates closed, the oldest is the original'
+  );
   assert.deepEqual(issueFor([{ number: 7, title: 'Flaky test: other', state: 'OPEN' }], title), { action: 'create' });
 });
 
@@ -120,7 +166,15 @@ test('closes a flaky-test issue after a day with no flake and no comment, unless
   const now = Date.parse('2026-11-12T12:00:00Z');
   const ago = ms => new Date(now - ms).toISOString();
   const bot = { login: 'app/github-actions' };
-  const issue = (number, fields) => ({ number, title: `Flaky test: t${number}`, author: bot, assignees: [], createdAt: ago(2 * QUIET_MS), comments: [], ...fields });
+  const issue = (number, fields) => ({
+    number,
+    title: `Flaky test: t${number}`,
+    author: bot,
+    assignees: [],
+    createdAt: ago(2 * QUIET_MS),
+    comments: [],
+    ...fields,
+  });
   const issues = [
     issue(1),
     issue(2, { comments: [{ createdAt: ago(QUIET_MS / 2) }] }),
@@ -130,7 +184,10 @@ test('closes a flaky-test issue after a day with no flake and no comment, unless
     issue(5, { author: { login: 'someone' } }),
     issue(6, { title: 'Spec harness flakes', comments: [{ createdAt: ago(2 * QUIET_MS) }] }),
   ];
-  assert.deepEqual(quietIssues(issues, now).map(issue => issue.number), [1, 5]);
+  assert.deepEqual(
+    quietIssues(issues, now).map(issue => issue.number),
+    [1, 5]
+  );
 });
 
 test('lifts a quarantine only after two non-gating failures in a row, with no other report between', () => {

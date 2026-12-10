@@ -3,8 +3,8 @@ import { editCad } from '@wbcnc/cad-script';
 import { describe, expect, it, vi } from 'vitest';
 import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
 import { createAssistantScriptSession } from '@wbcnc/cad-assistant-core';
-import { defaultProvider } from './keyStore';
-import type { AssistantMessage } from './provider';
+import { defaultProvider } from '@/lib/ai/keyStore';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 const answer = (name: string, source?: string): AssistantMessage => ({
   role: 'assistant',
