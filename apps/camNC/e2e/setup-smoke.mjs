@@ -294,7 +294,10 @@ export async function runSetupSmoke(
     ]) {
       await page.getByRole('button', { name, exact: true }).click();
       const dialog = page.getByRole('dialog');
-      await dialog.getByRole('textbox', { name, exact: true }).fill(value);
+      await dialog
+        .getByRole('spinbutton', { name, exact: true })
+        .or(dialog.getByRole('textbox', { name, exact: true }))
+        .fill(value);
       await dialog.getByRole('button', { name: 'OK', exact: true }).click();
       await dialog.waitFor({ state: 'hidden' });
       assert((await page.getByRole('button', { name, exact: true }).innerText()).includes(`${value}mm`));
