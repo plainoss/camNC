@@ -4,13 +4,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
-import { defaultProvider, rememberAssistantCredentials } from './assistant/keyStore';
-import { requestAssistant, type AssistantMessage } from './assistant/provider';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
+import { requestAssistant, type AssistantMessage } from '@/lib/ai/provider';
 import { readConversation } from './assistant/conversationStore';
 import { checkScriptInBrowser } from './assistant/scriptCheck';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('./assistant/provider', { spy: true });
+vi.mock('@/lib/ai/provider', { spy: true });
 vi.mock('./assistant/scriptCheck', { spy: true });
 vi.mock('./WorkspaceView', () => ({
   default: ({ document }: { document: CadDocument }) => (

@@ -62,12 +62,12 @@ it('builds two cupboards without touching the first and keeps pattern IDs throug
   expect(next.document.parts.slice(0, first.document.parts.length)).toEqual(first.document.parts);
   expect(next.report.assembly?.collisions).toEqual([]);
   const reloaded = parseCadDocument(JSON.parse(JSON.stringify(next.document)));
-  const secondShelf = reloaded.parts.find(part => part.name === 'Shelf' && reloaded.folders![1].partIds.includes(part.id))!;
+  const secondShelf = reloaded.parts.find(part => part.name === 'Shelf' && reloaded.folders![1]!.partIds.includes(part.id))!;
   const copyIds = secondShelf.copies!.map(copy => copy.id);
   let document = reloaded;
   for (const count of [2, 4]) {
     const variable = document.variables!.find(
-      variable => variable.folderId === document.folders![1].id && variable.name.startsWith('shelves')
+      variable => variable.folderId === document.folders![1]!.id && variable.name.startsWith('shelves')
     )!;
     const changed = setCadVariable(document, { id: variable.id, name: variable.name, expression: String(count) });
     if ('error' in changed) throw new Error(changed.error);

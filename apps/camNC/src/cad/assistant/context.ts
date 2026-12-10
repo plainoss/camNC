@@ -1,4 +1,4 @@
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 export interface AssistantContextOptions {
   images: boolean;

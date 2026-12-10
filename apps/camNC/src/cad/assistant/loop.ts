@@ -22,9 +22,9 @@ import {
   type AssistantLimits,
   type AssistantPricing,
   type AssistantRunUsage,
-} from './runBudget';
+} from '@/lib/ai/runBudget';
 import { cadProposal, type CadProposal } from '@wbcnc/cad-editor/proposal';
-import { requestAssistant, type AssistantImage, type AssistantMessage, type AssistantTool, type ProviderConfig } from './provider';
+import { requestAssistant, type AssistantImage, type AssistantMessage, type AssistantTool, type ProviderConfig } from '@/lib/ai/provider';
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: 'object',

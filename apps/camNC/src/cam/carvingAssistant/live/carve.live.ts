@@ -5,7 +5,7 @@
  */
 import { commands } from '@vitest/browser/context';
 import { describe, expect, it } from 'vitest';
-import { requestAssistant } from '@/cad/assistant/provider';
+import { requestAssistant } from '@/lib/ai/provider';
 import { kLivePlaceholderKey, liveEnv, liveFetch, liveProvider } from '@/test/live/page';
 import { generateCarvingAsset, type CarvingGenerationOptions } from '../generation';
 import { variantBrief } from '../session';

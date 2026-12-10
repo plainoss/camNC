@@ -71,7 +71,7 @@ function deepestFreshCut(moves: Move[], top: number, radius: number, waste: Path
       for (let i = Math.max(0, ci - span); i <= Math.min(map.w - 1, ci + span); i++) {
         const dx = map.x0 + i * map.res - x,
           dy = map.y0 + j * map.res - y;
-        if (dx * dx + dy * dy <= radius * radius && inside[j * map.w + i]) high = Math.max(high, Math.min(top, map.data[j * map.w + i]));
+        if (dx * dx + dy * dy <= radius * radius && inside[j * map.w + i]) high = Math.max(high, Math.min(top, map.data[j * map.w + i]!));
       }
     return high;
   };
@@ -81,7 +81,7 @@ function deepestFreshCut(moves: Move[], top: number, radius: number, waste: Path
     const n = Math.max(1, Math.ceil(Math.hypot(move.to[0] - move.from[0], move.to[1] - move.from[1], move.to[2] - move.from[2]) / 0.2));
     for (let k = 1; k <= n; k++) {
       const t = k / n;
-      const [x, y, z] = [0, 1, 2].map(a => move.from[a] + t * (move.to[a] - move.from[a]));
+      const [x, y, z] = [0, 1, 2].map(a => move.from[a]! + t * (move.to[a]! - move.from[a]!)) as [number, number, number];
       deepest = Math.max(deepest, highestAt(x, y) - z);
       map.stamp(x, y, z, radius);
     }
@@ -90,10 +90,10 @@ function deepestFreshCut(moves: Move[], top: number, radius: number, waste: Path
 }
 
 /** What the pocket of `part` removes from it, kept off its walls by a cell. */
-const wasteOf = (part: PartFeatures) => intersect(offset(part.pockets[0].region, -0.3), part.outlines);
+const wasteOf = (part: PartFeatures) => intersect(offset(part.pockets[0]!.region, -0.3), part.outlines);
 
 describe('pocket roughing order across regions that split', () => {
-  const tool = DEFAULT_SETTINGS.tools[0];
+  const tool = DEFAULT_SETTINGS.tools[0]!;
   const stepdown = stepdownFor(tool, DEFAULT_SETTINGS);
 
   // Row by row across both arms, the bit crossed the board on 156 rapids, 125 m of them. Arm by arm, what's left is one
@@ -122,8 +122,8 @@ describe('pocket regions', () => {
     const out: string[][] = [];
     forEachRegion(groups, regionLinks(groups, 3, true), true, { x: 0, y: 0 }, region => {
       out.push(region.map(({ group, index }: RegionNode) => `${group}.${index}`));
-      const { group, index } = region[region.length - 1];
-      return groups[group][index][0];
+      const last = region[region.length - 1]!;
+      return groups[last.group]![last.index]![0];
     });
     return out;
   };

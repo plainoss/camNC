@@ -198,7 +198,7 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
   // What a bit can touch from above: every triangle that doesn't face down.
   const upTriangles: ReturnType<typeof triangle>[] = [];
   // Which way the slopes fall, top view: their normals' spread, weighted by area (xx, xy, yy).
-  const fall = [0, 0, 0];
+  const fall: [number, number, number] = [0, 0, 0];
   let steepest = 0;
   let slopedArea = 0;
   const quantize = (z: number) => +(Math.round(z / Z_TOL) * Z_TOL).toFixed(4);
@@ -225,9 +225,9 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
       slopedTriangles.push(tri);
       slopedArea += len / 2;
       // Half the cross product's length is the area; the normal's top-view part is n2a / len.
-      fall[0] += (n2a[0] * n2a[0]) / len;
-      fall[1] += (n2a[0] * n2a[1]) / len;
-      fall[2] += (n2a[1] * n2a[1]) / len;
+      fall[0] += (n2a[0]! * n2a[0]!) / len;
+      fall[1] += (n2a[0]! * n2a[1]!) / len;
+      fall[2] += (n2a[1]! * n2a[1]!) / len;
       steepest = Math.max(steepest, (Math.acos(nz) * 180) / Math.PI);
     }
   }

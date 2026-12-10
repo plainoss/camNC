@@ -1,4 +1,4 @@
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 const conversations = new Map<string, AssistantMessage[]>();
 const listeners = new Map<string, Set<() => void>>();

@@ -17,11 +17,29 @@ export const NAMED_VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom', '
 /* Runs in the page. Reads what is on screen, in screen pixels. */
 function readScene(cursor) {
   const svg = document.querySelector('[data-testid="cad-canvas"]');
-  if (!svg) return { stage: location.pathname.split('/').pop(), noCanvas: true, pressed: [], labels: [], colors: {}, previewWidths: [], committedWidths: [], status: '', footer: '' };
+  if (!svg)
+    return {
+      stage: location.pathname.split('/').pop(),
+      noCanvas: true,
+      pressed: [],
+      labels: [],
+      colors: {},
+      previewWidths: [],
+      committedWidths: [],
+      status: '',
+      footer: '',
+    };
   const visible = el => {
     const s = getComputedStyle(el);
     const alpha = /rgba\([^)]*,\s*([\d.]+)\)/.exec(s.stroke)?.[1];
-    return s.stroke !== 'none' && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0 && Number(s.strokeOpacity) > 0 && (alpha === undefined || Number(alpha) > 0);
+    return (
+      s.stroke !== 'none' &&
+      s.visibility !== 'hidden' &&
+      s.display !== 'none' &&
+      Number(s.opacity) > 0 &&
+      Number(s.strokeOpacity) > 0 &&
+      (alpha === undefined || Number(alpha) > 0)
+    );
   };
   const width = el => {
     const s = getComputedStyle(el);
@@ -48,13 +66,19 @@ function readScene(cursor) {
     else if (b > r + 60 && b > g + 40) colors.blue++;
     else colors.other++;
   }
-  const texts = [...svg.querySelectorAll('text')].map(t => ({ text: t.textContent.trim(), rect: t.getBoundingClientRect() })).filter(t => /\d/.test(t.text));
+  const texts = [...svg.querySelectorAll('text')]
+    .map(t => ({ text: t.textContent.trim(), rect: t.getBoundingClientRect() }))
+    .filter(t => /\d/.test(t.text));
   const segments = [...svg.querySelectorAll('[data-dimension-line]')].filter(visible).map(el => {
     const m = el.getScreenCTM();
     const map = (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
-    if (el.tagName === 'line') return [map(+el.getAttribute('x1'), +el.getAttribute('y1')), map(+el.getAttribute('x2'), +el.getAttribute('y2'))];
+    if (el.tagName === 'line')
+      return [map(+el.getAttribute('x1'), +el.getAttribute('y1')), map(+el.getAttribute('x2'), +el.getAttribute('y2'))];
     const r = el.getBoundingClientRect();
-    return [[r.left, r.top], [r.right, r.bottom]];
+    return [
+      [r.left, r.top],
+      [r.right, r.bottom],
+    ];
   });
   const toSegment = ([x, y], [[ax, ay], [bx, by]]) => {
     const dx = bx - ax;
@@ -117,16 +141,22 @@ function readFrame() {
       const value = el.getAttribute(attr);
       if (value !== null) shape[attr] = value.replace(/-?\d+\.\d+(?:e-?\d+)?/g, match => String(Math.round(Number(match) * 100) / 100));
     }
-    const attrs = Object.entries(shape).map(([key, value]) => `${key}="${value}"`).join(' ');
+    const attrs = Object.entries(shape)
+      .map(([key, value]) => `${key}="${value}"`)
+      .join(' ');
     const matrix = [m.a, m.b, m.c, m.d, m.e - box.left, m.f - box.top].map(n).join(' ');
-    lines.push(`<${el.tagName} ${attrs} transform="matrix(${matrix})" vector-effect="non-scaling-stroke" stroke="${hasStroke ? s.stroke : 'none'}" stroke-width="${n(width)}" stroke-dasharray="${s.strokeDasharray}" fill="${hasFill ? s.fill : 'none'}" fill-rule="${s.fillRule}" opacity="${s.opacity}"/>`);
+    lines.push(
+      `<${el.tagName} ${attrs} transform="matrix(${matrix})" vector-effect="non-scaling-stroke" stroke="${hasStroke ? s.stroke : 'none'}" stroke-width="${n(width)}" stroke-dasharray="${s.strokeDasharray}" fill="${hasFill ? s.fill : 'none'}" fill-rule="${s.fillRule}" opacity="${s.opacity}"/>`
+    );
   }
   for (const t of svg.querySelectorAll('text')) {
     const b = t.getBoundingClientRect();
     if (!b.width) continue;
     const s = getComputedStyle(t);
     // Centre, not corner: glyph widths differ between platforms' fonts, and a golden must not depend on them.
-    lines.push(`<text x="${n(b.left + b.width / 2 - box.left)}" y="${n(b.top + b.height / 2 - box.top)}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="11" fill="${s.fill}">${t.textContent.trim().replace(/[<&]/g, '')}</text>`);
+    lines.push(
+      `<text x="${n(b.left + b.width / 2 - box.left)}" y="${n(b.top + b.height / 2 - box.top)}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="11" fill="${s.fill}">${t.textContent.trim().replace(/[<&]/g, '')}</text>`
+    );
   }
   // Document order, because later shapes draw over earlier ones.
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.round(box.width)} ${Math.round(box.height)}">\n${lines.join('\n')}\n</svg>\n`;
@@ -200,7 +230,8 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
     await canvas.press('n');
     await waitSettled(page);
     const pan = await canvas.evaluate(svg => {
-      const view = svg.viewBox.baseVal, matrix = svg.getScreenCTM();
+      const view = svg.viewBox.baseVal,
+        matrix = svg.getScreenCTM();
       const center = new DOMPoint(view.x + view.width / 2, view.y + view.height / 2).matrixTransform(matrix);
       const wanted = new DOMPoint(115, -70).matrixTransform(matrix);
       return { x: center.x, y: center.y, dx: center.x - wanted.x, dy: center.y - wanted.y };
@@ -213,9 +244,16 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
   }
   // Existing designs open in the Part Studio, and most steps work on the first part's sketch.
   const flatView = async () => {
-    await page.getByRole('toolbar', { name: /^(Part Studio|Sketch) toolbar$/ }).first().waitFor();
+    await page
+      .getByRole('toolbar', { name: /^(Part Studio|Sketch) toolbar$/ })
+      .first()
+      .waitFor();
     if (await studioToolbar.isVisible())
-      await page.getByRole('region', { name: 'Features' }).getByRole('button', { name: /^Sketch( · | \d)/ }).first().dblclick();
+      await page
+        .getByRole('region', { name: 'Features' })
+        .getByRole('button', { name: /^Sketch( · | \d)/ })
+        .first()
+        .dblclick();
     // A part shown in 3D, as after a face sketch, goes back to its drawing.
     const drawing = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Drawing', exact: true });
     if ((await drawing.isVisible()) && (await drawing.getAttribute('aria-pressed')) !== 'true') await drawing.click();
@@ -227,7 +265,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
   };
   /** Closes the open sketch back to the studio with its dialog's tick. */
   const closeSketch = async () => {
-    await page.getByRole('dialog', { name: /^Sketch( ·| \d)/ }).getByRole('button', { name: /Finish sketch/ }).click();
+    await page
+      .getByRole('dialog', { name: /^Sketch( ·| \d)/ })
+      .getByRole('button', { name: /Finish sketch/ })
+      .click();
     await studioToolbar.waitFor();
   };
   /** Back to the Part Studio from an open sketch; anywhere else, such as the Plan stage, says what needed it. */
@@ -263,10 +304,13 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
   // The canvas can be re-rendered between steps, and a loaded runner can take longer than the 8 s default to bring it back.
   const screen = async ([x, y]) => {
     await canvas.waitFor({ state: 'attached', timeout: 30_000 });
-    return canvas.evaluate((svg, p) => {
-      const q = new DOMPoint(p[0], -p[1]).matrixTransform((svg.querySelector('[data-testid="cad-drawing"]') ?? svg).getScreenCTM());
-      return [q.x, q.y];
-    }, [x, y]);
+    return canvas.evaluate(
+      (svg, p) => {
+        const q = new DOMPoint(p[0], -p[1]).matrixTransform((svg.querySelector('[data-testid="cad-drawing"]') ?? svg).getScreenCTM());
+        return [q.x, q.y];
+      },
+      [x, y]
+    );
   };
   const moveTo = async at => {
     const [x, y] = await screen(at);
@@ -284,7 +328,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
       await settle();
     } else if (/\/boards$/.test(new URL(page.url()).pathname)) {
       // An accepted design reopens on Boards. Its stage links are present even while the board is still loading.
-      await page.getByRole('region', { name: /^Board .+ drawing$/ }).first().waitFor({ timeout: 30_000 });
+      await page
+        .getByRole('region', { name: /^Board .+ drawing$/ })
+        .first()
+        .waitFor({ timeout: 30_000 });
     } else await page.waitForTimeout(1500);
   };
   const leaveTool = async () => {
@@ -308,7 +355,9 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
   };
   const chooseTool = async name => {
     // A tool with its own toolbar button, such as Linear pattern, is pressed there; others are in their family's menu.
-    const own = page.getByRole('toolbar', { name: 'Sketch toolbar' }).getByRole('button', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\(|$)`) });
+    const own = page
+      .getByRole('toolbar', { name: 'Sketch toolbar' })
+      .getByRole('button', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\(|$)`) });
     if ((await own.count()) === 1) return own.click();
     const family = /arc|conic/i.test(name) ? 'Arc tools' : /rectangle/i.test(name) ? 'Rectangle tools' : 'Spline tools';
     await page.getByRole('button', { name: family, exact: true }).click();
@@ -324,13 +373,20 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
     await page.keyboard.press(key);
   };
   const readDesign = (which = 'draft') =>
-    page.evaluate(async ([id, key]) => {
-      if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(id))?.design?.[key] ?? null;
-      const url = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/cam/jobDb.ts')).at(-1);
-      if (!url) throw new Error('Specs need the Vite dev server or a VITE_SPEC_HOOKS=1 preview build');
-      const { getJob } = await import(url);
-      return (await getJob(id))?.design?.[key] ?? null;
-    }, [jobId, which]);
+    page.evaluate(
+      async ([id, key]) => {
+        if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(id))?.design?.[key] ?? null;
+        const url = performance
+          .getEntriesByType('resource')
+          .map(entry => entry.name)
+          .filter(name => name.includes('/src/cam/jobDb.ts'))
+          .at(-1);
+        if (!url) throw new Error('Specs need the Vite dev server or a VITE_SPEC_HOOKS=1 preview build');
+        const { getJob } = await import(url);
+        return (await getJob(id))?.design?.[key] ?? null;
+      },
+      [jobId, which]
+    );
 
   /**
    * Runs a machine step and, when it fails, adds the controller's state and its last console lines to the error, which
@@ -346,7 +402,12 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
           const getCncApi = window.__camncSpecHooks?.getCncApi ?? (await import('/src/lib/fluidnc/machine.ts')).getCncApi;
           const api = getCncApi();
           const lines = api.consoleLines.value.slice(-40).map(line => `${line.kind} ${line.text}`);
-          const state = { connected: api.isConnected.value, state: api.state.value, homed: api.homed.value, zZeroedAt: api.zZeroedAt.value };
+          const state = {
+            connected: api.isConnected.value,
+            state: api.state.value,
+            homed: api.homed.value,
+            zZeroedAt: api.zZeroedAt.value,
+          };
           return `machine: ${JSON.stringify(state)}\nconsole (last ${lines.length}): ${lines.join(' ⏎ ')}`;
         })
         .catch(err => `machine: unavailable (${String(err?.message ?? err).split('\n')[0]})`);
@@ -365,7 +426,12 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
     // and Run job never shows. Its Load button is disabled until the program is made and hides once it's loaded: wait
     // for both rather than skipping a disabled button.
     const load = page.getByRole('button', { name: /^Load (program|tab removal|parts freeing)$/ }).first();
-    if (await load.waitFor({ timeout: 8000 }).then(() => true, () => false)) {
+    if (
+      await load.waitFor({ timeout: 8000 }).then(
+        () => true,
+        () => false
+      )
+    ) {
       await page.waitForFunction(element => !element.disabled, await load.elementHandle(), { timeout: 30_000 });
       await load.click();
     }
@@ -454,14 +520,23 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
           await page.waitForTimeout(150);
           await page.mouse.down();
           await page.mouse.up();
-          if (await field.waitFor({ timeout: 1000 }).then(() => true, () => false)) break;
+          if (
+            await field.waitFor({ timeout: 1000 }).then(
+              () => true,
+              () => false
+            )
+          )
+            break;
         }
         return;
       }
       case 'button':
         // A button can wait on work in progress, as "Take the job to the machine" waits for every board's plan. On a busy
         // runner that takes longer than the default 8 s a click waits for it to enable.
-        await page.getByRole('button', { name: new RegExp(rest, 'i') }).first().click({ timeout: 30_000 });
+        await page
+          .getByRole('button', { name: new RegExp(rest, 'i') })
+          .first()
+          .click({ timeout: 30_000 });
         return;
       case 'handle': {
         // handle <start|end> <point|segment>, optionally with Shift to add to the selection.
@@ -518,7 +593,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
         const shown = geometry.getByRole('button', { name: 'Hide', exact: true });
         for (let left = await shown.count(); left > 0; left--) {
           await shown.first().click();
-          await page.waitForFunction(([list, want]) => list.querySelectorAll('button[aria-label="Hide"]').length === want, [await geometry.elementHandle(), left - 1]);
+          await page.waitForFunction(
+            ([list, want]) => list.querySelectorAll('button[aria-label="Hide"]').length === want,
+            [await geometry.elementHandle(), left - 1]
+          );
         }
         // Off the list, so a hovered row's eye doesn't show in a picture.
         await page.mouse.move(0, 0);
@@ -605,7 +683,12 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
         const margin = 40;
         for (let attempt = 0; ; attempt++) {
           const seen = await Promise.all(corners.map(screen));
-          if (seen.every(([x, y]) => x > box.x + margin && x < box.x + box.width - margin && y > box.y + margin && y < box.y + box.height - margin)) return;
+          if (
+            seen.every(
+              ([x, y]) => x > box.x + margin && x < box.x + box.width - margin && y > box.y + margin && y < box.y + box.height - margin
+            )
+          )
+            return;
           if (attempt >= 30) throw new Error(`The drawing would not zoom out to show ${rest}`);
           await page.mouse.move(middle[0], middle[1]);
           cursor = middle;
@@ -616,13 +699,16 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
       case 'labelclear': {
         // A check: the label of the dimension being placed covers none of these drawing points, such as a second
         // curve's edge the pointer is about to pick.
-        const labels = await page.locator('[data-dimension]').evaluateAll(nodes => nodes.map(node => {
-          const r = node.getBoundingClientRect();
-          return [r.left, r.top, r.right, r.bottom];
-        }));
+        const labels = await page.locator('[data-dimension]').evaluateAll(nodes =>
+          nodes.map(node => {
+            const r = node.getBoundingClientRect();
+            return [r.left, r.top, r.right, r.bottom];
+          })
+        );
         for (const at of args.map(point)) {
           const [x, y] = await screen(at);
-          if (labels.some(([l, t, r, b]) => x >= l && x <= r && y >= t && y <= b)) throw new Error(`A dimension label covers ${at.join(',')}`);
+          if (labels.some(([l, t, r, b]) => x >= l && x <= r && y >= t && y <= b))
+            throw new Error(`A dimension label covers ${at.join(',')}`);
         }
         return;
       }
@@ -654,7 +740,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
       case 'start': {
         await prepareMachine();
         await page.getByRole('button', { name: /^Run job/ }).click();
-        await page.getByRole('alertdialog').getByRole('button', { name: /^Run( anyway)?$/ }).click({ timeout: 8000 });
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: /^Run( anyway)?$/ })
+          .click({ timeout: 8000 });
         await page.getByText('Job started').first().waitFor({ timeout: 20000 });
         return;
       }
@@ -668,7 +757,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
           await prepareMachineSteps();
           await page.getByRole('button', { name: '16×', exact: true }).click();
           await page.getByRole('button', { name: /^Run job/ }).click();
-          await page.getByRole('alertdialog').getByRole('button', { name: /^Run( anyway)?$/ }).click({ timeout: 8000 });
+          await page
+            .getByRole('alertdialog')
+            .getByRole('button', { name: /^Run( anyway)?$/ })
+            .click({ timeout: 8000 });
           await page.getByText('Job started').first().waitFor({ timeout: 20000 });
           await page.getByRole('button', { name: /Done, next/ }).waitFor({ timeout: 180000 });
           await page.waitForTimeout(500);
@@ -696,7 +788,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
       case 'cancel':
         // Cancelling the sketch returns to the studio, and cancelling there leaves the design.
         if (!(await studioToolbar.isVisible())) {
-          await page.getByRole('dialog', { name: /^Sketch( ·| \d)/ }).getByRole('button', { name: 'Cancel', exact: true }).click();
+          await page
+            .getByRole('dialog', { name: /^Sketch( ·| \d)/ })
+            .getByRole('button', { name: 'Cancel', exact: true })
+            .click();
           await studioToolbar.waitFor();
         }
         await studioToolbar.getByRole('button', { name: 'Close design', exact: true }).click();
@@ -727,7 +822,10 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
         return;
       }
       case 'design':
-        await page.getByRole('link', { name: /Design/ }).first().click();
+        await page
+          .getByRole('link', { name: /Design/ })
+          .first()
+          .click();
         await flatView();
         return;
       default:
@@ -750,7 +848,8 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
     const fail = (name, want, got) => failures.push(`${name}: wanted ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
     // `part` picks the part whose sketch is read: its index, or "open" for the sketch being drawn.
     const openPart = expect.part === 'open' ? await page.getByTestId('cad-canvas').getAttribute('data-part-id') : null;
-    const partOf = design => (expect.part === 'open' ? design?.parts?.find(part => part.id === openPart) : design?.parts?.[expect.part ?? 0]);
+    const partOf = design =>
+      expect.part === 'open' ? design?.parts?.find(part => part.id === openPart) : design?.parts?.[expect.part ?? 0];
     if (SKETCH_KEYS.some(key => key in expect)) {
       const design = await readDesign();
       checkSketch(expect, canonical(partOf(design)), fail);
@@ -763,20 +862,28 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
     if (expect.savedBoards) {
       const boards = await page.evaluate(async id => {
         if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(id))?.boards ?? [];
-        const url = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/cam/jobDb.ts')).at(-1);
+        const url = performance
+          .getEntriesByType('resource')
+          .map(entry => entry.name)
+          .filter(name => name.includes('/src/cam/jobDb.ts'))
+          .at(-1);
         if (!url) throw new Error('Specs need the Vite dev server or a VITE_SPEC_HOOKS=1 preview build');
         const { getJob } = await import(url);
         return (await getJob(id))?.boards ?? [];
       }, jobId);
       const got = { count: boards.length, cut: boards.filter(b => b.cut).length, layout: boards.filter(b => b.layout).length };
-      for (const key of Object.keys(expect.savedBoards)) if (got[key] !== expect.savedBoards[key]) fail(`savedBoards.${key}`, expect.savedBoards[key], got);
+      for (const key of Object.keys(expect.savedBoards))
+        if (got[key] !== expect.savedBoards[key]) fail(`savedBoards.${key}`, expect.savedBoards[key], got);
     }
     if ('regions' in expect && scene.regions !== expect.regions) fail('regions', expect.regions, scene.regions);
     if ('fieldTextNot' in expect) {
       const text = await page.evaluate(() => {
         const input = document.activeElement;
         if (input?.tagName !== 'INPUT') return null;
-        const unit = [...(input.parentElement?.children ?? [])].filter(el => el !== input && getComputedStyle(el).display !== 'none').map(el => el.textContent).join(' ');
+        const unit = [...(input.parentElement?.children ?? [])]
+          .filter(el => el !== input && getComputedStyle(el).display !== 'none')
+          .map(el => el.textContent)
+          .join(' ');
         return `${input.value} ${unit}`.trim();
       });
       if (text === null || new RegExp(expect.fieldTextNot, 'i').test(text)) fail('fieldTextNot', expect.fieldTextNot, text);
@@ -787,25 +894,33 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
       const found = scene.labelCentres?.find(label => new RegExp(text).test(label.text));
       if (!found || Math.hypot(found.x - x, found.y - y) > tolPx) fail('labelAt', { text, at, px: [x, y] }, found ?? scene.labels);
     }
-    if ('labelText' in expect && !scene.labels.some(label => new RegExp(expect.labelText).test(label))) fail('labelText', expect.labelText, scene.labels);
+    if ('labelText' in expect && !scene.labels.some(label => new RegExp(expect.labelText).test(label)))
+      fail('labelText', expect.labelText, scene.labels);
     if ('tool' in expect) {
       const name = expect.tool.toLowerCase();
       if (!scene.pressed.some(label => label.toLowerCase().startsWith(name))) fail('tool', expect.tool, scene.pressed);
     }
     if ('status' in expect && !new RegExp(expect.status, 'i').test(scene.status)) fail('status', expect.status, scene.status.slice(0, 160));
     if ('readout' in expect && !new RegExp(expect.readout, 'i').test(scene.footer)) fail('readout', expect.readout, scene.footer);
-    if ('focus' in expect && (expect.focus === 'input') !== scene.focusInput) fail('focus', expect.focus, scene.focusInput ? 'input' : 'canvas');
+    if ('focus' in expect && (expect.focus === 'input') !== scene.focusInput)
+      fail('focus', expect.focus, scene.focusInput ? 'input' : 'canvas');
     if ('stage' in expect && scene.stage !== expect.stage) fail('stage', expect.stage, scene.stage);
-    for (const [key, name] of [['canUndo', 'Undo (Ctrl or Command Z)'], ['canRedo', 'Redo (Ctrl or Command Shift Z)']]) {
-      if (key in expect && (await page.getByRole('button', { name, exact: true }).isEnabled()) !== expect[key]) fail(key, expect[key], !expect[key]);
+    for (const [key, name] of [
+      ['canUndo', 'Undo (Ctrl or Command Z)'],
+      ['canRedo', 'Redo (Ctrl or Command Shift Z)'],
+    ]) {
+      if (key in expect && (await page.getByRole('button', { name, exact: true }).isEnabled()) !== expect[key])
+        fail(key, expect[key], !expect[key]);
     }
-    if ('canFinish' in expect && (await page.getByRole('button', { name: /Finish sketch/ }).isEnabled()) !== expect.canFinish) fail('canFinish', expect.canFinish, !expect.canFinish);
+    if ('canFinish' in expect && (await page.getByRole('button', { name: /Finish sketch/ }).isEnabled()) !== expect.canFinish)
+      fail('canFinish', expect.canFinish, !expect.canFinish);
     if ('cursor' in expect) {
       const match = /(-?[\d.]+),\s*(-?[\d.]+)\s*mm/.exec(scene.footer);
       const got = match ? [Number(match[1]), Number(match[2])] : null;
       if (!got || !samePoint(expect.cursor, got, 1.5)) fail('cursor', expect.cursor, got);
     }
-    if (expect.noFalseGrid && /\bgrid\b/i.test(scene.footer) && !scene.gridLines) fail('grid label', 'no label without a drawn grid', scene.footer);
+    if (expect.noFalseGrid && /\bgrid\b/i.test(scene.footer) && !scene.gridLines)
+      fail('grid label', 'no label without a drawn grid', scene.footer);
     if ('pageText' in expect) {
       const text = await page.locator('body').innerText();
       if (!new RegExp(expect.pageText, 'i').test(text)) fail('pageText', expect.pageText, text.slice(0, 800));
@@ -814,22 +929,31 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
       const banner = await page.locator('[role=alert]').allInnerTexts();
       for (const text of banner) if (text.split(expect.pageTextOnce).length > 2) fail('pageTextOnce', expect.pageTextOnce, text);
     }
-    if ('previewCount' in expect && scene.previewCount !== expect.previewCount) fail('previewCount', expect.previewCount, scene.previewCount);
+    if ('previewCount' in expect && scene.previewCount !== expect.previewCount)
+      fail('previewCount', expect.previewCount, scene.previewCount);
     if (expect.strokePx) {
       const [low, high] = expect.strokePx;
       const widths = [...scene.previewWidths, ...scene.committedWidths];
       if (!widths.length) fail('strokePx', 'some strokes', 'none');
-      if (widths.some(w => w < low || w > high)) fail('strokePx', expect.strokePx, widths.map(w => Math.round(w * 10) / 10));
+      if (widths.some(w => w < low || w > high))
+        fail(
+          'strokePx',
+          expect.strokePx,
+          widths.map(w => Math.round(w * 10) / 10)
+        );
     }
     if (expect.colors) {
-      for (const [name, count] of Object.entries(expect.colors)) if (scene.colors[name] !== count) fail(`colors.${name}`, count, scene.colors);
+      for (const [name, count] of Object.entries(expect.colors))
+        if (scene.colors[name] !== count) fail(`colors.${name}`, count, scene.colors);
     }
     if (expect.annotation) {
       const a = scene.annotation;
       if (!a) fail('annotation', expect.annotation, null);
       else {
-        if (expect.annotation.nearCursorPx !== undefined && !(a.toCursor <= expect.annotation.nearCursorPx)) fail('annotation near cursor', expect.annotation.nearCursorPx, a);
-        if (expect.annotation.onLinePx !== undefined && !(a.toLine !== null && a.toLine <= expect.annotation.onLinePx)) fail('annotation on its line', expect.annotation.onLinePx, a);
+        if (expect.annotation.nearCursorPx !== undefined && !(a.toCursor <= expect.annotation.nearCursorPx))
+          fail('annotation near cursor', expect.annotation.nearCursorPx, a);
+        if (expect.annotation.onLinePx !== undefined && !(a.toLine !== null && a.toLine <= expect.annotation.onLinePx))
+          fail('annotation on its line', expect.annotation.onLinePx, a);
       }
     }
     return failures;
@@ -857,7 +981,12 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
       canFinish: await enabled(/Finish sketch/),
       canUndo: await enabled(/^Undo/),
       canRedo: await enabled(/^Redo/),
-      parts: JSON.parse(JSON.stringify((design?.parts ?? []).map(part => ({ name: part.name, ...canonical(part) })), rounded)),
+      parts: JSON.parse(
+        JSON.stringify(
+          (design?.parts ?? []).map(part => ({ name: part.name, ...canonical(part) })),
+          rounded
+        )
+      ),
     };
   };
   /** Only the simulated controller may ever be driven, so tools that keep a page open check before each input. */

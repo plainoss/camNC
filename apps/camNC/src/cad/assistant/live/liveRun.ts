@@ -4,7 +4,7 @@ import { assessCadTask } from '../../../../../../packages/cad-script/src/tasks/a
 import type { CadSavedTask, CadTaskAssessment } from '../../../../../../packages/cad-script/src/tasks/types';
 import { assistantGuide, guideSections } from '../guide';
 import { resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions, type AssistantRunResult } from '../loop';
-import type { AssistantMessage } from '../provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import { summarizeAssistantReport } from '../report';
 import { checkScriptInBrowser } from '../scriptCheck';
 import { assessLiveTask } from './liveTasks';

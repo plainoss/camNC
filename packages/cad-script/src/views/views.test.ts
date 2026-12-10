@@ -37,17 +37,17 @@ describe('evaluated assembly drawings', () => {
   it('draws the actual nonrectangular outline, top and underside cuts, and mirrored copies', () => {
     const bodies = cadViewBodies(result.document, result.parts);
     expect(bodies.map(body => body.name)).toEqual(['Panel <&>', 'Mirror']);
-    const lines = cadViewLines(bodies[0]);
+    const lines = cadViewLines(bodies[0]!);
     expect(lines.find(line => line.kind === 'outline')?.points).toHaveLength(6);
     expect(
       lines
         .filter(line => line.kind === 'cut' && line.closed)
-        .map(line => line.points[0][2])
+        .map(line => line.points[0]![2])
         .sort((a, b) => a - b)
     ).toEqual([30, 34, 36, 48]);
     const views = renderCadViews(result.document, result.parts);
     expect(views.map(view => view.name)).toEqual(['top', 'front', 'right']);
-    expect(views[0].bounds).toEqual({ at: [50, 20], size: [200, 100] });
+    expect(views[0]!.bounds).toEqual({ at: [50, 20], size: [200, 100] });
     for (const view of views) {
       expect(view.svg).toContain('class="cut"');
       expect(view.svg).toContain('data-body="Mirror"');
@@ -64,7 +64,7 @@ describe('evaluated assembly drawings', () => {
   });
 
   it('does not emit suppressed folders or their physical copies', () => {
-    const source = result.document.parts[0];
+    const source = result.document.parts[0]!;
     const document = { ...result.document, parts: [{ ...source, suppressed: true as const }] };
     expect(cadViewBodies(document, result.parts)).toEqual([]);
     for (const view of renderCadViews(document, result.parts)) {
@@ -77,12 +77,12 @@ describe('evaluated assembly drawings', () => {
     expect(plain.views).toBeUndefined();
     const drawn = await fullCadReport(result.document, result, { views: true, boards: false });
     expect(drawn.views).toHaveLength(3);
-    expect(drawn.views?.[0].svg).toContain('class="cut"');
+    expect(drawn.views?.[0]!.svg).toContain('class="cut"');
   });
 });
 
 describe('sections through named cuts', () => {
-  const cut = () => result.parts[0].cuts!.find(cut => cut.side === 'top')!;
+  const cut = () => result.parts[0]!.cuts!.find(cut => cut.side === 'top')!;
   it('shows the true 6 mm pocket floor and 14 mm material over an underside cut', () => {
     const section = renderCadSection(result.document, result.parts, { part: 'Panel <&>', cut: cut().id });
     expect(section.at).toBe(20);
@@ -95,7 +95,7 @@ describe('sections through named cuts', () => {
 
   it('can section along the other sketch axis and rejects a line that misses the cut', () => {
     const section = renderCadSection(result.document, result.parts, {
-      part: result.document.parts[0].id,
+      part: result.document.parts[0]!.id,
       cut: cut().id.slice(0, 4),
       axis: 'y',
       at: 20,
@@ -124,7 +124,7 @@ describe('sections through named cuts', () => {
     expect(overlapping.ok).toBe(true);
     const section = renderCadSection(overlapping.document, overlapping.parts, {
       part: 'Overlap',
-      cut: overlapping.parts[0].cuts![0].id,
+      cut: overlapping.parts[0]!.cuts![0]!.id,
       at: 20,
     });
     expect(section.material).toContainEqual({ from: 30, to: 50, low: 4, high: 10 });

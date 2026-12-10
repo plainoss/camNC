@@ -150,6 +150,83 @@ jobs:
           path: .turbo/cache
           key: turbo-test-${{ matrix.suite }}-${{ github.sha }}
           restore-keys: turbo-test-${{ matrix.suite }}-
+      # Ordinary PRs skip the browser shards, so a browser test file the PR adds or edits ran only in the queue, where a
+      # failure ejects the whole batch. Detect changed non-Node browser test files and install cached Chromium before
+      # Run tests whenever either changed browser tests or uncached Playwright-backed headless packages need Chromium.
+      - name: Detect browser tests changed by the PR
+        id: changed-browser
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/') && !contains(github.event.pull_request.labels.*.name, 'full-ci')
+        working-directory: apps/camNC
+        run: |
+          mapfile -t files < <(
+            git diff --name-only --diff-filter=AM HEAD^1 HEAD -- 'src/*.test.ts' 'src/*.test.tsx' \
+              | sed 's#^apps/camNC/##' \
+              | node -e '
+                  const fs = require("node:fs");
+                  const nodeFiles = new Set(JSON.parse(fs.readFileSync("vitest.node-files.json", "utf8")));
+                  const browser = fs.readFileSync(0, "utf8").split("\n").filter(f => f && !nodeFiles.has(f));
+                  for (const file of browser.slice(0, 20)) console.log(file);
+                '
+          )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo 'No browser test files changed.'
+            echo 'has-files=false' >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "${files[@]}"
+            echo 'has-files=true' >> "$GITHUB_OUTPUT"
+            {
+              echo 'files<<EOF'
+              printf '%s\n' "${files[@]}"
+              echo 'EOF'
+            } >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check whether Playwright Chromium is needed
+        id: pw-needed
+        env:
+          TURBO_CACHE_DIR: .turbo/cache
+          TURBO_FORCE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          pw_ver=$(node -p 'require("./node_modules/playwright/package.json").version')
+          echo "playwright-version=$pw_ver" >> "$GITHUB_OUTPUT"
+          if [ "${{ steps.changed-browser.outputs.has-files }}" = true ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          plan=$(pnpm exec turbo run ${{ matrix.tasks }} ${{ matrix.filter }} --dry=json)
+          needed=$(node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const plan = JSON.parse(fs.readFileSync(0, "utf8"));
+            const force = process.env.TURBO_FORCE === "true";
+            const hit = plan.tasks.some(t => {
+              if (t.task !== "test" || t.command === "<NONEXISTENT>" || !t.directory) return false;
+              const pkgJson = path.join(t.directory, "package.json");
+              if (!fs.existsSync(pkgJson)) return false;
+              const pkg = JSON.parse(fs.readFileSync(pkgJson, "utf8"));
+              const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+              if (!("playwright" in deps)) return false;
+              return force || t.cache?.status !== "HIT";
+            });
+            console.log(hit ? "true" : "false");
+          ' <<< "$plan")
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        if: steps.pw-needed.outputs.needed == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw-needed.outputs.playwright-version }}
+      - name: Ensure Playwright Chromium is installed
+        if: steps.pw-needed.outputs.needed == 'true'
+        run: |
+          bin=$(pnpm exec node -e 'console.log(require("playwright").chromium.executablePath())')
+          if [ ! -x "$bin" ]; then
+            pnpm exec playwright install chromium
+          fi
+          if grep -q 'not found' < <(ldd "$bin"); then
+            sudo env "PATH=$PATH" pnpm exec playwright install-deps chromium
+          fi
       # node --test does not create the directory of its report.
       - name: Create the JUnit report directory
         run: mkdir -p apps/camNC/test-results/junit
@@ -186,55 +263,6 @@ jobs:
           test "${#tasks[@]}" -gt 0
           printf 'Scheduled headless tasks (%d): %s\n' "${#tasks[@]}" "${tasks[*]}"
           node scripts/turbo-shared-cache.mjs run "${tasks[@]}" --log-order=stream --concurrency=1
-      # Ordinary PRs skip the browser shards, so a browser test file the PR adds or edits ran only in the queue, where a
-      # failure ejects the whole batch. Detect changed non-Node browser test files and install cached Chromium on demand
-      # only when needed; batches and `full-ci` PRs run every shard anyway.
-      - name: Detect browser tests changed by the PR
-        id: changed-browser
-        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/') && !contains(github.event.pull_request.labels.*.name, 'full-ci')
-        working-directory: apps/camNC
-        run: |
-          mapfile -t files < <(
-            git diff --name-only --diff-filter=AM HEAD^1 HEAD -- 'src/*.test.ts' 'src/*.test.tsx' \
-              | sed 's#^apps/camNC/##' \
-              | node -e '
-                  const fs = require("node:fs");
-                  const nodeFiles = new Set(JSON.parse(fs.readFileSync("vitest.node-files.json", "utf8")));
-                  const browser = fs.readFileSync(0, "utf8").split("\n").filter(f => f && !nodeFiles.has(f));
-                  for (const file of browser.slice(0, 20)) console.log(file);
-                '
-          )
-          if [ ${#files[@]} -eq 0 ]; then
-            echo 'No browser test files changed.'
-            echo 'has-files=false' >> "$GITHUB_OUTPUT"
-          else
-            printf '%s\n' "${files[@]}"
-            echo 'has-files=true' >> "$GITHUB_OUTPUT"
-            {
-              echo 'files<<EOF'
-              printf '%s\n' "${files[@]}"
-              echo 'EOF'
-            } >> "$GITHUB_OUTPUT"
-            pw_ver=$(node -p 'require("./node_modules/playwright/package.json").version')
-            echo "playwright-version=$pw_ver" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Cache Playwright Chromium for changed browser tests
-        id: pw-cache
-        if: steps.changed-browser.outputs.has-files == 'true'
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ steps.changed-browser.outputs.playwright-version }}
-      - name: Ensure Playwright Chromium is installed
-        if: steps.changed-browser.outputs.has-files == 'true'
-        run: |
-          bin=$(pnpm --filter @wbcnc/camNC exec node -e 'console.log(require("playwright").chromium.executablePath())')
-          if [ ! -x "$bin" ]; then
-            pnpm exec playwright install chromium
-          fi
-          if grep -q 'not found' < <(ldd "$bin"); then
-            sudo env "PATH=$PATH" pnpm exec playwright install-deps chromium
-          fi
       - name: Browser tests the PR changed
         if: steps.changed-browser.outputs.has-files == 'true'
         timeout-minutes: 15

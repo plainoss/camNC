@@ -13,7 +13,7 @@ import {
   type CadDrawnOn,
   type CadPart,
 } from '@wbcnc/cad';
-import type { ViewRegion } from '@/cam/model/ModelViewport';
+import type { ViewRegion } from '@/viewport/ModelViewport';
 import { withRegionToggled } from './extrudeRegionViews';
 import { replacePart, wholeSketch } from './editorHelpers';
 

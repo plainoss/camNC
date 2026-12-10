@@ -13,7 +13,10 @@ export default defineWorkersConfig({
         singleWorker: true,
         wrangler: { configPath: './wrangler.jsonc' },
         miniflare: {
-          bindings: { ALLOWED_ORIGINS: 'https://run.camnc.app,https://*.workers.dev' },
+          bindings: {
+            ALLOWED_ORIGINS:
+              'https://run.camnc.app,https://camnc.app,https://www.camnc.app,https://cam.camnc.app,https://demos.camnc.app,https://camnc.vercel.app,https://camnc-*.vercel.app,https://*-camnc.*.workers.dev,https://*-camnc-*.*.workers.dev,tauri://localhost,http://tauri.localhost,https://tauri.localhost,http://localhost:*,http://127.0.0.1:*',
+          },
         },
       },
     },

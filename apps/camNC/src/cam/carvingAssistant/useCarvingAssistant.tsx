@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CamJobV1 } from '../jobDb';
-import { nativeImageFromConnection } from '../../cad/assistant/modelDefaults';
-import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from '../../cad/assistant/keyStore';
-import type { AssistantRunSettings } from '../../cad/assistant/RunSettings';
-import { createAssistantUsage, type AssistantRunUsage } from '../../cad/assistant/runBudget';
+import { nativeImageFromConnection } from '@/lib/ai/modelDefaults';
+import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from '@/lib/ai/keyStore';
+import type { AssistantRunSettings } from '@/lib/ai/RunSettings';
+import { createAssistantUsage, type AssistantRunUsage } from '@/lib/ai/runBudget';
 import { generateCarvingAsset, type CarvingGenerationOptions, type GeneratedCarvingAsset } from './generation';
 import { generateNativeSvgAsset } from './nativeSvg';
 import { generateNativeRasterAsset } from './nativeRaster';

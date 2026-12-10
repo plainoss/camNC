@@ -51,17 +51,17 @@ describe('posted pocket cutting transitions', () => {
   it('turns a proved stepover into an explicit bounded feed segment and keeps travel proof strict', () => {
     const source = fixture();
     const result = resolve(source);
-    expect(result.cuttingCertificates[0].certificate.allowed).toBe(true);
+    expect(result.cuttingCertificates[0]!.certificate.allowed).toBe(true);
     expect(result.retractedLinks).toBe(0);
-    const pass = result.cam.operations[0].passes[1];
+    const pass = result.cam.operations[0]!.passes[1]!;
     expect(pass.pts.slice(0, 2)).toEqual([
       [5, 0, 5],
       [6, 0, 5],
     ]);
     expect(pass.roles?.slice(0, 2)).toEqual(['link', 'link']);
-    expect(pass.feeds[1] * 4.02).toBeLessThanOrEqual(1800 * 1.2);
-    expect(source.operations[0].passes[1].pts[0]).toEqual([6, 0, 5]);
-    source.operations[0].passes[1].cuttingTransition = undefined;
+    expect(pass.feeds[1]! * 4.02).toBeLessThanOrEqual(1800 * 1.2);
+    expect(source.operations[0]!.passes[1]!.pts[0]).toEqual([6, 0, 5]);
+    source.operations[0]!.passes[1]!.cuttingTransition = undefined;
     expect(resolve(source).retractedLinks).toBe(1);
   });
 
@@ -69,32 +69,32 @@ describe('posted pocket cutting transitions', () => {
     const original = fixture();
     const once = resolve(original).cam;
     const twice = resolve(once).cam;
-    expect(twice.operations[0].passes[1]).toEqual(once.operations[0].passes[1]);
+    expect(twice.operations[0]!.passes[1]).toEqual(once.operations[0]!.passes[1]);
     expect(toGcode(once)).toEqual(toGcode(twice));
   });
 
   it('prepares fresh opening evidence when part geometry changes between posting traversals', () => {
     const original = fixture();
-    original.operations[0].pocketTransition!.region = [rect(-10, -10, 8, 10)];
-    original.operations[0].pocketTransition!.retainedSolid = [rect(-20, -20, 7, 20)];
+    original.operations[0]!.pocketTransition!.region = [rect(-10, -10, 8, 10)];
+    original.operations[0]!.pocketTransition!.retainedSolid = [rect(-20, -20, 7, 20)];
     const first = resolve(original);
-    expect(first.cuttingCertificates[0].certificate.allowed).toBe(true);
-    const solid = first.cam.operations[0].pocketTransition!.retainedSolid!;
-    solid[0][1].x = 20;
-    solid[0][2].x = 20;
+    expect(first.cuttingCertificates[0]!.certificate.allowed).toBe(true);
+    const solid = first.cam.operations[0]!.pocketTransition!.retainedSolid!;
+    solid[0]![1]!.x = 20;
+    solid[0]![2]!.x = 20;
     const edited = resolve(first.cam);
-    expect(edited.cuttingCertificates[0].certificate.reason).toBe('outside-pocket');
-    expect(edited.cam.operations[0].passes[1].link).toBe('retract');
-    expect(edited.cam.operations[0].passes[1].pts[0]).toEqual([6, 0, 5]);
-    expect(edited.cam.operations[0].passes[1].feeds[0]).toBe(120);
+    expect(edited.cuttingCertificates[0]!.certificate.reason).toBe('outside-pocket');
+    expect(edited.cam.operations[0]!.passes[1]!.link).toBe('retract');
+    expect(edited.cam.operations[0]!.passes[1]!.pts[0]).toEqual([6, 0, 5]);
+    expect(edited.cam.operations[0]!.passes[1]!.feeds[0]).toBe(120);
   });
 
   it('keeps rough and finish allowance policies separate in the same traversal', () => {
     const original = fixture();
-    const operation = original.operations[0];
+    const operation = original.operations[0]!;
     operation.pocketTransition!.region = [rect(-10, -2.15, 30, 10)];
     operation.pocketTransition!.wallAllowance = 0.2;
-    operation.passes[1].phase = 'finish';
+    operation.passes[1]!.phase = 'finish';
     operation.passes.push({
       pts: [
         [11, 0, 5],
@@ -107,14 +107,14 @@ describe('posted pocket cutting transitions', () => {
     });
     const result = resolve(original);
     expect(result.cuttingCertificates.map(proof => proof.certificate.allowed)).toEqual([true, false]);
-    expect(result.cam.operations[0].passes[1].clearLink).toBe(true);
-    expect(result.cam.operations[0].passes[2].link).toBe('retract');
+    expect(result.cam.operations[0]!.passes[1]!.clearLink).toBe(true);
+    expect(result.cam.operations[0]!.passes[2]!.link).toBe('retract');
   });
 
   it('removes an embedded bridge when its preceding pass is missing or reordered', () => {
     const resolved = resolve(fixture()).cam;
-    const operation = resolved.operations[0];
-    for (const passes of [[operation.passes[1]], [...operation.passes].reverse()]) {
+    const operation = resolved.operations[0]!;
+    for (const passes of [[operation.passes[1]!], [...operation.passes].reverse()]) {
       const code = toGcode({ ...resolved, operations: [{ ...operation, passes }] });
       const firstCut = readGcode(code).find(move => !move.rapid && move.to[2] < 10);
       expect(firstCut?.to).toEqual([6, 0, 5]);
@@ -128,7 +128,7 @@ describe('posted pocket cutting transitions', () => {
       const source = fixture(destination);
       const result = resolve(source);
       expect(result.retractedLinks).toBe(1);
-      expect(result.cam.operations[0].passes[1].feeds[0]).toBe(120);
+      expect(result.cam.operations[0]!.passes[1]!.feeds[0]).toBe(120);
       const approach = readGcode(toGcode(source)).find(move => !move.rapid && move.to.every((value, i) => value === destination[i]));
       expect(approach?.feed).toBe(120);
     }
@@ -136,16 +136,17 @@ describe('posted pocket cutting transitions', () => {
 
   it('rejects a retained island even if the marked centerline misses it', () => {
     const source = fixture();
-    source.operations[0].pocketTransition!.region.push(rect(5.7, 1.6, 5.70002, 1.8).reverse());
-    expect(resolve(source).cuttingCertificates[0].certificate.reason).toBe('outside-pocket');
+    source.operations[0]!.pocketTransition!.region.push(rect(5.7, 1.6, 5.70002, 1.8).reverse());
+    expect(resolve(source).cuttingCertificates[0]!.certificate.reason).toBe('outside-pocket');
     expect(resolve(source).retractedLinks).toBe(1);
   });
 
   it('rejects a corrupted embedded bridge rather than treating it as an ordinary authored cut', () => {
     const source = resolve(fixture()).cam;
-    source.operations[0].passes[1].pts.splice(1, 0, [5.5, 1, 5]);
-    source.operations[0].passes[1].feeds.splice(1, 0, 300);
-    source.operations[0].passes[1].roles!.splice(1, 0, 'link');
+    const secondPass = source.operations[0]!.passes[1]!;
+    secondPass.pts.splice(1, 0, [5.5, 1, 5]);
+    secondPass.feeds.splice(1, 0, 300);
+    secondPass.roles!.splice(1, 0, 'link');
     expect(() => toGcode(source)).toThrow(/transition prefix/);
     const stock = new StockModel({ stockTop: 10 });
     stock.recordPath([[20, 0, 5]], 2);
@@ -156,27 +157,27 @@ describe('posted pocket cutting transitions', () => {
 
   it('falls back when a split program no longer carries the pocket policy', () => {
     const source = resolve(fixture()).cam;
-    source.operations[0].pocketTransition = undefined;
+    source.operations[0]!.pocketTransition = undefined;
     const posted = resolve(source).cam;
-    expect(posted.operations[0].passes[1].link).toBe('retract');
-    expect(posted.operations[0].passes[1].pts[0]).toEqual([6, 0, 5]);
-    expect(posted.operations[0].passes[1].feeds[0]).toBe(120);
+    expect(posted.operations[0]!.passes[1]!.link).toBe('retract');
+    expect(posted.operations[0]!.passes[1]!.pts[0]).toEqual([6, 0, 5]);
+    expect(posted.operations[0]!.passes[1]!.feeds[0]).toBe(120);
   });
 
   it('preserves a generated job plunge of 120 after passes are edited or split', () => {
     const job = camPart(machiningPart(), { tools: [{ number: 1, diameter: 4 }], plungeFeed: 120, cutThrough: false });
-    const operation = job.operations[0];
+    const operation = job.operations[0]!;
     const index = operation.passes.findIndex(
-      pass => pass.cuttingTransition && pass.pts[0].every((value, axis) => value === pass.cuttingTransition!.from[axis])
+      pass => pass.cuttingTransition && pass.pts[0]!.every((value, axis) => value === pass.cuttingTransition!.from[axis])
     );
     expect(index).toBeGreaterThan(0);
-    const selected = operation.passes[index];
+    const selected = operation.passes[index]!;
     const destination = selected.cuttingTransition!.to;
-    const previous = structuredClone(operation.passes[index - 1]);
+    const previous = structuredClone(operation.passes[index - 1]!);
     previous.pts[previous.pts.length - 1] = [destination[0] + 5, destination[1] + 5, destination[2]];
     for (const passes of [[selected], [previous, selected]]) {
       const code = toGcode({ ...job, operations: [{ ...operation, passes }] });
-      const approach = readGcode(code).find(move => !move.rapid && move.to.every((value, i) => Math.abs(value - destination[i]) < 0.001));
+      const approach = readGcode(code).find(move => !move.rapid && move.to.every((value, i) => Math.abs(value - destination[i]!) < 0.001));
       expect(approach?.feed).toBeLessThanOrEqual(120);
     }
   });
@@ -225,7 +226,7 @@ describe('posted pocket cutting transitions', () => {
       endpointTolerance: budget.outputRounding + budget.controllerRounding,
     });
     expect(resolved.cuttingCertificates.filter(proof => proof.certificate.allowed).length).toBeGreaterThan(5);
-    expect(resolved.cam.operations[0].passes[0].link).toBe('retract');
+    expect(resolved.cam.operations[0]!.passes[0]!.link).toBe('retract');
     expect(retracts(posted)).toBeGreaterThan(0);
   });
 });

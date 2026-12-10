@@ -11,7 +11,7 @@ import plateExample from '../../../../../../packages/cad-script/examples/plate.c
 import shelfExample from '../../../../../../packages/cad-script/examples/shelf-side.cad.ts?raw';
 import trayExample from '../../../../../../packages/cad-script/examples/tray.cad.ts?raw';
 import { kLivePlaceholderKey, liveEnv, liveFetch, liveProvider } from '@/test/live/page';
-import { requestAssistant } from '../provider';
+import { requestAssistant } from '@/lib/ai/provider';
 import { runLiveTask, type LiveRun } from './liveRun';
 import { liveStart, liveTask, liveTaskIds } from './liveTasks';
 

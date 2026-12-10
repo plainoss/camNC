@@ -1,8 +1,8 @@
 import { createPlateDocument } from '@wbcnc/cad';
 import { describe, expect, it, vi } from 'vitest';
 import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
-import { defaultProvider } from './keyStore';
-import type { AssistantMessage } from './provider';
+import { defaultProvider } from '@/lib/ai/keyStore';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 const answer = (name: string, source?: string): AssistantMessage => ({
   role: 'assistant',

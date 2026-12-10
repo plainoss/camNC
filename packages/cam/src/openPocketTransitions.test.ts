@@ -42,14 +42,14 @@ describe('open-edge pocket cutting transitions', () => {
     const budget = job.accuracy!.budget;
     const deviation = budget.fitting + budget.outputRounding + budget.controllerRounding;
     const endpointDeviation = budget.outputRounding + budget.controllerRounding;
-    for (const pass of job.operations[0].passes) {
+    for (const pass of job.operations[0]!.passes) {
       const transition = pass.cuttingTransition;
       if (!transition || pass.link !== 'direct') continue;
       expect(
         Math.hypot(transition.to[0] - transition.from[0], transition.to[1] - transition.from[1]) + 2 * endpointDeviation
       ).toBeLessThanOrEqual(2.4);
       expect(transition.to[2]).toBe(transition.from[2]);
-      expect(pass.feeds[1] * (6 + 2 * deviation)).toBeLessThanOrEqual(DEFAULT_SETTINGS.feed * 2.4);
+      expect(pass.feeds[1]! * (6 + 2 * deviation)).toBeLessThanOrEqual(DEFAULT_SETTINGS.feed * 2.4);
     }
     const floor = moves.filter(
       move => !move.rapid && Math.abs(move.from[2] - (18 - depth)) < 0.001 && Math.abs(move.to[2] - (18 - depth)) < 0.001
@@ -84,7 +84,7 @@ describe('open-edge pocket cutting transitions', () => {
     const job = camPart(openPart(region, 3), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
     const floor = readGcode(toGcode(job)).filter(move => !move.rapid && move.from[2] === 15 && move.to[2] === 15);
     for (const [x, y] of targets)
-      expect(Math.min(...floor.map(move => distPointSeg(x, y, move.from[0], move.from[1], move.to[0], move.to[1])))).toBeLessThanOrEqual(
+      expect(Math.min(...floor.map(move => distPointSeg(x!, y!, move.from[0], move.from[1], move.to[0], move.to[1])))).toBeLessThanOrEqual(
         3.01
       );
   });
@@ -93,7 +93,7 @@ describe('open-edge pocket cutting transitions', () => {
     const job = camPart(rabbet(12, 9), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
     const count = (code: string) => readGcode(code).filter(move => move.rapid && move.to[2] > move.from[2] + 1e-6).length;
     const original = count(toGcode(job));
-    job.operations[0].pocketTransition!.retainedSolid = undefined;
+    job.operations[0]!.pocketTransition!.retainedSolid = undefined;
     expect(count(toGcode(job))).toBeGreaterThan(original);
   });
 

@@ -7,7 +7,7 @@ import { requirementProposalRefusal, subscribeRequirements } from './assistant/r
 import { ProposalTweaks } from './ProposalTweaks';
 import { proposalCheckIssues } from './assistant/proposalWarnings';
 import { groupWarnings } from './reviewWarnings';
-import type { ViewRequest } from '@/cam/model/ViewCameras';
+import type { ViewRequest } from '@/viewport/ViewCameras';
 
 const WorkspaceView = lazy(() => import('./WorkspaceView'));
 const ignore = () => {};

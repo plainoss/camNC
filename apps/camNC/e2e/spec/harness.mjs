@@ -69,11 +69,7 @@ export function isBuildStale(dir = appDir) {
   const indexHtml = path.join(dir, 'dist', 'index.html');
   if (!existsSync(indexHtml)) return true;
   const distMtime = statSync(indexHtml).mtimeMs;
-  const watched = [
-    path.join(dir, 'index.html'),
-    path.join(dir, 'vite.config.ts'),
-    path.join(dir, 'src'),
-  ];
+  const watched = [path.join(dir, 'index.html'), path.join(dir, 'vite.config.ts'), path.join(dir, 'src')];
   const packagesDir = path.join(repoRoot, 'packages');
   if (existsSync(packagesDir)) {
     for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
@@ -121,7 +117,9 @@ async function spawnServer(args, { cwd, env, label, pollMs }) {
   const started = Date.now();
   for (;;) {
     assert(exited === null, `The ${label} exited early (code ${exited})`);
-    const ready = await fetch(url).then(response => response.ok).catch(() => false);
+    const ready = await fetch(url)
+      .then(response => response.ok)
+      .catch(() => false);
     if (ready) break;
     assert(Date.now() - started < 120_000, `The ${label} did not start`);
     await new Promise(resolve => setTimeout(resolve, pollMs));

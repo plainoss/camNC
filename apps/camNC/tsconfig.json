@@ -1,38 +1,32 @@
 {
+  "extends": "@wbcnc/typescript-config/base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
+    "declaration": false,
+    "declarationMap": false,
     "noEmit": true,
     "allowJs": false,
-    // "checkJs": true,
-    "strict": true,
-    /* React Config */
-    "jsx": "react-jsx",
-    "jsxImportSource": "react",
-    "skipLibCheck": true,
-    "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-    },
+    "noUncheckedIndexedAccess": false,
     "lib": [
       "ESNext",
       "DOM",
       "DOM.Iterable"
     ],
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    },
     "types": [
       "@vitest/browser/providers/playwright",
       "vite/client",
       "@webgpu/types"
-    ],
+    ]
   },
   "include": [
     "**/*.ts",
-    "**/*.tsx",
-    "next-env.d.ts",
-    "next.config.js",
-    ".next/types/**/*.ts",
+    "**/*.tsx"
   ],
   "exclude": [
     "node_modules",

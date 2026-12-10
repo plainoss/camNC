@@ -5,23 +5,36 @@
 //! - ONVIF WS-Discovery: a multicast probe that ONVIF cameras (Reolink, Hikvision, Dahua, Amcrest, Axis, ...)
 //!   answer with their name, model and ONVIF service address. With the login, `onvif_streams` then asks the camera
 //!   for its stream URLs, so no vendor-specific path is needed.
-//! - A scan of the local /24 network for the RTSP port, for cameras without ONVIF (or with it switched off). The
-//!   app then offers vendor path presets.
+//! - A bounded scan of local IPv4 LAN subnets (clamped to `/24` max per subnet) for the RTSP port, for cameras
+//!   without ONVIF (or with it switched off). The app then offers vendor path presets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
 use serde::Serialize;
 use sha1::{Digest, Sha1};
 use tokio::net::TcpStream;
+use tokio::sync::Semaphore;
 
 const WS_DISCOVERY: &str = "239.255.255.250:3702";
 const PROBE_WAIT: Duration = Duration::from_millis(2500);
 const RTSP_PORT: u16 = 554;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(600);
 const ONVIF_TIMEOUT: Duration = Duration::from_secs(5);
+const RTSP_SCAN_CONCURRENCY: usize = 32;
+
+const LAN_SUFFIXES: [&str; 7] = [
+    ".local",
+    ".lan",
+    ".home",
+    ".home.arpa",
+    ".internal",
+    ".localdomain",
+    ".fritz.box",
+];
 
 /// A camera found on the network.
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
@@ -47,8 +60,16 @@ pub struct CameraStream {
     pub height: Option<u32>,
 }
 
+fn no_redirect_client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout)
+        .build()
+}
+
 pub async fn discover() -> Vec<FoundCamera> {
-    let (onvif, scanned) = tokio::join!(tokio::task::spawn_blocking(probe_onvif), scan_rtsp(),);
+    let (onvif, scanned) = tokio::join!(tokio::task::spawn_blocking(probe_onvif), scan_rtsp());
     let mut cameras: BTreeMap<Ipv4Addr, FoundCamera> = BTreeMap::new();
     for camera in onvif.unwrap_or_default() {
         if let Ok(ip) = camera.host.parse() {
@@ -68,12 +89,17 @@ pub async fn discover() -> Vec<FoundCamera> {
         .filter(|(_, c)| c.onvif_url.is_none())
         .map(|(ip, _)| *ip)
         .collect();
-    let probed = futures_util::future::join_all(missing.into_iter().map(|ip| async move {
-        let (onvif, reolink) = tokio::join!(find_onvif(ip), port_open(ip, REOLINK_PORT));
-        (ip, onvif, reolink)
+    let sem = Arc::new(Semaphore::new(RTSP_SCAN_CONCURRENCY));
+    let probed = futures_util::future::join_all(missing.into_iter().map(|ip| {
+        let sem = Arc::clone(&sem);
+        async move {
+            let _permit = sem.acquire_owned().await.ok()?;
+            let (onvif, reolink) = tokio::join!(find_onvif(ip), port_open(ip, REOLINK_PORT));
+            Some((ip, onvif, reolink))
+        }
     }))
     .await;
-    for (ip, onvif, reolink) in probed {
+    for (ip, onvif, reolink) in probed.into_iter().flatten() {
         if let Some(camera) = cameras.get_mut(&ip) {
             camera.onvif_url = onvif;
             // Reolink's own protocol port; lets the app suggest Reolink's stream paths.
@@ -98,10 +124,7 @@ async fn port_open(ip: Ipv4Addr, port: u16) -> bool {
 /// The ONVIF device service URL of `ip`, if one of the usual ports answers GetSystemDateAndTime, which ONVIF
 /// devices must answer without a login.
 async fn find_onvif(ip: Ipv4Addr) -> Option<String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-        .ok()?;
+    let client = no_redirect_client(Duration::from_secs(2)).ok()?;
     for port in ONVIF_PORTS {
         if !port_open(ip, port).await {
             continue;
@@ -197,26 +220,186 @@ fn parse_probe_match(xml: &str, from: SocketAddr) -> Option<FoundCamera> {
 // ---------------------------------------------------------------------------------------------------------------
 // RTSP port scan
 
-/// The IPv4 address this computer uses on the local network: the source address of a route to a public address.
+/// The IPv4 address this computer uses on the default route: the source address of a route to a public address.
 /// Nothing is sent, connecting a UDP socket only picks the route.
 fn local_ipv4() -> Option<Ipv4Addr> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     socket.connect(("192.0.2.1", 9)).ok()?;
     match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(ip) if ip.is_private() => Some(ip),
+        IpAddr::V4(ip) if is_lan_ipv4(ip) && !ip.is_loopback() => Some(ip),
         _ => None,
     }
 }
 
-async fn scan_rtsp() -> Vec<Ipv4Addr> {
-    let Some(own) = local_ipv4() else {
+fn is_lan_ipv4(ip: Ipv4Addr) -> bool {
+    ip.is_private() || ip.is_link_local() || ip.is_loopback()
+}
+
+fn local_ipv4_interfaces() -> Vec<(Ipv4Addr, u8)> {
+    let mut interfaces = os_ipv4_interfaces();
+    if let Some(ip) = local_ipv4() {
+        if !interfaces.iter().any(|(existing, _)| *existing == ip) {
+            interfaces.push((ip, 24));
+        }
+    }
+    interfaces
+}
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd"
+))]
+fn os_ipv4_interfaces() -> Vec<(Ipv4Addr, u8)> {
+    let Ok(out) = std::process::Command::new("ifconfig").output() else {
         return vec![];
     };
-    let [a, b, c, _] = own.octets();
-    let probes = (1..=254u8)
-        .map(|d| Ipv4Addr::new(a, b, c, d))
-        .filter(|ip| *ip != own)
-        .map(|ip| async move { port_open(ip, RTSP_PORT).await.then_some(ip) });
+    parse_ifconfig_ipv4(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(target_os = "linux")]
+fn os_ipv4_interfaces() -> Vec<(Ipv4Addr, u8)> {
+    let Ok(out) = std::process::Command::new("ip")
+        .args(["-o", "-4", "addr", "show", "scope", "global"])
+        .output()
+    else {
+        return vec![];
+    };
+    parse_ip_addr_ipv4(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(target_os = "windows")]
+fn os_ipv4_interfaces() -> Vec<(Ipv4Addr, u8)> {
+    let Ok(out) = std::process::Command::new("ipconfig").output() else {
+        return vec![];
+    };
+    parse_ipconfig_ipv4(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "linux",
+    target_os = "windows"
+)))]
+fn os_ipv4_interfaces() -> Vec<(Ipv4Addr, u8)> {
+    vec![]
+}
+
+#[allow(dead_code)]
+fn parse_ifconfig_ipv4(stdout: &str) -> Vec<(Ipv4Addr, u8)> {
+    let mut out = vec![];
+    for line in stdout.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.first() != Some(&"inet") {
+            continue;
+        }
+        let Some(ip) = tokens.get(1).and_then(|s| s.parse::<Ipv4Addr>().ok()) else {
+            continue;
+        };
+        let prefix = tokens
+            .windows(2)
+            .find(|w| w[0] == "netmask")
+            .and_then(|w| u32::from_str_radix(w[1].trim_start_matches("0x"), 16).ok())
+            .map(|mask| mask.leading_ones() as u8)
+            .unwrap_or(24);
+        out.push((ip, prefix));
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn parse_ip_addr_ipv4(stdout: &str) -> Vec<(Ipv4Addr, u8)> {
+    let mut out = vec![];
+    for line in stdout.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let Some(pos) = tokens.iter().position(|t| *t == "inet") else {
+            continue;
+        };
+        let Some(cidr) = tokens.get(pos + 1) else {
+            continue;
+        };
+        let Some((ip_str, prefix_str)) = cidr.split_once('/') else {
+            continue;
+        };
+        if let (Ok(ip), Ok(prefix)) = (ip_str.parse::<Ipv4Addr>(), prefix_str.parse::<u8>()) {
+            out.push((ip, prefix));
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn parse_ipconfig_ipv4(stdout: &str) -> Vec<(Ipv4Addr, u8)> {
+    let mut out = vec![];
+    let mut current_ip: Option<Ipv4Addr> = None;
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        let Some((_, value)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let value = value.trim().trim_end_matches("(Preferred)").trim();
+        if let Ok(ip) = value.parse::<Ipv4Addr>() {
+            let lower = trimmed.to_ascii_lowercase();
+            if lower.contains("mask") {
+                if let Some(host_ip) = current_ip.take() {
+                    let prefix = u32::from(ip).leading_ones() as u8;
+                    out.push((host_ip, prefix));
+                }
+            } else if lower.contains("ipv4") || lower.contains("ip address") {
+                current_ip = Some(ip);
+            }
+        }
+    }
+    if let Some(host_ip) = current_ip {
+        out.push((host_ip, 24));
+    }
+    out
+}
+
+/// Collects deduplicated scan targets across all non-loopback LAN IPv4 subnets, clamping any wider subnet to `/24`.
+fn collect_rtsp_targets(interfaces: &[(Ipv4Addr, u8)]) -> Vec<Ipv4Addr> {
+    let lan_ifaces: Vec<(Ipv4Addr, u8)> = interfaces
+        .iter()
+        .copied()
+        .filter(|(ip, _)| !ip.is_loopback() && (ip.is_private() || ip.is_link_local()))
+        .collect();
+    let own_ips: BTreeSet<Ipv4Addr> = lan_ifaces.iter().map(|(ip, _)| *ip).collect();
+    let mut targets = BTreeSet::new();
+    for (ip, prefix_len) in lan_ifaces {
+        // Clamp to /24 max so a /16 or /8 interface never scans tens of thousands of addresses.
+        let prefix = prefix_len.clamp(24, 32);
+        let mask = u32::MAX << (32 - prefix);
+        let network = u32::from(ip) & mask;
+        let broadcast = network | !mask;
+        if broadcast > network + 1 {
+            for addr in (network + 1)..broadcast {
+                let candidate = Ipv4Addr::from(addr);
+                if !own_ips.contains(&candidate) {
+                    targets.insert(candidate);
+                }
+            }
+        }
+    }
+    targets.into_iter().collect()
+}
+
+async fn scan_rtsp() -> Vec<Ipv4Addr> {
+    let targets = collect_rtsp_targets(&local_ipv4_interfaces());
+    if targets.is_empty() {
+        return vec![];
+    }
+    let sem = Arc::new(Semaphore::new(RTSP_SCAN_CONCURRENCY));
+    let probes = targets.into_iter().map(|ip| {
+        let sem = Arc::clone(&sem);
+        async move {
+            let _permit = sem.acquire_owned().await.ok()?;
+            port_open(ip, RTSP_PORT).await.then_some(ip)
+        }
+    });
     futures_util::future::join_all(probes)
         .await
         .into_iter()
@@ -237,10 +420,7 @@ pub async fn onvif_streams(
     if !matches!(url.scheme(), "http" | "https") || !is_local_host(&url) {
         return Err("the ONVIF address must be on the local network".into());
     }
-    let client = reqwest::Client::builder()
-        .timeout(ONVIF_TIMEOUT)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = no_redirect_client(ONVIF_TIMEOUT).map_err(|e| e.to_string())?;
 
     let caps = soap(
         &client,
@@ -403,13 +583,29 @@ fn same_host(reported: &str, reached: &url::Url) -> String {
 
 fn is_local_host(url: &url::Url) -> bool {
     match url.host() {
-        Some(url::Host::Ipv4(ip)) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
+        Some(url::Host::Ipv4(ip)) => is_lan_ipv4(ip),
         Some(url::Host::Ipv6(ip)) => {
             ip.is_loopback()
                 || (ip.segments()[0] & 0xfe00) == 0xfc00
                 || (ip.segments()[0] & 0xffc0) == 0xfe80
+                || ip.to_ipv4_mapped().is_some_and(is_lan_ipv4)
         }
-        Some(url::Host::Domain(name)) => name.ends_with(".local") || !name.contains('.'),
+        Some(url::Host::Domain(name)) => {
+            let host = name.trim_end_matches('.').to_ascii_lowercase();
+            if host.is_empty() {
+                return false;
+            }
+            if host == "localhost" || host.ends_with(".localhost") {
+                return true;
+            }
+            if LAN_SUFFIXES
+                .iter()
+                .any(|suffix| host.ends_with(suffix) && host.len() > suffix.len())
+            {
+                return true;
+            }
+            !host.contains('.')
+        }
         None => false,
     }
 }
@@ -528,6 +724,7 @@ fn now_utc() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
     fn parses_a_probe_match() {
@@ -597,16 +794,128 @@ mod tests {
 
     #[test]
     fn only_local_onvif_hosts() {
-        assert!(is_local_host(
-            &url::Url::parse("http://192.168.1.5:8000/").unwrap()
-        ));
-        assert!(is_local_host(
-            &url::Url::parse("http://cam.local/").unwrap()
-        ));
-        assert!(!is_local_host(&url::Url::parse("http://8.8.8.8/").unwrap()));
-        assert!(!is_local_host(
-            &url::Url::parse("http://example.com/").unwrap()
-        ));
+        for allowed in [
+            "http://localhost:8000/",
+            "http://sub.localhost/",
+            "http://127.0.0.1:8000/",
+            "http://10.0.0.5/",
+            "http://172.16.0.1/",
+            "http://172.31.255.254/",
+            "http://192.168.1.5:8000/",
+            "http://169.254.1.2/",
+            "http://[::1]:8000/",
+            "http://[fc00::1]/",
+            "http://[fd12::3]/",
+            "http://[fe80::1]/",
+            "http://[febf::1]/",
+            "http://[::ffff:192.168.1.5]/",
+            "http://cam.local/",
+            "http://cam.local./",
+            "http://cam.lan/",
+            "http://cam.home/",
+            "http://cam.home.arpa/",
+            "http://cam.internal/",
+            "http://cam.localdomain/",
+            "http://cam.fritz.box/",
+            "http://cam/",
+        ] {
+            assert!(
+                is_local_host(&url::Url::parse(allowed).unwrap()),
+                "expected {allowed} to be allowed"
+            );
+        }
+
+        for rejected in [
+            "http://8.8.8.8/",
+            "http://172.15.255.255/",
+            "http://172.32.0.1/",
+            "http://[fec0::1]/",
+            "http://[2001:db8::1]/",
+            "http://[::ffff:8.8.8.8]/",
+            "http://example.com/",
+            "http://evil.local.example.com/",
+        ] {
+            assert!(
+                !is_local_host(&url::Url::parse(rejected).unwrap()),
+                "expected {rejected} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn collects_deduplicated_clamped_lan_subnets() {
+        let targets = collect_rtsp_targets(&[
+            // Wider /16 gets clamped to /24 around own IP (10.20.30.1..=254 excluding .5)
+            (Ipv4Addr::new(10, 20, 30, 5), 16),
+            // Duplicate interface on the same /24 should not duplicate targets and excludes own IP .6
+            (Ipv4Addr::new(10, 20, 30, 6), 24),
+            // Narrower /30 only scans .1 and .2 (excluding own .1 -> only .2)
+            (Ipv4Addr::new(192, 168, 50, 1), 30),
+            // Loopback and public interfaces must be ignored
+            (Ipv4Addr::new(127, 0, 0, 1), 8),
+            (Ipv4Addr::new(8, 8, 8, 8), 24),
+        ]);
+
+        assert!(!targets.contains(&Ipv4Addr::new(10, 20, 30, 5)));
+        assert!(!targets.contains(&Ipv4Addr::new(10, 20, 30, 6)));
+        assert!(targets.contains(&Ipv4Addr::new(10, 20, 30, 1)));
+        assert!(targets.contains(&Ipv4Addr::new(10, 20, 30, 254)));
+        assert!(!targets.contains(&Ipv4Addr::new(10, 20, 31, 1)));
+        assert_eq!(
+            targets
+                .iter()
+                .filter(|ip| ip.octets()[0] == 192)
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![Ipv4Addr::new(192, 168, 50, 2)]
+        );
+        // 254 hosts in 10.20.30.0/24 minus 2 own IPs (252) + 1 host in 192.168.50.0/30 = 253
+        assert_eq!(targets.len(), 253);
+    }
+
+    #[test]
+    fn parses_interface_outputs() {
+        assert_eq!(
+            parse_ifconfig_ipv4("en0: flags=...\n\tinet 192.168.178.42 netmask 0xffffff00 broadcast 192.168.178.255\n"),
+            vec![(Ipv4Addr::new(192, 168, 178, 42), 24)]
+        );
+        assert_eq!(
+            parse_ip_addr_ipv4("2: eth0    inet 10.0.5.12/16 brd 10.0.255.255 scope global eth0\n"),
+            vec![(Ipv4Addr::new(10, 0, 5, 12), 16)]
+        );
+        assert_eq!(
+            parse_ipconfig_ipv4("   IPv4 Address. . . . . . . . . . . : 172.16.10.4(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n"),
+            vec![(Ipv4Addr::new(172, 16, 10, 4), 24)]
+        );
+    }
+
+    #[tokio::test]
+    async fn client_does_not_follow_redirects() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let redirect_target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = redirect_target.local_addr().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf).await;
+            let resp = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{target_addr}/secret\r\nContent-Length: 0\r\n\r\n"
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+        });
+
+        let client = no_redirect_client(Duration::from_secs(2)).unwrap();
+        let resp = client.get(format!("http://{addr}/")).send().await.unwrap();
+        assert_eq!(resp.status().as_u16(), 302);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), redirect_target.accept())
+                .await
+                .is_err(),
+            "redirect target must not be contacted"
+        );
+        server.await.unwrap();
     }
 
     #[test]

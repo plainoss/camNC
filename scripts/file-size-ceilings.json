@@ -3,7 +3,5 @@
   "exclude": [
     "**/public/**"
   ],
-  "ceilings": {
-    "apps/camNC/src/cad/CadEditor.tsx": 1175
-  }
+  "ceilings": {}
 }

@@ -8,9 +8,9 @@ import {
   type CadDocument,
 } from '@wbcnc/cad';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultProvider } from './keyStore';
+import { defaultProvider } from '@/lib/ai/keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import { seatingConstructionCheck, openRequests } from './seatingGate';
 
 const board = (name: string, z: number) => {

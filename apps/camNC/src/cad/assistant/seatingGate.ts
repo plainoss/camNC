@@ -1,7 +1,7 @@
 import type { CadDocument } from '@wbcnc/cad';
 import { addedUnplannedFurniturePieces } from '@wbcnc/cad-script';
 import type { AssistantRequirementCheck } from './requirements';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 /** The requests the construction patterns cover: a chair or a stool. A bench or a seat board alone isn't matched. */
 const kSeatingRequest = /\b(?:chairs?|stools?)\b/i;

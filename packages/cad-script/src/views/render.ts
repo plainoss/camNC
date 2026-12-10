@@ -10,17 +10,17 @@ export interface CadDrawing {
   axes: [string, string];
   bounds: { at: [number, number]; size: [number, number] };
 }
-const projections: { name: CadViewName; axes: [string, string]; u: number; v: number }[] = [
+const projections: { name: CadViewName; axes: [string, string]; u: 0 | 1 | 2; v: 0 | 1 | 2 }[] = [
   { name: 'top', axes: ['X', 'Y'], u: 0, v: 1 },
   { name: 'front', axes: ['X', 'Z'], u: 0, v: 2 },
   { name: 'right', axes: ['Y', 'Z'], u: 1, v: 2 },
 ];
 
-function projectedPaths(lines: readonly CadViewLine[], u: number, v: number): string {
+function projectedPaths(lines: readonly CadViewLine[], u: 0 | 1 | 2, v: 0 | 1 | 2): string {
   return lines
     .map(line => {
-      const projected = line.points.map(point => [n(point[u]), n(-point[v])]);
-      if (projected.length < 2 || projected.every(point => point[0] === projected[0][0] && point[1] === projected[0][1])) return '';
+      const projected = line.points.map((point): [number, number] => [n(point[u]), n(-point[v])]);
+      if (projected.length < 2 || projected.every(point => point[0] === projected[0]![0] && point[1] === projected[0]![1])) return '';
       const path = projected.map((point, index) => `${index ? 'L' : 'M'}${point.join(' ')}`).join('');
       const stroke = line.kind === 'outline' ? '#4b4132' : line.kind === 'hole' ? '#b44424' : '#155f91';
       return `<path class="${line.kind}"${line.cut ? ` data-cut="${svgText(line.cut)}"` : ''} d="${path}${line.closed ? 'Z' : ''}" fill="none" stroke="${stroke}" vector-effect="non-scaling-stroke" stroke-width="1.2"/>`;

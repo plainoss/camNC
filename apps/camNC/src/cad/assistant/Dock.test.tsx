@@ -4,10 +4,10 @@ import { page, userEvent } from '@vitest/browser/context';
 import '../../style.css';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AssistantDock } from './Dock';
-import { defaultProvider, rememberAssistantCredentials } from './keyStore';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
 import { runDesignAssistant } from './loop';
 import { readConversation, recordAssistantEvent, writeConversation } from './conversationStore';
-import { createAssistantUsage } from './runBudget';
+import { createAssistantUsage } from '@/lib/ai/runBudget';
 import { proposalCheckWarnings } from './proposalWarnings';
 import { cadProposal } from '@wbcnc/cad-editor/proposal';
 
