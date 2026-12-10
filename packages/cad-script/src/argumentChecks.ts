@@ -37,6 +37,20 @@ const selection = (value: unknown, method: string) => {
     } else reference(item);
   });
 };
+const checkAxis = (axis: unknown, label: string) => {
+  if (axis === 'x' || axis === 'y' || axis === 'z') return;
+  if (!Array.isArray(axis) || axis.length !== 3) return fail(`${label} must be 'x', 'y', 'z', or a [x, y, z] vector.`);
+  axis.forEach((component, index) => {
+    if (typeof component !== 'number' || !Number.isFinite(component)) fail(`${label}[${index}] must be a finite number.`);
+  });
+  if (Math.hypot(axis[0] as number, axis[1] as number, axis[2] as number) <= 1e-9) fail(`${label} must be a non-zero vector.`);
+};
+const checkRotate = (raw: unknown, label: string) => {
+  const value = options(raw, label, ['about', 'axis', 'degrees'], ['about', 'axis', 'degrees']);
+  tuple(value.about, 3, `${label}.about`);
+  checkAxis(value.axis, `${label}.axis`);
+  length(value.degrees, `${label}.degrees`);
+};
 
 function check(method: string, args: unknown[]) {
   const [first, second, third] = args;
@@ -119,6 +133,13 @@ function check(method: string, args: unknown[]) {
     tuple(value.at, 3, `${method}.at`);
   } else if (method === 'place') tuple(second, 2, 'place coordinates');
   if (method === 'drawOn' && second !== undefined) options(second, method, ['offset', 'inward']);
+  if (method === 'rotate') checkRotate(first, 'rotate');
+  if (method === 'move') {
+    const value = options(first, method, ['by', 'turn']);
+    if (value.by === undefined && value.turn === undefined) fail('move needs at least one of by or turn.');
+    if (value.by !== undefined) tuple(value.by, 3, 'move.by');
+    if (value.turn !== undefined) checkRotate(value.turn, 'move.turn');
+  }
   if (method === 'subtract') {
     const value = options(second, method, ['with', 'clearance', 'keepTools', 'cornerRelief'], ['with']);
     if (value.clearance !== undefined) length(value.clearance, 'subtract.clearance');
@@ -192,8 +213,11 @@ function check(method: string, args: unknown[]) {
     options(second, method, ['r', 'clockwise', 'large', 'tangent']);
   }
   if (method === 'close' && first !== undefined) options(first, method, ['straight']);
-  if (method === 'regionAt' && (args.length !== 2 || args.some(value => typeof value !== 'number' || !Number.isFinite(value))))
-    fail('regionAt needs finite x and y coordinates.');
+  if (method === 'regionAt') {
+    if (args.length !== 2) fail('regionAt needs x and y coordinates.');
+    length(first, 'regionAt.x');
+    length(second, 'regionAt.y');
+  }
 }
 
 /** Browser scripts have no TypeScript pass. Check options before helpers can dereference a misspelled field. */
@@ -206,7 +230,7 @@ export function checkedDesignApi(design: DesignEdit): DesignEdit {
     if (previous) return previous;
     const proxy = new Proxy(value, {
       get(target, key, receiver) {
-        if (typeof key === 'symbol') return Reflect.get(target, key, receiver);
+        if (typeof key === 'symbol' || key === 'toJSON') return Reflect.get(target, key, receiver);
         if (!(key in target)) return fail(`There is no method or property ${key}. Available: ${Object.keys(target).join(', ')}.`);
         const item = Reflect.get(target, key, receiver);
         if (typeof item !== 'function') return wrap(item);

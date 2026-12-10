@@ -101,7 +101,7 @@ function releaseProgram(
   rotationDeg: number,
   keep: SafetyFilter = () => true
 ): ReleaseProgram {
-  const { tool } = cam.operations[0];
+  const { tool } = cam.operations[0]!;
   const size: [number, number, number] = [board.w, board.h, board.stockTop];
   const { gcode, setup } = postProgram(cam, {
     partName: `Board ${board.name}: ${title}`,

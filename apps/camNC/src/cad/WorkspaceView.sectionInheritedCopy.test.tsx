@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { createPlateDocument } from '@wbcnc/cad';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { assemblyModel, instanceKey } from './assemblyModel';
 import { useStudioSection } from './useStudioSection';
 import WorkspaceView from './WorkspaceView';
 
-vi.mock('@/cam/model/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
+vi.mock('@/viewport/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();

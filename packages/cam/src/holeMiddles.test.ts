@@ -63,7 +63,7 @@ describe('the middle of a through hole', () => {
 
   it('a bigger bit clears a hole in less time, so more of them go by themselves', () => {
     const features = part([circle(150, 60, 36)]);
-    const state = (diameter: number) => camBoard(board(features), { tools: [tool(diameter)] }).holeMiddles?.[0].state;
+    const state = (diameter: number) => camBoard(board(features), { tools: [tool(diameter)] }).holeMiddles?.[0]?.state;
     expect(state(3.175)).toBe('loose');
     expect(state(6)).toBe('cleared');
   });
@@ -75,7 +75,7 @@ describe('the middle of a through hole', () => {
   it('the user can overrule size and time', () => {
     const features = part([circle(60, 60, 40), circle(200, 60, 70)]);
     const b = board(features);
-    b.parts[0].holes = { 0: 'leave', 1: 'clear' };
+    b.parts[0]!.holes = { 0: 'leave', 1: 'clear' };
     const cam = camBoard(b, { tools: [tool(3.175)] });
     expect(cam.holeMiddles?.map(m => [m.state, m.choice])).toEqual([
       ['loose', 'leave'],
@@ -89,9 +89,9 @@ describe('the middle of a through hole', () => {
     const hole = circle(170, 170, 300);
     const features = { ...part([hole]), footprint: [outline, [...hole].reverse()], outlines: [outline] };
     const b = board(features, { w: 360, h: 360 });
-    Object.assign(b.parts[0], { size: [340, 340, T], holes: { 0: 'clear' } });
+    Object.assign(b.parts[0]!, { size: [340, 340, T], holes: { 0: 'clear' } });
     const cam = camBoard(b, { tools: [{ ...tool(3.175), fluteLength: 10 }] });
-    const points = middleOps(cam)[0].passes.reduce((n, p) => n + p.pts.length, 0);
+    const points = middleOps(cam)[0]!.passes.reduce((n, p) => n + p.pts.length, 0);
     expect(points).toBeGreaterThan(130_000);
     expect(cam.warnings.join()).toMatch(/flutes are 10 mm long/);
   });
@@ -100,11 +100,11 @@ describe('the middle of a through hole', () => {
     const hole = hole40;
     const without = camBoard(board(part([hole]), { clearHoles: false }), { tools: [tool(3.175)] });
     const b = board(part([hole]));
-    b.parts[0].holes = { 0: 'clear' };
+    b.parts[0]!.holes = { 0: 'clear' };
     const cam = camBoard(b, { tools: [tool(3.175)] });
     const wall = (c: typeof cam) => c.operations.find(o => o.name === 'P: Hole 1')!.passes.flatMap(p => p.pts);
     expect(wall(cam)).toEqual(wall(without));
-    const clearing = middleOps(cam)[0];
+    const clearing = middleOps(cam)[0]!;
     const pts = clearing.passes.flatMap(p => p.pts);
     const r = Math.max(...pts.map(q => Math.hypot(q[0] - 160, q[1] - 70)));
     // Half the bit short of the wall, the bit's own radius further in; the contour's path sweeps the rest.
@@ -129,10 +129,10 @@ describe('the middle of a through hole', () => {
       h: 200,
       holdPoints: [screw(190, 100), screw(8, 8), screw(372, 8), screw(372, 192), screw(8, 192)],
     });
-    Object.assign(b.parts[0], { x: 40, y: 40 });
-    b.parts[0].holes = { 0: 'clear' };
+    Object.assign(b.parts[0]!, { x: 40, y: 40 });
+    b.parts[0]!.holes = { 0: 'clear' };
     const cam = camBoard(b, { tools: [tool(3.175)] });
-    expect(cam.holeMiddles?.[0].state).toBe('screwed');
+    expect(cam.holeMiddles?.[0]?.state).toBe('screwed');
     expect(middleOps(cam)).toEqual([]);
     expect(cam.warnings.join()).not.toMatch(/through hole/);
     expect(holdsOnParts(b)).toEqual([]);
@@ -154,9 +154,9 @@ describe('the middle of a through hole', () => {
       h: 200,
       holdPoints: [screw(190, 100), screw(8, 8), screw(372, 8), screw(372, 192), screw(8, 192)],
     });
-    Object.assign(b.parts[0], { x: 40, y: 40 });
+    Object.assign(b.parts[0]!, { x: 40, y: 40 });
     const cam = camBoard(b, { tools: [tool(3.175)] });
-    expect(cam.holeMiddles?.[0].state).toBe('screwed');
+    expect(cam.holeMiddles?.[0]?.state).toBe('screwed');
     const programs = splitByBit(cam).map(p => ({ ...p, gcode: postProgram(p).gcode, diameter: 3.175 }));
     expect(jobHoldClashes(b, cam.stockTop, programs)).toEqual([]);
   });
@@ -180,10 +180,10 @@ describe('the middle of a through hole', () => {
   it('its estimate is close to what the program takes', () => {
     for (const hole of [circle(150, 60, 24), hole40, hole70]) {
       const b = board(part([hole]));
-      b.parts[0].holes = { 0: 'clear' };
+      b.parts[0]!.holes = { 0: 'clear' };
       const cam = camBoard(b, { tools: [tool(3.175)] });
       const planned = estimateProgramTime(toGcode({ ...cam, operations: middleOps(cam) })).estimatedAutomaticSeconds / 60;
-      const shown = cam.holeMiddles![0].addMinutes;
+      const shown = cam.holeMiddles![0]!.addMinutes;
       expect(shown).toBeCloseTo(planned, 1);
     }
   });

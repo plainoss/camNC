@@ -53,7 +53,7 @@ describe('machining output invariants', () => {
     };
     const afterMarker = toGcode(cam).split('(PASS 2/2 Z5)\n')[1];
     expect(afterMarker).toBeDefined();
-    expect(afterMarker.trimStart().split('\n')[0]).not.toMatch(/^G0\b/);
+    expect(afterMarker!.trimStart().split('\n')[0]).not.toMatch(/^G0\b/);
   });
 
   it('does not credit a long link that the emitted program retracts over', () => {
@@ -96,7 +96,7 @@ describe('machining output invariants', () => {
       return { x: radius * Math.cos(angle), y: radius * Math.sin(angle), z: index === 45 ? 0.008 : 0 };
     });
     expect(Math.hypot(0.008, 0.008)).toBeGreaterThan(0.01);
-    expect(quantizedArcIsSafe(source[0], source, { c: { x: 0, y: 0 }, cw: false }, 0.01)).toBe(false);
+    expect(quantizedArcIsSafe(source[0]!, source, { c: { x: 0, y: 0 }, cw: false }, 0.01)).toBe(false);
   });
 
   it('keeps accepted quantized off-radius helices within the 3D source-polyline envelope', () => {
@@ -107,15 +107,15 @@ describe('machining output invariants', () => {
       return seed / 2 ** 32;
     };
     const distance = (p: Vec3, a: Vec3, b: Vec3) => {
-      const direction = b.map((value, axis) => value - a[axis]);
+      const direction = b.map((value, axis) => value - a[axis]!);
       const length2 = direction.reduce((sum, value) => sum + value * value, 0);
       const t = length2
-        ? Math.max(0, Math.min(1, direction.reduce((sum, value, axis) => sum + (p[axis] - a[axis]) * value, 0) / length2))
+        ? Math.max(0, Math.min(1, direction.reduce((sum, value, axis) => sum + (p[axis]! - a[axis]!) * value, 0) / length2))
         : 0;
-      return Math.hypot(...p.map((value, axis) => value - a[axis] - t * direction[axis]));
+      return Math.hypot(...p.map((value, axis) => value - a[axis]! - t * direction[axis]!));
     };
     for (let trial = 0; trial < 32; trial++) {
-      const count = [7, 10, 20, 40][trial % 4];
+      const count = [7, 10, 20, 40][trial % 4]!;
       const source = Array.from({ length: count + 1 }, (_, index) => {
         const angle = (index * Math.PI) / (2 * count);
         const radius = index && index < count ? 1 + (random() - 0.5) * 0.006 : 1;
@@ -125,16 +125,16 @@ describe('machining output invariants', () => {
           z: 2 - angle * 0.3 + (index && index < count ? (random() - 0.5) * 0.006 : 0),
         };
       });
-      if (!quantizedArcIsSafe(source[0], source, { c: { x: 0, y: 0 }, cw: false }, 0.01)) continue;
+      if (!quantizedArcIsSafe(source[0]!, source, { c: { x: 0, y: 0 }, cw: false }, 0.01)) continue;
       accepted++;
-      const first = source[0],
+      const first = source[0]!,
         last = source.at(-1)!;
       for (let index = 0; index <= 500; index++) {
         const t = index / 500,
           angle = (t * Math.PI) / 2;
         const point: Vec3 = [Math.cos(angle), Math.sin(angle), +first.z.toFixed(3) + (+last.z.toFixed(3) - +first.z.toFixed(3)) * t];
         const closest = Math.min(
-          ...source.slice(1).map((b, i) => distance(point, [source[i].x, source[i].y, source[i].z], [b.x, b.y, b.z]))
+          ...source.slice(1).map((b, i) => distance(point, [source[i]!.x, source[i]!.y, source[i]!.z], [b.x, b.y, b.z]))
         );
         expect(closest).toBeLessThanOrEqual(0.01 + 1e-10);
       }
@@ -153,7 +153,7 @@ describe('machining output invariants', () => {
     const reducedEdges = (pass: MotionPath) =>
       pass.pts
         .slice(1)
-        .flatMap((point, index) => (pass.feeds[index + 1] === 500 ? [[pass.pts[index].join(','), point.join(',')].sort().join('|')] : []))
+        .flatMap((point, index) => (pass.feeds[index + 1] === 500 ? [[pass.pts[index]!.join(','), point.join(',')].sort().join('|')] : []))
         .sort();
     expect(reducedEdges(forward)).toEqual(reducedEdges(reversed));
   });
@@ -182,8 +182,8 @@ describe('machining output invariants', () => {
     const tabbed = applyTabMotion(original, intervals, 2, 300);
     const zAt = (x: number) => {
       const index = tabbed.pts.findIndex((point, i) => i > 0 && point[0] >= x);
-      const a = tabbed.pts[index - 1],
-        b = tabbed.pts[index];
+      const a = tabbed.pts[index - 1]!,
+        b = tabbed.pts[index]!;
       return a[2] + ((b[2] - a[2]) * (x - a[0])) / (b[0] - a[0]);
     };
     for (const x of [49, 50, 51, 89, 90, 91]) expect(zAt(x)).toBeGreaterThanOrEqual(2);

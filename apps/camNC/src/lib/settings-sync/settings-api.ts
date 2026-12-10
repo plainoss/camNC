@@ -4,10 +4,28 @@ import { isDemoMode } from '@/lib/demo/demo-mode';
 type TokenGetter = () => Promise<string | null>;
 
 let getToken: TokenGetter | null = null;
+let currentEtag: string | null = null;
+
+export class SettingsConflictError extends Error {
+  readonly status = 412;
+  constructor(message = 'Your settings were updated on another device. Reload to load the latest settings.') {
+    super(message);
+    this.name = 'SettingsConflictError';
+  }
+}
 
 /** Set by SettingsSyncGate while a user is signed in, null otherwise. */
 export function setSettingsAuth(getter: TokenGetter | null) {
   getToken = getter;
+  if (!getter) currentEtag = null;
+}
+
+export function clearSettingsSyncState() {
+  currentEtag = null;
+}
+
+export function getSettingsEtag() {
+  return currentEtag;
 }
 
 async function authHeaders(): Promise<Record<string, string> | null> {
@@ -17,25 +35,43 @@ async function authHeaders(): Promise<Record<string, string> | null> {
   return token ? { Authorization: `Bearer ${token}` } : null;
 }
 
+const textEncoder = new TextEncoder();
+
 /** Returns the signed-in user's serialized settings, or null if signed out or none saved yet. */
-export async function fetchUserSettings(): Promise<unknown | null> {
+export async function fetchUserSettings(options?: { signal?: AbortSignal }): Promise<unknown | null> {
   const headers = await authHeaders();
-  if (!headers) return null;
-  const resp = await fetch('/api/settings', { headers });
-  if (resp.status === 404) return null;
+  if (!headers || options?.signal?.aborted) return null;
+  const resp = await fetch('/api/settings', { headers, cache: 'no-store', signal: options?.signal });
+  if (options?.signal?.aborted) return null;
+  if (resp.status === 404) {
+    currentEtag = null;
+    return null;
+  }
   if (!resp.ok) throw new Error(`Loading settings failed: ${resp.status}`);
+  currentEtag = resp.headers?.get('ETag') ?? null;
   const body = (await resp.json()) as { settings: unknown };
   return body.settings;
 }
 
 /** Saves serialized settings for the signed-in user, no-op when signed out. */
-export async function saveUserSettings(settings: unknown) {
+export async function saveUserSettings(settings: unknown, options?: { keepalive?: boolean }) {
   const headers = await authHeaders();
   if (!headers) return;
+  const requestHeaders: Record<string, string> = { ...headers, 'Content-Type': 'application/json' };
+  if (currentEtag) requestHeaders['If-Match'] = currentEtag;
+  const body = JSON.stringify(settings);
+  // Browsers enforce a ~64 KiB UTF-8 byte limit on keepalive requests.
+  const keepalive = options?.keepalive === true && textEncoder.encode(body).byteLength <= 60_000;
   const resp = await fetch('/api/settings', {
     method: 'PUT',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify(settings),
+    headers: requestHeaders,
+    body,
+    ...(keepalive ? { keepalive: true } : {}),
   });
+  if (resp.status === 412) {
+    throw new SettingsConflictError();
+  }
   if (!resp.ok) throw new Error(`Saving settings failed: ${resp.status}`);
+  const nextEtag = resp.headers?.get('ETag');
+  if (nextEtag) currentEtag = nextEtag;
 }

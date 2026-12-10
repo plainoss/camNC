@@ -46,6 +46,13 @@ describe('hostBlockedReason', () => {
     }
   });
 
+  it('blocks malformed and userinfo-spoofed hosts instead of treating them as empty', () => {
+    for (const host of ['http://:80@evil.com', ':80@evil.com', 'http://user@192.168.1.1', '[::1', 'http://', ':80']) {
+      expect(hostBlockedReason(host, 'https:'), host).toContain('IP address');
+    }
+    expect(hostBlockedReason('   ', 'https:')).toBeNull();
+  });
+
   it('allows anything from a plain http origin', () => {
     expect(hostBlockedReason('fluidnc.fritz.box', 'http:')).toBeNull();
   });

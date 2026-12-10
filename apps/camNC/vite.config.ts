@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { opencvStaticPlugin } from '@wbcnc/load-opencv/vite';
 import { cadSandboxPlugin } from './cadSandboxPlugin';
 import tailwindcss from '@tailwindcss/vite';
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite';
@@ -22,6 +23,7 @@ export default defineConfig(({ command }) => {
   const plugins: PluginOption[] = [
     devtoolsJson(),
     cadSandboxPlugin(),
+    opencvStaticPlugin(),
 
     tsconfigPaths(),
     TanStackRouterVite({
@@ -69,7 +71,6 @@ export default defineConfig(({ command }) => {
     plugins,
     resolve: {
       alias: {
-        '@wbcnc/cad-script': fileURLToPath(new URL('../../packages/cad-script/src/browser.ts', import.meta.url)),
         // The polyfill plugin injects these imports into dependencies too, and a dependency in pnpm's global virtual
         // store can't resolve a package it doesn't declare, so point them at camNC's own copy.
         ...Object.fromEntries(
@@ -78,6 +79,8 @@ export default defineConfig(({ command }) => {
             return [id, fileURLToPath(import.meta.resolve(id))];
           })
         ),
+        // Babel's signals transform injects this into shared workspace UI components (e.g. packages/ui) that don't declare it.
+        '@preact/signals-react/runtime': fileURLToPath(import.meta.resolve('@preact/signals-react/runtime')),
       },
     },
     optimizeDeps: {
@@ -91,9 +94,6 @@ export default defineConfig(({ command }) => {
         'occt-import-js',
         '@wbcnc/cad > @salusoft89/planegcs',
       ],
-      // Without it, framer-motion's circular imports (via HeroUI) run out of order in dev
-      // ("Class extends value undefined").
-      rolldownOptions: { output: { strictExecutionOrder: true } },
     },
     // Production headers are in public/_headers. Shared by dev and preview so SharedArrayBuffer/WASM workers run under `vite preview`.
     server: {

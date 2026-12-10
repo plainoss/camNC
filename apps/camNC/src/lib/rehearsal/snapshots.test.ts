@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createJob } from '@/cam/jobDb';
 import { DEFAULT_TABS } from '@wbcnc/cam';
+import { kDefaultHardware } from '@/cam/holdHardware';
 import {
   cleanExpiredSnapshots,
   deleteSnapshot,
@@ -25,7 +26,13 @@ async function fixture() {
     cut: { at: 123, keys: ['cut'], all: true },
     bed: { a: { x: 99, y: 88 } },
   };
-  const snapshot = makeSnapshot(job, new Uint8Array([1, 2, 3]), [board], { bits: [], cutting: {}, pauseEachTab: false, spindle: 'hand' });
+  const snapshot = makeSnapshot(job, new Uint8Array([1, 2, 3]), [board], {
+    bits: [],
+    cutting: {},
+    holdHardware: { ...kDefaultHardware, clamp: { ...kDefaultHardware.clamp, d: 6 } },
+    pauseEachTab: false,
+    spindle: 'hand',
+  });
   return { job, board, snapshot };
 }
 

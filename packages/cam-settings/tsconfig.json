@@ -2,7 +2,6 @@
   "extends": "@wbcnc/typescript-config/base.json",
   "compilerOptions": {
     "noEmit": true,
-    "noUncheckedIndexedAccess": false,
     "types": ["node"]
   },
   "include": [

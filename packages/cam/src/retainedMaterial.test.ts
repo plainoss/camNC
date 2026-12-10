@@ -22,17 +22,19 @@ function segmentToIsland(a: Vec3, b: Vec3, retained = island): number {
   for (const [axis, min, max] of [
     [0, x0, x1],
     [1, y0, y1],
-  ]) {
-    const delta = b[axis] - a[axis];
+  ] as const) {
+    const aa = a[axis]!,
+      bb = b[axis]!;
+    const delta = bb - aa;
     if (Math.abs(delta) < 1e-12) {
-      if (a[axis] < min || a[axis] > max) {
+      if (aa < min || aa > max) {
         lo = 1;
         hi = 0;
         break;
       }
     } else {
-      const t0 = (min - a[axis]) / delta,
-        t1 = (max - a[axis]) / delta;
+      const t0 = (min - aa) / delta,
+        t1 = (max - aa) / delta;
       lo = Math.max(lo, Math.min(t0, t1));
       hi = Math.min(hi, Math.max(t0, t1));
     }
@@ -47,7 +49,7 @@ function expectProtected(cam: PartCam, retained = island) {
   for (const operation of cam.operations)
     for (const pass of operation.passes)
       for (let i = 1; i < pass.pts.length; i++)
-        expect(segmentToIsland(pass.pts[i - 1], pass.pts[i], retained)).toBeGreaterThanOrEqual(radius - 0.01);
+        expect(segmentToIsland(pass.pts[i - 1]!, pass.pts[i]!, retained)).toBeGreaterThanOrEqual(radius - 0.01);
   for (const move of readGcode(toGcode(cam)).filter(move => !move.rapid && move.spindle && Math.min(move.from[2], move.to[2]) < 12))
     expect(segmentToIsland(move.from, move.to, retained)).toBeGreaterThanOrEqual(radius - 0.01);
 }
@@ -67,7 +69,7 @@ function horizontalMesh(patches: { shape: PathD; z: number }[]): Mesh {
 describe('retained material and local precision', () => {
   it('never fills a supplied small island while extending or cleaning a pocket', () => {
     const features = machiningPart([[pocket, [...island].reverse()]], 10.5);
-    const region = openPocketRegion(features.outlines, features.pockets[0], 3, geometryTolerances(0.01));
+    const region = openPocketRegion(features.outlines, features.pockets[0]!, 3, geometryTolerances(0.01));
     expect(polyArea(intersect(region, [island]))).toBe(0);
     expectProtected(camPart(features, { cutThrough: false, geometryTolerance: 0.01, maxStepdown: 1.5 }));
   });
@@ -85,7 +87,7 @@ describe('retained material and local precision', () => {
       12
     );
     expect(features.pockets).toHaveLength(1);
-    expect(polyArea(intersect(features.pockets[0].strictRegion, [retained]))).toBe(0);
+    expect(polyArea(intersect(features.pockets[0]!.strictRegion, [retained]))).toBe(0);
     expectProtected(camPart(features, { cutThrough: false, geometryTolerance: 0.01, maxStepdown: 1.5 }), retained);
   });
 

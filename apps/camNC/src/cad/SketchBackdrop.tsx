@@ -1,6 +1,6 @@
 import type { CadDocument } from '@wbcnc/cad';
 import { useEffect, useMemo } from 'react';
-import { ModelViewport, type SketchView, type ViewPlane } from '@/cam/model/ModelViewport';
+import { ModelViewport, type SketchView, type ViewPlane } from '@/viewport/ModelViewport';
 import { assemblyModel } from './assemblyModel';
 import { partEdgesOnPlane, type PartEdge } from './partEdges';
 

@@ -2,11 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createPlateDocument } from './document';
 import type { CadDocument } from './types';
 
-const designs = new URL('../../cad-script/fixtures/designs/', import.meta.url);
+const designs = new URL('../test/fixtures/', import.meta.url);
 const own = new URL('./fixtures/', import.meta.url);
 
 /**
- * Saved designs to fuzz: the CAD script's design corpus (sketches, faces, cuts, patterns, copies, variables), this
+ * Saved designs to fuzz: representative design fixtures (sketches, faces, cuts, patterns, copies, variables), this
  * package's own fixtures and a fresh plate. Test-only, Node-only. Each call returns fresh copies.
  */
 export function fuzzFixtureDocuments(): { name: string; text: string; document: CadDocument }[] {

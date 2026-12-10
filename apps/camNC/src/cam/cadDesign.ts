@@ -1,9 +1,7 @@
-import type { CadDocument } from '@wbcnc/cad';
-import { studioCutParts } from '../cad/studioGeometry';
-import { solveCadDocument } from '../cad/solveCad';
+import { designGeometryKey, studioCutParts, type CadDocument } from '@wbcnc/cad';
+import { solveCadDocument } from '@/lib/cad/solveCad';
 import { updateJobForModel, type CamJobV1 } from './jobDb';
 import { carryDesignTabs } from './designTabAnchors';
-import { designGeometryKey } from './designGeometry';
 import { asMilled } from './millSide';
 import { missingNativeHoleChoices } from './holeChoices';
 

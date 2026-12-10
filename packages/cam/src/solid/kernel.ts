@@ -10,11 +10,19 @@ let loading: Promise<ManifoldToplevel> | null = null;
 
 /** Loads the kernel, once. `wasm` is where its WebAssembly is served, in a browser; Node finds it by itself. */
 export function loadSolidKernel(wasm?: string): Promise<ManifoldToplevel> {
-  loading ??= Module(wasm ? { locateFile: () => wasm } : undefined).then(module => {
-    module.setup();
-    kernel = module;
-    return module;
-  });
+  if (kernel) return Promise.resolve(kernel);
+  if (!loading) {
+    const promise = (async () => {
+      const module = await Module(wasm ? { locateFile: () => wasm } : undefined);
+      module.setup();
+      kernel = module;
+      return module;
+    })().catch(err => {
+      if (loading === promise) loading = null;
+      throw err;
+    });
+    loading = promise;
+  }
   return loading;
 }
 

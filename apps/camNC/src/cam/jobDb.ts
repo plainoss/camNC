@@ -25,7 +25,10 @@ export interface CamJobPartV1 {
 export interface CamJobV1 {
   v: 1;
   /** Where a new job started; it remains a normal editable document. */
-  origin?: { kind: 'sample'; id: string; revision: number } | { kind: 'designFile'; fileName: string };
+  origin?:
+    | { kind: 'sample'; id: string; revision: number }
+    | { kind: 'designFile'; fileName: string }
+    | { kind: 'agent'; sessionId: string; draftId: string };
   id: string;
   name: string;
   fileName: string;
@@ -302,9 +305,13 @@ export async function createCarvingJob(name = 'Untitled carving', { lettering }:
  * Start a job from a design made outside the app, such as by a script. It's only ever a new job and a draft: new part
  * IDs in an existing job would mark its physical sheets out of date, and someone has to finish the sketch to use it.
  */
-export async function importDesignJob(document: CadDocument, fileName: string): Promise<CamJobV1> {
+export async function importDesignJob(
+  document: CadDocument,
+  fileName: string,
+  origin: CamJobV1['origin'] = { kind: 'designFile', fileName }
+): Promise<CamJobV1> {
   return newJob(currentStore(), document.name.trim() || fileName.replace(kDesignFile, ''), title => ({
-    origin: { kind: 'designFile', fileName },
+    origin,
     fileName,
     design: { draft: { ...structuredClone(document), name: title }, acceptedRevision: 0, partGeometryKeys: {} },
   }));

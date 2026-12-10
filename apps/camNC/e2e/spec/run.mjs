@@ -18,7 +18,10 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === '--') continue;
-    if (flag.startsWith('--shard=')) { options.shard = parseShard(flag.slice(8)); continue; }
+    if (flag.startsWith('--shard=')) {
+      options.shard = parseShard(flag.slice(8));
+      continue;
+    }
     if (flag === '--url') options.url = args[++i];
     else if (flag === '--only') options.only = args[++i];
     else if (flag === '--file') options.files.push(path.resolve(process.env.INIT_CWD ?? process.cwd(), args[++i]));
@@ -220,9 +223,15 @@ await Promise.all(
 await browser.close();
 server?.stop();
 await writeFile(path.join(outDir, 'results.json'), JSON.stringify(results, null, 2) + '\n');
-await writeFile(path.join(outDir, 'summary.json'), JSON.stringify({ shard: options.shard, workers, wallMs: performance.now() - runStarted, scenarios: scenarios.length, counts }, null, 2) + '\n');
+await writeFile(
+  path.join(outDir, 'summary.json'),
+  JSON.stringify({ shard: options.shard, workers, wallMs: performance.now() - runStarted, scenarios: scenarios.length, counts }, null, 2) +
+    '\n'
+);
 // Outside the cached test-results/spec, so a replayed run leaves no report for CI to upload as this commit's results.
 await mkdir(junitDir, { recursive: true });
 await writeFile(path.join(junitDir, `spec-${shardName}.xml`), junitReport(results));
-console.log(`\n${scenarios.length} scenarios: ${counts.PASS} pass, ${counts.FAIL} fail, ${counts.XFAIL} known gaps, ${counts.XPASS} newly passing, ${counts.FLAKY} quarantined failures`);
+console.log(
+  `\n${scenarios.length} scenarios: ${counts.PASS} pass, ${counts.FAIL} fail, ${counts.XFAIL} known gaps, ${counts.XPASS} newly passing, ${counts.FLAKY} quarantined failures`
+);
 if (failsRun(counts)) process.exitCode = 1;

@@ -28,15 +28,15 @@ describe('G-code reader', () => {
       [0, 0, 5],
       [10, 0, 5],
     ]);
-    expect(moves[1].positionKnown).toBe(false);
+    expect(moves[1]!.positionKnown).toBe(false);
     expect(metrics(moves, 0).unresolvedMoves).toBe(1);
   });
 
   it('maps a machine-coordinate lift only when its work offset is supplied', () => {
     const moves = readGcode('G0 Z5\nG53 G0 Z-5\nG1 X10 F600', { workOffset: [0, 0, -20], includeMachineMoves: true });
     expect(moves[1]).toMatchObject({ from: [0, 0, -15], to: [0, 0, -5], coordinateFrame: 'machine', positionKnown: true });
-    expect(moves[2].from).toEqual([0, 0, 15]);
-    expect(moves[2].to).toEqual([10, 0, 15]);
+    expect(moves[2]!.from).toEqual([0, 0, 15]);
+    expect(moves[2]!.to).toEqual([10, 0, 15]);
   });
 
   it('uses the reference Z rapid limit for its cheap ideal-feed metric', () => {

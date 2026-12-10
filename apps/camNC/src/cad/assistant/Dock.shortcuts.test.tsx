@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../style.css';
 import '../cad.css';
 import { AssistantDock } from './Dock';
-import { defaultProvider, rememberAssistantCredentials } from './keyStore';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
 import { runDesignAssistant } from './loop';
-import { createAssistantUsage } from './runBudget';
+import { createAssistantUsage } from '@/lib/ai/runBudget';
 
 vi.mock('@wbcnc/cad-script', async importOriginal => ({
   ...(await importOriginal<typeof import('@wbcnc/cad-script')>()),

@@ -96,8 +96,8 @@ Pockets that can be designed and cut, from the existing sketch editor.
 - **Done when:** a design with a recess, a slot and a rabbet goes from design to
   G-code in an end-to-end spec.
 
-**Then do a physical test cut.** It doesn't block merging. Compare it with the
-Fusion program for the same part, because no camNC program has been cut yet.
+**Then do a physical test cut.** It doesn't block merging. Compare it with a known-good
+reference program for the same part, because no camNC program has been cut yet.
 
 ## Milestone 2: one 3D view
 

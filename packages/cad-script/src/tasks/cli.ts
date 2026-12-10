@@ -18,7 +18,7 @@ let taskId: string | undefined,
 const comparisons: string[] = [];
 try {
   for (let index = 0; index < args.length; index++) {
-    const argument = args[index];
+    const argument = args[index]!;
     if (argument === '--list') list = true;
     else if (argument === '--replay') replay = true;
     else if (argument === '--compare') {

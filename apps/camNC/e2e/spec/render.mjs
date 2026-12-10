@@ -51,8 +51,7 @@ export function parseRenderArgs(args) {
       const file = name && findFile(name);
       if (!file) throw new Error(`No such steps file: ${name ?? '(none given)'}`);
       options.steps.push(...parseStepsFile(readFileSync(file, 'utf8'), name));
-    }
-    else if (flag === '--out') options.outDir = fromCaller(args[++i]);
+    } else if (flag === '--out') options.outDir = fromCaller(args[++i]);
     else if (flag === '--url') options.url = args[++i];
     else if (flag === '--headed') options.headed = true;
     else if (flag === '--domain') options.domain = args[++i];

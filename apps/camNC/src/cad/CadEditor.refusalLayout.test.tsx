@@ -4,7 +4,6 @@ import { page, userEvent } from '@vitest/browser/context';
 import { parseCadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { afterEach, expect, it } from 'vitest';
-import { CamPage } from '@/cam/CamPage';
 import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import tray from '../../../../packages/cad-script/fixtures/designs/divided-tray.json';
@@ -32,11 +31,11 @@ it('keeps every word of copy-transform recovery guidance clear of workspace cont
   const source = (await solveCadDocument(parseCadDocument(structuredClone(tray)))).document;
   sessions.push(source.id);
   render(
-    <CamPage className="h-app">
+    <div className="cam-page flex w-full min-w-0 flex-col bg-background text-foreground h-app">
       <div className="relative min-h-0 flex-1">
         <CadEditor document={source} startIn3D onDraftChange={() => {}} onFinish={() => {}} onCancel={() => {}} />
       </div>
-    </CamPage>
+    </div>
   );
   // Toolbar readiness alone does not guarantee the lazy workspace controls or solved physical copies are present.
   await screen.findByRole('group', { name: 'Workspace view' }, { timeout: 20_000 });

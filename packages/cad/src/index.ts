@@ -100,3 +100,5 @@ export * from './copyOperationHistory';
 export { missingRegionProblem } from './regionProfile';
 export * from './featureDependencies';
 export { cadPartSplits, splitHalves, splitSides } from './partPieces';
+export * from './studioGeometry';
+export * from './designGeometry';

@@ -40,21 +40,22 @@ function compactCuttingMoves<T extends MotionPath & { roles: MotionRole[] }>(pas
     feeds: number[] = [],
     roles: MotionRole[] = [];
   for (let i = 0; i < pass.pts.length; i++) {
-    pts.push(pass.pts[i]);
-    feeds.push(pass.feeds[i]);
-    roles.push(pass.roles[i]);
+    pts.push(pass.pts[i]!);
+    feeds.push(pass.feeds[i]!);
+    roles.push(pass.roles[i]!);
     while (pts.length >= 3) {
       const last = pts.length - 1;
       if (feeds[last - 1] !== feeds[last] || roles[last - 1] !== roles[last]) break;
-      if (!cutting(roles[last]) && roles[last] !== 'corner') break;
-      const a = pts[last - 2],
-        b = pts[last - 1],
-        c = pts[last];
-      const direction = c.map((value, axis) => value - a[axis]);
+      const lastRole = roles[last]!;
+      if (!cutting(lastRole) && lastRole !== 'corner') break;
+      const a = pts[last - 2]!,
+        b = pts[last - 1]!,
+        c = pts[last]!;
+      const direction = c.map((value, axis) => value - a[axis]!);
       const length2 = direction.reduce((sum, value) => sum + value * value, 0);
       if (length2 < 1e-18) break;
-      const t = direction.reduce((sum, value, axis) => sum + (b[axis] - a[axis]) * value, 0) / length2;
-      if (t < 0 || t > 1 || Math.hypot(...b.map((value, axis) => value - a[axis] - t * direction[axis])) > 1e-9) break;
+      const t = direction.reduce((sum, value, axis) => sum + (b[axis]! - a[axis]!) * value, 0) / length2;
+      if (t < 0 || t > 1 || Math.hypot(...b.map((value, axis) => value - a[axis]! - t * direction[axis]!)) > 1e-9) break;
       pts.splice(last - 1, 1);
       feeds.splice(last - 1, 1);
       roles.splice(last - 1, 1);
@@ -70,18 +71,20 @@ export function applyFeedPolicy<T extends MotionPath>(
   defaultRole: MotionRole = 'cut'
 ): T & { roles: MotionRole[] } {
   const roles = pass.pts.map((p, i): MotionRole => {
-    if (pass.roles?.[i]) return pass.roles[i];
+    const existing = pass.roles?.[i];
+    if (existing) return existing;
     if (!i) return pass.link === 'direct' ? 'link' : 'approach';
-    const a = pass.pts[i - 1];
+    const a = pass.pts[i - 1]!;
     if (p[2] < a[2] - 1e-8) return xy(a, p) > 1e-8 ? 'ramp' : 'plunge';
     return defaultRole;
   });
   const feeds = pass.feeds.map((feed, i) => {
-    if (roles[i] === 'ramp') return policy.rampFeed;
-    if (roles[i] === 'plunge' || roles[i] === 'approach') return policy.plungeFeed;
-    if (roles[i] === 'lead-in') return policy.leadFeed;
-    if (roles[i] === 'lead-out') return policy.leadOutFeed ?? policy.leadFeed;
-    if (roles[i] === 'link') return policy.transitionFeed ?? feed;
+    const role = roles[i]!;
+    if (role === 'ramp') return policy.rampFeed;
+    if (role === 'plunge' || role === 'approach') return policy.plungeFeed;
+    if (role === 'lead-in') return policy.leadFeed;
+    if (role === 'lead-out') return policy.leadOutFeed ?? policy.leadFeed;
+    if (role === 'link') return policy.transitionFeed ?? feed;
     return feed;
   });
   const result = { ...pass, pts: [...pass.pts], feeds, roles };
@@ -90,17 +93,19 @@ export function applyFeedPolicy<T extends MotionPath>(
 
   const pts = pass.pts;
   const cumulative = [0];
-  for (let i = 1; i < pts.length; i++) cumulative.push(cumulative[i - 1] + xy(pts[i - 1], pts[i]));
+  for (let i = 1; i < pts.length; i++) cumulative.push(cumulative[i - 1]! + xy(pts[i - 1]!, pts[i]!));
   const total = cumulative.at(-1)!;
   if (total < 1e-8) return compactCuttingMoves(result);
-  const closed = xy(pts[0], pts.at(-1)!) < 1e-7 && Math.abs(pts[0][2] - pts.at(-1)![2]) < 1e-7;
+  const firstPt = pts[0]!,
+    lastPt = pts.at(-1)!;
+  const closed = xy(firstPt, lastPt) < 1e-7 && Math.abs(firstPt[2] - lastPt[2]) < 1e-7;
   const sign = policy.materialSide === 'right' ? 1 : -1;
   const turns: { at: number; angle: number; radius: number }[] = [];
   for (let i = closed ? 0 : 1; i < pts.length - 1; i++) {
-    const a = pts[i ? i - 1 : pts.length - 2],
-      b = pts[i],
-      c = pts[i + 1];
-    if (!cutting(roles[i || pts.length - 1]) || !cutting(roles[i + 1])) continue;
+    const a = pts[i ? i - 1 : pts.length - 2]!,
+      b = pts[i]!,
+      c = pts[i + 1]!;
+    if (!cutting(roles[i || pts.length - 1]!) || !cutting(roles[i + 1]!)) continue;
     if (Math.abs(a[2] - b[2]) > 1e-7 || Math.abs(c[2] - b[2]) > 1e-7) continue;
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
@@ -113,7 +118,7 @@ export function applyFeedPolicy<T extends MotionPath>(
     const angle = sign * Math.atan2(cross, ux * vx + uy * vy);
     if (Math.abs(angle) <= 1e-7) continue;
     const radius = Math.abs(cross) > 1e-12 ? (l1 * l2 * xy(a, c)) / (2 * Math.abs(cross)) : Infinity;
-    turns.push({ at: cumulative[i], angle, radius });
+    turns.push({ at: cumulative[i]!, angle, radius });
   }
   const threshold = (settings.minAngleDeg * Math.PI) / 180;
   const intervals: [number, number][] = [];
@@ -138,31 +143,35 @@ export function applyFeedPolicy<T extends MotionPath>(
     else merged.push([start, end]);
   }
   const limits = [...new Set(merged.flat())].sort((a, b) => a - b);
-  const outPts: Vec3[] = [pts[0]];
-  const outFeeds = [feeds[0]],
-    outRoles = [roles[0]];
+  const outPts: Vec3[] = [pts[0]!];
+  const outFeeds = [feeds[0]!],
+    outRoles = [roles[0]!];
   for (let i = 1; i < pts.length; i++) {
-    const start = cumulative[i - 1],
-      end = cumulative[i],
+    const start = cumulative[i - 1]!,
+      end = cumulative[i]!,
       len = end - start;
-    const reducedFeed = Math.min(feeds[i], policy.reducedFeed ?? feeds[i] * settings.factor);
+    const feed = feeds[i]!,
+      role = roles[i]!,
+      prevPt = pts[i - 1]!,
+      curPt = pts[i]!;
+    const reducedFeed = Math.min(feed, policy.reducedFeed ?? feed * settings.factor);
     // Feeds are posted to 0.001 mm/min; equal output values need no geometric or role boundary.
-    if (len < 1e-9 || !cutting(roles[i]) || reducedFeed.toFixed(3) === feeds[i].toFixed(3)) {
-      outPts.push(pts[i]);
-      outFeeds.push(feeds[i]);
-      outRoles.push(roles[i]);
+    if (len < 1e-9 || !cutting(role) || reducedFeed.toFixed(3) === feed.toFixed(3)) {
+      outPts.push(curPt);
+      outFeeds.push(feed);
+      outRoles.push(role);
       continue;
     }
     const cuts = [...limits.filter(s => s > start + 1e-8 && s < end - 1e-8), end];
     let previous = start;
     for (const at of cuts) {
       const t = (at - start) / len;
-      const p: Vec3 = at === end ? [...pts[i]] : (pts[i - 1].map((v, axis) => v + t * (pts[i][axis] - v)) as Vec3);
+      const p: Vec3 = at === end ? [...curPt] : (prevPt.map((v, axis) => v + t * (curPt[axis]! - v)) as Vec3);
       const middle = (previous + at) / 2;
       const reduce = merged.some(([a, b]) => middle >= a && middle <= b);
       outPts.push(p);
-      outFeeds.push(reduce ? reducedFeed : feeds[i]);
-      outRoles.push(reduce ? 'corner' : roles[i]);
+      outFeeds.push(reduce ? reducedFeed : feed);
+      outRoles.push(reduce ? 'corner' : role);
       previous = at;
     }
   }

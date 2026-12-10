@@ -4,6 +4,7 @@ import {
   isNurbsCurve,
   mirrorEvaluatedPart,
   mirroredPartId,
+  studioCutParts,
   type CadEntity,
   type CadPart,
   type CadPoint,
@@ -13,7 +14,6 @@ import {
 import { isCut, type BoardV1 } from './boards';
 import { designGeometryFingerprint } from './designGeometry';
 import { asMilled, millsUndersideUp } from './millSide';
-import { studioCutParts } from '@/cad/studioGeometry';
 
 type Curve = Exclude<CadEntity, { type: 'point' }>;
 const tau = Math.PI * 2;

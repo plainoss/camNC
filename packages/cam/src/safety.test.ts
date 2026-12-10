@@ -5,7 +5,7 @@ import { readGcode } from './analyze';
 import type { Operation, PartCam } from './toolpaths';
 
 const tool = { number: 1, diameter: 6, name: 'bit', flutes: 2 } as unknown as Operation['tool'];
-const op = (name: string, z: number, at = [50, 50]): Operation => ({
+const op = (name: string, z: number, at: [number, number] = [50, 50]): Operation => ({
   name,
   kind: 'profile',
   feature: 'outline',
@@ -85,7 +85,7 @@ describe('who switches the spindle', () => {
 });
 
 describe('safety of a program for a board lying askew', () => {
-  const turned = (deg: number, x: number, y: number) => {
+  const turned = (deg: number, x: number, y: number): [number, number] => {
     const a = (deg * Math.PI) / 180;
     return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
   };
@@ -114,7 +114,7 @@ describe('safety of a program with dowel pin holes', () => {
     const tooDeep = cam(op('Dowel pin hole 1', -6), op('a: Outline', -4));
     const issues = checkProgramSafety(tooDeep, toGcode(tooDeep), limits);
     expect(issues.map(i => i.rule)).toEqual(['too-deep', 'too-deep']);
-    expect(issues[0].message).toMatch(/Z-4 is below -0\.3/);
+    expect(issues[0]!.message).toMatch(/Z-4 is below -0\.3/);
   });
 
   it('without dowel holes it is the plain check; with nothing else in the program too', () => {

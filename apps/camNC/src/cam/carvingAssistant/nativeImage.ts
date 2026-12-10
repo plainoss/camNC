@@ -1,4 +1,4 @@
-import { providerUrl, type ProviderRequest } from '@/cad/assistant/provider';
+import { providerUrl, type ProviderRequest } from '@/lib/ai/provider';
 
 export interface NativeImageConfig {
   endpoint: string;

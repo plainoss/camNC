@@ -2,55 +2,52 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateCadDocument, type CadDocument } from '@wbcnc/cad';
 import { compactCadReport, inspectCadDocument } from '@wbcnc/cad-script';
 import type { CadProposal } from '@wbcnc/cad-editor/proposal';
-import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from './keyStore';
-import type { AssistantImage, AssistantMessage } from './provider';
-import { ProviderSettings } from './ProviderSettings';
+import {
+  assistantExamples,
+  assistantGuide,
+  clearScriptSession,
+  finalizeBrowserCandidate,
+  guideSections,
+  renderAssistantViews,
+  scriptSessionForDocument,
+  summarizeAssistantReport,
+  type AssistantRequirements,
+} from '@wbcnc/cad-assistant-core';
+import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from '@/lib/ai/keyStore';
+import type { AssistantImage, AssistantMessage } from '@/lib/ai/provider';
+import { ProviderSettings } from '@/lib/ai/ProviderSettings';
 import { rasterizeAssistantView } from './images';
-import { assistantQuestion, resumeAssistantMessages, runDesignAssistant } from './loop';
+import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
 import { BriefChips } from './BriefChips';
 import { Composer } from './Composer';
 import { Transcript } from './Transcript';
-import { AssistantSettingsDialog } from './SettingsDialog';
-import { useAssistantSettings } from './useAssistantSettings';
+import { AssistantSettingsDialog } from '@/lib/ai/SettingsDialog';
+import { useAssistantSettings } from '@/lib/ai/useAssistantSettings';
 import { bindProposalOrigin } from './recheck';
 import { bindProposalWarnings } from './proposalWarnings';
-import { connectionLabel } from './connectionPresets';
-import type { AssistantRequirements } from './requirements';
+import { connectionLabel } from '@/lib/ai/connectionPresets';
 import { checkScriptInBrowser } from './scriptCheck';
-import { assistantGuide, guideSections } from './guide';
-import { summarizeAssistantReport } from './report';
 import { appendConversation, readConversation, recordAssistantEvent, subscribeConversation, writeConversation } from './conversationStore';
-import { RunSettings, type AssistantRunSettings } from './RunSettings';
-import type { AssistantRunUsage } from './runBudget';
-import cupboardExample from '../../../../../packages/cad-script/examples/cupboard.cad.ts?raw';
-import plateExample from '../../../../../packages/cad-script/examples/plate.cad.ts?raw';
-import trayExample from '../../../../../packages/cad-script/examples/tray.cad.ts?raw';
-import shelfExample from '../../../../../packages/cad-script/examples/shelf-side.cad.ts?raw';
-import pebbleExample from '../../../../../packages/cad-script/examples/pebble-tray.cad.ts?raw';
+import { RunSettings, type AssistantRunSettings } from '@/lib/ai/RunSettings';
+import type { AssistantRunUsage } from '@/lib/ai/runBudget';
 import './dock.css';
 import type { AssistantSelection } from './selection';
 import { Requirements } from './RequirementSettings';
 import { readRequirements, confirmRequirements, subscribeRequirements, bindProposalRequirements } from './requirementStore';
-import { renderAssistantViews } from './designViews';
-import { finalizeBrowserCandidate } from './finalizeCandidate';
 import { checkAssistantSvg } from './svgCheck';
 import { svgAssetsForDocument } from '../svg/svgAssets';
 import { holdPending } from '@/lib/settled';
+import { isDemoMode } from '@/lib/demo/demo-mode';
+import { isDesktopApp } from '@/lib/desktop/is-desktop';
 import { assistantDebugHistory } from './debugHistory';
-
-const examples = {
-  cupboard: cupboardExample,
-  plate: plateExample,
-  tray: trayExample,
-  'shelf-side': shelfExample,
-  'pebble-tray': pebbleExample,
-};
+import { AssistantSetup, ChatLinkSetup } from './AssistantSetup';
 
 export function AssistantDock({
   document,
   selection,
   disabled,
   onProposal,
+  onDraftProposal,
   proposal,
   onCheckedProposal,
   onDiscardProposal,
@@ -60,6 +57,7 @@ export function AssistantDock({
   selection?: AssistantSelection;
   disabled?: boolean;
   onProposal: (proposal: CadProposal) => void;
+  onDraftProposal?: (proposal: CadProposal | null) => void;
   proposal: CadProposal | null;
   onCheckedProposal: (proposal: CadProposal | null) => void;
   onDiscardProposal: () => void;
@@ -74,14 +72,18 @@ export function AssistantDock({
   const [images, setImages] = useState<AssistantImage[]>([]);
   const [readingImage, setReadingImage] = useState(false);
   const [running, setRunning] = useState(false);
+  const [streamText, setStreamText] = useState('');
   const [activity, setActivity] = useState('');
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState(() => readRequirements(document.id));
+  const onDraftProposalRef = useRef(onDraftProposal);
+  onDraftProposalRef.current = onDraftProposal;
   useEffect(
     () =>
       subscribeRequirements(document.id, () => {
         setConfirmed(readRequirements(document.id));
         onCheckedProposal(null);
+        onDraftProposalRef.current?.(null);
         controller.current?.abort();
       }),
     [document.id, onCheckedProposal]
@@ -91,6 +93,7 @@ export function AssistantDock({
   const activeBase = useRef<string | null>(null);
   const stopReason = useRef('Stopped. The design is unchanged.');
   const previousDocument = useRef(JSON.stringify(document));
+  const previousDocumentId = useRef(document.id);
   const mounted = useRef(true);
   // The last proposal and, once applied, its before and after: applying, undoing and redoing it are the proposal's own
   // changes, reported as such rather than as a generic design change.
@@ -102,6 +105,7 @@ export function AssistantDock({
       subscribeConversation(document.id, () => {
         const next = readConversation(document.id);
         setMessages(next);
+        if (!next.length) clearScriptSession(document.id);
         const outcome = next.at(-1)?.proposalOutcome;
         if (outcome === 'applied' && latestProposal.current)
           applied.current = { before: contentOf(latestProposal.current.base), after: contentOf(latestProposal.current.document) };
@@ -115,10 +119,14 @@ export function AssistantDock({
   useEffect(() => {
     const snapshot = JSON.stringify(document);
     if (previousDocument.current === snapshot) return;
+    const sameDocument = previousDocumentId.current === document.id;
     previousDocument.current = snapshot;
+    previousDocumentId.current = document.id;
+    if (sameDocument) clearScriptSession(document.id);
     if (activeBase.current && activeBase.current !== snapshot) {
       stopReason.current = 'The design changed. Send again to work from the current design.';
       controller.current?.abort();
+      onDraftProposalRef.current?.(null);
       setActivity(stopReason.current);
     }
     const content = contentOf(document);
@@ -143,14 +151,15 @@ export function AssistantDock({
   );
   useEffect(() => {
     if (question) replyAnchor.current?.scrollIntoView({ block: 'start' });
-    else if (messages.length) transcriptEnd.current?.scrollIntoView({ block: 'nearest' });
-  }, [messages, activity, question]);
+    else if (messages.length || streamText) transcriptEnd.current?.scrollIntoView({ block: 'nearest' });
+  }, [messages, activity, question, streamText]);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       controller.current?.abort();
+      onDraftProposalRef.current?.(null);
     };
   }, []);
   const canSend = (reply: string) => !running && !readingImage && !!credentials && (!!reply.trim() || !!images.length);
@@ -160,7 +169,10 @@ export function AssistantDock({
     // Read here, not from state: a typed answer confirms requirements in the same click that sends it.
     const brief = readRequirements(document.id);
     const user: AssistantMessage = { role: 'user', text: reply.trim(), ...(images.length && { images }) };
-    const transcript = [...resumeAssistantMessages(readConversation(document.id)), user];
+    const prior = readConversation(document.id);
+    // Starting from an empty conversation (including after clearing while closed) must never inherit earlier scripts.
+    if (!prior.length) clearScriptSession(start.id);
+    const transcript = [...resumeAssistantMessages(prior), user];
     const abort = new AbortController();
     controller.current = abort;
     activeBase.current = JSON.stringify(start);
@@ -169,21 +181,25 @@ export function AssistantDock({
     setImages([]);
     setMessages(transcript);
     setRunning(true);
+    setStreamText('');
     setError('');
+    onDraftProposalRef.current?.(null);
     writeConversation(start.id, transcript);
     const turn = holdPending('assistant');
+    let finalized = false;
     try {
       setActivity('Reading the open design…');
       const inspected = await inspectCadDocument(start);
       if (abort.signal.aborted) return;
-      const result = await runDesignAssistant({
+      const runOptions: AssistantRunOptions = {
         base: start,
+        scripts: scriptSessionForDocument(start),
         config: credentials.config,
         key: credentials.key,
         messages: transcript,
         guide: assistantGuide,
         guideSections,
-        examples,
+        examples: assistantExamples,
         requirements: brief.requirements,
         svg: {
           assets: svgAssetsForDocument(start.id).list(),
@@ -211,8 +227,18 @@ export function AssistantDock({
         onActivity: message => {
           if (mounted.current) setActivity(message);
         },
+        onDraftProposal: draft => {
+          if (mounted.current && !abort.signal.aborted) onDraftProposalRef.current?.(draft);
+        },
+        onStreamText: value => {
+          if (mounted.current && !abort.signal.aborted) setStreamText(value);
+        },
         check: async (source, base, signal, options) => {
-          const checked = await checkScriptInBrowser(base, source, { signal, toolpaths: false });
+          const checked = await checkScriptInBrowser(base, source, {
+            signal,
+            toolpaths: false,
+            ...(options?.bit !== undefined && { bit: options.bit }),
+          });
           if (signal.aborted) return checked;
           const views =
             checked.ok && credentials.config.images && options?.views
@@ -244,14 +270,18 @@ export function AssistantDock({
           const detailReport = compactCadReport(checked.document, checked.report);
           return {
             ...checked,
+            ...(candidate.bit !== undefined && { bit: candidate.bit }),
             trustedReport: checked.report,
             detailReport,
             report: summarizeAssistantReport(detailReport, { partId: selection?.partId, partName: selection?.name }),
           };
         },
-      });
+      };
+      const result = await runDesignAssistant(runOptions);
       if (!mounted.current) return;
+      setStreamText('');
       if (result.proposal && !abort.signal.aborted) {
+        finalized = true;
         bindProposalRequirements(result.proposal, brief.revision);
         bindProposalOrigin(result.proposal, result.origin);
         bindProposalWarnings(result.proposal, result.report);
@@ -273,6 +303,8 @@ export function AssistantDock({
       activeBase.current = null;
       if (mounted.current) {
         setRunning(false);
+        setStreamText('');
+        if (!finalized) onDraftProposalRef.current?.(null);
         if (abort.signal.aborted) setActivity(stopReason.current);
       }
       turn();
@@ -291,8 +323,10 @@ export function AssistantDock({
     );
   };
   const newConversation = () => {
+    clearScriptSession(document.id);
     writeConversation(document.id, []);
     setActivity('');
+    setStreamText('');
     setUsage(null);
     setText('');
     setImages([]);
@@ -311,6 +345,7 @@ export function AssistantDock({
       if (mounted.current) setError('The history could not be copied to the clipboard.');
     }
   };
+  const canChatLink = !isDemoMode() && !isDesktopApp();
   return (
     <aside className="cad-assistant-dock" aria-label="Design assistant" onKeyDown={event => event.stopPropagation()}>
       <header>
@@ -361,15 +396,33 @@ export function AssistantDock({
             id: 'connection',
             label: 'Connection',
             content: (
-              <ProviderSettings
-                value={credentials}
-                onSave={value => {
-                  setCredentials(value);
-                  if (value) settingsDialog.close();
-                }}
-              />
+              <>
+                <ProviderSettings
+                  value={credentials}
+                  onSave={value => {
+                    setCredentials(value);
+                    if (value) settingsDialog.close();
+                  }}
+                />
+                {canChatLink && (
+                  <div className="cad-assistant-promo">
+                    <button type="button" className="cad-assistant-promo-btn" onClick={() => settingsDialog.setSection('chat-agents')}>
+                      Prefer no API key? Use Claude, ChatGPT, or Gemini with Chat link →
+                    </button>
+                  </div>
+                )}
+              </>
             ),
           },
+          ...(canChatLink
+            ? [
+                {
+                  id: 'chat-agents',
+                  label: 'Chat link',
+                  content: <ChatLinkSetup documentId={document.id} />,
+                },
+              ]
+            : []),
           {
             id: 'brief',
             label: 'Brief',
@@ -383,8 +436,8 @@ export function AssistantDock({
         ]}
       />
       {!credentials ? (
-        // First run: connecting is the only thing to do, so it is the dock's content rather than a dialog.
-        <ProviderSettings value={credentials} onSave={setCredentials} />
+        // First run: Chat link is the recommended zero-key entry point, with BYO API key behind a disclosure.
+        <AssistantSetup documentId={document.id} value={credentials} onSave={setCredentials} />
       ) : (
         <>
           <BriefChips
@@ -396,6 +449,7 @@ export function AssistantDock({
           <Transcript
             messages={messages}
             running={running}
+            streamText={streamText}
             activity={activity}
             readingImage={readingImage}
             proposal={proposal}

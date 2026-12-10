@@ -228,17 +228,24 @@ describe('CAM plan step', () => {
     fireEvent.click(sidebarTab('Operations'));
 
     // From the table: 1 mm for this job, then saved for the bit + oak (every job); the job follows it again.
-    const firstStepdown = within(screen.getByRole('table', { name: 'Operations for board A' })).getAllByRole('row')[1];
-    fireEvent.click(within(firstStepdown).getAllByRole('cell')[5].querySelector('button')!);
+    const stepdownTrigger = () =>
+      within(within(screen.getByRole('table', { name: 'Operations for board A' })).getAllByRole('row')[1])
+        .getAllByRole('cell')[5]
+        .querySelector('button')!;
+    fireEvent.click(stepdownTrigger());
     const popover = await screen.findByRole('dialog');
     const inPopover = within(popover).getByRole('textbox', { name: /^Stepdown/ });
     await userEvent.fill(inPopover, '1');
     await userEvent.keyboard('{Enter}');
+    await vi.waitFor(async () => expect((await getJob(job.id))!.plan!.cutting).toEqual({ stepdown: 1 }), { timeout: 10_000 });
+    // Re-open the popover if a parallel focus shift closed it while the replan settled.
+    if (!screen.queryByRole('dialog')) fireEvent.click(stepdownTrigger());
+    const activePopover = await screen.findByRole('dialog');
     // Then kept as the default: the secondary action beside the value.
-    fireEvent.click(await within(popover).findByRole('button', { name: 'Stepdown: save as default' }));
+    fireEvent.click(await within(activePopover).findByRole('button', { name: 'Stepdown: save as default' }));
     // Rough and final contour passes both obey the new 1 mm axial limit.
+    await vi.waitFor(() => expect(Object.values(useCuttingData.getState().saved)).toEqual([{ stepdown: 1 }]), { timeout: 10_000 });
     await vi.waitFor(() => expect(deepest()).toBeLessThanOrEqual(1), { timeout: 30_000 });
-    expect(Object.values(useCuttingData.getState().saved)).toEqual([{ stepdown: 1 }]);
     // An IndexedDB read: with the worker busy it alone can take longer than waitFor's default second.
     await vi.waitFor(async () => expect((await getJob(job.id))!.plan!.cutting).toEqual({}), { timeout: 10_000 });
   }, 120_000);

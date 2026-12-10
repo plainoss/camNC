@@ -38,7 +38,7 @@ const board = (over: Partial<BoardSpec> = {}): BoardSpec => ({
 });
 const free = (cam: ReturnType<typeof camBoard>) =>
   freePartsProgram(cam, { feed: 900, plungeFeed: 300, finalZ: -0.3, stepdown: () => 6 }).cam;
-const xs = (pts: number[][]) => pts.map(q => q[0]);
+const xs = (pts: number[][]) => pts.map(q => q[0]!);
 
 describe('finishing a skin part’s walls as it is cut free', () => {
   it('the main program stops on the roughing path, the cut-free lap is on the finished one', () => {
@@ -50,37 +50,37 @@ describe('finishing a skin part’s walls as it is cut free', () => {
     expect(Math.min(...main.map(q => q[2]))).toBeCloseTo(1, 6);
     expect(outline.passes.some(p => p.phase === 'finish')).toBe(false);
 
-    const [lap, ...rest] = free(cam).operations[0].passes;
+    const [lap, ...rest] = free(cam).operations[0]!.passes;
     expect(rest).toEqual([]);
-    const body = lap.pts.slice(1, -1);
+    const body = lap!.pts.slice(1, -1);
     expect(Math.max(...xs(body))).toBeCloseTo(153, 2);
     expect(Math.min(...xs(body))).toBeCloseTo(47, 2);
-    expect(new Set(lap.pts.map(q => q[2]))).toEqual(new Set([-0.3]));
-    expect(lap.feeds[0]).toBe(300);
-    expect(lap.feeds.slice(1).every(f => f === 900)).toBe(true);
+    expect(new Set(lap!.pts.map(q => q[2]))).toEqual(new Set([-0.3]));
+    expect(lap!.feeds[0]).toBe(300);
+    expect(lap!.feeds.slice(1).every(f => f === 900)).toBe(true);
   });
 
   it('enters and leaves through the cleared kerf, not against the finished wall', () => {
     const cam = camBoard(board(), settings);
     const { loop, approach } = cam.operations.find(o => o.feature === 'outline')!.finishAtRelease!;
-    const { pts } = free(cam).operations[0].passes[0];
-    expect(pts[0].slice(0, 2)).toEqual(approach.slice(0, 2));
+    const { pts } = free(cam).operations[0]!.passes[0]!;
+    expect(pts[0]!.slice(0, 2)).toEqual(approach.slice(0, 2));
     expect(pts.at(-1)!.slice(0, 2)).toEqual(approach.slice(0, 2));
-    const off = Math.hypot(approach[0] - loop[0][0], approach[1] - loop[0][1]);
+    const off = Math.hypot(approach[0] - loop[0]![0], approach[1] - loop[0]![1]);
     expect(off).toBeGreaterThan(0.05);
     expect(off).toBeLessThan(0.2);
-    expect(pts[1].slice(0, 2)).toEqual(loop[0].slice(0, 2));
+    expect(pts[1]!.slice(0, 2)).toEqual(loop[0]!.slice(0, 2));
   });
 
   it('a skin deeper than the stepdown: enters on the first lap, leaves on the last', () => {
     const cam = camBoard(board({ skin: 8 }), settings);
-    const passes = free(cam).operations[0].passes;
+    const passes = free(cam).operations[0]!.passes;
     expect(passes).toHaveLength(2);
     const { approach } = cam.operations.find(o => o.feature === 'outline')!.finishAtRelease!;
-    expect(passes[0].pts[0].slice(0, 2)).toEqual(approach.slice(0, 2));
-    expect(passes[0].pts.at(-1)!.slice(0, 2)).not.toEqual(approach.slice(0, 2));
-    expect(passes[1].pts[0].slice(0, 2)).not.toEqual(approach.slice(0, 2));
-    expect(passes[1].pts.at(-1)!.slice(0, 2)).toEqual(approach.slice(0, 2));
+    expect(passes[0]!.pts[0]!.slice(0, 2)).toEqual(approach.slice(0, 2));
+    expect(passes[0]!.pts.at(-1)!.slice(0, 2)).not.toEqual(approach.slice(0, 2));
+    expect(passes[1]!.pts[0]!.slice(0, 2)).not.toEqual(approach.slice(0, 2));
+    expect(passes[1]!.pts.at(-1)!.slice(0, 2)).toEqual(approach.slice(0, 2));
   });
 
   it('a skin below the roughing floor: roughing still reaches it, so the lap only cuts the skin', () => {
@@ -90,14 +90,14 @@ describe('finishing a skin part’s walls as it is cut free', () => {
   });
 
   it('follows the part when it lies turned on the board or the board is askew', () => {
-    const part = { ...board().parts[0], rotated: true };
+    const part = { ...board().parts[0]!, rotated: true };
     const turned = camBoard(board({ parts: [part] }), settings).operations.find(o => o.feature === 'outline')!;
     // Lying turned, the part spans x 50..110: the finished lap is 3 outside it, roughing 3.1.
     expect(Math.max(...xs(turned.finishAtRelease!.loop))).toBeCloseTo(113, 2);
     expect(Math.max(...xs(turned.passes.flatMap(p => p.pts)))).toBeCloseTo(113.1, 2);
     const askew = camBoard(board({ parts: [part], rotationDeg: 30 }), settings).operations.find(o => o.feature === 'outline')!;
     const { loop, approach } = askew.finishAtRelease!;
-    expect(Math.hypot(approach[0] - loop[0][0], approach[1] - loop[0][1])).toBeLessThan(0.2);
+    expect(Math.hypot(approach[0] - loop[0]![0], approach[1] - loop[0]![1])).toBeLessThan(0.2);
   });
 
   it('the program passes the safety checks', () => {
@@ -115,7 +115,7 @@ describe('finishing a skin part’s walls as it is cut free', () => {
     expect(outline.passes.at(-1)!.phase).toBe('finish');
     expect(Math.max(...xs(outline.passes.at(-1)!.pts))).toBeCloseTo(153, 2);
     // And the cut-free lap still follows the finished path, with no approach added.
-    const { pts } = free(cam).operations[0].passes[0];
+    const { pts } = free(cam).operations[0]!.passes[0]!;
     expect(Math.max(...xs(pts))).toBeCloseTo(153, 2);
   });
 
@@ -128,7 +128,7 @@ describe('finishing a skin part’s walls as it is cut free', () => {
     expect(last.pts.every(point => point[2] === 1)).toBe(true);
     expect(Math.max(...xs(last.pts))).toBeCloseTo(153, 2);
     const released = free(cam);
-    expect(Math.max(...xs(released.operations[0].passes[0].pts))).toBeCloseTo(153, 2);
+    expect(Math.max(...xs(released.operations[0]!.passes[0]!.pts))).toBeCloseTo(153, 2);
     expect(checkGcodeSafety(toGcode(released), { stockTop: 12, size: [300, 200], minZ: -0.3, toolRadius: 3 })).toEqual([]);
   });
 
