@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:test';
-import { createCadDocument, createCadPart, type CadDocument } from '@wbcnc/cad';
+import { createCadDocument, createCadPart, initializeCadSolver, type CadDocument } from '@wbcnc/cad';
 import type { CadSandbox } from '@wbcnc/cad-assistant-core';
-import type { CadDrawing, CadEditResult } from '@wbcnc/cad-script';
+import { editCad, type CadDrawing, type CadEditResult } from '@wbcnc/cad-script';
 import { describe, expect, it } from 'vitest';
 import { BRIDGE_KEEPALIVE_PONG } from '../src/bridge';
+import planegcsWasmModule from '../src/generated/planegcs.wasm';
 import { createHandler } from '../src/index';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI } from '../src/previewWidget';
 
@@ -637,5 +638,240 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     expect(finCustomParsed.summary).toContain('6 mm');
     expect(finCustomParsed.warnings.some(w => w.message.includes('6 mm'))).toBe(true);
     expect(finCustomParsed.cutterFitNotes?.some(n => n.includes('6 mm'))).toBe(true);
+  });
+
+  it('persists lastBit across patch repairs, blocks open-joint-notch with flat PNG & retry escape, and strips unused starter Part 1 on finalize', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `user-stability-${crypto.randomUUID()}`;
+    const seenCheckBits: Array<number | undefined> = [];
+    const seenFinalizeBits: Array<number | undefined> = [];
+
+    const realSandboxFactory = (): CadSandbox => ({
+      async check(source, base, opts): Promise<CadEditResult> {
+        seenCheckBits.push(opts?.bit);
+        const isFixed = source.includes('// fixed');
+        return editCad(
+          structuredClone(base),
+          d => {
+            d.folder('Frame', f => {
+              f.variable('board', '6mm');
+              const end = f.newPart('End', { thickness: 'board' });
+              end.profile.rect({ at: [0, 0], w: 60, h: 40 });
+              end.drawOn('front', { offset: 0, inward: true });
+              const rail = f.newPart('Rail', { thickness: 'board' });
+              rail.profile.rect({ at: [6, 10], w: 50, h: 16 });
+              rail.drawOn('right', { offset: isFixed ? 12 : 0 });
+              f.joint(rail, end, { style: 'tabs', count: 1, shoulder: 2 });
+            });
+          },
+          { toolpaths: false, ...(opts?.bit !== undefined && { bit: opts.bit }) }
+        );
+      },
+      async finalize(checked, opts): Promise<CadEditResult> {
+        seenFinalizeBits.push(opts?.bit);
+        return { ...checked, ok: true };
+      },
+      renderViews(_document, _parts, viewOptions): CadDrawing[] {
+        const selected = Array.isArray(viewOptions?.views) ? viewOptions.views : ['iso'];
+        return selected.map(name => ({
+          name,
+          axes: ['ISO', 'Z'],
+          bounds: { at: [0, 0], size: [100, 100] },
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" fill="none" stroke="#222"/></svg>',
+        }));
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: realSandboxFactory });
+
+    // 1. Open edge notch is blocked, sets bit: 6, and attaches 2D flat PNG showing the notch.
+    const fail1 = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: { source: '// broken-1\nexport default d => {};', bit: 6 },
+    });
+    const content1 = fail1.result?.content as Array<{ type: string; text?: string; mimeType?: string; data?: string }>;
+    const parsed1 = JSON.parse(content1[0]!.text!) as {
+      ok: boolean;
+      sessionId: string;
+      scriptId: string;
+      hash: string;
+      next: string;
+      requirements: { checks: Array<{ requirement: string }> };
+    };
+    expect(parsed1.ok).toBe(false);
+    expect(parsed1.requirements.checks.some(c => c.requirement === 'stability:open-joint-notch')).toBe(true);
+    expect(parsed1.next).not.toContain('interlocking-frame');
+    // Flat PNG was automatically attached for the open notch!
+    expect(content1.some(block => block.type === 'image' && block.mimeType === 'image/png')).toBe(true);
+
+    // Finalize is refused because failed candidate was not cached.
+    const finBlocked = await rpc(handler, userId, 'tools/call', {
+      name: 'finalize_design',
+      arguments: { sessionId: parsed1.sessionId },
+    });
+    expect(finBlocked.result?.isError).toBe(true);
+
+    // 2. Patch repair WITHOUT re-passing bit: still uses persisted lastBit=6, and 2nd failure triggers retry escape!
+    const fail2 = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: parsed1.sessionId,
+        scriptId: parsed1.scriptId,
+        expectedHash: parsed1.hash,
+        patches: [{ oldText: '// broken-1', newText: '// broken-2' }],
+        views: false,
+      },
+    });
+    const parsed2 = JSON.parse(firstText(fail2)) as { ok: boolean; scriptId: string; hash: string; next: string };
+    expect(parsed2.ok).toBe(false);
+    expect(parsed2.next).toContain('interlocking-frame');
+    expect(seenCheckBits).toEqual([6, 6]);
+
+    // 3. Repair topology via patch (still omitting bit) -> passes with lastBit=6 preserved!
+    const pass3 = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: parsed1.sessionId,
+        scriptId: parsed2.scriptId,
+        expectedHash: parsed2.hash,
+        patches: [{ oldText: '// broken-2', newText: '// fixed' }],
+        views: false,
+      },
+    });
+    expect(JSON.parse(firstText(pass3)).ok).toBe(true);
+    expect(seenCheckBits).toEqual([6, 6, 6]);
+
+    // 4. Finalize preserves bit=6 AND strips untouched starter Part 1 + its empty-sketch warning.
+    const finOk = await rpc(handler, userId, 'tools/call', {
+      name: 'finalize_design',
+      arguments: { sessionId: parsed1.sessionId },
+    });
+    const finParsed = JSON.parse(firstText(finOk)) as {
+      ok: boolean;
+      draftId: string;
+      warnings: Array<{ code?: string; part?: string }>;
+    };
+    expect(finParsed.ok).toBe(true);
+    expect(seenFinalizeBits).toEqual([6]);
+    expect(finParsed.warnings.some(w => w.code === 'empty-sketch' && w.part === 'Part 1')).toBe(false);
+
+    const row = await env.DB.prepare('SELECT document_json FROM agent_drafts WHERE id = ?')
+      .bind(finParsed.draftId)
+      .first<{ document_json: string }>();
+    const savedDoc = JSON.parse(row!.document_json) as CadDocument;
+    expect(savedDoc.parts.map(p => p.name)).toEqual(['End', 'Rail']);
+  });
+
+  it('preserves consecutiveStabilityFailures across geometry-only passes so repeated complete-stage CAM failures trigger retry escape', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `u-cam-retry-${crypto.randomUUID()}`;
+
+    const makeFrame = (relieved: boolean) =>
+      editCad(
+        createCadDocument(),
+        d => {
+          const post = d.newPart('Post', { thickness: 18 });
+          post.profile.rect({ at: [0, 0], w: 60, h: 120 });
+          post.drawOn('right', { offset: 0 });
+          const rail = d.newPart('Rail', { thickness: 18 });
+          rail.profile.rect({ at: [18, 40], w: 80, h: 30 });
+          rail.drawOn('front', { offset: '-21', inward: true });
+          d.joint(rail, post, {
+            style: 'tabs',
+            count: 1,
+            shoulder: 5,
+            fit: 0.1,
+            cornerRelief: relieved ? { dogbone: 1.5 } : 'off',
+          });
+        },
+        { toolpaths: false }
+      );
+
+    let finalizeAttempt = 0;
+    const camSandboxFactory = (): CadSandbox => ({
+      async check(source): Promise<CadEditResult> {
+        return makeFrame(!source.includes('// fixed-chiseled'));
+      },
+      async finalize(checked): Promise<CadEditResult> {
+        finalizeAttempt++;
+        if (finalizeAttempt === 2) {
+          // Simulate a scriptError on finalize: must NOT reset consecutiveStabilityFailures!
+          return { ...checked, ok: false, scriptError: 'transient finalize error' };
+        }
+        const isFixed = finalizeAttempt >= 4;
+        const { inspectCadDocument } = await import('@wbcnc/cad-script');
+        const inspected = await inspectCadDocument(structuredClone(checked.document), new Map(), {
+          toolpaths: true,
+          bit: isFixed ? 3.175 : 6,
+        });
+        return { ...inspected, ok: inspected.report.ok };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: camSandboxFactory });
+
+    // Attempt 1: check_design passes geometry-only -> finalize_design fails CAM corner-unreachable (count -> 1).
+    const c1 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { source: '// cam-fail-1\nexport default d => {};', bit: 6, views: false },
+        })
+      )
+    ) as { ok: boolean; sessionId: string };
+    expect(c1.ok).toBe(true);
+    const f1 = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } }))
+    ) as { ok: boolean; next: string; requirements: { checks: Array<{ requirement: string }> } };
+    expect(f1.ok).toBe(false);
+    expect(f1.requirements.checks.some(c => c.requirement === 'stability:corner-unreachable')).toBe(true);
+    expect(f1.next).not.toContain('interlocking-frame');
+
+    // Attempt 2: geometry-only pass MUST NOT reset count (stays 1); finalize scriptError MUST NOT reset count (stays 1).
+    const c2 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { sessionId: c1.sessionId, source: '// cam-fail-2\nexport default d => {};', bit: 6, views: false },
+        })
+      )
+    ) as { ok: boolean };
+    expect(c2.ok).toBe(true);
+    const f2 = await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } });
+    expect(f2.result?.isError).toBe(true);
+
+    // Attempt 3: geometry-only pass MUST NOT reset count (stays 1); finalize CAM failure increments 1 -> 2 -> triggers retry escape!
+    const c3 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { sessionId: c1.sessionId, source: '// cam-fail-3\nexport default d => {};', bit: 6, views: false },
+        })
+      )
+    ) as { ok: boolean };
+    expect(c3.ok).toBe(true);
+    const f3 = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } }))
+    ) as { ok: boolean; next: string };
+    expect(f3.ok).toBe(false);
+    expect(f3.next).toContain('interlocking-frame');
+
+    // Attempt 4: passing complete check resets counter to 0.
+    const c4 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: { sessionId: c1.sessionId, source: '// fixed-chiseled\nexport default d => {};', bit: 3.175, views: false },
+        })
+      )
+    ) as { ok: boolean };
+    expect(c4.ok).toBe(true);
+    const f4 = JSON.parse(
+      firstText(await rpc(handler, userId, 'tools/call', { name: 'finalize_design', arguments: { sessionId: c1.sessionId } }))
+    ) as { ok: boolean };
+    expect(f4.ok).toBe(true);
   });
 });

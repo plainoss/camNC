@@ -45,7 +45,8 @@ export default design(d => {
   const rightGable = addGableWall('Right gable', 'width - sideEave - board');
 
   const frontWall = d.newPart('Front wall', { thickness: 'board' });
-  frontWall.profile.rect({ at: ['sideEave + board', 'board'], w: 'width - 2 * sideEave - 2 * board', h: 'eaveZ - board' });
+  // Overlap the gables at the flush front corners so a finger joint interlocks them without open edge notches.
+  frontWall.profile.rect({ at: ['sideEave', 'board'], w: 'width - 2 * sideEave', h: 'eaveZ - board' });
   const doorway = frontWall.profile.rect({ at: ['sideEave + board + 8', 'board * 2'], w: '20mm', h: '20mm' });
   frontWall.profile.fillet(doorway.corners, 'board * 0.5');
   const window = frontWall.profile.rect({ at: ['width - sideEave - board - 28', 'board + 8'], w: '20mm', h: '16mm' });
@@ -71,9 +72,10 @@ export default design(d => {
   ridgeBeam.drawOn('front', { offset: '-(depth / 2 - board / 2)', inward: true });
 
   const joint = { style: 'tabs' as const, count: 2, shoulder: 10, fit: 'fit', cornerRelief: { dogbone: 'cutter' } };
+  const cornerFingers = { style: 'fingers' as const, count: 5, fit: 'fit', cornerRelief: { dogbone: 'cutter' } };
   d.joint([leftGable, rightGable], base, joint);
-  d.joint(frontWall, base, { ...joint, shoulder: 12 });
-  d.joint(frontWall, [leftGable, rightGable], joint);
+  d.joint(frontWall, base, { ...joint, shoulder: 18 });
+  d.joint(frontWall, [leftGable, rightGable], cornerFingers);
   d.joint(loft, [leftGable, rightGable], joint);
   d.joint(loft, frontWall, { ...joint, shoulder: 12 });
   d.joint(ridgeBeam, [leftGable, rightGable], { ...joint, count: 1, shoulder: 3 });

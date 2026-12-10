@@ -558,6 +558,10 @@ it('finalizes a multi-part assembly with assembly dimensions and shared board th
         const foot = f.newPart('Footboard', { thickness: 'board' });
         foot.profile.rect({ at: [0, 0], w: 60, h: 30 });
         foot.drawOn('front', { offset: '-100mm' });
+        const rail = f.newPart('Center rail', { thickness: 'board' });
+        rail.profile.rect({ at: [3, 8], w: 94, h: 14 });
+        rail.drawOn('right', { offset: 28.5 });
+        f.joint(rail, [head, foot], { style: 'tabs', count: 1, shoulder: 2 });
       });
     },
     { toolpaths: false }
@@ -923,4 +927,181 @@ it('rolls back scriptSession and clears proposal when aborted during auto-finali
   expect(result.proposal).toBeUndefined();
   expect(drafts).toEqual(['Changed']);
   expect(scripts.latest(base)).toBeUndefined();
+});
+
+it('blocks open-joint-notch candidates, emits retry escape after 2 failures, and persists lastBit across patches', async () => {
+  const base = createCadDocument();
+  const broken = await editCad(
+    base,
+    d => {
+      const end = d.newPart('End', { thickness: 6 });
+      end.profile.rect({ at: [0, 0], w: 60, h: 40 });
+      end.drawOn('front', { offset: 0, inward: true });
+      const rail = d.newPart('Rail', { thickness: 6 });
+      rail.profile.rect({ at: [6, 10], w: 50, h: 16 });
+      rail.drawOn('right', { offset: 0 });
+      d.joint(rail, end, { style: 'tabs', count: 1, shoulder: 2 });
+    },
+    { toolpaths: false }
+  );
+  const fixed = await editCad(
+    base,
+    d => {
+      const end = d.newPart('End', { thickness: 6 });
+      end.profile.rect({ at: [0, 0], w: 60, h: 40 });
+      end.drawOn('front', { offset: 0, inward: true });
+      const rail = d.newPart('Rail', { thickness: 6 });
+      rail.profile.rect({ at: [6, 10], w: 50, h: 16 });
+      rail.drawOn('right', { offset: 12 });
+      d.joint(rail, end, { style: 'tabs', count: 1, shoulder: 2 });
+    },
+    { toolpaths: false }
+  );
+  const seenBits: Array<number | undefined> = [];
+  const options = setup();
+  options.base = base;
+  options.check = vi.fn(async (source, _start, _signal, opts) => {
+    seenBits.push(opts?.bit);
+    const chosen = source.includes('fixed') ? fixed : broken;
+    return { ok: true, document: chosen.document, report: chosen.report, trustedReport: chosen.report, parts: chosen.parts };
+  });
+  options.finalize = vi.fn(async checked => {
+    seenBits.push(checked.bit);
+    return checked;
+  });
+  const replies: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'd => { /* broken1 */ }', bit: 6 } }] },
+    { role: 'assistant', text: '', calls: [{ id: 'c2', name: 'check_design', arguments: { source: 'd => { /* broken2 */ }' } }] },
+    { role: 'assistant', text: '', calls: [{ id: 'c3', name: 'check_design', arguments: { source: 'd => { /* fixed */ }' } }] },
+    { role: 'assistant', text: 'Proposal: fixed with enclosed slot.' },
+  ];
+  options.request = vi.fn(async () => replies.shift()!);
+  const result = await runDesignAssistant(options);
+  expect(result.status).toBe('proposal');
+  const toolTexts = result.messages.filter(m => m.role === 'tool').map(m => m.text);
+  expect(JSON.parse(toolTexts[0]!).ok).toBe(false);
+  expect(JSON.parse(toolTexts[1]!).next).toContain('interlocking-frame');
+  expect(JSON.parse(toolTexts[2]!).ok).toBe(true);
+  // bit: 6 persisted onto check 2, check 3, and finalize!
+  expect(seenBits).toEqual([6, 6, 6, 6]);
+});
+
+it('preserves checked bit across finalize when finalize omits bit, passing cutterCheck and reporting custom bit in cutterFitNotes', async () => {
+  const base = createCadDocument();
+  const built = await editCad(
+    base,
+    d => {
+      const end = d.newPart('End', { thickness: 6 });
+      end.profile.rect({ at: [0, 0], w: 60, h: 40 });
+      end.drawOn('front', { offset: 0, inward: true });
+      const rail = d.newPart('Rail', { thickness: 6 });
+      rail.profile.rect({ at: [6, 10], w: 50, h: 16 });
+      rail.drawOn('right', { offset: 12 });
+      d.joint(rail, end, { style: 'tabs', count: 1, shoulder: 2 });
+    },
+    { toolpaths: false }
+  );
+
+  // Case 1: user requested 6mm bit, finalize strips bit field (as finalizeBrowserCandidate does).
+  const options1 = setup();
+  options1.base = base;
+  options1.messages = [{ role: 'user', text: 'Build a frame with mortises for a 6 mm bit.' }];
+  options1.check = vi.fn(async () => ({
+    ok: true,
+    document: built.document,
+    report: built.report,
+    trustedReport: built.report,
+    parts: built.parts,
+  }));
+  options1.finalize = vi.fn(async checked => {
+    const { bit: _dropped, ...withoutBit } = checked;
+    return withoutBit;
+  });
+  const replies1: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'd => {}', bit: 6 } }] },
+    { role: 'assistant', text: 'Proposal: checked with 6 mm bit.' },
+  ];
+  options1.request = vi.fn(async () => replies1.shift()!);
+  const res1 = await runDesignAssistant(options1);
+  expect(res1.status).toBe('proposal');
+
+  // Case 2: user did not name a bit, assistant checked with 6mm bit -> cutterFitNotes reports custom 6mm bit, not default 3.175mm.
+  const options2 = setup();
+  options2.base = base;
+  options2.messages = [{ role: 'user', text: 'Build a frame with mortises.' }];
+  options2.check = options1.check;
+  options2.finalize = options1.finalize;
+  const replies2: AssistantMessage[] = [
+    { role: 'assistant', text: '', calls: [{ id: 'c2', name: 'check_design', arguments: { source: 'd => {}', bit: 6 } }] },
+    { role: 'assistant', text: 'Proposal: checked with 6 mm bit.' },
+  ];
+  options2.request = vi.fn(async () => replies2.shift()!);
+  const res2 = await runDesignAssistant(options2);
+  expect(res2.status).toBe('proposal');
+  const finalAssistantMsg = res2.messages.findLast(m => m.role === 'assistant');
+  expect(finalAssistantMsg?.text).toContain('custom ⌀6 mm bit');
+  expect(finalAssistantMsg?.text).not.toContain('checked only for the default ⌀3.175 mm bit');
+});
+
+it('does not reset consecutiveStabilityFailures on geometry-only passes across repeated complete-stage CAM stability failures, and does not mutate lastBit on resolve error', async () => {
+  const base = createCadDocument();
+  const built = await editCad(
+    base,
+    d => {
+      const post = d.newPart('Post', { thickness: 18 });
+      post.profile.rect({ at: [0, 0], w: 60, h: 120 });
+      post.drawOn('right', { offset: 0 });
+      const rail = d.newPart('Rail', { thickness: 18 });
+      rail.profile.rect({ at: [18, 40], w: 80, h: 30 });
+      rail.drawOn('front', { offset: '-21', inward: true });
+      d.joint(rail, post, { style: 'tabs', count: 1, shoulder: 5, fit: 0.1, cornerRelief: { dogbone: 1.5 } });
+    },
+    { toolpaths: false }
+  );
+  const { inspectCadDocument } = await import('@wbcnc/cad-script');
+  const camFail = await inspectCadDocument(structuredClone(built.document), new Map(), { toolpaths: true, bit: 6 });
+
+  const scripts = createAssistantScriptSession(base);
+  const options = setup();
+  options.base = base;
+  options.scripts = scripts;
+  options.check = vi.fn(async () => ({
+    ok: true,
+    document: structuredClone(built.document),
+    report: structuredClone(built.report),
+    trustedReport: structuredClone(built.report),
+    parts: built.parts,
+  }));
+  options.finalize = vi.fn(async checked => ({
+    ...checked,
+    ok: true,
+    report: structuredClone(camFail.report),
+    trustedReport: structuredClone(camFail.report),
+    parts: camFail.parts,
+  }));
+
+  const replies: AssistantMessage[] = [
+    // Bad scriptId with bit: 1.5 throws in scripts.resolve — must NOT mutate scripts.lastBit()!
+    { role: 'assistant', text: '', calls: [{ id: 'bad-ref', name: 'check_design', arguments: { scriptId: 'missing-id', bit: 1.5 } }] },
+    // Attempt 1: passes geometry-only, auto-finalizes -> fails CAM corner-unreachable (count = 1).
+    { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'd => { /* v1 */ }', bit: 6 } }] },
+    // Attempt 2: passes geometry-only (must NOT reset count!), auto-finalizes -> fails CAM corner-unreachable (count = 2 -> retry escape!).
+    { role: 'assistant', text: '', calls: [{ id: 'c2', name: 'check_design', arguments: { source: 'd => { /* v2 */ }' } }] },
+    { role: 'assistant', text: 'Question: Should we use a 3 mm bit instead of 6 mm?' },
+  ];
+  options.request = vi.fn(async () => replies.shift()!);
+  const result = await runDesignAssistant(options);
+  expect(result.status).toBe('question');
+  // bad-ref errored before setting lastBit=1.5, then c1 set bit=6.
+  expect(scripts.lastBit?.()).toBe(6);
+  const toolMsgs = result.messages.filter(m => m.role === 'tool');
+  expect(toolMsgs[0]!.isError).toBe(true);
+  const res1 = JSON.parse(toolMsgs[1]!.text) as { ok: boolean; stage: string; next: string };
+  expect(res1.ok).toBe(false);
+  expect(res1.stage).toBe('complete');
+  expect(res1.next).not.toContain('interlocking-frame');
+  const res2 = JSON.parse(toolMsgs[2]!.text) as { ok: boolean; stage: string; next: string };
+  expect(res2.ok).toBe(false);
+  expect(res2.stage).toBe('complete');
+  expect(res2.next).toContain('interlocking-frame');
 });

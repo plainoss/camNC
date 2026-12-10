@@ -439,7 +439,16 @@ its face first. Don't draw tenons into a profile, and don't add a `subtract` ste
 same meeting; the Joint makes both sides, and changing its settings or the boards' sizes
 re-flows them.
 
+**Edge-inset rule for mortise joints (`'tabs'`, `'tenon'`, `'flush'`, `'housed'`):** Never
+place a tenon board flush with an outer edge of its mortise board — doing so breaks out the
+mortise edge into an open C-notch so the part can slide or fall out. Always inset tenon
+boards by at least `1.5 * board` from the mortise board's outer edges (and extend the mortise
+board by at least `board` past the top/bottom of every slot) so each mortise stays 100%
+enclosed with solid outer wood cheeks. For flush perimeter corners where two boards meet at
+an outer edge, overlap the boards and use `style: 'fingers'` (`count >= 3`) instead.
+
 ```ts
+// Inset rails by >= 1.5*board from outer edges of headboard & footboard so slots stay enclosed:
 d.joint([leftRail, rightRail], [headboard, footboard], {
   style: 'tabs', // 'tabs' | 'tenon' | 'flush' | 'housed' | 'half' | 'fingers'
   count: 1, // tabs along each edge that meets
@@ -454,7 +463,7 @@ d.joint([leftRail, rightRail], platform, {
   cornerRelief: { dogbone: 'cutter' },
 });
 d.joint(legB, legA, { style: 'half', fit: 'fit' }); // a half lap where they cross
-d.joint(front, side, { style: 'fingers', count: 'fingers', fit: 'fit' }); // a finger joint at a corner
+d.joint(front, side, { style: 'fingers', count: 'fingers', fit: 'fit' }); // a finger joint at a flush corner
 ```
 
 - `'tabs'` (tabs and slots) goes through the mortise part: right for sheet goods and thin
