@@ -16,6 +16,11 @@ const round = (value: number) => Math.round(value);
  * are a few millimetres, so only a part farther than this from every other part counts as touching nothing.
  */
 const kHeldWithin = 5;
+const kFlushDrawOnTol = 0.05;
+const kPinShelfGapMax = 4;
+const kPinHoleMaxDim = 12;
+const kPinHoleMinDim = 2;
+
 const touches = (a: Body, b: Body, tolerance = kHeldWithin) =>
   [0, 1, 2].every(axis => a.at[axis]! <= b.at[axis]! + b.size[axis]! + tolerance && b.at[axis]! <= a.at[axis]! + a.size[axis]! + tolerance);
 
@@ -64,23 +69,121 @@ function constructionJoinedBodies(active: CadDocument): ReadonlySet<string> {
   return joined;
 }
 
+/**
+ * Finds horizontal shelves resting between two opposing vertical sides that carry blind shelf-pin holes
+ * (e.g. `cupboard()` and pin-supported bookcases), returning each shelf body name mapped to its supporting side names.
+ */
+export function pinSupportedShelfPartners(report: CadReport, active: CadDocument): Map<string, [string, string]> {
+  const bodies = report.assembly?.parts ?? [];
+  const partners = new Map<string, [string, string]>();
+  if (bodies.length < 3) return partners;
+
+  const owners = assemblyBodyOwners(active);
+  const reportPartByName = new Map((report.parts ?? []).map(part => [part.name, part]));
+
+  const hasPinHoles = (bodyName: string): boolean => {
+    const matched = owners.get(bodyName);
+    if (!matched?.length) return false;
+    return matched.some(({ part }) => {
+      const rp = reportPartByName.get(part.name);
+      if (!rp) return false;
+      const pinCuts = (rp.cuts ?? []).filter(
+        cut =>
+          !cut.through && Math.max(cut.size[0]!, cut.size[1]!) <= kPinHoleMaxDim && Math.min(cut.size[0]!, cut.size[1]!) >= kPinHoleMinDim
+      );
+      return pinCuts.length >= 2;
+    });
+  };
+
+  for (const shelf of bodies) {
+    // Horizontal panel: thickness along Z is smaller than both horizontal extents.
+    if (!(shelf.size[2]! <= Math.min(shelf.size[0]!, shelf.size[1]!) + 0.5)) continue;
+    const shelfBottom = shelf.at[2]!;
+    const shelfTop = shelfBottom + shelf.size[2]!;
+
+    for (const axis of [0, 1] as const) {
+      const depthAxis = axis === 0 ? 1 : 0;
+      const shelfMin = shelf.at[axis]!;
+      const shelfMax = shelfMin + shelf.size[axis]!;
+      const shelfDepthMin = shelf.at[depthAxis]!;
+      const shelfDepthMax = shelfDepthMin + shelf.size[depthAxis]!;
+      const minDepthOverlap = Math.min(shelf.size[depthAxis]!, 20) * 0.5;
+
+      let lowSide: string | undefined;
+      let highSide: string | undefined;
+      for (const side of bodies) {
+        if (side === shelf) continue;
+        // Vertical side panel spanning the shelf height and depth.
+        if (side.size[2]! <= side.size[axis]! * 2) continue;
+        if (side.at[2]! > shelfBottom + 1 || side.at[2]! + side.size[2]! < shelfTop - 1) continue;
+        const depthOverlap =
+          Math.min(side.at[depthAxis]! + side.size[depthAxis]!, shelfDepthMax) - Math.max(side.at[depthAxis]!, shelfDepthMin);
+        if (depthOverlap < minDepthOverlap) continue;
+        const gapLo = shelfMin - (side.at[axis]! + side.size[axis]!);
+        const gapHi = side.at[axis]! - shelfMax;
+        if (gapLo >= -0.5 && gapLo <= kPinShelfGapMax && hasPinHoles(side.name)) lowSide = side.name;
+        if (gapHi >= -0.5 && gapHi <= kPinShelfGapMax && hasPinHoles(side.name)) highSide = side.name;
+      }
+      if (lowSide && highSide) {
+        partners.set(shelf.name, [lowSide, highSide]);
+        break;
+      }
+    }
+  }
+  return partners;
+}
+
+/** Bodies that actually participate in at least one produced 2D opening from a PartCut/Joint step. */
+function bodiesWithProducedStepCuts(report: CadReport, active: CadDocument): Set<string> | undefined {
+  if (!report.steps) return undefined;
+  const connected = new Set<string>();
+  const bodyNamesForPart = (part: CadPart): string[] => [part.name, ...(part.copies ?? []).map((_, i) => cadCopyName(part, i))];
+  const partCutById = new Map((active.partCuts ?? []).map(step => [step.id, step]));
+
+  for (const entry of report.steps) {
+    if (entry.kind !== 'partCut' || !entry.cuts.length) continue;
+    const step = partCutById.get(entry.stepId);
+    if (!step || step.suppressed) continue;
+    for (const cut of entry.cuts) {
+      const targetPart = active.parts.find(p => p.name === cut.target);
+      const tNames = targetPart && step.targets.includes(targetPart.id) ? bodyNamesForPart(targetPart) : [cut.target];
+      const toolPart = active.parts.find(p => p.name === cut.tool);
+      const uNames = toolPart && step.tools.includes(toolPart.id) ? bodyNamesForPart(toolPart) : [cut.tool];
+      for (const name of tNames) connected.add(name);
+      for (const name of uNames) connected.add(name);
+    }
+  }
+  return connected;
+}
+
 function isBodyJoined(
+  body: Body,
   owner: BodyOwner,
   activeCuts: readonly NonNullable<CadDocument['partCuts']>[number][],
   activePartIds: ReadonlySet<string>,
-  constructionJoinedKeys: ReadonlySet<string>
+  constructionJoinedKeys: ReadonlySet<string>,
+  producedCutBodies: ReadonlySet<string> | undefined,
+  pinSupported: ReadonlyMap<string, [string, string]>,
+  bodyByPartId: ReadonlyMap<string, Body>
 ): boolean {
   const { part, copyId } = owner;
   if (constructionJoinedKeys.has(`${part.id}:${copyId ?? ''}`)) return true;
+  if (pinSupported.has(body.name)) return true;
   if (
     !copyId &&
     part.drawnOn &&
     'partId' in part.drawnOn.on &&
     part.drawnOn.on.partId !== part.id &&
     activePartIds.has(part.drawnOn.on.partId)
-  )
-    return true;
+  ) {
+    if (Math.abs(part.drawnOn.offset) <= kFlushDrawOnTol) return true;
+    // Tilted panels (e.g. pitched roofs) positioned via drawOn + rotate still attach when seated flush against the host.
+    const host = bodyByPartId.get(part.drawnOn.on.partId);
+    const hasTurn = Boolean(part.moved && 'turn' in part.moved && part.moved.turn);
+    if (hasTurn && host && touches(body, host, 0.2)) return true;
+  }
   if (part.addTo && activePartIds.has(part.addTo)) return true;
+  if (producedCutBodies !== undefined) return producedCutBodies.has(body.name);
   return activeCuts.some(
     cut => cadPartReferenceMatches(cut.targets, part.id, copyId) || cadPartReferenceMatches(cut.tools, part.id, copyId)
   );
@@ -107,15 +210,27 @@ export function structuralWarnings(report: CadReport, document?: CadDocument): C
     const activeCuts = active.partCuts ?? [];
     const owners = assemblyBodyOwners(active);
     const constructionJoinedKeys = constructionJoinedBodies(active);
+    const producedCutBodies = bodiesWithProducedStepCuts(report, active);
+    const pinSupported = pinSupportedShelfPartners(report, active);
+    const bodyByPartId = new Map<string, Body>();
+    for (const body of bodies) {
+      const matched = owners.get(body.name);
+      const primary = matched?.find(item => !item.copyId);
+      if (primary) bodyByPartId.set(primary.part.id, body);
+    }
     for (const body of bodies) {
       if (body.at[2]! <= low[2]! + 1) continue;
       const matched = owners.get(body.name);
       if (!matched?.length) continue;
-      if (!matched.some(owner => isBodyJoined(owner, activeCuts, activePartIds, constructionJoinedKeys)))
+      if (
+        !matched.some(owner =>
+          isBodyJoined(body, owner, activeCuts, activePartIds, constructionJoinedKeys, producedCutBodies, pinSupported, bodyByPartId)
+        )
+      )
         warnings.push({
           code: 'unjoined-part',
           part: body.name,
-          message: `${body.name} sits above the base without any joint, housing, or face attachment to hold it. Join it with d.joint or d.subtract, or attach it to a supporting face with drawOn.`,
+          message: `${body.name} sits above the base without any joint or housing to hold it. Join it with d.joint or overlapping d.subtract so it cannot shift or fall out.`,
         });
     }
   }

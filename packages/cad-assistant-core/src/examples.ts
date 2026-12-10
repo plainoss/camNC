@@ -30,14 +30,14 @@ export default design(d => {
 
 const slottedBoxExample = `import { design } from '@wbcnc/cad-script';
 
-// Glue-free thin-board assembly: plain overlapping boards on top/front/right planes joined with finger joints and dogbone relief.
+// Glue-free thin-board assembly: plain overlapping boards on top/front/right planes joined with finger joints and dogbone relief (default 3.175mm bit compatible).
 export default design(d => {
   d.folder('Slotted box', f => {
     f.variable('width', '100mm');
     f.variable('depth', '60mm');
     f.variable('height', '40mm');
-    f.variable('board', '3mm');
-    f.variable('cutter', '1.5mm');
+    f.variable('board', '4mm');
+    f.variable('cutter', '3.175mm');
     f.variable('fit', '0.1mm');
     f.variable('fingers', '3');
 
@@ -67,10 +67,59 @@ export default design(d => {
   });
 });`;
 
+const interlockingFrameExample = `import { design } from '@wbcnc/cad-script';
+
+// Glue-free raised interlocking frame: inset side rails and centered shelf with 100% enclosed 360-degree through-slots (solid cheeks >= 1.5*board, zero open edge notches, 3.175mm default bit).
+export default design(d => {
+  d.folder('Interlocking frame', f => {
+    f.variable('length', '180mm');
+    f.variable('width', '120mm');
+    f.variable('board', '6mm');
+    f.variable('cutter', '3.175mm');
+    f.variable('fit', '0.1mm');
+    f.variable('railInset', '12mm'); // >= 1.5*board so end panels keep sturdy outer cheeks
+    f.variable('legClearance', '16mm');
+    f.variable('railHeight', '24mm'); // >= 3*cutter + 2*shoulder so tabs are strong and machinable
+    f.variable('endHeight', '54mm'); // extends >= board above rail top so every slot stays enclosed
+
+    const frontEnd = f.newPart('Front end', { thickness: 'board' });
+    frontEnd.profile.rect({ at: [0, 0], w: 'width', h: 'endHeight' });
+    frontEnd.drawOn('front', { offset: 0, inward: true });
+
+    const backEnd = f.newPart('Back end', { thickness: 'board' });
+    backEnd.profile.rect({ at: [0, 0], w: 'width', h: 'endHeight' });
+    backEnd.drawOn('front', { offset: '-(length - board)', inward: true });
+
+    // Side rails INSET from outer edges of frontEnd & backEnd -> 100% enclosed through-slots.
+    const leftRail = f.newPart('Left rail', { thickness: 'board' });
+    leftRail.profile.rect({ at: ['board', 'legClearance'], w: 'length - 2*board', h: 'railHeight' });
+    leftRail.drawOn('right', { offset: 'railInset' });
+
+    const rightRail = f.newPart('Right rail', { thickness: 'board' });
+    rightRail.profile.rect({ at: ['board', 'legClearance'], w: 'length - 2*board', h: 'railHeight' });
+    rightRail.drawOn('right', { offset: 'width - railInset - board' });
+
+    // Shelf seated vertically inside railHeight and tabbed into all four walls with enclosed slots.
+    const shelf = f.newPart('Shelf', { thickness: 'board' });
+    shelf.profile.rect({
+      at: ['railInset + board', 'board'],
+      w: 'width - 2*railInset - 2*board',
+      h: 'length - 2*board',
+    });
+    shelf.drawOn('top', { offset: 'legClearance + (railHeight - board) / 2' });
+
+    const relief = { dogbone: 'cutter' };
+    f.joint([leftRail, rightRail], [frontEnd, backEnd], { style: 'tabs', count: 1, shoulder: 4, fit: 'fit', cornerRelief: relief });
+    f.joint(shelf, [frontEnd, backEnd], { style: 'tabs', count: 2, shoulder: 10, fit: 'fit', cornerRelief: relief });
+    f.joint(shelf, [leftRail, rightRail], { style: 'tabs', count: 2, shoulder: 20, fit: 'fit', cornerRelief: relief });
+  });
+});`;
+
 /** Worked examples served to cad_script_example in both the browser dock and live runner. */
 export const assistantExamples: Record<string, string> = {
   cupboard: `${cadScriptExamples.cupboard!.trim()}\n\n${cupboardConstructionNote}\n`,
   'slotted-box': slottedBoxExample,
+  'interlocking-frame': interlockingFrameExample,
   plate: cadScriptExamples.plate!,
   tray: cadScriptExamples.tray!,
   'shelf-side': cadScriptExamples['shelf-side']!,

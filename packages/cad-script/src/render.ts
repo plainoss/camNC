@@ -33,7 +33,7 @@ export function renderCadSvg(parts: readonly EvaluatedCadPart[]): string {
       const shade = cut.through ? 1 : Math.min(1, cut.to / part.thickness);
       const islands = cut.islands.map(island => loop(island, dx, dy)).join('');
       out.push(
-        `<path${notch ? ' class="notch"' : ''} d="${loop(cut.outline, dx, dy)}${islands}" clip-path="url(#material-${i})" fill="${cut.through ? '#fff' : '#3b6ea5'}" fill-opacity="${notch ? 1 : n(0.25 + 0.6 * shade)}" fill-rule="evenodd" stroke="#1d3f66" stroke-width="${n(unit / 8)}"${cut.side === 'underside' ? ` stroke-dasharray="${n(unit)}"` : ''}/>`
+        `<path${notch ? ' class="notch"' : ''} d="${loop(cut.outline, dx, dy)}${islands}" clip-path="url(#material-${i})" fill="${notch ? '#fee2e2' : cut.through ? '#fff' : '#3b6ea5'}" fill-opacity="${notch ? 0.85 : n(0.25 + 0.6 * shade)}" fill-rule="evenodd" stroke="${notch ? '#dc2626' : '#1d3f66'}" stroke-width="${n(notch ? unit / 5 : unit / 8)}"${cut.side === 'underside' ? ` stroke-dasharray="${n(unit)}"` : ''}/>`
       );
       const depth = notch ? 'notch' : cut.through ? 'through' : `${n(cut.to)} mm`;
       const xs = cut.outline.map(p => Math.max(box.x0, Math.min(box.x1, p.x))),

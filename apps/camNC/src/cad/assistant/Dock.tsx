@@ -234,7 +234,11 @@ export function AssistantDock({
           if (mounted.current && !abort.signal.aborted) setStreamText(value);
         },
         check: async (source, base, signal, options) => {
-          const checked = await checkScriptInBrowser(base, source, { signal, toolpaths: false });
+          const checked = await checkScriptInBrowser(base, source, {
+            signal,
+            toolpaths: false,
+            ...(options?.bit !== undefined && { bit: options.bit }),
+          });
           if (signal.aborted) return checked;
           const views =
             checked.ok && credentials.config.images && options?.views
@@ -266,6 +270,7 @@ export function AssistantDock({
           const detailReport = compactCadReport(checked.document, checked.report);
           return {
             ...checked,
+            ...(candidate.bit !== undefined && { bit: candidate.bit }),
             trustedReport: checked.report,
             detailReport,
             report: summarizeAssistantReport(detailReport, { partId: selection?.partId, partName: selection?.name }),

@@ -1,5 +1,15 @@
 import { parseCadDocument, type CadDocument } from '@wbcnc/cad';
 import { inspectCadDocument, type CadEditResult } from '@wbcnc/cad-script';
+import { structuralWarnings } from './structuralWarnings';
+
+const kRetainedWarningCodes = new Set([
+  'close-straight',
+  'fixed-thickness',
+  'fixed-offset',
+  'fixed-board-size',
+  'fixed-clearance',
+  'fixed-bit',
+]);
 
 const stopped = (document: CadDocument, message = 'The candidate check was stopped.'): CadEditResult => ({
   ok: false,
@@ -40,9 +50,16 @@ export async function finalizeBrowserCandidate(
     const candidate = parseCadDocument(structuredClone(checked.document));
     const trusted = await raceAbort(inspectCadDocument(candidate, new Map(), { toolpaths: true, bit: options.bit, signal }), signal);
     if (signal.aborted) return stopped(candidate);
-    const retained = checked.report.warnings.filter(warning => warning.code === 'close-straight');
+    const retained = checked.report.warnings.filter(warning => kRetainedWarningCodes.has(warning.code));
+    const structural = structuralWarnings(trusted.report, candidate);
     const known = new Set(trusted.report.warnings.map(warning => JSON.stringify(warning)));
-    trusted.report.warnings.push(...retained.filter(warning => !known.has(JSON.stringify(warning))));
+    for (const warning of [...retained, ...structural]) {
+      const key = JSON.stringify(warning);
+      if (!known.has(key)) {
+        known.add(key);
+        trusted.report.warnings.push(warning);
+      }
+    }
     return { ...trusted, ok: trusted.report.ok };
   } catch (error) {
     if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return stopped(checked.document);

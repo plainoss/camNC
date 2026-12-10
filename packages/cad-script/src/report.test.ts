@@ -138,6 +138,8 @@ describe('report edge notches', () => {
     expect(report.parts[0]).toMatchObject({ holes: 1, notches: 2 });
     const svg = renderCadSvg(parts.slice(0, 1));
     expect(svg.match(/class="notch"/g)).toHaveLength(2);
+    expect(svg.match(/class="notch"[^>]*stroke="#dc2626"/g)).toHaveLength(2);
+    expect(svg.match(/class="notch"[^>]*fill="#fee2e2"/g)).toHaveLength(2);
     expect(svg.match(/>notch<\/text>/g)).toHaveLength(2);
   });
 });

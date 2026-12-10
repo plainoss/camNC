@@ -69,13 +69,17 @@ export function cutterFitNotes(
   requests: readonly string[],
   base: CadDocument,
   document: CadDocument,
-  report: CadReport | undefined
+  report: CadReport | undefined,
+  checkedBit?: number
 ): string[] {
   if (!applies(requests, base, document)) return [];
   const notes: string[] = [];
+  const isCustomBit = checkedBit !== undefined && Math.abs(checkedBit - kDefaultCheckBit) >= 1e-3;
   if (requestedCutter(requests) === undefined)
     notes.push(
-      `No cutter diameter was given, so the mortise corners were checked only for the default ⌀${kDefaultCheckBit} mm bit. Say which bit you cut with to check them for it.`
+      isCustomBit
+        ? `No cutter diameter was given, so the mortise corners were checked with a custom ⌀${checkedBit} mm bit (camNC plans with ⌀${kDefaultCheckBit} mm by default). Say which bit you cut with to check them for it.`
+        : `No cutter diameter was given, so the mortise corners were checked only for the default ⌀${kDefaultCheckBit} mm bit. Say which bit you cut with to check them for it.`
     );
   for (const warning of report?.warnings ?? []) if (warning.code === 'corner-unreachable') notes.push(warning.message);
   return notes;

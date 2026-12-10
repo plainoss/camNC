@@ -19,6 +19,7 @@ export interface StoredSessionState {
   requirements?: AssistantRequirements;
   requests?: string[];
   lastBit?: number;
+  consecutiveStabilityFailures?: number;
 }
 
 export interface StoredCandidate {
@@ -77,6 +78,9 @@ function parseSessionState(raw: string): StoredSessionState {
     ...(parsed?.requirements && { requirements: parsed.requirements }),
     ...(Array.isArray(parsed?.requests) && { requests: parsed.requests }),
     ...(typeof parsed?.lastBit === 'number' && { lastBit: parsed.lastBit }),
+    ...(typeof parsed?.consecutiveStabilityFailures === 'number' && {
+      consecutiveStabilityFailures: parsed.consecutiveStabilityFailures,
+    }),
   };
 }
 

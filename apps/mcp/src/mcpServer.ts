@@ -12,19 +12,21 @@ import {
   createAssistantScriptSession,
   cutterCheck,
   cutterFitNotes,
+  evaluateDesignStability,
   fixedSizeWarnings,
   kDefaultCheckBit,
   normalizeAssistantViews,
   readAssistantGuide,
   readAssistantReport,
   seatingConstructionCheck,
+  stripUnusedStarterPart,
   structuralWarnings,
   validateAssistantRequirements,
   type AssistantRequirementCheck,
   type AssistantRequirements,
   type CadSandbox,
 } from '@wbcnc/cad-assistant-core';
-import { compactCadReport, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
+import { compactCadReport, renderCadSvg, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
 import { z } from 'zod';
 import type { BridgeOpenDesignResponse } from './bridge';
 import type { Env } from './env';
@@ -154,7 +156,8 @@ function evaluateAcceptance(params: {
   report?: CadReport;
   parts?: readonly import('@wbcnc/cad').EvaluatedCadPart[];
   bit?: number;
-}): { ok: boolean; checks: AssistantRequirementCheck[] } {
+  stage: 'geometry-only' | 'complete';
+}): { ok: boolean; checks: AssistantRequirementCheck[]; stabilityBlocked: boolean; hasOpenNotches: boolean } {
   const req = params.requirements;
   const confirmed =
     req && Object.keys(req).length > 0
@@ -166,14 +169,38 @@ function evaluateAcceptance(params: {
           }
       : { ok: true, checks: [] };
 
+  const stability =
+    params.report && params.parts?.length
+      ? evaluateDesignStability({
+          base: params.baseDoc,
+          document: params.candidateDoc,
+          report: params.report,
+          parts: params.parts,
+          requests: params.requests,
+          bit: params.bit,
+          stage: params.stage,
+        })
+      : { warnings: [], blockingChecks: [], hasOpenNotches: false };
+
+  if (params.report && stability.warnings.length) {
+    appendUniqueWarnings(params.report, stability.warnings);
+  }
+
   const extra = [
     seatingConstructionCheck(params.baseDoc, params.candidateDoc, params.requests),
     cutterCheck(params.requests, params.baseDoc, params.candidateDoc, params.bit),
+    ...stability.blockingChecks,
   ].filter((item): item is AssistantRequirementCheck => item !== undefined);
 
-  if (!extra.length) return confirmed;
+  const stabilityBlocked = stability.blockingChecks.length > 0;
+  if (!extra.length) return { ...confirmed, stabilityBlocked, hasOpenNotches: stability.hasOpenNotches };
   const checks = [...confirmed.checks, ...extra];
-  return { ok: confirmed.ok && extra.every(item => item.passed), checks };
+  return {
+    ok: confirmed.ok && extra.every(item => item.passed),
+    checks,
+    stabilityBlocked,
+    hasOpenNotches: stability.hasOpenNotches,
+  };
 }
 
 const isUntitledName = (name: string | undefined): boolean => {
@@ -377,6 +404,9 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           ...(session.state.requirements && { requirements: session.state.requirements }),
           ...(session.state.requests && { requests: [...session.state.requests] }),
           ...(session.state.lastBit !== undefined && { lastBit: session.state.lastBit }),
+          ...(session.state.consecutiveStabilityFailures !== undefined && {
+            consecutiveStabilityFailures: session.state.consecutiveStabilityFailures,
+          }),
         };
 
         if (args.requirements !== undefined) {
@@ -392,6 +422,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         if (args.bit !== undefined) {
           nextState.lastBit = args.bit;
         }
+        const effectiveBit = args.bit ?? nextState.lastBit;
 
         const scriptInput: Record<string, unknown> = {};
         if (args.source !== undefined) scriptInput.source = args.source;
@@ -413,7 +444,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         const requestedViews = normalizeAssistantViews(args.views ?? false);
         const checked = await sandbox.check(record.source, structuredClone(session.baseDoc), {
           views: requestedViews.length ? requestedViews : false,
-          ...(args.bit !== undefined && { bit: args.bit }),
+          ...(effectiveBit !== undefined && { bit: effectiveBit }),
           toolpaths: false,
         });
 
@@ -425,8 +456,15 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           candidateDoc: checked.document,
           report: checked.report,
           parts: checked.parts,
-          bit: args.bit,
+          bit: effectiveBit,
+          stage: 'geometry-only',
         });
+
+        if (acceptance.stabilityBlocked) {
+          nextState.consecutiveStabilityFailures = (nextState.consecutiveStabilityFailures ?? 0) + 1;
+        } else if (!checked.scriptError) {
+          nextState.consecutiveStabilityFailures = 0;
+        }
 
         const passed = checked.ok && acceptance.ok;
         await updateAgentSession(env.DB, {
@@ -442,7 +480,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
                 document: checked.document,
                 parts: checked.parts,
                 report: checked.report,
-                ...(args.bit !== undefined && { bit: args.bit }),
+                ...(effectiveBit !== undefined && { bit: effectiveBit }),
               }
             : null,
           latestReport: checked.report ?? null,
@@ -458,7 +496,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           hash: record.hash,
           ...(record.recipe && { recipe: record.recipe, parameters: record.parameters }),
           ...(compact && { report: compact }),
-          ...(acceptance.checks.length > 0 && { requirements: acceptance }),
+          ...(acceptance.checks.length > 0 && { requirements: { ok: acceptance.ok, checks: acceptance.checks } }),
           ...(checked.scriptError && { scriptError: checked.scriptError }),
           next: checkNextStep({
             ok: passed,
@@ -466,6 +504,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
             scriptError: checked.scriptError,
             stage: 'geometry-only',
             requirements: acceptance.checks,
+            consecutiveStabilityFailures: nextState.consecutiveStabilityFailures,
           }),
         };
 
@@ -481,6 +520,14 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           for (const drawing of drawings) {
             const png = drawing.pngBase64 ?? (await rasterize(drawing.svg));
             content.push({ type: 'image', data: png, mimeType: 'image/png' });
+          }
+        }
+        // Attach the 2D flat parts view whenever open edge notches occur (unless views:false) so notch locations are unmistakable.
+        if (acceptance.hasOpenNotches && args.views !== false && checked.parts?.length) {
+          const activeFlatParts = checked.parts.filter(part => part.outline.length > 0);
+          if (activeFlatParts.length > 0) {
+            const flatPng = await rasterize(renderCadSvg(activeFlatParts));
+            content.push({ type: 'image', data: flatPng, mimeType: 'image/png' });
           }
         }
 
@@ -579,7 +626,8 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           return textResult('Check passing geometry with check_design before calling finalize_design.', true);
         }
 
-        const checkBit = candidate.bit ?? kDefaultCheckBit;
+        const effectiveBit = candidate.bit ?? session.state.lastBit;
+        const checkBit = effectiveBit ?? kDefaultCheckBit;
         const expectedSnapshot = JSON.stringify(candidate.document);
         const full = await sandbox.finalize(
           {
@@ -610,15 +658,21 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           candidateDoc: full.document,
           report: full.report,
           parts: full.parts,
-          bit: candidate.bit,
+          bit: effectiveBit,
+          stage: 'complete',
         });
+
+        const nextSessionState: StoredSessionState = {
+          ...session.state,
+          consecutiveStabilityFailures: acceptance.stabilityBlocked ? (session.state.consecutiveStabilityFailures ?? 0) + 1 : 0,
+        };
 
         const passed = full.ok && acceptance.ok;
         if (!passed) {
           await updateAgentSession(env.DB, {
             sessionId: session.id,
             userId,
-            state: session.state,
+            state: nextSessionState,
             latestScriptId: session.latestScriptId,
             latestCandidate: null,
             latestReport: full.report ?? null,
@@ -629,7 +683,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
               stage: 'complete',
               sessionId: session.id,
               ...(!full.scriptError && { report: full.report }),
-              requirements: acceptance,
+              requirements: { ok: acceptance.ok, checks: acceptance.checks },
               ...(full.scriptError && { scriptError: full.scriptError }),
               next: checkNextStep({
                 ok: false,
@@ -637,6 +691,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
                 scriptError: full.scriptError,
                 stage: 'complete',
                 requirements: acceptance.checks,
+                consecutiveStabilityFailures: nextSessionState.consecutiveStabilityFailures,
               }),
             },
             Boolean(full.scriptError)
@@ -646,7 +701,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         await updateAgentSession(env.DB, {
           sessionId: session.id,
           userId,
-          state: session.state,
+          state: nextSessionState,
           latestScriptId: session.latestScriptId,
           latestCandidate: candidate,
           latestReport: full.report,
@@ -655,6 +710,14 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         const mode: 'new' | 'proposal' = session.targetDocId ? 'proposal' : 'new';
         const resolvedTitle = title?.trim() || autoTitle(full.document);
         let documentToSave = structuredClone(full.document);
+        let cleanedReportWarnings = full.report.warnings ?? [];
+        let strippedStarterName: string | undefined;
+        if (mode === 'new') {
+          const stripped = stripUnusedStarterPart(session.baseDoc, documentToSave, cleanedReportWarnings);
+          documentToSave = stripped.document;
+          cleanedReportWarnings = stripped.warnings ?? cleanedReportWarnings;
+          strippedStarterName = stripped.strippedPartName;
+        }
         if (isUntitledName(documentToSave.name)) {
           documentToSave.name = resolvedTitle;
         }
@@ -665,18 +728,14 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           }
         }
 
-        const resolvedSummary = summary?.trim() || autoSummary(documentToSave, full.report, candidate.bit);
-        const customBit = candidate.bit !== undefined && Math.abs(candidate.bit - kDefaultCheckBit) >= 1e-3 ? candidate.bit : undefined;
-        const rawFitNotes = cutterFitNotes(requests, session.baseDoc, documentToSave, full.report);
+        const resolvedSummary = summary?.trim() || autoSummary(documentToSave, full.report, effectiveBit);
+        const customBit = effectiveBit !== undefined && Math.abs(effectiveBit - kDefaultCheckBit) >= 1e-3 ? effectiveBit : undefined;
+        const rawFitNotes = cutterFitNotes(requests, session.baseDoc, documentToSave, full.report, effectiveBit);
         const customBitNote = customBit !== undefined ? `Toolpaths and corner reach checked with custom ⌀${customBit} mm bit.` : undefined;
-        const fitNotes = customBitNote
-          ? [
-              ...rawFitNotes.map(note => (note.includes(`default ⌀${kDefaultCheckBit} mm`) ? customBitNote : note)),
-              ...(rawFitNotes.some(note => note.includes(`⌀${customBit} mm`)) ? [] : [customBitNote]),
-            ]
-          : rawFitNotes;
+        const fitNotes =
+          customBitNote && !rawFitNotes.some(note => note.includes(`⌀${customBit} mm`)) ? [...rawFitNotes, customBitNote] : rawFitNotes;
         const allWarnings: Array<CadReportIssue | { code?: string; message: string }> = [
-          ...(full.report.warnings ?? []),
+          ...cleanedReportWarnings,
           ...fitNotes.map(note => ({ code: 'cutter-fit', message: note })),
         ];
 
@@ -723,10 +782,10 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           })
           .catch(() => {});
 
-        const compactReport = compactCadReport(documentToSave, full.report);
+        const compactReport = compactCadReport(full.document, full.report);
         const overallSize = overallAssemblySize(full.report);
         const partSummaries = compactReport.parts
-          .filter(part => part.outline)
+          .filter(part => part.outline && part.name !== strippedStarterName)
           .map(part => ({
             name: part.name,
             thickness: part.thickness,

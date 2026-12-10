@@ -61,5 +61,7 @@ describe('cutter fit for mortise requests', () => {
     ]);
     const notes = cutterFitNotes(['Mortise the seat for the tenon with a 6 mm cutter.'], base, mortised, unreached());
     expect(notes).toEqual([expect.stringMatching(/opening Tenon cuts in Seat/)]);
+    const customBitNotes = cutterFitNotes(['Mortise the seat for the tenon.'], base, mortised, unreached({ warnings: [] }), 1.5);
+    expect(customBitNotes).toEqual([expect.stringMatching(/custom ⌀1\.5 mm bit/)]);
   });
 });
