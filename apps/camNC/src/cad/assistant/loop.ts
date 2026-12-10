@@ -209,7 +209,7 @@ export async function runDesignAssistant(options: AssistantRunOptions): Promise<
             stage,
           })
         : { warnings: [], blockingChecks: [], hasOpenNotches: false };
-    const seating = evaluateSeatingConstruction(base, checked.document, requests);
+    const seating = evaluateSeatingConstruction(base, checked.document, requests, messages);
     const milling = evaluateMillingSides({
       base,
       document: checked.document,

@@ -80,7 +80,7 @@ Remote MCP workflow:
 - To modify the user's open design in camNC, call get_open_design first (requires the user's "Chat link" toggle to be enabled in camNC) to obtain a sessionId.
 - To create a brand-new design, omit sessionId on your first check_design call, then pass the returned sessionId on subsequent repairs.
 - Reuse scriptId + expectedHash + short exact oldText/newText patches on repairs instead of resending full source.
-- Pass the user's request (and any follow-up confirmations such as custom seating joinery, non-default construction choices, cutter size, or consent to two-sided milling) in check_design's requestText so acceptance checks honor their explicit preferences.
+- Pass the user's request (and any follow-up confirmations such as custom seating joinery, non-default construction choices, cutter size, or consent to two-sided milling) in check_design's requestText so acceptance checks honor their explicit preferences. Because the server does not see your chat transcript, spell out what was confirmed (for example "User confirmed two-sided milling is acceptable" or "User confirmed custom glued chair", not just "Yes").
 - Use get_app_settings and update_app_settings to inspect or configure the user's camNC bits (built-in bits include 1/8" flat 3.175mm, 1/8" compression, 3 mm flat, 6 mm flat, 8 mm flat, and 6 mm ball end), per-bit cutting data, clamp/screw hold hardware, machine bounds, controller connection, machine preferences, macros, and visualizer/depth settings; updates persist to the user's account and sync live to open camNC tabs.
 - Never generate G-code or claim machining acceptance.
 
@@ -397,7 +397,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           .string()
           .optional()
           .describe(
-            'Verbatim user request or follow-up (including explicit joinery/construction choices, cutter size, or confirmation of two-sided milling) for seating, stability, cutter-fit, and milling-side checks.'
+            'User request or follow-up (including explicit joinery/construction choices, cutter size, or confirmation of two-sided milling / custom seating—spell out what was confirmed, not just "Yes") for seating, stability, cutter-fit, and milling-side checks.'
           ),
       },
       annotations: {

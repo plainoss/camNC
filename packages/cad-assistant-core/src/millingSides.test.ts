@@ -198,6 +198,35 @@ describe('evaluateMillingSides on real CAD designs', () => {
       requests: ['Build a 650 mm bar stool, single-sided only (no flipping).'],
     });
     expect(stoolSingleSidedOnly.check?.passed).toBe(false);
+    // When user already demanded single-sided only, don't tell the assistant to ask about flipping again.
+    expect(stoolSingleSidedOnly.check?.message).toMatch(/explicitly requested single-sided milling only/i);
+    expect(stoolSingleSidedOnly.check?.message).not.toMatch(/ask the user/i);
+
+    // Name collision with a construction member must NOT exempt an unplanned two-sided part in another folder.
+    const stoolWithCustomCollision = await editCad(
+      stool.document,
+      d => {
+        d.folder('Custom', f => {
+          const leg = f.newPart('Leg core', { thickness: 18 });
+          leg.profile.rect({ at: [1000, 0], w: 200, h: 120 });
+          const top = leg.sketchOn('top');
+          top.rect({ at: [1020, 20], w: 50, h: 30 });
+          leg.cut(top.regionAt(1045, 35), { depth: 6 });
+          const under = leg.sketchOn('underside');
+          under.rect({ at: [-1150, 60], w: 50, h: 30 });
+          leg.cut(under.regionAt(-1125, 75), { depth: 6 });
+        });
+      },
+      { toolpaths: false }
+    );
+    const collisionCheck = evaluateMillingSides({
+      base: stool.document,
+      document: stoolWithCustomCollision.document,
+      parts: stoolWithCustomCollision.parts,
+      report: stoolWithCustomCollision.report,
+      requests: ['Add a custom divider board.'],
+    });
+    expect(collisionCheck.check).toMatchObject({ requirement: 'single-sided milling', passed: false, actual: ['Leg core'] });
 
     for (const [name, source] of Object.entries(assistantExamples)) {
       const built = await editCad(createCadDocument(), compileExampleScript(source), { toolpaths: false });
@@ -271,7 +300,7 @@ describe('evaluateMillingSides on real CAD designs', () => {
     ).toMatchObject({ requirement: 'single-sided milling', passed: false, actual: ['Plate'] });
   }, 60_000);
 
-  it('falls back to report metadata when evaluated parts are not supplied', () => {
+  it('falls back to report metadata when evaluated parts are not supplied, including base+copy cross-face cuts', () => {
     const doc = createCadDocument();
     const report: CadReport = {
       ok: true,
@@ -293,10 +322,23 @@ describe('evaluateMillingSides on real CAD designs', () => {
           sketches: [],
           cam: { pockets: 0, throughHoles: 0, undersidePockets: 4 },
         },
+        {
+          name: 'Leg',
+          thickness: 18,
+          cuts: [{ ref: 'top-pocket', side: 'top', from: 0, to: 6, through: false, at: [10, 10], size: [40, 20] }],
+          sketches: [],
+          copyFeatures: [
+            {
+              ref: 'leg:copy1',
+              name: 'Leg 2',
+              cuts: [{ ref: 'under-pocket', side: 'underside', from: 0, to: 6, through: false, at: [10, 60], size: [40, 20] }],
+            },
+          ],
+        },
       ],
     };
     const res = evaluateMillingSides({ document: doc, report, requests: ['Build a cabinet.'] });
-    expect(res.twoSidedParts).toEqual(['Panel']);
+    expect(res.twoSidedParts).toEqual(['Panel', 'Leg 2']);
     expect(res.check?.passed).toBe(false);
   });
 });

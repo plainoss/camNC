@@ -98,13 +98,14 @@ export interface SeatingConstructionEvaluation {
 export function evaluateSeatingConstruction(
   base: CadDocument,
   document: CadDocument,
-  requests: readonly string[]
+  requests: readonly string[],
+  messages?: readonly AssistantConversationMessage[]
 ): SeatingConstructionEvaluation {
   if (!requests.some(asksForSeating) || requests.some(asksForNonLoadBearing)) return {};
   const loose = addedUnplannedFurniturePieces(base, document);
   if (!loose.length || isMiniatureGeometry(base, document)) return {};
   const names = loose.slice(0, 12).map(piece => piece.name);
-  if (asksForCustomSeating(requests)) {
+  if (asksForCustomSeating(requests, messages)) {
     const listed = names.length > 6 ? `${names.slice(0, 6).join(', ')} (+${names.length - 6} more)` : names.join(', ');
     return {
       warning: {
@@ -132,16 +133,18 @@ export function evaluateSeatingConstruction(
 export function seatingConstructionCheck(
   base: CadDocument,
   document: CadDocument,
-  requests: readonly string[]
+  requests: readonly string[],
+  messages?: readonly AssistantConversationMessage[]
 ): AssistantRequirementCheck | undefined {
-  return evaluateSeatingConstruction(base, document, requests).check;
+  return evaluateSeatingConstruction(base, document, requests, messages).check;
 }
 
 /** Non-blocking disclaimer when an explicit custom seating request bypasses the measured seating patterns. */
 export function seatingConstructionNotice(
   base: CadDocument,
   document: CadDocument,
-  requests: readonly string[]
+  requests: readonly string[],
+  messages?: readonly AssistantConversationMessage[]
 ): CadReportIssue | undefined {
-  return evaluateSeatingConstruction(base, document, requests).warning;
+  return evaluateSeatingConstruction(base, document, requests, messages).warning;
 }

@@ -42,15 +42,19 @@ import {
   type WorldBox,
 } from './stabilityGeometry';
 
-import { allowsOpenEdgeNotch, allowsSeparateFloatingParts, allowsUnjoinedParts, allowsUnmachinedCornersOrCuts } from './userPreferences';
+import {
+  allowsOpenEdgeNotch,
+  allowsSeparateFloatingParts,
+  allowsUnjoinedParts,
+  allowsUnmachinedCornersOrCuts,
+  isGlueFreePreference,
+} from './userPreferences';
 
 export { breaksOuterEdge, stripUnusedStarterPart };
 
 const kRootFolderKey = '__root__';
 const kFlushDrawOnTol = 0.05;
 const kPinShelfGapMax = 4;
-const kGlueFreePattern =
-  /\b(?:glue[- ]?free|no[- ]?glue|without\s+glue|snap[- ]?fit|press[- ]?fit|dry[- ]?fit|interlocking|friction[- ]?fit|no\s+fasteners?)\b/i;
 
 export interface StabilityCheckOptions {
   /** Base document before edits; when it contains real geometry, checks scope to added/modified parts, steps and folders. */
@@ -78,7 +82,7 @@ export interface StabilityCheckResult {
   hasOpenNotches: boolean;
 }
 
-export const isGlueFreeRequest = (requests: readonly string[] = []): boolean => requests.some(text => kGlueFreePattern.test(text));
+export const isGlueFreeRequest = (requests: readonly string[] = []): boolean => isGlueFreePreference(requests);
 
 const instanceKey = (partId: string, copyId?: string): string => `${partId}:${copyId ?? ''}`;
 

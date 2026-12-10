@@ -56,10 +56,19 @@ function reportCutsNeedTwoSides(cuts: readonly SidedCutLike[]): boolean {
   return hasTopNonThroughCut(cuts) && hasUndersideNonThroughCut(cuts);
 }
 
-function reportPartNeedsTwoSidedMilling(rp: CadReportPart): boolean {
-  if ((rp.cam?.pockets ?? 0) > 0 && (rp.cam?.undersidePockets ?? 0) > 0) return true;
-  if (reportCutsNeedTwoSides(rp.cuts ?? [])) return true;
-  return (rp.copyFeatures ?? []).some(copy => reportCutsNeedTwoSides(copy.cuts ?? []));
+function reportPartTwoSidedEntries(rp: CadReportPart): { key?: string; name: string }[] {
+  const baseCuts = rp.cuts ?? [];
+  const baseTwoSided = ((rp.cam?.pockets ?? 0) > 0 && (rp.cam?.undersidePockets ?? 0) > 0) || reportCutsNeedTwoSides(baseCuts);
+  const found: { key?: string; name: string }[] = [];
+  if (baseTwoSided) found.push({ name: rp.name });
+  for (const copy of rp.copyFeatures ?? []) {
+    const copyCuts = copy.cuts ?? [];
+    if (!copyCuts.length && baseTwoSided) continue;
+    if (reportCutsNeedTwoSides([...baseCuts, ...copyCuts])) {
+      found.push({ ...(copy.ref && { key: copy.ref }), name: copy.name || rp.name });
+    }
+  }
+  return found;
 }
 
 function resolveBaseTwoSided(base: CadDocument | undefined): { keys: Set<string>; names: Set<string> } {
@@ -130,19 +139,22 @@ export interface MillingSidesEvaluation {
   warning?: CadReportIssue;
 }
 
-/**
- * Returns the names of active parts/copies in `document` that newly require two-sided milling
- * compared to `base`.
- */
-export function findTwoSidedParts(options: Pick<MillingSidesOptions, 'base' | 'document' | 'parts' | 'report'>): string[] {
+interface TwoSidedEntry {
+  /** Stable part/copy key (`${partId}:${copyId ?? ''}`) when evaluated parts or report refs are available. */
+  key?: string;
+  name: string;
+}
+
+function findTwoSidedEntries(options: Pick<MillingSidesOptions, 'base' | 'document' | 'parts' | 'report'>): TwoSidedEntry[] {
   const { base, document, parts, report } = options;
   const baseTwoSided = resolveBaseTwoSided(base);
-  const found: string[] = [];
-  const seen = new Set<string>();
-  const add = (name: string) => {
-    if (!seen.has(name)) {
-      seen.add(name);
-      found.push(name);
+  const found: TwoSidedEntry[] = [];
+  const seenKeys = new Set<string>();
+  const add = (entry: TwoSidedEntry) => {
+    const dedupe = entry.key ?? `name:${entry.name}`;
+    if (!seenKeys.has(dedupe)) {
+      seenKeys.add(dedupe);
+      found.push(entry);
     }
   };
 
@@ -158,16 +170,18 @@ export function findTwoSidedParts(options: Pick<MillingSidesOptions, 'base' | 'd
 
       const baseWasTwoSided = baseTwoSided.keys.has(`${part.id}:`);
       const nowTwoSided = partNeedsTwoSidedMilling(evalPart);
-      if (nowTwoSided && !baseWasTwoSided) add(part.name);
+      const baseFlagged = nowTwoSided && !baseWasTwoSided;
+      if (baseFlagged) add({ key: `${part.id}:`, name: part.name });
 
       for (const [index, copy] of (part.copies ?? []).entries()) {
-        if (baseTwoSided.keys.has(`${part.id}:${copy.id}`)) continue;
-        // Skip identical plain copies when their base part is already flagged.
+        const copyKey = `${part.id}:${copy.id}`;
+        if (baseTwoSided.keys.has(copyKey)) continue;
+        // Skip identical plain copies when their base part is already flagged in this evaluation.
         const hasOwnCuts = Boolean(evalPart.copyCuts?.[copy.id]?.length);
-        if (nowTwoSided && !hasOwnCuts) continue;
+        if (baseFlagged && !hasOwnCuts) continue;
         const copyShape = evaluatedPartCopy(evalPart, copy);
         if (copyShape.outline.length && partNeedsTwoSidedMilling(copyShape)) {
-          add(cadCopyName(part, index));
+          add({ key: copyKey, name: cadCopyName(part, index) });
         }
       }
     }
@@ -176,28 +190,52 @@ export function findTwoSidedParts(options: Pick<MillingSidesOptions, 'base' | 'd
 
   // Fallback when evaluated `parts` are not supplied (e.g. lightweight mocked checks): inspect report parts/warnings.
   for (const rp of report?.parts ?? []) {
-    if (!baseTwoSided.names.has(rp.name) && reportPartNeedsTwoSidedMilling(rp)) {
-      add(rp.name);
+    for (const entry of reportPartTwoSidedEntries(rp)) {
+      if (entry.key ? !baseTwoSided.keys.has(entry.key) : !baseTwoSided.names.has(entry.name)) {
+        add(entry);
+      }
     }
   }
   for (const warning of report?.warnings ?? []) {
     if (warning.code === 'joint-two-faces' && warning.part && !baseTwoSided.names.has(warning.part)) {
-      add(warning.part);
+      add({ name: warning.part });
     }
   }
   return found;
 }
 
-function constructionMemberNames(document: CadDocument): Set<string> {
+function uniqueNames(entries: readonly TwoSidedEntry[]): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const entry of entries) {
+    if (!seen.has(entry.name)) {
+      seen.add(entry.name);
+      names.push(entry.name);
+    }
+  }
+  return names;
+}
+
+/**
+ * Returns the names of active parts/copies in `document` that newly require two-sided milling
+ * compared to `base`.
+ */
+export function findTwoSidedParts(options: Pick<MillingSidesOptions, 'base' | 'document' | 'parts' | 'report'>): string[] {
+  return uniqueNames(findTwoSidedEntries(options));
+}
+
+function constructionMemberSet(document: CadDocument): { keys: Set<string>; names: Set<string> } {
   const active = physicalJoinedCopies(activeDesign(document));
   const suppressedFolders = new Set((active.folders ?? []).filter(folder => folder.suppressed).map(folder => folder.id));
   const partById = new Map(active.parts.map(part => [part.id, part]));
+  const keys = new Set<string>();
   const names = new Set<string>();
   for (const plan of active.constructions ?? []) {
     if (plan.folderId && suppressedFolders.has(plan.folderId)) continue;
     for (const member of plan.members) {
       const part = partById.get(member.partId);
       if (!part) continue;
+      keys.add(`${member.partId}:${member.copyId ?? ''}`);
       if (member.copyId) {
         const index = (part.copies ?? []).findIndex(copy => copy.id === member.copyId);
         if (index >= 0) names.add(cadCopyName(part, index));
@@ -206,7 +244,7 @@ function constructionMemberNames(document: CadDocument): Set<string> {
       }
     }
   }
-  return names;
+  return { keys, names };
 }
 
 /**
@@ -218,8 +256,9 @@ function constructionMemberNames(document: CadDocument): Set<string> {
  * milling, preventing deadlocks with `seatingConstructionCheck` while still surfacing a clear notice.
  */
 export function evaluateMillingSides(options: MillingSidesOptions): MillingSidesEvaluation {
-  const twoSidedParts = findTwoSidedParts(options);
-  if (!twoSidedParts.length) return { twoSidedParts: [] };
+  const twoSidedEntries = findTwoSidedEntries(options);
+  if (!twoSidedEntries.length) return { twoSidedParts: [] };
+  const twoSidedParts = uniqueNames(twoSidedEntries);
 
   const requests = options.requests ?? [];
   const listed =
@@ -239,8 +278,13 @@ export function evaluateMillingSides(options: MillingSidesOptions): MillingSides
   }
 
   const requireSingleSided = explicitlyRequiresSingleSided(requests, options.messages);
-  const plannedMembers = requireSingleSided ? new Set<string>() : constructionMemberNames(options.document);
-  const blockedParts = twoSidedParts.filter(name => !plannedMembers.has(name));
+  const plannedMembers = requireSingleSided
+    ? { keys: new Set<string>(), names: new Set<string>() }
+    : constructionMemberSet(options.document);
+  const blockedEntries = twoSidedEntries.filter(entry =>
+    entry.key ? !plannedMembers.keys.has(entry.key) : !plannedMembers.names.has(entry.name)
+  );
+  const blockedParts = uniqueNames(blockedEntries);
 
   if (!blockedParts.length) {
     return {
@@ -256,6 +300,9 @@ export function evaluateMillingSides(options: MillingSidesOptions): MillingSides
   const blockedListed =
     blockedParts.length > 6 ? `${blockedParts.slice(0, 6).join(', ')} (+${blockedParts.length - 6} more)` : blockedParts.join(', ');
   const blockedSingle = blockedParts.length === 1;
+  const askOrRedesign = requireSingleSided
+    ? 'The user explicitly requested single-sided milling only—redesign these parts to machine from one face instead of asking to flip.'
+    : 'If two-sided milling would be genuinely much better for this request, ask the user (via ask_user / Question:) whether flipping the board for two-sided milling is acceptable before proposing it.';
 
   return {
     twoSidedParts,
@@ -269,7 +316,7 @@ export function evaluateMillingSides(options: MillingSidesOptions): MillingSides
       passed: false,
       expected: 'all new/modified parts machinable from a single side (unless the user requests or accepts two-sided milling)',
       actual: blockedParts.slice(0, 12),
-      message: `${blockedListed} ${blockedSingle ? 'has' : 'have'} non-through features on both faces (top and underside), which requires two-sided milling (flipping the board for a second setup). Default to single-sided milling: use through-slots/through-mortises, move blind cuts onto one face (underside-only parts still mill single-sided upside-down), offset opposing cuts, or split into single-sided parts. If two-sided milling would be genuinely much better for this request, ask the user (via ask_user / Question:) whether flipping the board for two-sided milling is acceptable before proposing it.`,
+      message: `${blockedListed} ${blockedSingle ? 'has' : 'have'} non-through features on both faces (top and underside), which requires two-sided milling (flipping the board for a second setup). Default to single-sided milling: use through-slots/through-mortises, move blind cuts onto one face (underside-only parts still mill single-sided upside-down), offset opposing cuts, or split into single-sided parts. ${askOrRedesign}`,
     },
   };
 }

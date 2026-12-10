@@ -169,5 +169,31 @@ describe('seating construction gate', () => {
         'Actually, use the standard panelChair pattern instead.',
       ])?.passed
     ).toBe(false);
+
+    // Confirming an assistant ask_user question about custom seating also unlocks the gate with the disclaimer.
+    const confirmedMessages: AssistantConversationMessage[] = [
+      { role: 'user', text: 'Build a sleek minimalist chair.' },
+      {
+        role: 'assistant',
+        text: '',
+        calls: [
+          {
+            name: 'ask_user',
+            arguments: {
+              question: 'panelChair uses protruding keyed through-tenons. Would you like a custom unverified chair instead?',
+            },
+          },
+        ],
+      },
+      { role: 'user', text: 'Yes' },
+    ];
+    const confirmedEval = evaluateSeatingConstruction(
+      base,
+      looseStool(base),
+      ['Build a sleek minimalist chair.', 'Yes'],
+      confirmedMessages
+    );
+    expect(confirmedEval.check).toBeUndefined();
+    expect(confirmedEval.warning?.code).toBe('custom-seating-unverified');
   });
 });
