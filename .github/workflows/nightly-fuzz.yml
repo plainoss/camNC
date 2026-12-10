@@ -39,12 +39,8 @@ jobs:
     name: fuzz (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
       - name: Fuzz
         run: ${{ matrix.run }}
         env:

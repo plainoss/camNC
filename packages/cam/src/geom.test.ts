@@ -24,10 +24,10 @@ describe('minOf and maxOf', () => {
 describe('offset', () => {
   it('gives the same answer when asked again, and what it hands out can be changed without changing it', () => {
     const a = offset(square(10), 1);
-    a[0][0].x = 999;
-    a[0].pop();
+    a[0]![0]!.x = 999;
+    a[0]!.pop();
     const b = offset(square(10), 1);
-    expect(b[0][0].x).not.toBe(999);
+    expect(b[0]![0]!.x).not.toBe(999);
     expect(polyArea(b)).toBeCloseTo(polyArea(offset(square(10), 1.0000001)), 2);
     // Another distance or shape: not mixed up with it.
     expect(polyArea(offset(square(10), 2))).toBeGreaterThan(polyArea(b));

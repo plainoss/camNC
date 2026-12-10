@@ -41,8 +41,8 @@ function rotateToWaste(loop: Loop, solid: PathsD): Loop | undefined {
   let best = -1,
     bl = 0;
   for (let i = 0; i < loop.length; i++) {
-    const a = loop[i],
-      b = loop[(i + 1) % loop.length];
+    const a = loop[i]!,
+      b = loop[(i + 1) % loop.length]!;
     const l = dist2(a, b);
     if (l > bl && outsideAll(a, solid) && outsideAll(b, solid)) {
       bl = l;
@@ -58,7 +58,8 @@ function rotateToWaste(loop: Loop, solid: PathsD): Loop | undefined {
  * whole descent stays outside the part however long the ramp, then one full lap at zTo from there.
  */
 function rampOnWasteEdge(loop: Loop, zFrom: number, zTo: number, s: CamSettings): Pass {
-  const [a, b] = loop;
+  const a = loop[0]!,
+    b = loop[1]!;
   const edge = Math.sqrt(dist2(a, b));
   const slope = Math.tan((s.rampAngleDeg * Math.PI) / 180);
   if ((zFrom - zTo) / (edge * slope) > 1000)
@@ -76,7 +77,7 @@ function rampOnWasteEdge(loop: Loop, zFrom: number, zTo: number, s: CamSettings)
     feeds.push(s.feed);
   }
   // Lap at depth: on to b, around the loop back to a, then to where the ramp ended.
-  const end = pts[pts.length - 1];
+  const end = pts[pts.length - 1]!;
   for (const p of [...loop.slice(1), a]) {
     pts.push([p.x, p.y, zTo]);
     feeds.push(s.feed);
@@ -119,12 +120,12 @@ function wallPassWithLeads(
 ): Pass | undefined {
   const n = loop.length;
   const segs = loop
-    .map((a, i) => ({ i, a, b: loop[(i + 1) % n], len: Math.sqrt(dist2(a, loop[(i + 1) % n])) }))
+    .map((a, i) => ({ i, a, b: loop[(i + 1) % n]!, len: Math.sqrt(dist2(a, loop[(i + 1) % n]!)) }))
     .filter(sg => sg.len > 0.2)
     .sort((p, q) => q.len - p.len);
   if (!segs.length) return undefined;
   // Long straight segments (at least half as long as the longest) qualify; the nearest one wins.
-  const long = segs.filter(sg => sg.len >= segs[0].len / 2);
+  const long = segs.filter(sg => sg.len >= segs[0]!.len / 2);
   const mid = (sg: (typeof segs)[number]) => ({ x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 });
   const seg = long.reduce((best, sg) => (dist2(mid(sg), from) < dist2(mid(best), from) ? sg : best));
   const P = mid(seg);
@@ -163,9 +164,9 @@ const kOpenWallAllowance = 0.2;
 /** `line` turned so that `walls` (a region it runs along the boundary of) is on its right: climb with an M3 spindle. */
 function wallsOnRight(line: PathD, walls: PathsD): PathD {
   let best = 1;
-  for (let i = 2; i < line.length; i++) if (dist2(line[i - 1], line[i]) > dist2(line[best - 1], line[best])) best = i;
-  const a = line[best - 1],
-    b = line[best];
+  for (let i = 2; i < line.length; i++) if (dist2(line[i - 1]!, line[i]!) > dist2(line[best - 1]!, line[best]!)) best = i;
+  const a = line[best - 1]!,
+    b = line[best]!;
   const len = Math.sqrt(dist2(a, b)) || 1;
   // A point just to the right of the longest segment.
   const probe = { x: (a.x + b.x) / 2 + ((b.y - a.y) / len) * 0.01, y: (a.y + b.y) / 2 - ((b.x - a.x) / len) * 0.01 };
@@ -180,11 +181,13 @@ function joinAtSeams(pieces: PathsD, seams: { x: number; y: number }[]): PathsD 
   const at = (p: { x: number; y: number }, q: { x: number; y: number }) => dist2(p, q) < 1e-12;
   const out = [...pieces];
   for (const seam of seams) {
-    const a = out.findIndex(l => at(l[l.length - 1], seam) || at(l[0], seam));
-    const b = out.findIndex((l, i) => i !== a && (at(l[0], seam) || at(l[l.length - 1], seam)));
+    const a = out.findIndex(l => at(l[l.length - 1]!, seam) || at(l[0]!, seam));
+    const b = out.findIndex((l, i) => i !== a && (at(l[0]!, seam) || at(l[l.length - 1]!, seam)));
     if (a < 0 || b < 0) continue;
-    const into = at(out[a][out[a].length - 1], seam) ? out[a] : [...out[a]].reverse();
-    const from = at(out[b][0], seam) ? out[b] : [...out[b]].reverse();
+    const pa = out[a]!,
+      pb = out[b]!;
+    const into = at(pa[pa.length - 1]!, seam) ? pa : [...pa].reverse();
+    const from = at(pb[0]!, seam) ? pb : [...pb].reverse();
     out[a] = [...into, ...from.slice(1)];
     out.splice(b, 1);
   }
@@ -196,8 +199,8 @@ function distToEdges(p: { x: number; y: number }, paths: PathsD): number {
   let best = Infinity;
   for (const loop of paths)
     for (let i = 0; i < loop.length; i++) {
-      const a = loop[i],
-        b = loop[(i + 1) % loop.length];
+      const a = loop[i]!,
+        b = loop[(i + 1) % loop.length]!;
       const dx = b.x - a.x,
         dy = b.y - a.y;
       const l2 = dx * dx + dy * dy;
@@ -209,17 +212,21 @@ function distToEdges(p: { x: number; y: number }, paths: PathsD): number {
 
 /** Points of `line` up to arc length `len` (the last one interpolated). */
 function prefix(line: PathD, len: number): PathD {
-  const out = [line[0]];
+  const first = line[0];
+  if (!first) return [];
+  const out = [first];
   let acc = 0;
   for (let i = 1; i < line.length; i++) {
-    const d = Math.sqrt(dist2(line[i - 1], line[i]));
+    const prev = line[i - 1]!,
+      cur = line[i]!;
+    const d = Math.sqrt(dist2(prev, cur));
     if (acc + d >= len) {
       const t = (len - acc) / (d || 1);
-      out.push({ x: line[i - 1].x + t * (line[i].x - line[i - 1].x), y: line[i - 1].y + t * (line[i].y - line[i - 1].y) });
+      out.push({ x: prev.x + t * (cur.x - prev.x), y: prev.y + t * (cur.y - prev.y) });
       return out;
     }
     acc += d;
-    out.push(line[i]);
+    out.push(cur);
   }
   return out;
 }
@@ -229,24 +236,26 @@ function rampAlong(line: PathD, zFrom: number, zTo: number, s: CamSettings): Pas
   const slope = Math.tan((s.rampAngleDeg * Math.PI) / 180);
   const leg = prefix(line, Math.min(pathLength(line, false), 30));
   const legLen = pathLength(leg, false);
-  if (legLen <= 0 || (zFrom - zTo) / (legLen * slope) > 1000)
+  if (!leg.length || legLen <= 0 || (zFrom - zTo) / (legLen * slope) > 1000)
     throw new CamInputError([{ field: 'rampAngleDeg', message: 'entry cannot reach the floor within 1000 traversals' }]);
-  const pts: Vec3[] = [[leg[0].x, leg[0].y, zFrom]];
+  const pts: Vec3[] = [[leg[0]!.x, leg[0]!.y, zFrom]];
   const feeds = [s.plungeFeed];
   let z = zFrom,
     forward = true;
   for (let n = 0; z > zTo + 1e-9 && n < 1000 && legLen > 0; n++, forward = !forward) {
     const way = forward ? leg : [...leg].reverse();
     for (let i = 1; i < way.length && z > zTo + 1e-9; i++) {
-      const d = Math.sqrt(dist2(way[i - 1], way[i]));
+      const prev = way[i - 1]!,
+        cur = way[i]!;
+      const d = Math.sqrt(dist2(prev, cur));
       const t = Math.min(1, (z - zTo) / (d * slope || 1e-9));
       z = Math.max(zTo, z - d * t * slope);
-      pts.push([way[i - 1].x + t * (way[i].x - way[i - 1].x), way[i - 1].y + t * (way[i].y - way[i - 1].y), z]);
+      pts.push([prev.x + t * (cur.x - prev.x), prev.y + t * (cur.y - prev.y), z]);
       feeds.push(s.feed);
     }
   }
   // Down: back to the start of the line along it, then the whole line at depth.
-  const at = pts[pts.length - 1];
+  const at = pts[pts.length - 1]!;
   const back = leg.filter((_, i) => i > 0 && !(forward === false && i === leg.length - 1));
   const k = back.findIndex(q => Math.abs(q.x - at[0]) < 1e-9 && Math.abs(q.y - at[1]) < 1e-9);
   for (const q of [...(k >= 0 ? back.slice(0, k) : back)].reverse()) {
@@ -297,8 +306,8 @@ function openPocketPasses(
   let far = 0;
   for (const loop of physicalFree.length ? physicalFree : free)
     for (let i = 0; i < loop.length; i++) {
-      const a = loop[i],
-        b = loop[(i + 1) % loop.length];
+      const a = loop[i]!,
+        b = loop[(i + 1) % loop.length]!;
       const steps = Math.max(1, Math.ceil(Math.sqrt(dist2(a, b))));
       for (let k = 0; k < steps; k++)
         far = Math.max(far, distToEdges({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps }, walls));
@@ -326,10 +335,10 @@ function openPocketPasses(
     const around = offsetPaths(localWalls, d);
     const out = joinAtSeams(
       clipLines(
-        around.map(l => [...l, l[0]]),
+        around.map(l => [...l, l[0]!]),
         clipArea
       ),
-      around.map(l => l[0])
+      around.map(l => l[0]!)
     )
       .filter(l => l.length > 1 && pathLength(l, false) > 0.5)
       .map(l => wallsOnRight(l, around));
@@ -384,15 +393,16 @@ function openPocketPasses(
   const links = regionLinks(rows, tool.diameter + stepover, false);
   // The row next to the walls is climb; each row before it runs the way that ends where the one it leads into starts.
   for (let k = n - 1; k >= 0; k--)
-    rows[k] = rows[k].map((l, i) => {
-      const to = links.nodes[links.succs[links.id(k, i)][0]];
-      const next = to ? rows[to.group][to.index][0] : rows[k + 1][0]?.[0];
-      return next && dist2(l[0], next) < dist2(l[l.length - 1], next) ? [...l].reverse() : l;
+    rows[k] = rows[k]!.map((l, i) => {
+      const succId = links.succs[links.id(k, i)]?.[0];
+      const to = succId !== undefined ? links.nodes[succId] : undefined;
+      const next = to ? rows[to.group]?.[to.index]?.[0] : rows[k + 1]?.[0]?.[0];
+      return next && dist2(l[0]!, next) < dist2(l[l.length - 1]!, next) ? [...l].reverse() : l;
     });
   const passes: Pass[] = [];
   let last: Vec3 | undefined;
   const run = (line: PathD, z: number, feed: number, rampFrom?: number) => {
-    const hop = last ? Math.sqrt(dist2({ x: last[0], y: last[1] }, line[0])) : Infinity;
+    const hop = last ? Math.sqrt(dist2({ x: last[0], y: last[1] }, line[0]!)) : Infinity;
     const pass: Pass =
       rampFrom !== undefined
         ? rampAlong(line, rampFrom, z, s)
@@ -405,7 +415,7 @@ function openPocketPasses(
   forEachRegion(rows, links, false, from, region => {
     let prevZ = topZ;
     for (const z of levels) {
-      region.forEach(({ group, index }, i) => run(rows[group][index], z, s.feed, i === 0 ? prevZ : undefined));
+      region.forEach(({ group, index }, i) => run(rows[group]![index]!, z, s.feed, i === 0 ? prevZ : undefined));
       prevZ = z;
     }
     return last && { x: last[0], y: last[1] };
@@ -415,7 +425,7 @@ function openPocketPasses(
     for (const z of depthLevels(topZ, floorZ, s.pocketFinishStepdown ?? stepdown))
       for (const line of along(r)) {
         run(line, z, s.finishFeed ?? s.feed * s.pocketFinishFeedFactor);
-        passes[passes.length - 1] = finishRoles(passes[passes.length - 1]);
+        passes[passes.length - 1] = finishRoles(passes[passes.length - 1]!);
       }
   return passes;
 }
@@ -439,6 +449,7 @@ function withPocketTransitions(
   const passes = operation.passes.map(pass => {
     const first = pass.pts[0];
     const candidate =
+      first &&
       pass.link === 'direct' &&
       last &&
       last[2] === first[2] &&
@@ -496,23 +507,24 @@ export function pocketOperation(
     let ci = -1,
       bd = Infinity;
     for (const i of remaining) {
-      const d = Math.min(...comps[i][0].map(p => dist2(p, pos)));
+      const d = Math.min(...comps[i]![0]!.map(p => dist2(p, pos)));
       if (d < bd) {
         bd = d;
         ci = i;
       }
     }
     remaining.delete(ci);
+    const comp = comps[ci]!;
     // With no walls, such as when a pocket covers the whole top, there's nothing to follow: clear it in rings below.
-    if (solid && walls?.length && offsetPaths(comps[ci], -r).some(l => rotateToWaste(l, solid))) {
-      const open = openPocketPasses(comps[ci], walls, solid, topZ, floorZ, tool, s, pos);
+    if (solid && walls?.length && offsetPaths(comp, -r).some(l => rotateToWaste(l, solid))) {
+      const open = openPocketPasses(comp, walls, solid, topZ, floorZ, tool, s, pos);
       if (open.length) {
         roughWallAllowance = Math.max(
           roughWallAllowance,
           s.pocketWallAllowance || (topZ - floorZ > 1 ? (s.openWallAllowance ?? kOpenWallAllowance) : 0)
         );
         passes.push(...open);
-        const end = open[open.length - 1].pts.at(-1)!;
+        const end = open[open.length - 1]!.pts.at(-1)!;
         pos = { x: end[0], y: end[1] };
         continue;
       }
@@ -523,7 +535,7 @@ export function pocketOperation(
       // Straight down from where cutting starts at the start of the ring, then around it.
       if (s.pocketEntry === 'plunge') {
         const around = rampLoop(nearest, zTo, zTo, s, tool);
-        const [x, y] = around.pts[0];
+        const [x, y] = around.pts[0]!;
         return {
           ...around,
           pts: [[x, y, zFrom], ...around.pts],
@@ -534,24 +546,24 @@ export function pocketOperation(
       return rampLoop(nearest, zFrom, zTo, s, tool);
     };
     // Where the bit center may go (the wall ring is its boundary), and where roughing stops.
-    const free = offsetPaths(comps[ci], -r);
+    const free = offsetPaths(comp, -r);
     // A pocket hardly wider than the bit has no room for the allowance: rough on the wall ring, or nothing would be cut.
-    const allowance = offsetPaths(comps[ci], -r - s.pocketWallAllowance).length ? s.pocketWallAllowance : 0;
+    const allowance = offsetPaths(comp, -r - s.pocketWallAllowance).length ? s.pocketWallAllowance : 0;
     let ringSpacing = stepover;
-    let rings = createPocketRings(comps[ci], r, allowance, s, ringSpacing);
+    let rings = createPocketRings(comp, r, allowance, s, ringSpacing);
     const conservative = conservativePocketRingSpacing(s, tool.diameter);
     const terminalRadius = pocketCoverageRadius(tool.diameter, s);
     if (terminalRadius <= 0)
       throw new CamInputError([{ field: 'geometryTolerance', message: 'leaves no certifiable pocket floor sweep for this cutter' }]);
-    const scope = pocketCoverageScope(comps[ci], tool.diameter, s, solid);
-    const covered = () => pocketRingsCoverFloor(comps[ci], allowance > 0 ? [...rings, free] : rings, tool.diameter, s, solid, scope);
+    const scope = pocketCoverageScope(comp, tool.diameter, s, solid);
+    const covered = () => pocketRingsCoverFloor(comp, allowance > 0 ? [...rings, free] : rings, tool.diameter, s, solid, scope);
     // Keep an already-proved layout. Otherwise an uncertainty-aware termination fills the last central strip before adding other rings.
     if (!covered()) {
-      rings = createPocketRings(comps[ci], r, allowance, s, ringSpacing, terminalRadius);
+      rings = createPocketRings(comp, r, allowance, s, ringSpacing, terminalRadius);
       // Diagonal gaps depend on the component, islands and smoothing. Refine failed high stepovers instead of accepting gaps.
       for (let attempt = 0; !covered(); attempt++) {
         ringSpacing = nextPocketFloorSpacing(ringSpacing, conservative, attempt);
-        rings = createPocketRings(comps[ci], r, allowance, s, ringSpacing, terminalRadius);
+        rings = createPocketRings(comp, r, allowance, s, ringSpacing, terminalRadius);
       }
     }
     // Closed pockets clear from the center out. Open to the edge: the outer ring first, entering from the waste,
@@ -560,32 +572,32 @@ export function pocketOperation(
     const order = rings.map((_, i) => i);
     if (!open) order.reverse();
     // Where the rings split (lobes past a narrow neck), each lobe is cut through all its depths before the next.
-    const groups = order.map(ri => rings[ri]);
+    const groups = order.map(ri => rings[ri]!);
     forEachRegion(groups, regionLinks(groups, tool.diameter + ringSpacing, true), true, pos, region => {
       let prevZ = topZ;
       for (const z of depthLevels(topZ, floorZ, stepdown)) {
         let last: Vec3 | undefined;
         for (const { group, index } of region) {
-          const ri = order[group];
-          const raw = rings[ri][index];
+          const ri = order[group]!;
+          const raw = rings[ri]![index]!;
           // Clipper: outer loops CCW, holes CW -> material on the right = climb with an M3 spindle.
           const oriented = s.climb ? raw : [...raw].reverse();
           // The wall ring of a closed pocket, reached from an inner ring: join and leave it on tangent arcs.
           if (!open && ri === 0 && allowance === 0 && last) {
             const lead = wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, free, leadTolerance);
-            if (lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0][0], y: lead.pts[0][1] }, free)) {
+            if (lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, free)) {
               passes.push({ ...lead, clearLink: true, materialSide: s.climb ? 'right' : 'left' });
               last = lead.pts[lead.pts.length - 1];
               continue;
             }
           }
           const nearest = rotateToNearest(oriented, last ? { x: last[0], y: last[1] } : pos);
-          const near = last && Math.sqrt(dist2({ x: last[0], y: last[1] }, nearest[0])) <= ringSpacing * 1.5;
+          const near = last && Math.sqrt(dist2({ x: last[0], y: last[1] }, nearest[0]!)) <= ringSpacing * 1.5;
           const pass: Pass = near
             ? { pts: closeLoop(nearest, z), feeds: closeLoop(nearest, z).map(() => s.feed), link: 'direct' }
             : entry(oriented, nearest, prevZ, z);
           passes.push({ ...pass, materialSide: s.climb ? 'right' : 'left' });
-          last = pass.pts[pass.pts.length - 1];
+          last = pass.pts[pass.pts.length - 1] ?? last;
         }
         if (last) pos = { x: last[0], y: last[1] };
         prevZ = z;
@@ -594,14 +606,14 @@ export function pocketOperation(
     });
     // Bound axial engagement while the radial finishing allowance is removed.
     if (allowance > 0 && rings.length) {
-      let last: Vec3 = passes[passes.length - 1].pts.at(-1)!;
+      let last: Vec3 = passes[passes.length - 1]!.pts.at(-1)!;
       for (const z of depthLevels(topZ, floorZ, s.pocketFinishStepdown ?? stepdown))
         for (const raw of free) {
           const oriented = s.climb ? raw : [...raw].reverse();
           const feed = s.finishFeed ?? s.feed * s.pocketFinishFeedFactor;
           const lead = wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, feed, r, free, leadTolerance);
           const pass: Pass =
-            lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0][0], y: lead.pts[0][1] }, free)
+            lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, free)
               ? { ...lead, clearLink: true }
               : { ...rampLoop(rotateToNearest(oriented, { x: last[0], y: last[1] }), z, z, s, tool), feeds: [] };
           if (Math.abs(last[2] - z) > 1e-8) {
@@ -611,7 +623,7 @@ export function pocketOperation(
           }
           if (!pass.feeds.length) pass.feeds = pass.pts.map((_, k) => (k === 0 ? s.plungeFeed : feed));
           passes.push({ ...finishRoles(pass), materialSide: s.climb ? 'right' : 'left' });
-          last = pass.pts[pass.pts.length - 1];
+          last = pass.pts[pass.pts.length - 1] ?? last;
         }
     }
   }

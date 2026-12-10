@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, EdgesGeometry } from 'three';
-import type { BodyMesh } from '@/cam/camTypes';
+import type { BodyMesh } from '@/viewport/modelTypes';
 
 /** A physical source, independent of the family's shared mesh partId. */
 export interface PartEdgeSource {

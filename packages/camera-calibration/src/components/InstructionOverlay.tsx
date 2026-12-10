@@ -1,3 +1,4 @@
+import { kAppUrls } from '@wbcnc/public-config';
 import React, { useEffect, useState } from 'react';
 import { useCalibrationStore } from '../store/calibrationStore';
 
@@ -36,11 +37,7 @@ export function InstructionOverlay() {
       setMessage(
         <>
           Show{' '}
-          <a
-            href="https://chessboard-camera-calibration.vercel.app/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-400 underline">
+          <a href={kAppUrls.calibration} target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">
             {`${patternSize.width}x${patternSize.height} chessboard`}
           </a>{' '}
           to camera

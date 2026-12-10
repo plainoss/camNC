@@ -11,9 +11,7 @@ import {
 } from './index';
 
 const saved = () =>
-  parseCadDocument(
-    JSON.parse(readFileSync(new URL('../../cad-script/fixtures/designs/finger-joint-face-sketch.json', import.meta.url), 'utf8'))
-  );
+  parseCadDocument(JSON.parse(readFileSync(new URL('../test/fixtures/finger-joint-face-sketch.json', import.meta.url), 'utf8')));
 
 it.each([2, 3, 5, 8])('makes %i fingers from the original face sketch without changing either extrusion', async fingers => {
   const document = saved();

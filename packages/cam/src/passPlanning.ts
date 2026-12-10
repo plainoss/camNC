@@ -16,10 +16,10 @@ export const dist2 = (a: { x: number; y: number }, b: { x: number; y: number }) 
 export function rotateToNearest(loop: Loop, p: { x: number; y: number }): Loop {
   let best = 0,
     bd = Infinity,
-    bq = loop[0];
+    bq = loop[0]!;
   for (let i = 0; i < loop.length; i++) {
-    const a = loop[i],
-      b = loop[(i + 1) % loop.length];
+    const a = loop[i]!,
+      b = loop[(i + 1) % loop.length]!;
     const dx = b.x - a.x,
       dy = b.y - a.y,
       l2 = dx * dx + dy * dy;
@@ -34,33 +34,34 @@ export function rotateToNearest(loop: Loop, p: { x: number; y: number }): Loop {
   }
   const rest = [...loop.slice(best + 1), ...loop.slice(0, best + 1)];
   // Avoid a zero-length first segment when the nearest point is a vertex.
-  if (dist2(rest[rest.length - 1], bq) < 1e-12) rest.pop();
-  if (dist2(rest[0], bq) < 1e-12) rest.shift();
+  if (rest.length && dist2(rest[rest.length - 1]!, bq) < 1e-12) rest.pop();
+  if (rest.length && dist2(rest[0]!, bq) < 1e-12) rest.shift();
   return [bq, ...rest];
 }
 
-export const closeLoop = (loop: Loop, z: number): Vec3[] => [...loop, loop[0]].map(p => [p.x, p.y, z]);
+export const closeLoop = (loop: Loop, z: number): Vec3[] => [...loop, loop[0]!].map(p => [p.x, p.y, z]);
 
 /** Ramp down along a closed loop from zFrom to zTo, then one full lap at zTo. Plunges if the loop is tiny. */
 export function rampLoop(loop: Loop, zFrom: number, zTo: number, s: CamSettings, tool: Tool): Pass {
   const per = pathLength(loop, true);
   const pts: Vec3[] = [];
   const feeds: number[] = [];
+  const start = loop[0]!;
   if (per < tool.diameter || zFrom <= zTo) {
-    pts.push([loop[0].x, loop[0].y, zTo]);
+    pts.push([start.x, start.y, zTo]);
     feeds.push(s.plungeFeed);
   } else {
     const rampLen = (zFrom - zTo) / Math.tan((s.rampAngleDeg * Math.PI) / 180);
     if (Math.ceil(rampLen / per) * loop.length > 100_000)
       throw new CamInputError([{ field: 'rampAngleDeg', message: 'would require more than 100000 entry segments' }]);
-    pts.push([loop[0].x, loop[0].y, zFrom]);
+    pts.push([start.x, start.y, zFrom]);
     feeds.push(s.plungeFeed);
     let travelled = 0;
-    const closed = [...loop, loop[0]];
+    const closed = [...loop, start];
     outer: for (;;) {
       for (let i = 1; i < closed.length; i++) {
-        const a = closed[i - 1],
-          b = closed[i];
+        const a = closed[i - 1]!,
+          b = closed[i]!;
         const seg = Math.hypot(b.x - a.x, b.y - a.y);
         if (travelled + seg >= rampLen) {
           const t = (rampLen - travelled) / seg;
@@ -96,7 +97,7 @@ export function components(paths: PathsD): PathsD[] {
   const holes = paths.filter(p => areaD(p) < 0);
   const comps = outers.map(o => [o]);
   for (const h of holes) {
-    const c = comps.find(c => pointInPolygonD(h[0], c[0]) !== PointInPolygonResult.IsOutside);
+    const c = comps.find(c => pointInPolygonD(h[0]!, c[0]!) !== PointInPolygonResult.IsOutside);
     c?.push(h);
   }
   return comps;
@@ -155,7 +156,7 @@ export function finishRoles(pass: Pass): Pass {
       pass.roles?.[i] === 'cut'
         ? 'finish'
         : (pass.roles?.[i] ??
-          (i === 0 ? (pass.link === 'direct' ? 'link' : 'approach') : p[2] < pass.pts[i - 1][2] - 1e-8 ? 'ramp' : 'finish'))
+          (i === 0 ? (pass.link === 'direct' ? 'link' : 'approach') : p[2] < pass.pts[i - 1]![2] - 1e-8 ? 'ramp' : 'finish'))
     ),
   };
 }

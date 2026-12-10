@@ -1,10 +1,10 @@
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { useComputed } from '@preact/signals-react';
 import { useShowMachinePosMarker, useStore, useToolDiameter, useIsCameraReady } from '@/store/store';
-import { Switch } from '@heroui/react';
 import { GizmoHelper, GizmoViewport, Line, OrbitControls } from '@react-three/drei';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Slider } from '@wbcnc/ui/components/slider';
+import { Switch } from '@wbcnc/ui/components/switch';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { ChevronDown, ChevronUp, CircleCheck, CircleDashed } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -786,7 +786,7 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
               </div>
             </div>
             <div className="grid gap-1">
-              <Switch size="sm" isSelected={simEnabled} onValueChange={setSimEnabled}>
+              <Switch size="sm" checked={simEnabled} onCheckedChange={setSimEnabled}>
                 <span className="text-xs">Material removal</span>
               </Switch>
               {simEnabled && (
@@ -808,11 +808,11 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
                 </div>
               )}
             </div>
-            <Switch size="sm" isSelected={showRapids} onValueChange={setShowRapids}>
+            <Switch size="sm" checked={showRapids} onCheckedChange={setShowRapids}>
               <span className="text-xs">Rapids</span>
             </Switch>
             {canShowVideo && (
-              <Switch size="sm" isSelected={videoEnabled} onValueChange={setVideoEnabled}>
+              <Switch size="sm" checked={videoEnabled} onCheckedChange={setVideoEnabled}>
                 <span className="text-xs">Stock video</span>
               </Switch>
             )}

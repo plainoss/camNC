@@ -4,14 +4,14 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
-import { defaultProvider, rememberAssistantCredentials } from './assistant/keyStore';
-import { requestAssistant, type AssistantMessage } from './assistant/provider';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
+import { requestAssistant, type AssistantMessage } from '@/lib/ai/provider';
 import { readConversation } from './assistant/conversationStore';
 import { checkScriptInBrowser } from './assistant/scriptCheck';
 import { studioCommand } from './studioToolbarTesting';
 
 const finalizeHook = vi.hoisted(() => ({ wait: undefined as (() => Promise<void>) | undefined }));
-vi.mock('./assistant/provider', { spy: true });
+vi.mock('@/lib/ai/provider', { spy: true });
 vi.mock('./assistant/scriptCheck', { spy: true });
 vi.mock('@wbcnc/cad-assistant-core', async importOriginal => {
   const actual = await importOriginal<typeof import('@wbcnc/cad-assistant-core')>();

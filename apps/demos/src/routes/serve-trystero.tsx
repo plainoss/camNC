@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { zodValidator } from '@tanstack/zod-adapter';
-import { useTrysteroServer } from '@wbcnc/go2webrtc/trystero';
+import { useSignalCameraServer } from '@wbcnc/go2webrtc/signal-client';
 import { useWakeLock } from '@wbcnc/ui/hooks/use-wakelock';
 import { z } from 'zod';
 
@@ -35,7 +35,7 @@ const streamFactory = async () => {
 function RouteComponent() {
   const { accessToken } = Route.useSearch();
   console.log('accessToken', accessToken);
-  const { serverState } = useTrysteroServer({
+  const { serverState } = useSignalCameraServer({
     accessToken,
     streamFactory: streamFactory,
   });

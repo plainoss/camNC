@@ -2,7 +2,18 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**/*.ts", "**/*.tsx", "!**/src/routeTree.gen.ts", "!**/.wrangler", "!.claude", "!**/node_modules", "!**/dist"]
+    "includes": [
+      "**/*.ts",
+      "**/*.tsx",
+      "**/*.mjs",
+      "**/*.js",
+      "!**/src/routeTree.gen.ts",
+      "!**/opencv_js.js",
+      "!**/.wrangler",
+      "!.claude",
+      "!**/node_modules",
+      "!**/dist"
+    ]
   },
   "formatter": {
     "enabled": true,

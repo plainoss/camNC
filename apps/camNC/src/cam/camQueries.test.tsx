@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { camKeys, modelKey, useSaveCamJob } from './camQueries';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { camKeys, camWorker, disposeCamWorker, modelKey, useSaveCamJob } from './camQueries';
 import { createJob, replaceModel, type CamJobV1 } from './jobDb';
 
 // Saves that finish in the order the test says, like IndexedDB writes on a slow machine.
@@ -77,5 +77,44 @@ describe('the model of a job', () => {
     expect(modelKey(await replaceModel(replaced, new File(['three'], 'same.step')))).not.toBe(modelKey(replaced));
     // Saved jobs from before there were revisions.
     expect(modelKey({ ...original, modelRevision: undefined })).toBe(modelKey(original));
+  });
+});
+
+describe('CAM worker lifecycle and crash recovery', () => {
+  afterEach(() => {
+    disposeCamWorker();
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects in-flight calls and respawns a fresh worker on error, messageerror, and dispose', async () => {
+    const spawned: FakeWorker[] = [];
+    class FakeWorker extends EventTarget {
+      postMessage = vi.fn();
+      terminate = vi.fn();
+      start = vi.fn();
+      constructor() {
+        super();
+        spawned.push(this);
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+
+    const firstCall = camWorker().importModel(new Uint8Array([1]), 'a.step', 'a');
+    expect(spawned).toHaveLength(1);
+    spawned[0]!.dispatchEvent(new ErrorEvent('error', { message: 'worker crashed' }));
+    await expect(firstCall).rejects.toThrow('worker crashed');
+    expect(spawned[0]!.terminate).toHaveBeenCalledTimes(1);
+
+    const secondCall = camWorker().importModel(new Uint8Array([2]), 'b.step', 'b');
+    expect(spawned).toHaveLength(2);
+    spawned[1]!.dispatchEvent(new MessageEvent('messageerror'));
+    await expect(secondCall).rejects.toThrow('unreadable message');
+    expect(spawned[1]!.terminate).toHaveBeenCalledTimes(1);
+
+    const thirdCall = camWorker().importModel(new Uint8Array([3]), 'c.step', 'c');
+    expect(spawned).toHaveLength(3);
+    disposeCamWorker();
+    await expect(thirdCall).rejects.toThrow('closed');
+    expect(spawned[2]!.terminate).toHaveBeenCalledTimes(1);
   });
 });

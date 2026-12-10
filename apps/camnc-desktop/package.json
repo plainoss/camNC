@@ -5,8 +5,11 @@
   "scripts": {
     "tauri": "tauri",
     "fetch-go2rtc": "node scripts/fetch-go2rtc.mjs",
-    "desktop:dev": "node scripts/fetch-go2rtc.mjs && tauri dev",
-    "desktop:build": "node scripts/fetch-go2rtc.mjs && tauri build"
+    "desktop:dev": "node scripts/fetch-go2rtc.mjs && tauri dev --features devtools",
+    "desktop:build": "node scripts/fetch-go2rtc.mjs && tauri build",
+    "test": "node --test scripts/fetch-go2rtc.test.mjs",
+    "lint": "oxlint --max-warnings 0",
+    "check-types": "node --check scripts/*.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "3.0.0-alpha.5"

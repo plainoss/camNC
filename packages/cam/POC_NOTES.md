@@ -3,10 +3,9 @@
 STEP → flat boards → 2.5D features → pocket/outline toolpaths → FluidNC G-code, in pure TypeScript (Node-tested,
 no DOM, so it can move into a web worker as is).
 
-Run: `pnpm --filter @wbcnc/cam test -- run`. The fixture tests skip when `/Users/manu/development/w69b/cnc/sample-data`
-is missing (e.g. in CI); the synthetic toolpath tests always run.
+Run: `pnpm --filter @wbcnc/cam test -- run`. Synthetic toolpath tests and checked-in STEP/G-code golden fixtures both run in Node.
 
-Outputs (G-code, PNG top views, `summary.md`) go to `sample-data/poc-out/`.
+Outputs (G-code, PNG top views, `summary.md`) go to `test/out/` when `CAM_OUT_DIR` is set.
 
 ## Pipeline / files
 
@@ -15,7 +14,7 @@ Outputs (G-code, PNG top views, `summary.md`) go to `sample-data/poc-out/`.
 | `import.ts`    | occt-import-js → meshes with B-rep face ranges; planar-face analysis; flat orientation; flip; dedupe |
 | `features.ts`  | height levels, pocket regions, outlines, through holes, bottom-side faces, sloped area               |
 | `toolpaths.ts` | offset pockets (ramped), outline roughing + final pass, tabs, tool choice, op order                  |
-| `gcode.ts`     | FluidNC dialect, Fusion-style tool table, M0 pauses, greedy G2/G3 arc fitting                        |
+| `gcode.ts`     | FluidNC dialect, tool-table comments, M0 pauses, greedy G2/G3 arc fitting                            |
 | `analyze.ts`   | test-only: G-code reader, metrics, registration, depth-map sim, SVG render                           |
 | `*.test.ts`    | one per spike; `compare.test.ts` is spike 5                                                          |
 
@@ -67,34 +66,10 @@ Outputs (G-code, PNG top views, `summary.md`) go to `sample-data/poc-out/`.
   top+1, modal G/F, G2/G3 with I/J, ends with retract + `G0 X0 Y0`. camNC's `parseGCode` parses all outputs; bounds as
   expected; `hasProbeOrZeroCommand` = false.
 
-### 5. Comparison with Fusion (kinderregal, `poc-out/summary.md`)
-
-Our paths are registered on Fusion's setup frame (4 rotations, ICP on the final pass, overlap to break symmetry).
-
-| setup            | final pass dev mean / p95 / max (mm) | pocket coverage / same depth / extra | time F / ours / ours Fusion-like (min) | size F / ours (KB) |
-| ---------------- | ------------------------------------ | ------------------------------------ | -------------------------------------- | ------------------ |
-| left             | 0.002 / 0.009 / 0.015                | 99.9% / 99.9% / 2 mm²                | 4.3 / 6.5 / 4.6                        | 64.1 / 14.5        |
-| right            | 0.005 / 0.016 / 0.023                | 99.9% / 99.9% / 2 mm²                | 4.4 / 6.5 / 4.6                        | 62.6 / 14.5        |
-| shelf top bottom | 0.001 / 0.002 / 0.012                | 99.9% / 99.9% / 0 mm²                | 2.8 / 3.5 / 2.4                        | 11.0 / 5.7         |
-| shelf middle     | 0.001 / 0.002 / 0.012                | –                                    | 2.0 / 2.6 / 1.9                        | 8.9 / 5.0          |
-| back             | 0.001 / 0.002 / 0.003                | –                                    | 1.8 / 2.7 / 1.8                        | 3.6 / 0.6          |
-| besteck vert1    | 0.000 / 0.001 / 0.013                | 99.5% / 98.8% / 12 mm²               | 9.5\* / 5.7 / 3.8                      | 54.8 / 12.1        |
-| vert1 flipped    | – (pockets only)                     | 100% / 100% / 1 mm²                  | 0.7 / 0.8 / 0.6                        | 26.0 / 13.6        |
-
-Coverage = share of Fusion's pocket cells (0.25 mm depth-map sim of both files) that we also cut; same depth = within
-0.05 mm. Times: cuts at programmed feed, rapids 9000 XY / 1800 Z. "Fusion-like" = same paths with full-depth pockets
-and a full-feed final pass, which is what Fusion did: our paths are as efficient; the default gap is our 0.75D pocket
-stepdown and half-feed final pass. \*Fusion's b1 setup also cuts other boards nested on the same sheet.
-
-PNGs (Fusion left, ours right; colour = depth, dashed = rapids): `poc-out/left.png`, `right.png`,
-`shelf top bottom.png`, `shelf middle.png`, `back.png`, `besteck vert1.png`, `besteck vert1 flipped.png`,
-`messerblock.png`; tab variants `*.tabs.png`.
-
 ## Failures / surprises
 
-- **Fusion's "left" setup is the STEP body named "right"** (and vice versa). By name they only match mirrored; swapped
-  they match by a pure rotation including mortise/rabbet positions. Worth a look in the Fusion file — or naming
-  convention (viewed from inside vs. outside).
+- **The golden "left" setup corresponds to the STEP body named "right"** (and vice versa). By name they only match mirrored; swapped
+  they match by a pure rotation including mortise/rabbet positions (viewing convention: inside vs. outside).
 - Bug found by the PNGs: the final outline pass started at the nearest _vertex_ of the loop instead of the nearest point
   on it → a 210 mm diagonal feed move at −0.3 across the part. Fixed (nearest point on edge), plus a safety net in the
   emitter: any "direct" link longer than D becomes retract/rapid/plunge.
@@ -102,8 +77,8 @@ PNGs (Fusion left, ours right; colour = depth, dashed = rapids): `poc-out/left.p
   offset, 3 s per part). Miter joins + simplify: 2.3k vertices, ~0.3 s per part.
 - Registering on the outline alone is ambiguous for symmetric boards (shelf rabbet ended up on the wrong side → 0%
   coverage). Overlap of all cuts picks the right rotation.
-- messerblock.gcode in the Fusion folder is from an older design (180x353 vs STEP 357x210x27): not compared.
-- `noUncheckedIndexedAccess` is off in this package (dense typed-array index math); revisit before productizing.
+- messerblock golden G-code is from an older design (180x353 vs STEP 357x210x27): not included in golden parity.
+- `noUncheckedIndexedAccess` is enabled in this package.
 
 ## Open issues
 
@@ -111,17 +86,17 @@ PNGs (Fusion left, ours right; colour = depth, dashed = rapids): `poc-out/left.p
   circles and round joins; no helical (G2 with Z) ramps yet; a closing chord of a full circle stays G1. Splines (the
   curved side profiles) come out as many short arcs with slightly varying radii — fine for FluidNC, but not minimal.
 - **Small features**: "left in corners" is reported (area not reachable by the bit) but not acted on; no rest
-  machining with a smaller bit, no dogbones/T-bones for joinery corners (Fusion leaves them rounded too).
+  machining with a smaller bit, no dogbones/T-bones for joinery corners (golden references leave them rounded too).
 - **Flip detection** works as a heuristic (floor area per side) and the flipped setup cuts the right pockets, but there
   is no registration story between setups (pins/edge stops) and the flipped Y origin is the mirrored corner.
 - Bit swap via M0 assumes the user can re-zero Z during the pause; with FluidNC that probably means a manual flow or
-  splitting the job into one file per tool (what Fusion users do).
+  splitting the job into one file per tool.
 - Pocket strategy is offset-only: narrow 0.1 mm-wide rings for 3.1 mm slots with a 3 mm bit degenerate into lines
   (works, but a slot/trace strategy would be cleaner). No adaptive/trochoidal clearing, no finishing pass on pocket walls.
 - Ramps use the loop itself; for very small loops we plunge (logged nowhere yet).
 - Tabs: only on outlines (not holes), rectangular (no triangular/ramped tabs), placement ignores curved edges.
 - Sloped/3D faces are ignored (reported).
-- Nesting multiple boards on one sheet (what Fusion's b1 setup does) is out of scope.
+- Nesting multiple boards on one sheet is out of scope for single-part generation.
 
 ## Recommended next steps
 
@@ -129,7 +104,7 @@ PNGs (Fusion left, ours right; colour = depth, dashed = rapids): `poc-out/left.p
    2.3 MB brotli.
 2. UI: part list with dims/qty/warnings (two-sided, sloped, no tool fits), per-part settings, preview with camNC's
    existing toolpath + stock-sim views (our G-code already parses there).
-3. Defaults: decide on pocket stepdown (Fusion cut 4.2–4.5 mm deep pockets in one pass with 3.175 in oak) and final-pass
+3. Defaults: decide on pocket stepdown (4.2–4.5 mm deep pockets in one pass with 3.175 in oak) and final-pass
    feed; expose a "fast" preset.
 4. Second setup: emit both files (top + flipped) and a registration aid (e.g. outline cut in the first setup, flip
    about X with a fence).
@@ -139,7 +114,7 @@ PNGs (Fusion left, ours right; colour = depth, dashed = rapids): `poc-out/left.p
 ## Planned work (queued, in this order)
 
 1. **Cutting data per bit × material.** An app-wide table keyed by (tool id, material): feed, plunge feed, stepdown,
-   stepover, rpm, final-pass feed factor. Seeded from the Fusion library where it has values, else from the material
+   stepover, rpm, final-pass feed factor. Seeded from an imported tool library where it has values, else from the material
    defaults (hardwood with bits ≤ 4 mm: stepdown 0.5×D). Lookup order: job override → saved bit × material → library →
    default, and the Plan table shows where each value comes from. Inline edit on Plan asks "save for this bit +
    material" (default) or "only this job". An editor on the tools/settings page. The per-job max stepdown is the first
@@ -196,8 +171,6 @@ spacing (gap 8, margin 5.2 with 1/8") the strip left between two cuts is ~1.7 mm
 ## First real cut: checklist
 
 Before trusting camNC's programs with good wood. Use the machine queue ("Take the job to the machine") throughout.
-
-The flow up to the machine can be tried first on the branch preview, https://feat-cam-mvp-camnc-preview.plainoss.workers.dev.
 
 **1. Air cut** (kinderregal board A, nothing on the bed):
 

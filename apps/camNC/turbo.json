@@ -28,13 +28,23 @@
         "$TURBO_ROOT$/packages/cam/THIRD_PARTY_NOTICES.md"
       ]
     },
-    "test:browser": {
+    "test:domain": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "!worker/**",
         "!migrations/**",
         "$TURBO_ROOT$/scripts/test-timings.mjs",
         "$TURBO_ROOT$/scripts/balanced-shards.mjs"
+      ]
+    },
+    "test:browser": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!worker/**",
+        "!migrations/**",
+        "$TURBO_ROOT$/scripts/test-timings.mjs",
+        "$TURBO_ROOT$/scripts/balanced-shards.mjs",
+        "$TURBO_ROOT$/scripts/quarantine.mjs"
       ]
     },
     "spec:cad": {

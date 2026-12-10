@@ -83,7 +83,7 @@ function scalar(source: string): number {
     : (() => {
         const list = numbers(source);
         if (list.length !== 1) throw new Error('SVG geometry requires one number.');
-        return list[0];
+        return list[0]!;
       })();
 }
 /** Parse a deliberately bounded, geometry-only SVG subset. Supplied XML is never rendered. */
@@ -119,7 +119,7 @@ export function parseSvgSketch(source: string): SvgSketchAsset {
     if (element.namespaceURI !== svgNamespace || !Object.hasOwn(attrsByTag, tag) || (tag === 'svg' && depth !== 0))
       throw new Error(`Unsupported SVG element ${tag}.`);
     for (const name of Object.keys(a))
-      if (!common.includes(name) && !attrsByTag[tag].includes(name)) throw new Error(`Unsupported SVG attribute ${name}.`);
+      if (!common.includes(name) && !attrsByTag[tag]!.includes(name)) throw new Error(`Unsupported SVG attribute ${name}.`);
     if (a.xmlns && a.xmlns !== svgNamespace) throw new Error('Unsupported SVG namespace.');
     const rule = a['fill-rule'] ?? paint.rule;
     if (rule !== 'nonzero' && rule !== 'evenodd') throw new Error('Unsupported SVG fill rule.');
@@ -137,7 +137,7 @@ export function parseSvgSketch(source: string): SvgSketchAsset {
       for (const path of paths) {
         // SVG implicitly closes filled subpaths. Keep that exact fill behavior explicitly in CAD.
         if (!path.closed && path.segments.length) {
-          const first = path.segments[0].points[0],
+          const first = path.segments[0]!.points[0]!,
             last = path.segments.at(-1)!.points.at(-1)!;
           if (Math.hypot(first[0] - last[0], first[1] - last[1]) > 1e-10) path.segments.push({ kind: 'line', points: [last, first] });
           path.closed = true;
@@ -170,10 +170,10 @@ export function parseSvgSketch(source: string): SvgSketchAsset {
   let viewportWidth = rootAttrs.width ? lengthMm(rootAttrs.width) : undefined;
   let viewportHeight = rootAttrs.height ? lengthMm(rootAttrs.height) : undefined;
   if (box) {
-    if (viewportWidth !== undefined && viewportHeight === undefined) viewportHeight = (viewportWidth * box[3]) / box[2];
-    if (viewportHeight !== undefined && viewportWidth === undefined) viewportWidth = (viewportHeight * box[2]) / box[3];
-    viewportWidth ??= (box[2] * 25.4) / 96;
-    viewportHeight ??= (box[3] * 25.4) / 96;
+    if (viewportWidth !== undefined && viewportHeight === undefined) viewportHeight = (viewportWidth * box[3]!) / box[2]!;
+    if (viewportHeight !== undefined && viewportWidth === undefined) viewportWidth = (viewportHeight * box[2]!) / box[3]!;
+    viewportWidth ??= (box[2]! * 25.4) / 96;
+    viewportHeight ??= (box[3]! * 25.4) / 96;
   }
   if (
     (viewportWidth !== undefined && (allBounds.at[0] < -1e-7 || allBounds.at[0] + allBounds.size[0] > viewportWidth + 1e-7)) ||

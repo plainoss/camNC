@@ -38,7 +38,7 @@ function checkNest(items: NestItem[], opts: NestOptions, res: NestResult) {
   }
   for (let i = 0; i < rects.length; i++)
     for (let j = i + 1; j < rects.length; j++)
-      expect(tooClose(rects[i], rects[j], opts.gap), `${rects[i].id} vs ${rects[j].id}`).toBe(false);
+      expect(tooClose(rects[i]!, rects[j]!, opts.gap), `${rects[i]!.id} vs ${rects[j]!.id}`).toBe(false);
   const used = rects.reduce((s, r) => s + r.w * r.h, 0);
   expect(res.yield).toBeCloseTo(used / (res.board.w * res.board.h), 9);
 }
@@ -213,7 +213,7 @@ describe('nestRects', () => {
       const fixed = r() < 0.6;
       const board = { w: int(100, 1200), h: int(100, 900) };
       const opts: NestOptions = {
-        gap: [0, 3.175, 7, 10][int(0, 3)],
+        gap: [0, 3.175, 7, 10][int(0, 3)]!,
         margin: int(0, 30),
         board: fixed ? board : undefined,
         keepOuts: r() < 0.5 ? (fixed ? corners(board) : [{ x: 0, y: 0, w: int(10, 200), h: int(10, 200) }]) : undefined,
@@ -223,7 +223,7 @@ describe('nestRects', () => {
       if (!fixed) expect(res.unplaced, `case ${c}`).toEqual([]);
       // A part that fits on an empty board (no keep-outs) is never left out when it is alone.
       if (fixed && n === 1 && !opts.keepOuts) {
-        const it = items[0];
+        const it = items[0]!;
         const fits = (w: number, h: number) => w <= board.w - 2 * opts.margin && h <= board.h - 2 * opts.margin;
         expect(res.unplaced.length === 0, `case ${c}`).toBe(fits(it.w, it.h) || (!!it.canRotate && fits(it.h, it.w)));
       }

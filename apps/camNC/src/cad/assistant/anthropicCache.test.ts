@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { parseProviderMessage, providerPayload } from './provider';
-import { defaultProvider, readAssistantCredentials } from './keyStore';
+import { parseProviderMessage, providerPayload } from '@/lib/ai/provider';
+import { defaultProvider, readAssistantCredentials } from '@/lib/ai/keyStore';
 import { buildAssistantContext } from './context';
 
 const config = { ...defaultProvider, model: 'claude-sonnet-5-5' };

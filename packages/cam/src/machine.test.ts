@@ -49,9 +49,9 @@ describe('at the machine', () => {
     holdPoints => {
       const cam = camBoard(board({ stockTop: 10, holdPoints }), { safeHeight: 12, retractHeight: 7 });
       const holdTop = 10 + (holdPoints?.[0]?.height ?? 0);
-      const gcode = toGcode(splitByBit(cam)[0]);
+      const gcode = toGcode(splitByBit(cam)[0]!);
       const rapids = readGcode(gcode).filter(m => m.rapid);
-      expect(rapids[0].to[2]).toBe(holdTop + 12);
+      expect(rapids[0]!.to[2]).toBe(holdTop + 12);
       expect(rapids.some(m => m.to[2] === holdTop + 7)).toBe(true);
       for (const move of rapids.filter(m => Math.hypot(m.to[0] - m.from[0], m.to[1] - m.from[1]) > 1e-6))
         expect(Math.min(move.from[2], move.to[2])).toBeGreaterThanOrEqual(holdTop + 7);
@@ -75,9 +75,10 @@ describe('at the machine', () => {
     // Same toolpath, every point turned by 2° about (0, 0).
     expect(turned).toHaveLength(straight.length);
     straight.forEach((q, i) => {
-      expect(turned[i][0]).toBeCloseTo(q[0] * Math.cos(a) - q[1] * Math.sin(a), 6);
-      expect(turned[i][1]).toBeCloseTo(q[0] * Math.sin(a) + q[1] * Math.cos(a), 6);
-      expect(turned[i][2]).toBe(q[2]);
+      const t = turned[i]!;
+      expect(t[0]).toBeCloseTo(q[0] * Math.cos(a) - q[1] * Math.sin(a), 6);
+      expect(t[1]).toBeCloseTo(q[0] * Math.sin(a) + q[1] * Math.cos(a), 6);
+      expect(t[2]).toBe(q[2]);
     });
   });
 
@@ -86,7 +87,7 @@ describe('at the machine', () => {
     // A 3.1 mm slot only the 3 mm bit fits; the rest is cut with the 6 mm bit.
     const slot = rect(60, 80, 240, 83.1);
     f.pockets.push({ floorZ: 2, region: [slot], strictRegion: [slot], above: [], area: 180 * 3.1 });
-    const cam = camBoard(board({ holdDown: 'fixture-tape', parts: [{ ...board().parts[0], features: f }] }), {
+    const cam = camBoard(board({ holdDown: 'fixture-tape', parts: [{ ...board().parts[0]!, features: f }] }), {
       tools: [
         { number: 1, diameter: 6, name: 'flat end mill' },
         { number: 2, diameter: 3, name: 'flat end mill' },
@@ -119,7 +120,7 @@ describe('at the machine', () => {
     const lines = gcode.trim().split('\n');
     // One per tab, and the one when parked.
     expect(lines.filter(l => l.startsWith('M0 '))).toHaveLength(tabs.length + 1);
-    expect(lines.indexOf('M3 S15000')).toBeGreaterThan(lines.indexOf(pauses[0]));
+    expect(lines.indexOf('M3 S15000')).toBeGreaterThan(lines.indexOf(pauses[0]!));
     for (const pause of pauses) {
       const i = lines.indexOf(pause);
       expect(lines[i - 3]).toMatch(/Z13$/);
@@ -155,7 +156,7 @@ describe('at the machine', () => {
     const pauses = lines.flatMap((l, i) => (l.startsWith('M0 (MSG Take out ') ? [i] : []));
     expect(pauses).toHaveLength(parts.size);
     // The last pause only leaves the parking move: a hand-switched spindle stays off.
-    expect(lines[pauses[0]]).toBe('M0 (MSG Take out side, then continue. Manual spindle: off now)');
+    expect(lines[pauses[0]!]).toBe('M0 (MSG Take out side, then continue. Manual spindle: off now)');
     for (const i of pauses) {
       // Bit up (stock top 8 + 5), spindle off, then what the pause is for.
       expect(lines[i - 1]).toMatch(/^\(CAMNC PAUSE take-out; n=\d+\/\d+; part=side/);

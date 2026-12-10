@@ -41,7 +41,7 @@ const plural = (n: number, word: string) => (n === 1 ? `1 ${word}` : `${n} ${wor
  * outline) that end at this floor, and the ones it only cuts the first part of (they go deeper later).
  */
 function pocketTitle(f: PartFeatures, i: number, region: PathsD, top: number): string {
-  const p = f.pockets[i];
+  const p = f.pockets[i]!;
   const depth = round2(f.thickness - p.floorZ);
   const deeper = f.pockets.slice(i + 1).flatMap(q => q.strictRegion);
   const n = { pockets: 0, grooves: 0, pocketsOn: 0, groovesOn: 0 };
@@ -112,7 +112,7 @@ export function throughCuts(features: PartFeatures, settings: Partial<CamSetting
       const tool = tools.find(fits([h]));
       return tool ? [profileOperation(`Hole ${i + 1}`, h, top, tool, s, true)] : [];
     }),
-    ...features.outlines.map((o, i) => profileOperation(`Outline ${i + 1}`, o, top, tools[0], s)),
+    ...features.outlines.map((o, i) => profileOperation(`Outline ${i + 1}`, o, top, tools[0]!, s)),
   ];
 }
 
@@ -433,9 +433,9 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
     });
   if (s.cutThrough)
     features.outlines.forEach((o, i) => {
-      ops.push(profileOperation(`Outline ${i + 1}`, o, top, tools[0], s));
+      ops.push(profileOperation(`Outline ${i + 1}`, o, top, tools[0]!, s));
       // The outline's path bridges notches narrower than the bit, such as finger slots: they'd stay uncut.
-      outlineNotches.push(...loopNotches(o, i, tools[0].diameter, offsetToleranceFor(s)));
+      outlineNotches.push(...loopNotches(o, i, tools[0]!.diameter, offsetToleranceFor(s)));
     });
   // Edges the design rounds over, once the walls below them are cut: a roundover bit of the round's radius for each.
   const balls: Operation[] = [];

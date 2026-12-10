@@ -1,7 +1,11 @@
+import { useCuttingData } from '@/cam/cuttingData';
+import { kDefaultHardware, useHoldHardware } from '@/cam/holdHardware';
+import { useToolLibrary } from '@/cam/toolLibrary';
+import { setSettingsAuth } from '@/lib/settings-sync/settings-api';
 import superjson from 'superjson';
 import { Box2, Matrix3, Vector2, Vector3 } from 'three';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { setServerSettings } from './store-storage';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cancelPendingSettingsSave, setServerSettings } from './store-storage';
 import { backupCameras, exportSettingsBackup, parseSettingsBackup, restoreSettingsBackup } from './settings-backup';
 import { ICamSource, useStore } from './store';
 
@@ -23,7 +27,18 @@ function camera(name: string): ICamSource {
 
 describe('settings backup', () => {
   beforeEach(() => {
+    cancelPendingSettingsSave();
+    setSettingsAuth(null);
     useStore.setState({ camSources: {}, activeCamId: null, machine: null, machineBounds: null });
+    useToolLibrary.setState({ bits: [], imports: [] });
+    useCuttingData.setState({ saved: {} });
+    useHoldHardware.setState({ hardware: kDefaultHardware });
+  });
+
+  afterEach(() => {
+    cancelPendingSettingsSave();
+    setSettingsAuth(null);
+    vi.restoreAllMocks();
   });
 
   it('restores cameras with calibration, machine and bounds from an export', () => {
@@ -188,5 +203,85 @@ describe('settings backup', () => {
     useStore.getState().setMachinePrefs({ probePlateThickness: 19 });
     restoreSettingsBackup(parseSettingsBackup(v4Export));
     expect(useStore.getState().machinePrefs.probePlateThickness).toBe(0);
+  });
+
+  it('exports and restores toolLibrary, cuttingData, and holdHardware while keeping legacy backups readable', () => {
+    useToolLibrary.setState({
+      bits: [{ id: 'custom-1', source: 'custom', number: 12, diameter: 4, name: '4 mm compression' }],
+      imports: [{ file: 'Shop.json', at: 1700000000000, added: 1, updated: 0 }],
+    });
+    useCuttingData.setState({ saved: { '12|4|4 mm compression@birch': { feed: 1950, stepdown: 2.5 } } });
+    useHoldHardware.setState({ hardware: { ...kDefaultHardware, clamp: { ...kDefaultHardware.clamp, d: 8 } } });
+
+    const exported = exportSettingsBackup();
+    useToolLibrary.setState({ bits: [], imports: [] });
+    useCuttingData.setState({ saved: {} });
+    useHoldHardware.setState({ hardware: kDefaultHardware });
+
+    const parsed = parseSettingsBackup(exported);
+    expect(parsed.kind).toBe('settings');
+    restoreSettingsBackup(parsed);
+
+    expect(useToolLibrary.getState().bits).toHaveLength(1);
+    expect(useToolLibrary.getState().bits[0]!.name).toBe('4 mm compression');
+    expect(useToolLibrary.getState().imports).toHaveLength(1);
+    expect(useCuttingData.getState().saved).toEqual({ '12|4|4 mm compression@birch': { feed: 1950, stepdown: 2.5 } });
+    expect(useHoldHardware.getState().hardware.clamp.d).toBe(8);
+
+    // v4 backup without CAM store fields still parses and restores cleanly.
+    const v4WithoutCam = superjson.stringify({
+      format: 'camnc-settings-backup',
+      version: 4,
+      settings: { machine: { host: 'legacy.local' } },
+    });
+    const legacy = parseSettingsBackup(v4WithoutCam);
+    restoreSettingsBackup(legacy);
+    expect(useStore.getState().machine).toEqual({ host: 'legacy.local' });
+    expect(useToolLibrary.getState().bits).toHaveLength(1);
+  });
+
+  it('uploads restored CAM stores (not stale pre-restore state) when restoring while signed in', async () => {
+    // Seed stale pre-restore CAM state in memory.
+    useToolLibrary.setState({
+      bits: [{ id: 'stale', source: 'custom', number: 1, diameter: 2, name: 'Stale bit' }],
+      imports: [],
+    });
+    useCuttingData.setState({ saved: { '1|2|Stale bit@oak': { feed: 100 } } });
+    useHoldHardware.setState({ hardware: { ...kDefaultHardware, clamp: { ...kDefaultHardware.clamp, d: 3 } } });
+
+    const fetchMock = vi
+      .spyOn(window, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ updatedAt: 't1' }), { status: 200, headers: { ETag: '"r1"' } }));
+    setSettingsAuth(async () => 'token');
+
+    const backupFile = superjson.stringify({
+      format: 'camnc-settings-backup',
+      version: 4,
+      settings: {
+        machine: { host: 'restored.local' },
+        toolLibrary: {
+          bits: [{ id: 'restored-bit', source: 'custom', number: 5, diameter: 8, name: 'Restored 8 mm' }],
+          imports: [],
+        },
+        cuttingData: { '5|8|Restored 8 mm@oak': { feed: 2500 } },
+        holdHardware: { ...kDefaultHardware, clamp: { ...kDefaultHardware.clamp, d: 14 } },
+      },
+    });
+
+    restoreSettingsBackup(parseSettingsBackup(backupFile));
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const uploaded = superjson.deserialize(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)) as {
+      state: {
+        machine?: { host: string };
+        toolLibrary?: { bits: { name: string }[] };
+        cuttingData?: Record<string, { feed: number }>;
+        holdHardware?: { clamp: { d: number } };
+      };
+    };
+    expect(uploaded.state.machine).toEqual({ host: 'restored.local' });
+    expect(uploaded.state.toolLibrary?.bits.map(b => b.name)).toEqual(['Restored 8 mm']);
+    expect(uploaded.state.cuttingData).toEqual({ '5|8|Restored 8 mm@oak': { feed: 2500 } });
+    expect(uploaded.state.holdHardware?.clamp.d).toBe(14);
   });
 });

@@ -11,7 +11,10 @@ import path from 'node:path';
 const repository = 'https://github.com/plainoss/camNC/actions/runs/';
 
 function jsonFiles(directory, match) {
-  return readdirSync(directory, { recursive: true }).map(String).filter(file => match(path.basename(file))).map(file => path.join(directory, file));
+  return readdirSync(directory, { recursive: true })
+    .map(String)
+    .filter(file => match(path.basename(file)))
+    .map(file => path.join(directory, file));
 }
 
 export function median(values) {
@@ -24,12 +27,16 @@ export function median(values) {
 export function medianWeights(runs) {
   const samples = new Map();
   for (const run of runs) for (const [key, ms] of run) samples.set(key, [...(samples.get(key) ?? []), ms]);
-  return Object.fromEntries([...samples].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([key, values]) => [key, Math.round(median(values))]));
+  return Object.fromEntries(
+    [...samples].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([key, values]) => [key, Math.round(median(values))])
+  );
 }
 
 /** Browser files weigh their test plus collection time, the order the timing reporter ranks them in. */
 export function browserSamples(reports) {
-  return reports.flatMap(report => report.files.filter(file => file.state === 'pass').map(file => [file.file, file.testsMs + file.collectMs]));
+  return reports.flatMap(report =>
+    report.files.filter(file => file.state === 'pass').map(file => [file.file, file.testsMs + file.collectMs])
+  );
 }
 
 /** Behaviour scenarios weigh their whole duration, including the page bootstrap each one pays. */
@@ -47,7 +54,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!directories.length) throw new Error('Pass one downloaded artifact directory per CI run');
   const runIds = directories.map(directory => path.basename(path.resolve(directory)));
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
-  const browser = directories.map(directory => browserSamples(jsonFiles(directory, name => /^browser-\d+-of-\d+\.json$/.test(name)).map(read)));
+  const browser = directories.map(directory =>
+    browserSamples(jsonFiles(directory, name => /^browser-\d+-of-\d+\.json$/.test(name)).map(read))
+  );
   const specs = directories.map(directory => scenarioSamples(jsonFiles(directory, name => name === 'results.json').flatMap(read)));
   const root = new URL('../apps/camNC/', import.meta.url);
   const browserFile = new URL('vitest.duration-weights.json', root);

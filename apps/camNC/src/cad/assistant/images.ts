@@ -1,4 +1,4 @@
-import type { AssistantImage } from './provider';
+import type { AssistantImage } from '@/lib/ai/provider';
 
 const media = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 export async function readAssistantImage(file: File): Promise<AssistantImage> {

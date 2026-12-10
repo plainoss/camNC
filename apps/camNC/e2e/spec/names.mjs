@@ -26,7 +26,12 @@ export const CONTEXTS = {
 };
 
 /** A table row's cells; `\|` is a pipe inside a cell, as in a regular expression. */
-const cells = line => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replaceAll('\\|', '|'));
+const cells = line =>
+  line
+    .trim()
+    .replace(/^\||\|$/g, '')
+    .split(/(?<!\\)\|/)
+    .map(cell => cell.trim().replaceAll('\\|', '|'));
 
 /** The rows of the first table with the three columns, as `{ term, name, role, where }`; `name` is null for `—`. */
 export function parseGlossary(text) {
@@ -87,9 +92,24 @@ async function find(page, { name, role }) {
 }
 
 async function setUp(adapter, page, step) {
-  if (step.startsWith('tab ')) await page.getByRole('dialog').getByRole('tab', { name: step.slice(4), exact: true }).click();
-  else if (step === 'cancelsketch') await page.getByRole('dialog', { name: /^Sketch( ·| \d)/ }).getByRole('button', { name: 'Cancel', exact: true }).click();
-  else if (step === 'partmenu') await page.getByRole('list', { name: 'Parts', exact: true }).getByRole('listitem').first().getByRole('button').first().click({ button: 'right' });
+  if (step.startsWith('tab '))
+    await page
+      .getByRole('dialog')
+      .getByRole('tab', { name: step.slice(4), exact: true })
+      .click();
+  else if (step === 'cancelsketch')
+    await page
+      .getByRole('dialog', { name: /^Sketch( ·| \d)/ })
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click();
+  else if (step === 'partmenu')
+    await page
+      .getByRole('list', { name: 'Parts', exact: true })
+      .getByRole('listitem')
+      .first()
+      .getByRole('button')
+      .first()
+      .click({ button: 'right' });
   else await adapter.step(step);
   await adapter.settle();
 }
@@ -107,7 +127,13 @@ export async function checkNames(rows, { url, headed = false } = {}) {
       const wanted = rows.filter(row => row.where === where);
       const steps = CONTEXTS[where];
       if (!steps) {
-        results.push(...wanted.map(row => ({ ...row, found: false, error: `unknown where "${where}"; use one of ${Object.keys(CONTEXTS).join(', ')}` })));
+        results.push(
+          ...wanted.map(row => ({
+            ...row,
+            found: false,
+            error: `unknown where "${where}"; use one of ${Object.keys(CONTEXTS).join(', ')}`,
+          }))
+        );
         continue;
       }
       const { context, page } = await openPage(browser);
@@ -125,7 +151,11 @@ export async function checkNames(rows, { url, headed = false } = {}) {
           }
         }
       } catch (error) {
-        results.push(...wanted.filter(row => !done.has(row)).map(row => ({ ...row, found: false, error: `setting up "${where}" failed: ${String(error.message).split('\n')[0]}` })));
+        results.push(
+          ...wanted
+            .filter(row => !done.has(row))
+            .map(row => ({ ...row, found: false, error: `setting up "${where}" failed: ${String(error.message).split('\n')[0]}` }))
+        );
       } finally {
         await context.close();
       }

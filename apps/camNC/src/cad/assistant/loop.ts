@@ -32,7 +32,7 @@ import {
   type AssistantLimits,
   type AssistantPricing,
   type AssistantRunUsage,
-} from './runBudget';
+} from '@/lib/ai/runBudget';
 import { cadProposal, type CadProposal } from '@wbcnc/cad-editor/proposal';
 import {
   requestAssistant,
@@ -42,7 +42,7 @@ import {
   type AssistantTool,
   type ProviderConfig,
   type ProviderRequest,
-} from './provider';
+} from '@/lib/ai/provider';
 
 export const assistantTools: AssistantTool[] = [
   createAskUserTool({ sketchesSchema: choiceSketchesSchema, fieldsSchema: questionFieldsSchema }),

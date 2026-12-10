@@ -7,11 +7,15 @@ export function evaluateSegment(s: SvgSegment, t: number): SvgPoint {
       b = 2 * w * t * (1 - t),
       c = t * t,
       d = a + b + c;
-    return [(a * points[0][0] + b * points[1][0] + c * points[2][0]) / d, (a * points[0][1] + b * points[1][1] + c * points[2][1]) / d];
+    return [
+      (a * points[0]![0] + b * points[1]![0] + c * points[2]![0]) / d,
+      (a * points[0]![1] + b * points[1]![1] + c * points[2]![1]) / d,
+    ];
   }
   for (let n = points.length - 1; n > 0; n--)
-    for (let i = 0; i < n; i++) points[i] = [points[i][0] * (1 - t) + points[i + 1][0] * t, points[i][1] * (1 - t) + points[i + 1][1] * t];
-  return points[0];
+    for (let i = 0; i < n; i++)
+      points[i] = [points[i]![0] * (1 - t) + points[i + 1]![0] * t, points[i]![1] * (1 - t) + points[i + 1]![1] * t];
+  return points[0]!;
 }
 function roots(a: number, b: number, c: number): number[] {
   if (Math.abs(a) < 1e-14) return Math.abs(b) < 1e-14 ? [] : [-c / b];
@@ -26,14 +30,17 @@ export function segmentBounds(s: SvgSegment): SvgBounds {
     const p = s.points.map(v => v[axis]);
     if (s.kind === 'conic') {
       const w = s.rho / (1 - s.rho),
-        n0 = p[0],
-        n1 = 2 * (w * p[1] - p[0]),
-        n2 = p[0] - 2 * w * p[1] + p[2],
+        p0 = p[0]!,
+        p1 = p[1]!,
+        p2 = p[2]!,
+        n0 = p0,
+        n1 = 2 * (w * p1 - p0),
+        n2 = p0 - 2 * w * p1 + p2,
         d1 = 2 * (w - 1),
         d2 = 2 * (1 - w);
       ts.push(...roots(n2 * d1 - n1 * d2, 2 * (n2 - n0 * d2), n1 - n0 * d1));
-    } else if (p.length === 3) ts.push(...roots(0, p[0] - 2 * p[1] + p[2], p[1] - p[0]));
-    else if (p.length === 4) ts.push(...roots(-p[0] + 3 * p[1] - 3 * p[2] + p[3], 2 * (p[0] - 2 * p[1] + p[2]), p[1] - p[0]));
+    } else if (p.length === 3) ts.push(...roots(0, p[0]! - 2 * p[1]! + p[2]!, p[1]! - p[0]!));
+    else if (p.length === 4) ts.push(...roots(-p[0]! + 3 * p[1]! - 3 * p[2]! + p[3]!, 2 * (p[0]! - 2 * p[1]! + p[2]!), p[1]! - p[0]!));
   }
   const points = ts.filter(t => t >= 0 && t <= 1).map(t => evaluateSegment(s, t));
   const lo: SvgPoint = [Math.min(...points.map(p => p[0])), Math.min(...points.map(p => p[1]))];

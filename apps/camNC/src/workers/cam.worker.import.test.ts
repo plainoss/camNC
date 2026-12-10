@@ -1,18 +1,38 @@
+import { createPlateDocument } from '@wbcnc/cad';
 import type { StepBody } from '@wbcnc/cam';
 import { describe, expect, it, vi } from 'vitest';
-import type { CamWorkerAPI } from './cam.worker';
+import type { BoardRequest } from '../cam/camTypes';
+import { MAX_MODELS, type CamWorkerAPI } from './cam.worker';
 
-const worker = vi.hoisted(() => ({ api: undefined as CamWorkerAPI | undefined, bodies: [] as StepBody[] }));
+const worker = vi.hoisted(() => ({
+  api: undefined as CamWorkerAPI | undefined,
+  bodies: [] as StepBody[],
+  loadSolidKernel: vi.fn<(wasm?: string) => Promise<unknown>>(),
+  solveCadDocument: vi.fn<typeof import('@wbcnc/cad').solveCadDocument>(),
+}));
 vi.mock('comlink', () => ({
   expose: (api: CamWorkerAPI) => {
     worker.api = api;
   },
   transfer: <T>(value: T) => value,
 }));
-vi.mock('@wbcnc/cam', async importOriginal => ({
-  ...(await importOriginal<typeof import('@wbcnc/cam')>()),
-  loadStep: async () => ({ bodies: worker.bodies, initMs: 0, readMs: 0 }),
-}));
+vi.mock('@wbcnc/cam', async importOriginal => {
+  const actual = await importOriginal<typeof import('@wbcnc/cam')>();
+  worker.loadSolidKernel.mockImplementation(actual.loadSolidKernel);
+  return {
+    ...actual,
+    loadStep: async () => ({ bodies: worker.bodies, initMs: 0, readMs: 0 }),
+    loadSolidKernel: worker.loadSolidKernel,
+  };
+});
+vi.mock('@wbcnc/cad', async importOriginal => {
+  const actual = await importOriginal<typeof import('@wbcnc/cad')>();
+  worker.solveCadDocument.mockImplementation(actual.solveCadDocument);
+  return {
+    ...actual,
+    solveCadDocument: worker.solveCadDocument,
+  };
+});
 import './cam.worker';
 
 /** Same-named, closed boards with identical XY tessellation but different pocket floors. */
@@ -52,5 +72,45 @@ describe('imported body meshes', () => {
     expect(model.parts.map(p => p.shape.pockets.map(pocket => pocket.depth))).toEqual([[3], [6]]);
     expect(model.meshes.map(mesh => mesh.partId)).toEqual(['part-0', 'part-1', 'part-0']);
     for (const [i, mesh] of model.meshes.entries()) expect(mesh.positions).toEqual(Float32Array.from(worker.bodies[i].mesh.positions));
+    // Importing a STEP/STL model must not eagerly load Manifold WASM.
+    expect(worker.loadSolidKernel).not.toHaveBeenCalled();
+  });
+
+  it('lazily loads Manifold and skips duplicate solveCadDocument when preSolved is passed', async () => {
+    worker.loadSolidKernel.mockClear();
+    worker.solveCadDocument.mockClear();
+    const doc = createPlateDocument({ width: 100, height: 60, thickness: 12 });
+    const preSolved = await worker.solveCadDocument(doc);
+    worker.solveCadDocument.mockClear();
+
+    const model = await worker.api!.importDesign(doc, 'presolved-design', preSolved);
+    expect(worker.loadSolidKernel).toHaveBeenCalledTimes(1);
+    expect(worker.solveCadDocument).not.toHaveBeenCalled();
+    expect(model.parts).toHaveLength(1);
+    expect(model.parts[0]!.size).toEqual([100, 60, 12]);
+
+    await worker.api!.importDesign(doc, 'unsolved-design');
+    expect(worker.solveCadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds the cached models Map to MAX_MODELS entries by evicting the oldest', async () => {
+    worker.bodies = [pocketedBoard(5)];
+    for (let i = 0; i < MAX_MODELS + 1; i++) {
+      await worker.api!.importModel(new Uint8Array(), `board-${i}.step`, `cache-key-${i}`);
+    }
+    const board: BoardRequest = {
+      id: 'b',
+      name: 'A',
+      w: 200,
+      h: 200,
+      thickness: 8,
+      stockTop: 8,
+      holdDown: 'tabs',
+      tabs: { width: 6, height: 1.5, minCount: 2 },
+      parts: [{ id: 'part-0#0', partId: 'part-0', name: 'Part', x: 20, y: 20, rotated: false }],
+    };
+    await expect(worker.api!.generateBoard('cache-key-0', board, {})).rejects.toThrow('Open the model again: this part is not loaded.');
+    await expect(worker.api!.generateBoard('cache-key-1', board, {})).resolves.toMatchObject({ ops: expect.any(Array) });
+    await expect(worker.api!.generateBoard(`cache-key-${MAX_MODELS}`, board, {})).resolves.toMatchObject({ ops: expect.any(Array) });
   });
 });

@@ -3,12 +3,12 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AssistantDock } from './Dock';
-import { defaultProvider, rememberAssistantCredentials } from './keyStore';
-import { requestAssistant } from './provider';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
+import { requestAssistant } from '@/lib/ai/provider';
 import { readConversation, recordAssistantEvent, writeConversation } from './conversationStore';
 import { settled } from '@/test/settled';
 
-vi.mock('./provider', { spy: true });
+vi.mock('@/lib/ai/provider', { spy: true });
 afterEach(() => {
   cleanup();
   rememberAssistantCredentials(null);

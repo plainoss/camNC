@@ -1,8 +1,8 @@
 import { addRectangle, createCadPart, createPlateDocument, setCadConstruction, type CadConstruction, type CadDocument } from '@wbcnc/cad';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultProvider } from './keyStore';
+import { defaultProvider } from '@/lib/ai/keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 const board = (name: string, z: number) => {
   const part = createCadPart(name, 18);

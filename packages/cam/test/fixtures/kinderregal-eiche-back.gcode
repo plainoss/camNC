@@ -1,13 +1,13 @@
 %
-(Fusion CAM 2703.1.11)
+(Reference CAM)
 ( Posts processor: MPCNC.cps)
 ( Gcode generated: Tue Nov  3 09:28:16 2026 GMT)
 ( Document: kinderregal v4)
 ( Setup: back)
-(When using Fusion for Personal Use, the feedrate of rapid)
+(When using rapid-limited post mode, the feedrate of rapid)
 (moves is reduced to match the feedrate of cutting moves,)
 (which can increase machining time. Unrestricted rapid moves)
-(are available with a Fusion Subscription.)
+(are available with unrestricted rapid settings.)
 ( )
 ( Ranges Table:)
 (   X: Min=-2.64 Max=401.688 Size=404.328)
@@ -33,7 +33,7 @@
 (   Map: Allow Rapid Z = true)
 ( )
 ( *** START begin ***)
-( --- Start custom gcode /Users/manu/development/cnc/gcode/start.gcode)
+( --- Start custom gcode start.gcode)
 G21
 G90
 G94
@@ -87,10 +87,10 @@ G18 G3 X-2.64 Z1.317 K0.317 F1800
 G0 Z11 F1200
 ( *** SECTION end ***)
 ()
-(When using Fusion for Personal Use, the feedrate of rapid)
+(When using rapid-limited post mode, the feedrate of rapid)
 (moves is reduced to match the feedrate of cutting moves,)
 (which can increase machining time. Unrestricted rapid moves)
-(are available with a Fusion Subscription.)
+(are available with unrestricted rapid settings.)
 ( *** SECTION begin ***)
 (   X Min: -2.54 - X Max: 401.587)
 (   Y Min: -1.587 - Y Max: 381.587)
@@ -132,7 +132,7 @@ G0 Z11 F1200
 ( *** SECTION end ***)
 ()
 ( *** STOP begin ***)
-( --- Start custom gcode /Users/manu/development/cnc/gcode/end.gcode)
+( --- Start custom gcode end.gcode)
 G0 G53 Z0 F900
 G0 X0 Y0 F9000(undefined)
 %

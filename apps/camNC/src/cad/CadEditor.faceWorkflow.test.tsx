@@ -13,13 +13,13 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { page, userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { settled } from '@/test/settled';
 import type { StudioCameraState } from './studioCamera';
 import { OrthographicCamera, Vector3 } from 'three';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 let sessionId = '';
 afterEach(async () => {
   cleanup();

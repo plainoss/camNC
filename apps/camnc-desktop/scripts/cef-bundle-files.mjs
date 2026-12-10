@@ -24,7 +24,7 @@ function cefDirs() {
     .flatMap(version =>
       readdirSync(join(cache, version.name), { withFileTypes: true })
         .filter(dir => dir.isDirectory() && dir.name.startsWith('cef_'))
-        .map(dir => join(cache, version.name, dir.name)),
+        .map(dir => join(cache, version.name, dir.name))
     );
 }
 

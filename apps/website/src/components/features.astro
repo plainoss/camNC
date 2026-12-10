@@ -4,7 +4,7 @@ import ContentSection from "~/components/content-section.astro";
 import type { FeatureItem } from "~/types";
 
 const features: Array<FeatureItem> = [
- {
+  {
     title: "Jog and zero visually",
     description:
       "Double-click to jog to any position or drag & drop the visualization to easily set zero.",
@@ -32,23 +32,21 @@ const features: Array<FeatureItem> = [
 ---
 
 <ContentSection title="Key capabilities" id="features">
-  <Fragment slot="lead">
-    Verify and zero visually.
-  </Fragment>
+  <Fragment slot="lead"> Verify and zero visually. </Fragment>
   <ul class="grid w-full max-w-6xl grid-cols-1 gap-6 md:grid-cols-3">
     {
       features.map(({ title, description, detail, icon }) => (
-        <li class="flex h-full flex-col gap-4 rounded-xl border border-default bg-offset p-6 text-left">
+        <li class="border-default bg-offset flex h-full flex-col gap-4 rounded-xl border p-6 text-left">
           {icon && (
-            <div class="size-12 rounded-lg border border-default bg-default p-2.5 text-primary">
+            <div class="border-default bg-default text-primary size-12 rounded-lg border p-2.5">
               <Icon name={icon} class="size-full" />
             </div>
           )}
           <div class="space-y-2">
-            <p class="text-lg font-semibold text-default">{title}</p>
-            <p class="text-sm text-offset">{description}</p>
+            <p class="text-default text-lg font-semibold">{title}</p>
+            <p class="text-offset text-sm">{description}</p>
           </div>
-          {detail && <p class="text-sm text-offset opacity-80">{detail}</p>}
+          {detail && <p class="text-offset text-sm opacity-80">{detail}</p>}
         </li>
       ))
     }

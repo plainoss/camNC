@@ -7,7 +7,7 @@ import { NumberInput } from '../NumberInput';
 
 /**
  * Bits, their cutting data in the board's material, cut-through depth: everything the Plan step needs from the user,
- * with Fusion-like defaults. The Plan step's Settings tab.
+ * with practical woodworking defaults. The Plan step's Settings tab.
  */
 export function PlanSettingsPanel({
   value,

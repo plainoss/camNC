@@ -23,8 +23,8 @@ export async function benchmarkAssistantTask(
       base: CadDocument,
       signal: AbortSignal,
       options?: { views: boolean | readonly import('@wbcnc/cad-script').CadViewName[] }
-    ): Promise<CadTaskCandidate & { images?: import('./provider').AssistantImage[] }>;
-    attachments?: import('./provider').AssistantImage[];
+    ): Promise<CadTaskCandidate & { images?: import('@/lib/ai/provider').AssistantImage[] }>;
+    attachments?: import('@/lib/ai/provider').AssistantImage[];
     /** Opt in only when check independently inspects the returned document in a trusted runtime and returns its matching report and parts. Defaults to false for arbitrary adapters. */
     reuseTrustedCheckResults?: boolean;
   }

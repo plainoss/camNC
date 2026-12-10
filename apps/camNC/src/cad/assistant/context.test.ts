@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assistantContextCharacters, buildAssistantContext } from './context';
-import type { AssistantImage, AssistantMessage } from './provider';
+import type { AssistantImage, AssistantMessage } from '@/lib/ai/provider';
 import { assistantGuide } from '@wbcnc/cad-assistant-core';
 import { cadScriptReference as originalGuide } from '@wbcnc/cad-script';
 

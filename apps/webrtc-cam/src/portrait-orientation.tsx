@@ -2,56 +2,52 @@ import { Button } from '@wbcnc/ui/components/button';
 import { Lock, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { isMobile } from 'react-device-detect';
-
-// TypeScript declarations for Screen Orientation API
-declare global {
-  interface ScreenOrientation {
-    lock(orientation: OrientationLockType): Promise<void>;
-  }
-}
-
-type OrientationLockType =
-  | 'any'
-  | 'natural'
-  | 'landscape'
-  | 'portrait'
-  | 'portrait-primary'
-  | 'portrait-secondary'
-  | 'landscape-primary'
-  | 'landscape-secondary';
+import { canLockPortraitOrientation, getCurrentOrientation, lockPortraitOrientation } from './orientation-utils';
 
 function useOrientation() {
-  const [orientation, setOrientation] = useState<string>('portrait');
+  const [orientation, setOrientation] = useState<string>(getCurrentOrientation);
 
   useEffect(() => {
     // Only run on mobile devices
     if (!isMobile) return;
 
     const updateOrientation = () => {
-      if (screen?.orientation) {
-        setOrientation(screen.orientation.type);
-      }
+      setOrientation(getCurrentOrientation());
     };
 
-    const handleOrientationChange = () => {
-      updateOrientation();
-    };
-
-    // Set initial orientation
     updateOrientation();
 
-    // Listen for orientation changes
-    if (screen?.orientation) {
-      screen.orientation.addEventListener('change', handleOrientationChange);
-    } else {
-      window.addEventListener('orientationchange', handleOrientationChange);
+    const orientationTarget = typeof screen !== 'undefined' ? screen.orientation : undefined;
+    const mediaQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: portrait)') : null;
+
+    if (orientationTarget && typeof orientationTarget.addEventListener === 'function') {
+      orientationTarget.addEventListener('change', updateOrientation);
+    }
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === 'function') {
+        mediaQuery.addEventListener('change', updateOrientation);
+      } else if (typeof mediaQuery.addListener === 'function') {
+        mediaQuery.addListener(updateOrientation);
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('orientationchange', updateOrientation);
     }
 
     return () => {
-      if (screen?.orientation) {
-        screen.orientation.removeEventListener('change', handleOrientationChange);
-      } else {
-        window.removeEventListener('orientationchange', handleOrientationChange);
+      if (orientationTarget && typeof orientationTarget.removeEventListener === 'function') {
+        orientationTarget.removeEventListener('change', updateOrientation);
+      }
+      if (mediaQuery) {
+        if (typeof mediaQuery.removeEventListener === 'function') {
+          mediaQuery.removeEventListener('change', updateOrientation);
+        } else if (typeof mediaQuery.removeListener === 'function') {
+          mediaQuery.removeListener(updateOrientation);
+        }
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('orientationchange', updateOrientation);
       }
     };
   }, []);
@@ -90,12 +86,9 @@ export function PortraitOrientation() {
 
 export function PortraitLockButton() {
   async function handleClick() {
-    await document.documentElement.requestFullscreen();
-    if (screen?.orientation?.lock) {
-      screen.orientation.lock('portrait-primary');
-    }
+    await lockPortraitOrientation();
   }
-  if (!isMobile || !screen.orientation?.lock) return null;
+  if (!isMobile || !canLockPortraitOrientation()) return null;
   return (
     <Button onClick={handleClick} className="text-xl px-12 py-6">
       <Lock className="w-8 h-8 mr-3" />

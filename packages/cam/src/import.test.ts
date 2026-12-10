@@ -47,11 +47,11 @@ describe('identical parts', () => {
     const copy = pocketedBoard('Part', 5);
     const groups = groupIdentical([shallow, deep, copy]);
     expect(groups.map(g => g.names)).toEqual([['Part', 'Part'], ['Part']]);
-    expect(groups[0].members).toHaveLength(2);
-    expect(groups[0].members[0]).toBe(shallow);
-    expect(groups[0].members[1]).toBe(copy);
-    expect(groups[1].members).toHaveLength(1);
-    expect(groups[1].members[0]).toBe(deep);
+    expect(groups[0]!.members).toHaveLength(2);
+    expect(groups[0]!.members[0]).toBe(shallow);
+    expect(groups[0]!.members[1]).toBe(copy);
+    expect(groups[1]!.members).toHaveLength(1);
+    expect(groups[1]!.members[0]).toBe(deep);
   });
 
   it('compares coordinates within tolerance across rounding boundaries', () => {
@@ -81,9 +81,9 @@ describe('identical parts', () => {
     const positions = new Float64Array(part.mesh.positions.length);
     const count = positions.length / 3;
     for (let i = 0; i < count; i++) {
-      positions[(count - i - 1) * 3] = part.size[0] - part.mesh.positions[i * 3];
-      positions[(count - i - 1) * 3 + 1] = part.size[1] - part.mesh.positions[i * 3 + 1];
-      positions[(count - i - 1) * 3 + 2] = part.mesh.positions[i * 3 + 2];
+      positions[(count - i - 1) * 3] = part.size[0] - part.mesh.positions[i * 3]!;
+      positions[(count - i - 1) * 3 + 1] = part.size[1] - part.mesh.positions[i * 3 + 1]!;
+      positions[(count - i - 1) * 3 + 2] = part.mesh.positions[i * 3 + 2]!;
     }
     const turned = {
       ...part,
@@ -107,7 +107,7 @@ describe('identical parts', () => {
     expect(groupIdentical([part, other]).map(g => g.names)).toEqual([['original', 'other diagonal']]);
     // With one corner lifted, those two diagonals describe different surfaces despite an identical vertex cloud.
     const positions = part.mesh.positions.slice();
-    positions[12 * 3 + 2] += 1;
+    positions[12 * 3 + 2] = positions[12 * 3 + 2]! + 1;
     const warped = { ...part, mesh: { ...part.mesh, positions } };
     const warpedOther = { ...other, mesh: { ...other.mesh, positions } };
     expect(groupIdentical([warped, warpedOther]).map(g => g.names)).toEqual([['original'], ['other diagonal']]);
