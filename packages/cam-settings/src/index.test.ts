@@ -9,6 +9,16 @@ describe('cutting recipes without browser storage', () => {
     expect(resolved.source).toMatchObject({ feed: 'saved', plungeFeed: 'job', stepdown: 'default' });
     expect(defaultCutting(6, 'oak').stepdown).toBe(3);
   });
+  it('adds default cut-through to softwood default stepdown when at most 15% of diameter', () => {
+    expect(defaultCutting(1.5, 'softwood').stepdown).toBe(1.5);
+    expect(defaultCutting(1.99, 'softwood').stepdown).toBe(1.99);
+    expect(defaultCutting(2, 'softwood').stepdown).toBe(2.3);
+    expect(defaultCutting(3, 'softwood').stepdown).toBe(3.3);
+    expect(defaultCutting(3.175, 'softwood').stepdown).toBe(3.48);
+    expect(defaultCutting(6, 'softwood').stepdown).toBe(6.3);
+    expect(defaultCutting(3, 'mdf').stepdown).toBe(3);
+    expect(defaultCutting(3, 'plywood').stepdown).toBe(2.25);
+  });
   it('keeps explicit zero values, and reads saved values by physical tool', () => {
     const physical = { ...bit, guid: 'tool' };
     expect(resolveCutting(bit, 'oak', undefined, { outlineFinish: 0 }).values.outlineFinish).toBe(0);

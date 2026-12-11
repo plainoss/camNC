@@ -123,6 +123,10 @@ export function validateCamSettings(settings: CamSettings): void {
   }
   if (settings.blankFootprint) validatePaths(settings.blankFootprint, 'blankFootprint');
   positiveValue('material.stepdownFactor', settings.material?.stepdownFactor);
+  if (settings.material?.stepdownAllowance) {
+    nonnegative('material.stepdownAllowance.mm', settings.material.stepdownAllowance.mm);
+    nonnegative('material.stepdownAllowance.maxFactor', settings.material.stepdownAllowance.maxFactor);
+  }
   if (settings.stepoverFactor > 1) fail('stepoverFactor', 'must not exceed one tool diameter');
   for (const tool of settings.tools)
     if ((tool.stepover ?? settings.stepoverFactor * tool.diameter) < 0.001)

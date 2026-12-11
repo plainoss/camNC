@@ -7,7 +7,7 @@ import { bounds2, difference, polyArea, type Vec3 } from './geom';
 import { detectFlat, loadStep } from './import';
 import { checkGcodeSafety, kMaxFeed } from './safety';
 import { splitByBit } from './board';
-import { camPart, DEFAULT_SETTINGS, DEFAULT_TABS, type Pass, type Tool } from './toolpaths';
+import { camPart, DEFAULT_SETTINGS, DEFAULT_TABS, defaultStepdown, MATERIALS, stepdownFor, type Pass, type Tool } from './toolpaths';
 
 function segDist(a: number[], b: number[], x: number, y: number) {
   const dx = b[0]! - a[0]!,
@@ -84,6 +84,46 @@ describe('stepdown', () => {
   it('bounds radial finishing depths only when explicitly requested', () => {
     const [, , outline] = camPart(board(), { profileFinishStepdown: 0.75 }).operations;
     boundedFinish(outline!, 0.75);
+  });
+
+  it('adds default cut-through to softwood stepdown only when it is at most 15% of bit diameter', () => {
+    expect(defaultStepdown(MATERIALS.softwood, 1.5)).toBeCloseTo(1.5, 9);
+    expect(defaultStepdown(MATERIALS.softwood, 1.99)).toBeCloseTo(1.99, 9);
+    expect(defaultStepdown(MATERIALS.softwood, 2)).toBeCloseTo(2.3, 9);
+    expect(defaultStepdown(MATERIALS.softwood, 3)).toBeCloseTo(3.3, 9);
+    expect(defaultStepdown(MATERIALS.softwood, 3.175)).toBeCloseTo(3.475, 9);
+    expect(defaultStepdown(MATERIALS.softwood, 6)).toBeCloseTo(6.3, 9);
+    expect(stepdownFor({ number: 1, diameter: 3 }, { material: MATERIALS.softwood })).toBeCloseTo(3.3, 9);
+    expect(stepdownFor({ number: 1, diameter: 1.5 }, { material: MATERIALS.softwood })).toBeCloseTo(1.5, 9);
+  });
+
+  it('cuts a 3 mm softwood board with a 3 mm bit in one pass, while smaller bits still split', () => {
+    const thin = (thickness: number): PartFeatures => {
+      const outline = rect(0, 0, 100, 60);
+      return {
+        thickness,
+        footprint: [outline],
+        outlines: [outline],
+        throughHoles: [],
+        levels: [{ z: thickness, region: [outline], area: 6000 }],
+        pockets: [],
+        bottomFaces: [],
+        slopedArea: 0,
+      };
+    };
+    const [outline3] = camPart(thin(3), {
+      material: MATERIALS.softwood,
+      tools: [{ number: 1, diameter: 3 }],
+      leaveStock: 0,
+    }).operations;
+    expect(levels(outline3!)).toEqual([-0.3]);
+
+    const [outline15] = camPart(thin(1.5), {
+      material: MATERIALS.softwood,
+      tools: [{ number: 1, diameter: 1.5 }],
+      leaveStock: 0,
+    }).operations;
+    expect(levels(outline15!)).toEqual([0.6, -0.3]);
   });
 });
 
