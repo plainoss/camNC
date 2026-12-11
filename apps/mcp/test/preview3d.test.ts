@@ -93,9 +93,15 @@ describe('Remote MCP 3D preview widget and tools', () => {
     });
 
     const readRes = await rpc(handler, 'user-3d-meta', 'resources/read', { uri: MCP_PREVIEW_RESOURCE_URI });
-    const contents = readRes.result?.contents as Array<{ uri: string; mimeType: string; text: string }>;
+    const contents = readRes.result?.contents as Array<{
+      uri: string;
+      mimeType: string;
+      text: string;
+      _meta?: Record<string, unknown>;
+    }>;
     const html = contents[0]?.text ?? '';
     expect(contents[0]?.mimeType).toBe(MCP_PREVIEW_MIME_TYPE);
+    expect(String(contents[0]?._meta?.['openai/widgetDescription'] ?? '')).toContain('external images');
     expect(html).toContain('<canvas id="canvas">');
     expect(html).toContain('read_design_preview');
     expect(html).not.toContain('<script src=');
