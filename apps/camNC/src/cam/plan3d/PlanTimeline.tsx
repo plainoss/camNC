@@ -76,19 +76,21 @@ export function PlanTimeline({
           if (group !== undefined) onSelect(Number(group));
           drag.current = null;
         }}>
-        <div className="absolute inset-x-0 top-1.5 h-4 rounded-sm bg-zinc-200 dark:bg-zinc-800" />
-        {model.ops.map((op, i) => (
-          <div
-            key={op.index}
-            data-group={op.group}
-            title={`${model.groups[op.group].label} · ${formatDuration(op.end - op.start)}`}
-            className={cn(
-              'absolute top-1.5 h-4 border-x border-white/70 dark:border-zinc-950/70',
-              selected !== null && selected !== op.group && 'opacity-25'
-            )}
-            style={{ left: `${bands[i].left * 100}%`, width: `${bands[i].width * 100}%`, background: model.groups[op.group].color }}
-          />
-        ))}
+        <div className="absolute inset-x-0 top-1.5 isolate h-4 overflow-hidden rounded-sm bg-zinc-200 dark:bg-zinc-800">
+          {model.ops.map((op, i) => (
+            <div
+              key={op.index}
+              data-group={op.group}
+              title={`${model.groups[op.group].label} · ${formatDuration(op.end - op.start)}`}
+              className={cn(
+                'absolute inset-y-0 border-x border-white/70 dark:border-zinc-950/70',
+                selected !== null && selected !== op.group && 'opacity-25',
+                selected === op.group && 'z-10 ring-1 ring-inset ring-white/80'
+              )}
+              style={{ left: `${bands[i].left * 100}%`, width: `${bands[i].width * 100}%`, background: model.groups[op.group].color }}
+            />
+          ))}
+        </div>
         {model.pauses.map((p, i) => (
           <div
             key={i}
@@ -122,7 +124,7 @@ export function PlanTimeline({
           <span className="absolute -top-0.5 -left-1.5 size-3 rounded-full border-2 border-white bg-zinc-900 shadow dark:border-zinc-950 dark:bg-white" />
         </div>
       </div>
-      <div className="w-24 shrink-0 text-right text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+      <div className="min-w-20 shrink-0 text-right text-xs whitespace-nowrap text-zinc-500 tabular-nums dark:text-zinc-400">
         {formatDuration(time)} / {formatDuration(model.total)}
       </div>
       <Hint text="Simulation speed: 20× plays 20 seconds of cutting each second.">

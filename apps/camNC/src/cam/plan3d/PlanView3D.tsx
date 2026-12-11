@@ -161,7 +161,7 @@ export function PlanView3D({
               ))}
             </div>
           ) : (
-            <div className="pointer-events-none absolute right-2.5 bottom-2.5 max-w-[60%] rounded-md bg-black/50 px-2.5 py-1 text-xs text-zinc-200">
+            <div className="pointer-events-none absolute right-2.5 bottom-2.5 max-w-[60%] rounded-md border border-white/10 bg-zinc-950/75 px-2.5 py-1 text-xs text-zinc-200 backdrop-blur-sm">
               {hint}
             </div>
           )}
@@ -259,12 +259,21 @@ function Scene({
           playhead={playhead}
           color={highlight}
           opacity={1}
-          doneOpacity={0.7}
+          doneOpacity={seeThrough ? 0.85 : 0.7}
           onTop={seeThrough}
         />
       ) : seeThrough ? (
         model.groups.map((g, n) => (
-          <SimLines key={g.key} toolpath={model.toolpath} ops={groupOps[n]} playhead={playhead} color={g.color} opacity={0.8} onTop />
+          <SimLines
+            key={g.key}
+            toolpath={model.toolpath}
+            ops={groupOps[n]}
+            playhead={playhead}
+            color={g.color}
+            opacity={0.95}
+            doneOpacity={time >= model.total ? 0.85 : 0.45}
+            onTop
+          />
         ))
       ) : (
         time < model.total && (
@@ -346,7 +355,10 @@ function Segmented<T extends string>({
           <button
             aria-pressed={v === value}
             onClick={() => onChange(v)}
-            className={cn('h-full rounded px-2.5', v === value ? 'bg-white text-zinc-900' : 'hover:bg-white/10')}>
+            className={cn(
+              'h-full rounded px-2.5 transition-colors',
+              v === value ? 'bg-white font-medium text-zinc-950' : 'hover:bg-white/10'
+            )}>
             {text}
           </button>
         </Hint>
@@ -371,7 +383,12 @@ function Toggle({
       <button
         aria-pressed={pressed}
         onClick={() => onChange(!pressed)}
-        className={cn(kChip, 'px-2.5', pressed && 'bg-white text-zinc-900 hover:text-zinc-900')}>
+        className={cn(
+          kChip,
+          'gap-1.5 px-2.5 transition-colors',
+          pressed && 'border-white/40 bg-white/20 font-medium text-white hover:bg-white/25'
+        )}>
+        {pressed && <span aria-hidden className="size-1.5 rounded-full bg-white" />}
         {children}
       </button>
     </Hint>
