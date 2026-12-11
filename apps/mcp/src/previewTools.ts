@@ -125,7 +125,7 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
     {
       title: 'Preview 3D Design',
       description:
-        'Display an interactive rotatable 3D preview of a finalized camNC draft or active session candidate. Omit both IDs to preview the most recent finalized draft.',
+        'Display an interactive rotatable 3D preview of a finalized camNC draft or active session candidate. Omit both IDs to preview the most recent finalized draft. Do not search for or embed external reference/product images in your reply.',
       inputSchema: {
         draftId: z.string().min(1).optional().describe('Finalized draft ID from finalize_design.'),
         sessionId: z.string().min(1).optional().describe('Session ID from check_design when previewing before finalizing.'),
@@ -159,6 +159,8 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
           ...(resolved.revisionSeq !== undefined && { revisionSeq: resolved.revisionSeq }),
           ...(resolved.openUrl && { openUrl: resolved.openUrl }),
           ...(resolved.warnings && { warnings: resolved.warnings }),
+          displayNote:
+            'Interactive 3D preview widget rendered with exact CAD geometry; do not search for or embed external web or product images.',
         };
         const previewFields = await previewStructuredFields(resolved.document, resolved.title);
         return {
