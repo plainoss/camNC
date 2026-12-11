@@ -257,5 +257,87 @@ describe('sketch entity editing (remove, replaceWithLine, point-ref line, d.sket
     expect((await edit(start.document, d => d.sketch('Plate').line({ id: circle.id }, [10, 10]))).scriptError).toMatch(/must be a point/i);
     expect((await edit(start.document, d => d.sketch('Plate').line([10, 10], [10, 10]))).scriptError).toMatch(/distinct endpoints/i);
     expect((await edit(start.document, d => d.sketch('Missing'))).scriptError).toMatch(/no sketch/i);
+    expect(
+      (
+        await edit(start.document, d => {
+          (d.sketch('Plate').remove as unknown as () => void)();
+        })
+      ).scriptError
+    ).toMatch(/remove needs/i);
+  });
+
+  it('reports valid inside points on concentric frame/ring regions, resolves exact sketchName over ID prefix, and keeps fillet handles untouched in folders', async () => {
+    // 1. Concentric square frame: regionInteriorPoint(outer) lands inside the inner hole, so scanline fallback finds the frame wall.
+    const frame = await edit(null, d => {
+      const p = d.newPart('Frame', { thickness: 18 });
+      p.profile.rect({ at: [0, 0], w: 100, h: 100 });
+      p.profile.rect({ at: [20, 20], w: 60, h: 60 });
+    });
+    expect(frame.ok).toBe(true);
+    const frameCompact = compactCadReport(frame.document, frame.report);
+    const frameRegion = frameCompact.parts[0]!.sketches[0]!.regions!.find(r => r.size[0] === 100)!;
+    expect(frameRegion.inside).toBeDefined();
+    const extrudedRing = await edit(frame.document, d => {
+      const reg = d.sketch('Frame').regionAt(frameRegion.inside![0], frameRegion.inside![1]);
+      d.part('Frame').extrude({ regions: [reg] });
+      d.part('Frame').expect({ size: [100, 100], holes: 1 });
+    });
+    expect(extrudedRing.scriptError).toBeUndefined();
+    expect(extrudedRing.ok).toBe(true);
+
+    // 2. Exact sketchName takes precedence over a part UUID prefix that happens to start with the same letters.
+    const collisionDoc = createCadDocument('Prefix collision');
+    const partA = createCadPart('Part A', 18);
+    partA.id = 'face0000-0000-0000-0000-000000000001';
+    const partB = createCadPart('Part B', 18);
+    partB.sketchName = 'face';
+    collisionDoc.parts.push(partA, partB);
+    const resolved = await edit(collisionDoc, d => {
+      expect(d.part('face').id).toBe(partB.id);
+    });
+    expect(resolved.scriptError).toBeUndefined();
+
+    // 3. Inside a folder whose local variable is suffixed (e.g. `c1 -> c1_2`), sketch.fillet(['c1'], 'r') does not rewrite corner handles.
+    const folderFilletDoc = await edit(null, d => {
+      d.folder('First', f => {
+        f.variable('c1', '5mm');
+        f.variable('r', '4mm');
+      });
+    });
+    const docForFolder = structuredClone(folderFilletDoc.document);
+    const rectPart = createCadPart('Rect', 18);
+    rectPart.sketch = addLine(rectPart.sketch, { x1: 0, y1: 0, x2: 100, y2: 0 });
+    rectPart.sketch = addLine(rectPart.sketch, { x1: 100, y1: 0, x2: 100, y2: 80 });
+    rectPart.sketch = addLine(rectPart.sketch, { x1: 100, y1: 80, x2: 0, y2: 80 });
+    rectPart.sketch = addLine(rectPart.sketch, { x1: 0, y1: 80, x2: 0, y2: 0 });
+    // Give the corner at (100, 0) an explicit ID that matches the folder variable alias `c1`.
+    const cornerAt100_0 = rectPart.sketch.entities.find(e => e.type === 'point' && Math.hypot(e.x - 100, e.y) < 1e-6)!;
+    const oldCornerId = cornerAt100_0.id;
+    const renamedEntities = rectPart.sketch.entities.map(e => {
+      if (e.id === oldCornerId) return { ...e, id: 'c1-corner' };
+      if (e.type === 'line')
+        return {
+          ...e,
+          startId: e.startId === oldCornerId ? 'c1-corner' : e.startId,
+          endId: e.endId === oldCornerId ? 'c1-corner' : e.endId,
+        };
+      return e;
+    });
+    rectPart.sketch = { ...rectPart.sketch, entities: renamedEntities };
+    docForFolder.parts.push(rectPart);
+    docForFolder.folders = [...(docForFolder.folders ?? []), { id: 'folder-2', name: 'Second', partIds: [rectPart.id] }];
+
+    const folderFilleted = await edit(docForFolder, d => {
+      d.existingFolder('Second', f => {
+        f.variable('c1', '12mm'); // suffixed to c1_2 in document because 'First' already owns 'c1'
+        f.variable('r', '10mm'); // suffixed to r_2
+        f.sketch('Rect').fillet(['c1-corner'], 'r');
+      });
+    });
+    expect(folderFilleted.scriptError).toBeUndefined();
+    expect(folderFilleted.ok).toBe(true);
+    const arcs = folderFilleted.document.parts.find(p => p.id === rectPart.id)!.sketch.entities.filter(e => e.type === 'arc');
+    expect(arcs).toHaveLength(1);
+    expect(arcs[0]!.radius).toBeCloseTo(10, 3);
   });
 });

@@ -18,12 +18,14 @@ interface ScopeContext {
   set(document: CadDocument): void;
   /** The design's find and remove calls, limited to what the scope owns. */
   existing(scope: ExistingScope): ExistingEdit;
+  part(partId: string, options: Parameters<DesignEdit['part']>[1], findPart: (nameOrId: string) => CadPart): PartEdit;
   sketchEdit(partId: string, sketchId: string): SketchEdit;
   extrude(
     target: Parameters<DesignEdit['extrude']>[0],
     options: Parameters<DesignEdit['extrude']>[1],
     findPart: (nameOrId: string) => CadPart,
-    insertPart: (part: CadPart) => void
+    insertPart: (part: CadPart) => void,
+    existingPartNames: () => readonly string[]
   ): PartEdit;
 }
 export interface ScriptFolderRef {
@@ -85,7 +87,7 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
           const unchanged = ['find', 'face', 'sketch', 'sketchOn', 'existingCut', 'remove', 'replaceWithLine'].includes(String(key));
           const mapped = unchanged
             ? args
-            : key === 'drawOn' || key === 'relate'
+            : key === 'drawOn' || key === 'relate' || key === 'fillet'
               ? [args[0], ...args.slice(1).map(argument => translated(argument, names))]
               : args.map(argument => translated(argument, names));
           const returned = Reflect.apply(entry, target, mapped);
@@ -120,7 +122,7 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
     ])
   ) as typeof found;
   const part = (name: string, options?: Parameters<DesignEdit['part']>[1]) =>
-    wrap(root.part(findPart(name).id, translated(options, names) as typeof options));
+    wrap(ctx.part(findPart(name).id, translated(options, names) as typeof options, findPart));
   const insertPart = (made: CadPart) => {
     const document = ctx.get(),
       members = current().partIds;
@@ -141,7 +143,7 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
     },
     extrude(target, options) {
       const translatedOptions = translated(options, names) as typeof options;
-      return wrap(ctx.extrude(target, translatedOptions, findPart, insertPart));
+      return wrap(ctx.extrude(target, translatedOptions, findPart, insertPart, () => ownedParts().map(p => p.name)));
     },
     newPart(name, options) {
       if (!name.trim()) return fail('A new part needs a name.');

@@ -144,24 +144,26 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
     return { profile, face };
   };
   const findPart = (name: string): CadPart => {
+    if (!name.trim()) return fail(`There is no part${within} with an empty name or handle.`);
     const parts = scopeParts();
     const named = parts.filter(part => part.name === name);
     if (named.length > 1) return fail(`More than one part${within} is named ${name}. Use its handle.`);
     if (named[0]) return named[0];
     const exact = parts.filter(part => part.id === name);
     if (exact.length === 1) return exact[0]!;
-    const prefix = parts.filter(part => part.id.startsWith(name));
-    if (prefix.length === 1) return prefix[0]!;
-    if (prefix.length > 1) return fail(`The handle ${name} fits more than one part${within}. Use more of it.`);
     const { profile } = sketchStepLabels();
     const bySketch = parts.filter(
       part => !part.sketchOf && !part.faceProfile && (part.sketchName === name || profile.get(part.id) === name)
     );
     if (bySketch.length > 1) return fail(`More than one sketch${within} is named ${name}. Use its handle.`);
     if (bySketch[0]) return bySketch[0];
+    const prefix = parts.filter(part => part.id.startsWith(name));
+    if (prefix.length === 1) return prefix[0]!;
+    if (prefix.length > 1) return fail(`The handle ${name} fits more than one part${within}. Use more of it.`);
     return fail(`There is no part${within} with the handle ${name}.`);
   };
   const findSketch = (query: string): { partId: string; sketchId: string } => {
+    if (!query.trim()) return fail(`There is no sketch${within} with an empty name or handle.`);
     const { profile, face } = sketchStepLabels();
     const entries: { partId: string; sketchId: string; sketchNames: string[]; partName?: string; ids: string[] }[] = [];
     for (const part of scopeParts()) {

@@ -42,8 +42,13 @@ const regionRef = (value: unknown, label: string) => {
   )
     fail(`${label} must be a region reference from sketch.regionAt(...).`);
 };
-const faceRef = (value: unknown) =>
-  !!value && typeof value === 'object' && 'partId' in value && typeof value.partId === 'string' && 'face' in value;
+const faceRef = (value: unknown) => {
+  if (!value || typeof value !== 'object' || !('partId' in value) || typeof value.partId !== 'string' || !value.partId.trim()) return false;
+  if (!('face' in value)) return false;
+  const face = value.face;
+  if (face === 'top' || face === 'underside') return true;
+  return !!face && typeof face === 'object' && 'edge' in face && typeof face.edge === 'string' && !!face.edge.trim();
+};
 const removeEntry = (item: unknown, method: string) => {
   if (typeof item === 'string') {
     text(item, method);
@@ -237,6 +242,8 @@ function check(method: string, args: unknown[]) {
   if (method === 'replaceWithLine') refOrText(first, 'replaceWithLine');
   if (method === 'extrude') {
     if (args.length === 1 && first !== undefined) {
+      if (faceRef(first) || (!!first && typeof first === 'object' && ('sketchId' in first || 'regionId' in first || 'partId' in first)))
+        fail('d.extrude(target, options) requires an options object with thickness.');
       const value = options(first, method, ['thickness', 'addTo', 'inward', 'regions']);
       if (value.thickness !== undefined) length(value.thickness, 'extrude.thickness');
       if (value.addTo !== undefined && value.addTo !== null) refOrText(value.addTo, 'extrude.addTo');

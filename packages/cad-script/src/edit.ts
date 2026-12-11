@@ -249,7 +249,7 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
   };
   const sketchEdit = (partId: string, sketchId: string): SketchEdit => createSketchEdit(sketchContext, partId, sketchId);
 
-  const partEdit = (partId: string): PartEdit => ({
+  const partEdit = (partId: string, findPart?: (nameOrId: string) => CadPart): PartEdit => ({
     id: partId,
     name: partOf(partId).name,
     profile: sketchEdit(partId, partOf(partId).sketch.id),
@@ -263,7 +263,7 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
       }));
     },
     extrude(options) {
-      extrudeExistingPart(extrudeContext(), partId, options);
+      extrudeExistingPart(extrudeContext(findPart), partId, options);
     },
     relief(diameter) {
       if (diameter === null) {
@@ -410,20 +410,22 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
   const existing = existingDesignEdit(existingContext);
   const extrudeContext = (
     findPart: (nameOrId: string) => CadPart = existing.findPart,
-    insertPart?: (part: CadPart) => void
+    insertPart?: (part: CadPart) => void,
+    existingPartNames?: () => readonly string[]
   ): ExtrudeContext => ({
     get: () => document,
     set: next => {
       document = next;
     },
     findPart,
+    existingPartNames,
     measure,
     solveForQuery,
     insertPart,
-    partEdit,
+    partEdit: id => partEdit(id, findPart),
   });
-  const optionsOnPart = (partId: string, options?: { thickness?: Len; relief?: Len }) => {
-    const edit = partEdit(partId);
+  const optionsOnPart = (partId: string, options?: { thickness?: Len; relief?: Len }, findPart?: (nameOrId: string) => CadPart) => {
+    const edit = partEdit(partId, findPart);
     if (options?.thickness !== undefined) edit.thickness(options.thickness);
     if (options?.relief !== undefined) edit.relief(options.relief);
     return edit;
@@ -436,13 +438,16 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
       variablesDirty = true;
     },
     existing: (scope: ExistingScope) => existingDesignEdit(existingContext, scope),
+    part: (partId: string, options: Parameters<DesignEdit['part']>[1], findPart: (nameOrId: string) => CadPart) =>
+      optionsOnPart(partId, options, findPart),
     sketchEdit,
     extrude: (
       target: Parameters<DesignEdit['extrude']>[0],
       options: Parameters<DesignEdit['extrude']>[1],
       findPart: (nameOrId: string) => CadPart,
-      insertPart: (part: CadPart) => void
-    ) => extrudeTarget(extrudeContext(findPart, insertPart), target, options),
+      insertPart: (part: CadPart) => void,
+      existingPartNames: () => readonly string[]
+    ) => extrudeTarget(extrudeContext(findPart, insertPart, existingPartNames), target, options),
   };
   const edit: DesignEdit = {
     folder(name, script) {

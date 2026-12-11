@@ -1,4 +1,4 @@
-import { addRectangle, createCadDocument, createCadPart, type CadDocument } from '@wbcnc/cad';
+import { addRectangle, createCadDocument, createCadPart, parseCadDocument, type CadDocument } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
 import { compactCadReport } from './compactReport';
 import { editCad } from './edit';
@@ -276,5 +276,163 @@ describe('extrude capabilities in cad-script', () => {
     expect((await edit(cutPart.document, d => d.extrude(d.part('Plate').face('top'), { thickness: 10 }))).scriptError).toMatch(
       /modified by cuts/i
     );
+    expect(
+      (
+        await edit(cutPart.document, d => {
+          (d.extrude as unknown as () => void)();
+        })
+      ).scriptError
+    ).toMatch(/extrude/i);
+    expect(
+      (
+        await edit(cutPart.document, d => {
+          (d.extrude as unknown as (t: unknown) => void)(d.part('Plate').face('top'));
+        })
+      ).scriptError
+    ).toMatch(/options/i);
+    expect(
+      (
+        await edit(cutPart.document, d => {
+          (d.extrude as unknown as (t: unknown, o: unknown) => void)({ partId: 'x', face: null }, { thickness: 10 });
+        })
+      ).scriptError
+    ).toMatch(/region reference/i);
+    expect(
+      (
+        await edit(start, d => {
+          const p = d.part('foo');
+          p.extrude({ regions: [{ sketchId: p.profile.id, regionId: 'missing-region' }] });
+        })
+      ).scriptError
+    ).toMatch(/no longer exists/i);
+  });
+
+  it('preserves signed distanceX/Y, native arcs, splines, split regions, and rotations when extruding face sketches', async () => {
+    // 1. Underside rectangle & filleted rectangle: signed distanceX/Y + arc startAngle/endAngle survive 180-deg reframe.
+    const undersideShapes = await edit(null, d => {
+      const plate = d.newPart('Plate', { thickness: 18 });
+      plate.profile.rect({ at: [0, 0], w: 200, h: 120 });
+      const under = plate.sketchOn('underside');
+      under.rect({ at: [-120, 40], w: 40, h: 30 });
+      const foot = d.extrude(under.regionAt(-100, 55), { thickness: 12, name: 'RectFoot' });
+      foot.expect({ size: [40, 30], thickness: 12, freedom: 0 });
+
+      const under2 = plate.sketchOn('underside');
+      const r = under2.rect({ at: [-60, 40], w: 40, h: 30 });
+      under2.fillet(r.corners, 5);
+      const rounded = d.extrude(under2.regionAt(-40, 55), { thickness: 12, name: 'RoundedFoot' });
+      rounded.expect({ size: [40, 30], thickness: 12, freedom: 0 });
+    });
+    expect(undersideShapes.scriptError).toBeUndefined();
+    expect(undersideShapes.ok).toBe(true);
+    expect(undersideShapes.report.assembly?.parts.find(p => p.name === 'RectFoot')).toMatchObject({
+      at: [80, 40, -12],
+      size: [40, 30, 12],
+    });
+    expect(undersideShapes.report.assembly?.parts.find(p => p.name === 'RoundedFoot')).toMatchObject({
+      at: [20, 40, -12],
+      size: [40, 30, 12],
+    });
+    const roundedPart = undersideShapes.document.parts.find(p => p.name === 'RoundedFoot')!;
+    expect(roundedPart.sketch.entities.filter(e => e.type === 'arc')).toHaveLength(4);
+    expect(() => parseCadDocument(JSON.parse(JSON.stringify(undersideShapes.document)))).not.toThrow();
+
+    // 2. Face sketch containing an open spline keeps canonical `${splineId}:handle:${end}` IDs and round-trips parseCadDocument.
+    const splineBoss = await edit(null, d => {
+      const plate = d.newPart('Plate', { thickness: 18 });
+      plate.profile.rect({ at: [0, 0], w: 200, h: 120 });
+      const top = plate.sketchOn('top');
+      top.line([40, 40], [80, 40]);
+      top.line([40, 40], [40, 80]);
+      top.line([40, 80], [80, 80]);
+      top.spline({
+        points: [
+          [80, 80],
+          [95, 60],
+          [80, 40],
+        ],
+      });
+      d.extrude(top.regionAt(60, 60), { thickness: 10, name: 'SplineBoss' });
+    });
+    expect(splineBoss.scriptError).toBeUndefined();
+    expect(splineBoss.ok).toBe(true);
+    expect(() => parseCadDocument(JSON.parse(JSON.stringify(splineBoss.document)))).not.toThrow();
+
+    // 3. Split circle on face sketch: both halves share identical curveIds, yet each extrudes the selected half.
+    const splitCircle = await edit(null, d => {
+      const plate = d.newPart('Plate', { thickness: 18 });
+      plate.profile.rect({ at: [0, 0], w: 200, h: 120 });
+      const top = plate.sketchOn('top');
+      top.circle({ at: [100, 60], d: 60 });
+      const divider = top.line([100, 30], [100, 90]);
+      top.place(divider.start, [100, 30]);
+      top.place(divider.end, [100, 90]);
+      d.extrude(top.regionAt(85, 60), { thickness: 10, name: 'LeftHalf' });
+      d.extrude(top.regionAt(115, 60), { thickness: 10, name: 'RightHalf' });
+    });
+    expect(splitCircle.scriptError).toBeUndefined();
+    expect(splitCircle.ok).toBe(true);
+    expect(splitCircle.report.assembly?.collisions).toEqual([]);
+    expect(splitCircle.report.assembly?.parts.find(p => p.name === 'LeftHalf')!.at[0]).toBeCloseTo(70, 1);
+    expect(splitCircle.report.assembly?.parts.find(p => p.name === 'RightHalf')!.at[0]).toBeCloseTo(100, 1);
+
+    // 4. 90-deg and 45-deg rotated parts preserve freedom: 0 and exact placement on cloned face-sketch rectangles.
+    const rotated90 = await edit(null, d => {
+      const plate = d.newPart('Plate', { thickness: 18 });
+      plate.profile.rect({ at: [0, 0], w: 200, h: 100 });
+      plate.rotate({ about: [0, 0, 0], axis: 'z', degrees: 90 });
+      const top = plate.sketchOn('top');
+      top.rect({ at: [20, 10], w: 40, h: 30 });
+      const boss = d.extrude(top.regionAt(40, 25), { thickness: 15, name: 'Rot90Boss' });
+      boss.expect({ size: [30, 40], thickness: 15, freedom: 0 });
+    });
+    expect(rotated90.scriptError).toBeUndefined();
+    expect(rotated90.ok).toBe(true);
+    expect(rotated90.report.assembly?.parts.find(p => p.name === 'Rot90Boss')).toMatchObject({
+      at: [-40, 20, 18],
+      size: [30, 40, 15],
+    });
+
+    const rotated45 = await edit(null, d => {
+      const plate = d.newPart('Plate', { thickness: 18 });
+      plate.profile.rect({ at: [0, 0], w: 200, h: 100 });
+      plate.rotate({ about: [0, 0, 0], axis: 'z', degrees: 45 });
+      const top = plate.sketchOn('top');
+      top.rect({ at: [20, 10], w: 40, h: 30 });
+      const boss = d.extrude(top.regionAt(40, 25), { thickness: 15, name: 'Rot45Boss' });
+      boss.expect({ thickness: 15, freedom: 0 });
+    });
+    expect(rotated45.scriptError).toBeUndefined();
+    expect(rotated45.ok).toBe(true);
+    expect(() => parseCadDocument(JSON.parse(JSON.stringify(rotated45.document)))).not.toThrow();
+  });
+
+  it('keeps part.extrude({ addTo }) and f.extrude({ name }) scoped within folders even with duplicate names', async () => {
+    const res = await edit(null, d => {
+      d.folder('Folder A', f => {
+        const base = f.newPart('Base', { thickness: 18 });
+        base.profile.rect({ at: [0, 0], w: 100, h: 80 });
+        const top = base.sketchOn('top');
+        top.circle({ at: [50, 40], d: 24 });
+        f.extrude(top.regionAt(50, 40), { thickness: 10, addTo: 'Base', name: 'Pin' });
+      });
+      d.folder('Folder B', f => {
+        const base = f.newPart('Base', { thickness: 18 });
+        base.profile.rect({ at: [0, 0], w: 100, h: 80 });
+        base.place({ at: [200, 0, 0] });
+        const boss = f.newPart('Boss', { thickness: 10 });
+        boss.profile.circle({ at: [250, 40], d: 30 });
+        boss.drawOn(base.face('top'), { offset: 0 });
+        boss.extrude({ thickness: 12, addTo: 'Base' });
+        const top = base.sketchOn('top');
+        top.circle({ at: [20, 20], d: 14 });
+        f.extrude(top.regionAt(20, 20), { thickness: 8, name: 'Pin' });
+      });
+    });
+    expect(res.scriptError).toBeUndefined();
+    expect(res.ok).toBe(true);
+    const folderBBase = res.document.parts.find(p => p.name === 'Base' && p.placement?.position[0] === 200)!;
+    const folderBBoss = res.document.parts.find(p => p.name === 'Boss')!;
+    expect(folderBBoss.addTo).toBe(folderBBase.id);
   });
 });

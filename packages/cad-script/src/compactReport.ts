@@ -1,14 +1,6 @@
-import {
-  cadFaceSketches,
-  cadSketchRegions,
-  designSteps,
-  patternMaster,
-  pointInPolygon,
-  regionInteriorPoint,
-  type CadDocument,
-  type CadPointEntity,
-} from '@wbcnc/cad';
+import { cadFaceSketches, cadSketchRegions, designSteps, patternMaster, type CadDocument, type CadPointEntity } from '@wbcnc/cad';
 import { shortHandles, type CadReport } from './inspect';
+import { regionPointInside } from './regionPoint';
 import { reportPrefix } from './reportGeometry';
 import { compactSpatialReport } from './compactSpatialReport';
 export type { CadCompactSpatialReport, CadCompactSpatialStage } from './compactSpatialReport';
@@ -114,8 +106,7 @@ export function compactCadReport(document: CadDocument, report: CadReport) {
                 const ys = region.points.map(p => p.y);
                 const x0 = Math.min(...xs);
                 const y0 = Math.min(...ys);
-                const candidate = regionInteriorPoint(region.points);
-                const inside = candidate && !region.holes.some(hole => pointInPolygon(candidate, hole)) ? candidate : null;
+                const inside = regionPointInside(region.points, region.holes);
                 return {
                   at: [round(x0), round(y0)],
                   size: [round(Math.max(...xs) - x0), round(Math.max(...ys) - y0)],

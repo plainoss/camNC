@@ -14,7 +14,6 @@ import {
   partIsBuiltOn,
   pointInPolygon,
   polygonArea,
-  regionInteriorPoint,
   resolveDrawnPlacements,
   resolveExtrudeSteps,
   sketchRegions,
@@ -22,6 +21,7 @@ import {
   type CadDocument,
   type CadDrawnOn,
   type CadEntity,
+  type CadLineEntity,
   type CadPart,
   type CadPoint,
   type CadPointEntity,
@@ -29,27 +29,18 @@ import {
 } from '@wbcnc/cad';
 import { fail } from './editExisting';
 import type { CadExtrudeOptions, CadPartFace, CadRegionRef, Len, PartEdit, PartExtrudeOptions } from './editTypes';
+import { regionPointInside } from './regionPoint';
 
 export interface ExtrudeContext {
   get(): CadDocument;
   set(document: CadDocument): void;
   findPart(nameOrId: string): CadPart;
+  existingPartNames?(): readonly string[];
   measure(value: Len, what: string, unit?: 'mm' | 'scalar' | 'deg'): number;
   solveForQuery(): void;
   insertPart?(part: CadPart): void;
   partEdit(partId: string): PartEdit;
 }
-
-const kAxisConstraints = new Set([
-  'horizontal',
-  'vertical',
-  'horizontalPoints',
-  'verticalPoints',
-  'distanceX',
-  'distanceY',
-  'positionX',
-  'positionY',
-]);
 
 function nextUniquePartName(document: CadDocument, base: string): string {
   if (!document.parts.some(part => part.name === base)) return base;
@@ -102,9 +93,12 @@ export function extrudeExistingPart(ctx: ExtrudeContext, partId: string, options
       delete next.regions;
     } else {
       if (!options.regions.length) fail('extrude.regions must contain at least one region, or null for the whole sketch.');
+      ctx.solveForQuery();
+      const available = new Set(cadSketchRegions(current, current.sketch.id).map(region => region.id));
       for (const region of options.regions) {
         if (region.sketchId !== current.sketch.id)
           fail('extrude.regions must come from this part’s profile sketch; use d.extrude(region, options) for a face sketch region.');
+        if (!available.has(region.regionId)) fail('The selected sketch region no longer exists.');
       }
       next.regions = [...new Set(options.regions.map(region => region.regionId))];
     }
@@ -283,15 +277,22 @@ function cloneAndReframeSketch(
   const uy = ex.y - o.y;
   const vx = ey.x - o.x;
   const vy = ey.y - o.y;
+  const radians = Math.atan2(uy, ux);
   const isIdentity = Math.hypot(o.x, o.y) < 1e-7 && Math.hypot(ux - 1, uy) < 1e-7 && Math.hypot(vx, vy - 1) < 1e-7;
   const isTranslation = Math.hypot(ux - 1, uy) < 1e-7 && Math.hypot(vx, vy - 1) < 1e-7;
+  const isRot90 = Math.hypot(ux, uy - 1) < 1e-7 && Math.hypot(vx + 1, vy) < 1e-7;
   const isFlip180 = Math.hypot(ux + 1, uy) < 1e-7 && Math.hypot(vx, vy + 1) < 1e-7;
+  const isRot270 = Math.hypot(ux, uy + 1) < 1e-7 && Math.hypot(vx - 1, vy) < 1e-7;
+  const isOrthogonal = isTranslation || isRot90 || isFlip180 || isRot270;
 
   const sketchId = newCadId();
   const nextOriginId = `${sketchId}:origin`;
   const sourceOriginId = originId(source);
 
   const keptEntities = source.entities.filter(entity => !entity.faceEdge);
+  const sourcePoints = new Map(
+    keptEntities.filter((entity): entity is CadPointEntity => entity.type === 'point').map(point => [point.id, point])
+  );
   const idMap = new Map<string, string>();
   const originUsedByCurve = keptEntities.some(
     entity =>
@@ -318,22 +319,31 @@ function cloneAndReframeSketch(
                     ].includes(sourceOriginId))
   );
 
+  // Assign non-owned entity IDs first so owned spline tangent handles receive canonical `${splineId}:handle:${end}` IDs.
   for (const entity of keptEntities) {
+    if (entity.type === 'line' && entity.owner?.type === 'splineHandle') continue;
     if (entity.id === sourceOriginId) {
       idMap.set(entity.id, isIdentity ? nextOriginId : newCadId());
     } else {
       idMap.set(entity.id, newCadId());
     }
   }
+  for (const entity of keptEntities) {
+    if (entity.type !== 'line' || entity.owner?.type !== 'splineHandle') continue;
+    const mappedSpline = idMap.get(entity.owner.splineId);
+    if (mappedSpline) idMap.set(entity.id, `${mappedSpline}:handle:${entity.owner.end}`);
+  }
   const mapId = (id: string) => idMap.get(id);
   const pointByNewId = new Map<string, CadPointEntity>();
+  const lineByNewId = new Map<string, CadLineEntity>();
 
   const entities: CadEntity[] = [];
   if (!isIdentity) {
     entities.push({ id: nextOriginId, type: 'point', x: 0, y: 0, fixed: true, construction: true });
   }
   for (const entity of keptEntities) {
-    const newId = mapId(entity.id)!;
+    const newId = mapId(entity.id);
+    if (!newId) continue;
     if (entity.type === 'point') {
       const [moved] = reframe([{ x: entity.x, y: entity.y }]) as [CadPoint];
       const wasOrigin = entity.id === sourceOriginId;
@@ -358,7 +368,7 @@ function cloneAndReframeSketch(
       const startId = mapId(entity.startId);
       const endId = mapId(entity.endId);
       if (!startId || !endId) continue;
-      entities.push({
+      const nextLine: CadLineEntity = {
         ...entity,
         id: newId,
         startId,
@@ -369,7 +379,9 @@ function cloneAndReframeSketch(
             splineId: mapId(entity.owner.splineId) ?? entity.owner.splineId,
           },
         }),
-      });
+      };
+      lineByNewId.set(newId, nextLine);
+      entities.push(nextLine);
     } else if (entity.type === 'circle') {
       const centerId = mapId(entity.centerId);
       if (!centerId) continue;
@@ -379,7 +391,15 @@ function cloneAndReframeSketch(
       const startId = mapId(entity.startId);
       const endId = mapId(entity.endId);
       if (!centerId || !startId || !endId) continue;
-      entities.push({ ...entity, id: newId, centerId, startId, endId });
+      entities.push({
+        ...entity,
+        id: newId,
+        centerId,
+        startId,
+        endId,
+        startAngle: isTranslation ? entity.startAngle : entity.startAngle + radians,
+        endAngle: isTranslation ? entity.endAngle : entity.endAngle + radians,
+      });
     } else if (entity.type === 'bezier') {
       const startId = mapId(entity.startId);
       const endId = mapId(entity.endId);
@@ -418,50 +438,149 @@ function cloneAndReframeSketch(
     }
   }
 
+  let axisLineId: string | undefined;
+  const ensureHorizontalAxis = () => {
+    if (axisLineId) return axisLineId;
+    const a: CadPointEntity = { id: newCadId(), type: 'point', x: 0, y: 0, fixed: true, construction: true };
+    const b: CadPointEntity = { id: newCadId(), type: 'point', x: 1, y: 0, fixed: true, construction: true };
+    axisLineId = newCadId();
+    entities.push(a, b, { id: axisLineId, type: 'line', startId: a.id, endId: b.id, construction: true });
+    return axisLineId;
+  };
+  const rotateVec = (p: CadPoint): CadPoint => ({ x: ux * p.x + vx * p.y, y: uy * p.x + vy * p.y });
+
   const constraints: CadConstraint[] = [];
   const positionedPoints = new Set<string>();
   const pinnedOnGeneralRotate = new Set<string>();
 
   for (const constraint of source.constraints) {
     if (constraintEntityIds(constraint).some(ref => !mapId(ref))) continue;
-    if (!isIdentity && !isTranslation && !isFlip180) {
-      if (kAxisConstraints.has(constraint.type)) {
-        if ((constraint.type === 'positionX' || constraint.type === 'positionY') && mapId(constraint.pointId)) {
-          pinnedOnGeneralRotate.add(mapId(constraint.pointId)!);
-        }
-        continue;
-      }
-      if (constraint.type === 'linearPattern') continue;
-    }
     const remapped = remapConstraint(constraint, mapId);
     if (!remapped) continue;
-    if (!isIdentity && (remapped.type === 'positionX' || remapped.type === 'positionY')) {
+    if (!isIdentity && 'labelPlacement' in remapped) delete remapped.labelPlacement;
+
+    if (remapped.type === 'positionX' || remapped.type === 'positionY') {
+      if (isIdentity) {
+        constraints.push(remapped);
+        positionedPoints.add(`${remapped.type}:${remapped.pointId}`);
+        continue;
+      }
+      if (!isOrthogonal) {
+        pinnedOnGeneralRotate.add(remapped.pointId);
+        continue;
+      }
       const point = pointByNewId.get(remapped.pointId);
       if (!point) continue;
-      const updated = { ...remapped, value: remapped.type === 'positionX' ? point.x : point.y };
+      const swappedAxis = isRot90 || isRot270;
+      const nextType = swappedAxis ? (remapped.type === 'positionX' ? 'positionY' : 'positionX') : remapped.type;
+      const updated = {
+        ...remapped,
+        type: nextType,
+        value: nextType === 'positionX' ? point.x : point.y,
+        label: nextType === 'positionX' ? 'X' : 'Y',
+      };
       delete updated.expression;
       constraints.push(updated);
-      positionedPoints.add(`${remapped.type}:${remapped.pointId}`);
+      positionedPoints.add(`${nextType}:${remapped.pointId}`);
       continue;
     }
-    if (isFlip180 && remapped.type === 'linearPattern') {
-      const flipped = {
+
+    if (
+      remapped.type === 'horizontal' ||
+      remapped.type === 'vertical' ||
+      remapped.type === 'horizontalPoints' ||
+      remapped.type === 'verticalPoints'
+    ) {
+      if (isTranslation || isFlip180) {
+        constraints.push(remapped);
+      } else if (isRot90 || isRot270) {
+        const swaps = {
+          horizontal: 'vertical',
+          vertical: 'horizontal',
+          horizontalPoints: 'verticalPoints',
+          verticalPoints: 'horizontalPoints',
+        } as const;
+        constraints.push({ ...remapped, type: swaps[remapped.type] } as CadConstraint);
+      } else {
+        // General non-90° rotation: preserve line/point-pair orientation against a fixed horizontal construction axis.
+        let line: CadLineEntity | undefined;
+        if ('entityId' in remapped) line = lineByNewId.get(remapped.entityId);
+        else {
+          line = { id: newCadId(), type: 'line', startId: remapped.pointAId, endId: remapped.pointBId, construction: true };
+          lineByNewId.set(line.id, line);
+          entities.push(line);
+        }
+        const a = line && pointByNewId.get(line.startId);
+        const b = line && pointByNewId.get(line.endId);
+        if (line && a && b && Math.hypot(b.x - a.x, b.y - a.y) > 1e-7) {
+          constraints.push({
+            id: remapped.id,
+            type: 'angle',
+            entityAId: ensureHorizontalAxis(),
+            entityBId: line.id,
+            value: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+            label: 'Orientation',
+          });
+        }
+      }
+      continue;
+    }
+
+    if (remapped.type === 'distanceX' || remapped.type === 'distanceY') {
+      if (isTranslation) {
+        constraints.push(remapped);
+      } else if (isFlip180) {
+        // distanceX/distanceY are signed (pointB - pointA = value); swapping endpoints preserves positive value & expression.
+        constraints.push({ ...remapped, pointAId: remapped.pointBId, pointBId: remapped.pointAId });
+      } else if (isRot90) {
+        // (x', y') = (-y, +x) => dx' = -dy, dy' = +dx
+        constraints.push(
+          remapped.type === 'distanceX'
+            ? { ...remapped, type: 'distanceY' }
+            : { ...remapped, type: 'distanceX', pointAId: remapped.pointBId, pointBId: remapped.pointAId }
+        );
+      } else if (isRot270) {
+        // (x', y') = (+y, -x) => dx' = +dy, dy' = -dx
+        constraints.push(
+          remapped.type === 'distanceX'
+            ? { ...remapped, type: 'distanceY', pointAId: remapped.pointBId, pointBId: remapped.pointAId }
+            : { ...remapped, type: 'distanceX' }
+        );
+      } else {
+        const a = constraint.type === 'distanceX' || constraint.type === 'distanceY' ? sourcePoints.get(constraint.pointAId) : undefined;
+        const b = constraint.type === 'distanceX' || constraint.type === 'distanceY' ? sourcePoints.get(constraint.pointBId) : undefined;
+        if (a && b && Math.abs(remapped.type === 'distanceX' ? a.y - b.y : a.x - b.x) <= 1e-6) {
+          const converted = { ...remapped, type: 'distance' as const, value: Math.abs(remapped.value) };
+          if (remapped.value < 0) delete converted.expression;
+          constraints.push(converted);
+        }
+      }
+      continue;
+    }
+
+    if (remapped.type === 'linearPattern' && !isTranslation) {
+      const rotated = {
         ...remapped,
-        stepX: { x: -remapped.stepX.x, y: -remapped.stepX.y },
-        ...(remapped.stepY && { stepY: { x: -remapped.stepY.x, y: -remapped.stepY.y } }),
+        stepX: rotateVec(remapped.stepX),
+        stepY: rotateVec(remapped.stepY),
       };
-      if (flipped.expressions) {
-        const nextExpr = { ...flipped.expressions };
+      if (rotated.expressions) {
+        const nextExpr = { ...rotated.expressions };
         delete nextExpr.spacingX;
         delete nextExpr.spacingY;
-        if (Object.keys(nextExpr).length) flipped.expressions = nextExpr;
-        else delete flipped.expressions;
+        if (Object.keys(nextExpr).length) rotated.expressions = nextExpr;
+        else delete rotated.expressions;
       }
-      constraints.push(flipped);
+      constraints.push(rotated);
       continue;
     }
+
+    if (remapped.type === 'circleCircleDistance' && remapped.angle !== undefined && !isTranslation) {
+      constraints.push({ ...remapped, angle: remapped.angle + radians });
+      continue;
+    }
+
     constraints.push(remapped);
-    if (remapped.type === 'positionX' || remapped.type === 'positionY') positionedPoints.add(`${remapped.type}:${remapped.pointId}`);
   }
 
   // If the old fixed origin moved away from (0,0) and is used by a curve, pin its new point at its reframed location.
@@ -521,14 +640,16 @@ function polygonSketchFromLoops(loops: readonly (readonly CadPoint[])[]): CadSke
 
 /** Extrudes a solid part face (`part.face(...)`) or a closed sketch region (`sketch.regionAt(...)`) as a boss (`addTo`) or new part. */
 export function extrudeTarget(ctx: ExtrudeContext, target: CadPartFace | CadRegionRef, options: CadExtrudeOptions): PartEdit {
+  if (!target || typeof target !== 'object') return fail('d.extrude(target, options) needs a part face or sketch region target.');
+  if (!options || typeof options !== 'object') return fail('d.extrude(target, options) requires an options object with thickness.');
   ctx.solveForQuery();
   const thickness = ctx.measure(options.thickness, 'Thickness');
   if (!(thickness > 0)) fail(`An extrude needs a positive thickness, not ${thickness}.`);
   const document = ctx.get();
   const explicitName = options.name?.trim();
   if (options.name !== undefined && !explicitName) fail('extrude.name must be a non-empty string.');
-  if (explicitName && document.parts.some(part => part.name === explicitName))
-    fail(`There is already a part named ${explicitName}. Choose a different name.`);
+  const existingNames = ctx.existingPartNames?.() ?? document.parts.map(part => part.name);
+  if (explicitName && existingNames.includes(explicitName)) fail(`There is already a part named ${explicitName}. Choose a different name.`);
 
   const addTo = options.addTo !== undefined ? resolveAddToTarget(ctx, options.addTo) : undefined;
   const typedThickness = typeof options.thickness === 'string' ? { thicknessExpression: options.thickness } : {};
@@ -587,8 +708,9 @@ export function extrudeTarget(ctx: ExtrudeContext, target: CadPartFace | CadRegi
       if (typeof faceSketch.on === 'object') {
         const floorOf = faceSketch.on.floorOf;
         const evaluatedHost = evaluateCadDocument(document).parts.find(part => part.partId === owner.id);
-        const parentCut = evaluatedHost?.cuts?.find(cut => cut.id === floorOf);
-        if (!parentCut) return fail('The pocket floor this sketch sits on no longer exists.');
+        const hostCuts = faceSketch.copyId ? evaluatedHost?.copyCuts?.[faceSketch.copyId] : evaluatedHost?.cuts;
+        const parentCut = hostCuts?.find(cut => cut.id === floorOf);
+        if (!parentCut || parentCut.through) return fail('The pocket floor this sketch sits on no longer exists.');
         drawnOn = {
           on: { partId: owner.id, ...(faceSketch.copyId && { copyId: faceSketch.copyId }), face: parentCut.side },
           offset: -parentCut.to,
@@ -616,29 +738,26 @@ export function extrudeTarget(ctx: ExtrudeContext, target: CadPartFace | CadRegi
         sketch = cloned.sketch;
         const clonedRegions = sketchRegions(sketch, CAD_CHORD_TOLERANCE);
         const mappedCurveIds = region.curveIds.map(id => cloned.idMap.get(id)).filter((id): id is string => !!id);
-        const byCurveIds =
+        const reframedOuter = reframe(region.points);
+        const reframedHoles = region.holes.map(hole => reframe(hole));
+        const targetArea = Math.abs(polygonArea(reframedOuter));
+        const interior = regionPointInside(reframedOuter, reframedHoles);
+        const matchesSpatially = (candidate: (typeof clonedRegions)[number]) =>
+          candidate.holes.length === region.holes.length &&
+          Math.abs(Math.abs(polygonArea(candidate.points)) - targetArea) <= 1e-2 * Math.max(1, targetArea) &&
+          (!interior || (pointInPolygon(interior, candidate.points) && !candidate.holes.some(hole => pointInPolygon(interior, hole))));
+        const sameCurves =
           mappedCurveIds.length === region.curveIds.length
-            ? clonedRegions.find(
+            ? clonedRegions.filter(
                 candidate =>
                   candidate.curveIds.length === mappedCurveIds.length && mappedCurveIds.every(id => candidate.curveIds.includes(id))
               )
-            : undefined;
-        const reframedOuter = reframe(region.points);
-        const targetArea = Math.abs(polygonArea(reframedOuter));
-        const interior = regionInteriorPoint(reframedOuter);
-        const matched =
-          byCurveIds ??
-          (interior
-            ? clonedRegions.find(
-                candidate =>
-                  Math.abs(Math.abs(polygonArea(candidate.points)) - targetArea) <= 1e-2 * Math.max(1, targetArea) &&
-                  pointInPolygon(interior, candidate.points) &&
-                  !candidate.holes.some(hole => pointInPolygon(interior, hole))
-              )
-            : undefined);
+            : [];
+        // Multiple regions can share curveIds (e.g. a circle split by a chord), so always verify spatial containment.
+        const matched = sameCurves.find(matchesSpatially) ?? (interior ? clonedRegions.find(matchesSpatially) : undefined);
         if (!matched) {
           // Fallback to reframed polygon loop if a complex region split didn't survive cloning identically.
-          sketch = polygonSketchFromLoops([reframedOuter, ...region.holes.map(hole => reframe(hole))]);
+          sketch = polygonSketchFromLoops([reframedOuter, ...reframedHoles]);
         } else if (clonedRegions.length > 1) {
           selectedRegions = [matched.id];
         }

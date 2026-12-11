@@ -500,6 +500,7 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
       apply(() => result.sketch);
     },
     remove(items) {
+      if (items == null) return fail('remove needs at least one entity.');
       const sketch = current();
       const list = Array.isArray(items) ? items : [items];
       const targetIds = [
@@ -532,6 +533,7 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
           closures.splice(i, 1);
     },
     replaceWithLine(entityRef) {
+      solveForQuery();
       const sketch = current();
       const id = typeof entityRef === 'string' ? resolveEntityHandle(sketch, entityRef) : entityRef.id;
       const entity = sketch.entities.find(e => e.id === id);
