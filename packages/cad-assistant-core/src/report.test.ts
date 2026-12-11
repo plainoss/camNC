@@ -49,3 +49,34 @@ it('scopes sketch detail while retaining global diagnostics, lost openings, cuts
   expect(readAssistantReport(report, { part: 'unknown' })).toHaveProperty('error');
   expect(readAssistantReport(report, { section: 'unknown' })).toHaveProperty('error');
 });
+
+it('matches parts in readAssistantReport by sketch name and face sketch handle', () => {
+  const report = {
+    ok: true,
+    status: 'solved',
+    errors: [],
+    warnings: [],
+    parts: [
+      {
+        name: 'Part 1',
+        ref: 'p100',
+        extruded: false,
+        cuts: [],
+        sketches: [
+          { ref: 'profile', name: 'foo', on: 'profile', freedom: 0, status: 'solved', entities: [{ ref: 'sp1', type: 'spline' }] },
+          { ref: 'fs99', name: 'Face sketch · the top', on: 'top', freedom: 0, status: 'solved', entities: [] },
+        ],
+      },
+    ],
+  };
+  expect(readAssistantReport(report, { part: 'foo' })).toEqual({
+    parts: [report.parts[0]],
+    errors: [],
+    warnings: [],
+  });
+  expect(readAssistantReport(report, { part: 'fs99' })).toEqual({
+    parts: [report.parts[0]],
+    errors: [],
+    warnings: [],
+  });
+});

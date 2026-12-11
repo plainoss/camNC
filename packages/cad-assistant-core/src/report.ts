@@ -8,7 +8,13 @@ export interface AssistantReportScope {
 }
 
 function matches(part: RecordData, name?: string, id?: string): boolean {
-  return !!((name && part.name === name) || (id && (part.id === id || (typeof part.ref === 'string' && id.startsWith(part.ref)))));
+  if (name && part.name === name) return true;
+  if (id && (part.id === id || (typeof part.ref === 'string' && id.startsWith(part.ref)))) return true;
+  return rows(part.sketches).some(
+    sketch =>
+      (name && sketch.name === name) ||
+      (id && typeof sketch.ref === 'string' && sketch.ref !== 'profile' && (sketch.ref === id || id.startsWith(sketch.ref)))
+  );
 }
 
 /** Keep global diagnostics and cuts even when a selected part scopes the detailed sketch geometry. */

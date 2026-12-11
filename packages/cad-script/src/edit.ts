@@ -43,6 +43,7 @@ import { inspectCadDocument, shortHandles, type CadExpectation, type CadInspecti
 import { CadScriptError, fail, resolveHandle, existingDesignEdit, type EditContext, type ExistingScope } from './editExisting';
 import { runFolderScope } from './folderScope';
 import { createSketchEdit, type SketchEditContext } from './editSketch';
+import { extrudeExistingPart, extrudeTarget, type ExtrudeContext } from './editExtrude';
 import { declareScriptConstruction } from './constructionApi';
 
 export type * from './editTypes';
@@ -248,7 +249,7 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
   };
   const sketchEdit = (partId: string, sketchId: string): SketchEdit => createSketchEdit(sketchContext, partId, sketchId);
 
-  const partEdit = (partId: string): PartEdit => ({
+  const partEdit = (partId: string, findPart?: (nameOrId: string) => CadPart): PartEdit => ({
     id: partId,
     name: partOf(partId).name,
     profile: sketchEdit(partId, partOf(partId).sketch.id),
@@ -260,6 +261,9 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
         thickness: value,
         ...(typeof mm === 'string' && { thicknessExpression: mm }),
       }));
+    },
+    extrude(options) {
+      extrudeExistingPart(extrudeContext(findPart), partId, options);
     },
     relief(diameter) {
       if (diameter === null) {
@@ -404,13 +408,29 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     measure,
   };
   const existing = existingDesignEdit(existingContext);
-  const optionsOnPart = (partId: string, options?: { thickness?: Len; relief?: Len }) => {
-    const edit = partEdit(partId);
+  const extrudeContext = (
+    findPart: (nameOrId: string) => CadPart = existing.findPart,
+    insertPart?: (part: CadPart) => void,
+    existingPartNames?: () => readonly string[]
+  ): ExtrudeContext => ({
+    get: () => document,
+    set: next => {
+      document = next;
+    },
+    findPart,
+    existingPartNames,
+    measure,
+    solveForQuery,
+    insertPart,
+    partEdit: id => partEdit(id, findPart),
+  });
+  const optionsOnPart = (partId: string, options?: { thickness?: Len; relief?: Len }, findPart?: (nameOrId: string) => CadPart) => {
+    const edit = partEdit(partId, findPart);
     if (options?.thickness !== undefined) edit.thickness(options.thickness);
     if (options?.relief !== undefined) edit.relief(options.relief);
     return edit;
   };
-  const { findPart: _findPart, cut: _cut, ...existingApi } = existing;
+  const { findPart: _findPart, findSketch: _findSketch, cut: _cut, ...existingApi } = existing;
   const folderContext = {
     get: () => document,
     set: (next: CadDocument) => {
@@ -418,6 +438,16 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
       variablesDirty = true;
     },
     existing: (scope: ExistingScope) => existingDesignEdit(existingContext, scope),
+    part: (partId: string, options: Parameters<DesignEdit['part']>[1], findPart: (nameOrId: string) => CadPart) =>
+      optionsOnPart(partId, options, findPart),
+    sketchEdit,
+    extrude: (
+      target: Parameters<DesignEdit['extrude']>[0],
+      options: Parameters<DesignEdit['extrude']>[1],
+      findPart: (nameOrId: string) => CadPart,
+      insertPart: (part: CadPart) => void,
+      existingPartNames: () => readonly string[]
+    ) => extrudeTarget(extrudeContext(findPart, insertPart, existingPartNames), target, options),
   };
   const edit: DesignEdit = {
     folder(name, script) {
@@ -434,6 +464,13 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     },
     part(name, options) {
       return optionsOnPart(existing.findPart(name).id, options);
+    },
+    sketch(nameOrHandle) {
+      const found = existing.findSketch(nameOrHandle);
+      return sketchEdit(found.partId, found.sketchId);
+    },
+    extrude(target, options) {
+      return extrudeTarget(extrudeContext(), target, options);
     },
     newPart(name, options) {
       if (!name.trim()) return fail('A new part needs a name.');
