@@ -7,13 +7,16 @@ import {
   cadSketchRegions,
   cadVariableScope,
   filletLineCorners,
+  isSplineTangentHandle,
   linearPatternSketchEntities,
   newCadId,
   originId,
   parseCadValue,
   pointInPolygon,
   polygonArea,
+  removeEntity,
   type CadDocument,
+  type CadEntity,
   type CadPart,
   type CadPointEntity,
   type CadSketch,
@@ -63,6 +66,17 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
       constraints: sketch.constraints.map(c => (before.has(c.id) ? c : { ...c, ...expressionOf(values[c.type] ?? 0) })),
     }));
     return made;
+  };
+  const resolveEntityHandle = (sketch: CadSketch, handle: string) => {
+    // Hidden owned spline tangent handle lines (`${splineId}:handle:start`) share the spline's ID prefix, so resolve
+    // against user-facing entities first unless the caller explicitly passed a full tangent handle ID.
+    const visibleIds = sketch.entities.filter(e => !('owner' in e && e.owner)).map(e => e.id);
+    if (visibleIds.some(id => id === handle || id.startsWith(handle))) return resolveHandle(visibleIds, handle, 'entity');
+    return resolveHandle(
+      sketch.entities.map(e => e.id),
+      handle,
+      'entity'
+    );
   };
   const pointNear = ([x, y]: Xy) =>
     current().entities.find((e): e is CadPointEntity => e.type === 'point' && Math.hypot(e.x - x, e.y - y) < 1e-7)!;
@@ -378,8 +392,39 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
       return edit;
     },
     line(from, to) {
-      const line = added(sketch => addLine(sketch, { x1: from[0], y1: from[1], x2: to[0], y2: to[1] })).find(e => e.type === 'line')!;
-      return { id: line.id, start: { id: line.startId }, end: { id: line.endId } };
+      solveForQuery();
+      const resolveEnd = (
+        input: LenXy | CadRef,
+        entities: readonly CadEntity[],
+        label: string
+      ): { point: CadPointEntity; created: boolean } => {
+        if ('id' in input) {
+          const found = entities.find(e => e.id === input.id);
+          if (!found) return fail(`There is no point with id ${input.id} in this sketch.`);
+          if (found.type !== 'point') return fail(`${label} reference must be a point in this sketch, not a ${found.type}.`);
+          return { point: found, created: false };
+        }
+        const x = measure(input[0], `${label}.x`);
+        const y = measure(input[1], `${label}.y`);
+        const existing = entities.find((e): e is CadPointEntity => e.type === 'point' && Math.hypot(e.x - x, e.y - y) < 1e-7);
+        if (existing) return { point: existing, created: false };
+        return { point: { id: newCadId(), type: 'point', x, y }, created: true };
+      };
+      const sketch = current();
+      const start = resolveEnd(from, sketch.entities, 'line start');
+      const withStart = start.created ? [...sketch.entities, start.point] : sketch.entities;
+      const end = resolveEnd(to, withStart, 'line end');
+      if (start.point.id === end.point.id || Math.hypot(end.point.x - start.point.x, end.point.y - start.point.y) <= 1e-7)
+        fail('A line needs two distinct endpoints.');
+      const lineId = newCadId();
+      apply(currentSketch => {
+        const entities = [...currentSketch.entities];
+        if (start.created) entities.push(start.point);
+        if (end.created) entities.push(end.point);
+        entities.push({ id: lineId, type: 'line', startId: start.point.id, endId: end.point.id });
+        return { ...currentSketch, entities };
+      });
+      return { id: lineId, start: { id: start.point.id }, end: { id: end.point.id } };
     },
     arc({ at: [cx, cy], r, from, to }) {
       const rad = Math.PI / 180;
@@ -389,7 +434,10 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
       return { id: arc.id, center: { id: arc.centerId }, start: { id: arc.startId }, end: { id: arc.endId } };
     },
     fillet(corners, r) {
-      const result = filletLineCorners(current(), { cornerPointIds: corners.map(corner => corner.id), radius: measure(r, 'Radius') });
+      solveForQuery();
+      const sketch = current();
+      const cornerPointIds = corners.map(corner => (typeof corner === 'string' ? resolveEntityHandle(sketch, corner) : corner.id));
+      const result = filletLineCorners(current(), { cornerPointIds, radius: measure(r, 'Radius') });
       if (!result.ok)
         return fail(
           `${result.message}${result.maximumRadius === undefined ? '' : ` The largest radius that fits is ${+result.maximumRadius.toFixed(3)} mm.`}`
@@ -452,6 +500,83 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
       if (!result.ok) return fail(result.message);
       apply(() => result.sketch);
     },
+    remove(items) {
+      if (items == null) return fail('remove needs at least one entity.');
+      const sketch = current();
+      const list = Array.isArray(items) ? items : [items];
+      const targetIds = [
+        ...new Set(
+          list.flatMap(item => {
+            if (typeof item === 'string') return [resolveEntityHandle(sketch, item)];
+            if ('edges' in item) {
+              const edges: readonly CadRef[] = Array.isArray(item.edges) ? item.edges : Object.values(item.edges);
+              return edges.map(edge => edge.id);
+            }
+            return [item.id];
+          })
+        ),
+      ];
+      if (!targetIds.length) fail('remove needs at least one entity.');
+      const byId = new Map(sketch.entities.map(e => [e.id, e]));
+      for (const id of targetIds) {
+        const entity = byId.get(id);
+        if (!entity) return fail(`There is no entity with id ${id} in this sketch.`);
+        if (id === originId(sketch)) return fail('Cannot remove the sketch origin.');
+        if (entity.faceEdge) return fail('Cannot remove a face edge.');
+        if (isSplineTangentHandle(sketch, id)) return fail('Cannot remove a spline tangent handle; remove the spline itself.');
+      }
+      apply(currentSketch =>
+        targetIds.reduce<CadSketch>((next, id) => (next.entities.some(e => e.id === id) ? removeEntity(next, id) : next), currentSketch)
+      );
+      const removedSet = new Set(targetIds);
+      for (let i = closures.length - 1; i >= 0; i--)
+        if (closures[i]!.partId === partId && closures[i]!.sketchId === sketchId && removedSet.has(closures[i]!.edgeId))
+          closures.splice(i, 1);
+    },
+    replaceWithLine(entityRef) {
+      solveForQuery();
+      const sketch = current();
+      const id = typeof entityRef === 'string' ? resolveEntityHandle(sketch, entityRef) : entityRef.id;
+      const entity = sketch.entities.find(e => e.id === id);
+      if (!entity) return fail(`There is no entity with id ${id} in this sketch.`);
+      if (id === originId(sketch)) return fail('Cannot replace the sketch origin.');
+      if (entity.faceEdge) return fail('Cannot replace a face edge.');
+      if (isSplineTangentHandle(sketch, id)) return fail('Cannot replace a spline tangent handle; replace the spline itself.');
+      if (entity.type === 'line') return { id: entity.id, start: { id: entity.startId }, end: { id: entity.endId } };
+      if (entity.type !== 'spline' && entity.type !== 'bezier' && entity.type !== 'arc' && entity.type !== 'conic')
+        return fail(`replaceWithLine only works on an open curve (spline, bezier, arc, conic or line), not a ${entity.type}.`);
+      if (entity.type === 'spline' && entity.closed) return fail('Cannot replace a closed spline with a single line.');
+      if (entity.startId === entity.endId) return fail('Cannot replace a closed curve whose start and end are the same point with a line.');
+      const startPt = sketch.entities.find((e): e is CadPointEntity => e.type === 'point' && e.id === entity.startId);
+      const endPt = sketch.entities.find((e): e is CadPointEntity => e.type === 'point' && e.id === entity.endId);
+      if (!startPt || !endPt || Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y) <= 1e-7)
+        return fail('Cannot replace a zero-length curve with a line.');
+      const lineId = newCadId();
+      // Add the replacement line sharing startId/endId BEFORE calling removeEntity so both endpoints and all their
+      // constraints (including coincident/distance/position constraints) stay referenced and survive removal.
+      apply(currentSketch =>
+        removeEntity(
+          {
+            ...currentSketch,
+            entities: [
+              ...currentSketch.entities,
+              {
+                id: lineId,
+                type: 'line',
+                startId: entity.startId,
+                endId: entity.endId,
+                ...(entity.construction && { construction: true }),
+              },
+            ],
+          },
+          entity.id
+        )
+      );
+      for (let i = closures.length - 1; i >= 0; i--)
+        if (closures[i]!.partId === partId && closures[i]!.sketchId === sketchId && closures[i]!.edgeId === entity.id)
+          closures.splice(i, 1);
+      return { id: lineId, start: { id: entity.startId }, end: { id: entity.endId } };
+    },
     clear() {
       // The origin and the edges of the face it's drawn on are where the sketch starts from, so they stay.
       apply(sketch => {
@@ -470,11 +595,7 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
         if (closures[i]!.partId === partId && closures[i]!.sketchId === sketchId) closures.splice(i, 1);
     },
     find: handle => ({
-      id: resolveHandle(
-        current().entities.map(e => e.id),
-        handle,
-        'entity'
-      ),
+      id: resolveEntityHandle(current(), handle),
     }),
     regionAt(x, y) {
       solveForQuery();

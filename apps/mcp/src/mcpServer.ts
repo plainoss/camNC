@@ -2,7 +2,7 @@ import { registerAppResource, registerAppTool } from '@modelcontextprotocol/ext-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
-import { createCadDocument, createCadPart, parseCadDocument, type CadDocument } from '@wbcnc/cad';
+import { createCadDocument, createCadPart, initializeCadSolver, parseCadDocument, type CadDocument } from '@wbcnc/cad';
 import {
   assistantExamples,
   assistantGuide,
@@ -28,10 +28,11 @@ import {
   type AssistantRequirements,
   type CadSandbox,
 } from '@wbcnc/cad-assistant-core';
-import { compactCadReport, renderCadSvg, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
+import { compactCadReport, inspectCadDocument, renderCadSvg, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
 import { z } from 'zod';
 import type { BridgeOpenDesignResponse } from './bridge';
 import type { Env } from './env';
+import planegcsWasmModule from './generated/planegcs.wasm';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI, renderPreviewWidgetHtml } from './previewWidget';
 import { previewStructuredFields, registerRemotePreviewTools, REMOTE_PREVIEW_TOOL_META } from './previewTools';
 import { rasterizeSvgToPngBase64 } from './rasterize';
@@ -356,10 +357,29 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
       }
 
       const baseDoc = parseCadDocument(body.document);
+      let initialReport: ReturnType<typeof compactCadReport> | null = null;
+      let inspectedPartIds: string[] | null = null;
+      try {
+        await initializeCadSolver({ wasmModule: planegcsWasmModule });
+        const inspected = await inspectCadDocument(baseDoc, new Map(), { toolpaths: false });
+        initialReport = compactCadReport(inspected.document, inspected.report);
+        inspectedPartIds = inspected.document.parts.map(part => part.id);
+      } catch {
+        // Keep get_open_design resilient even if the open document cannot be solved yet.
+      }
+      const reportedByPartId = new Map(
+        inspectedPartIds && initialReport
+          ? inspectedPartIds.flatMap((id, index) => {
+              const reported = initialReport.parts[index];
+              return reported ? [[id, reported] as const] : [];
+            })
+          : []
+      );
       const session = await createAgentSession(env.DB, {
         userId,
         baseDoc,
         targetDocId: baseDoc.id,
+        latestReport: initialReport,
       });
 
       return textResult({
@@ -368,13 +388,27 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         documentId: baseDoc.id,
         name: baseDoc.name,
         revision: baseDoc.revision,
-        parts: baseDoc.parts.map(part => ({
-          id: part.id,
-          name: part.name,
-          thickness: part.thickness,
-          extrude: part.extrude !== false,
-        })),
+        parts: baseDoc.parts.map(part => {
+          const reported = reportedByPartId.get(part.id);
+          const profileSketch = reported?.sketches[0];
+          const sketchName =
+            profileSketch && 'name' in profileSketch && typeof profileSketch.name === 'string' ? profileSketch.name : part.sketchName;
+          return {
+            id: part.id,
+            ...(reported?.ref && { ref: reported.ref }),
+            name: part.name,
+            ...(sketchName && { sketchName }),
+            thickness: part.thickness,
+            extrude: part.extrude !== false,
+            ...(reported && 'addTo' in reported && reported.addTo ? { addTo: reported.addTo } : {}),
+          };
+        }),
         folders: (baseDoc.folders ?? []).map(folder => ({ id: folder.id, name: folder.name })),
+        ...(initialReport && {
+          featureList: initialReport.featureList,
+          detail:
+            'Initial report recorded. Call read_design_report with section or part/sketch name to inspect entity handles, endpoints, and regions.',
+        }),
       });
     }
   );
@@ -502,6 +536,11 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         }
 
         const passed = checked.ok && acceptance.ok;
+        const storedReport = checked.scriptError
+          ? (session.latestReport ?? (checked.report && checked.document ? compactCadReport(checked.document, checked.report) : null))
+          : checked.report
+            ? compactCadReport(checked.document, checked.report)
+            : null;
         await updateAgentSession(env.DB, {
           sessionId: session.id,
           userId,
@@ -518,11 +557,11 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
                 ...(effectiveBit !== undefined && { bit: effectiveBit }),
               }
             : null,
-          latestReport: checked.report ?? null,
+          latestReport: storedReport,
         });
 
         const baseInitialReport = session.latestReport ?? emptyReport();
-        const compact = checked.scriptError ? undefined : compactCheckReport(checked.report, baseInitialReport);
+        const compact = checked.scriptError ? undefined : compactCheckReport(storedReport ?? checked.report, baseInitialReport);
         const payload = {
           ok: passed,
           stage: 'geometry-only' as const,
@@ -607,7 +646,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'read_design_report',
     {
       description:
-        'Read detailed report data on demand. Sections: summary, parts, featureList, assembly, steps, errors, warnings. Filter by part name or report handle.',
+        'Read detailed report data on demand. Sections: summary, parts, featureList, assembly, steps, errors, warnings. Filter by part/sketch name or report handle.',
       inputSchema: {
         sessionId: z.string(),
         section: z.string().optional(),
@@ -704,6 +743,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
               ? 0
               : (session.state.consecutiveStabilityFailures ?? 0),
         };
+        const compactFinalReport = full.report ? compactCadReport(full.document, full.report) : null;
         if (!passed) {
           await updateAgentSession(env.DB, {
             sessionId: session.id,
@@ -711,7 +751,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
             state: nextSessionState,
             latestScriptId: session.latestScriptId,
             latestCandidate: null,
-            latestReport: full.report ?? null,
+            latestReport: compactFinalReport,
           });
           return textResult(
             {
@@ -740,7 +780,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           state: nextSessionState,
           latestScriptId: session.latestScriptId,
           latestCandidate: candidate,
-          latestReport: full.report,
+          latestReport: compactFinalReport,
         });
 
         const mode: 'new' | 'proposal' = session.targetDocId ? 'proposal' : 'new';
@@ -816,7 +856,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           })
           .catch(() => {});
 
-        const compactReport = compactCadReport(full.document, full.report);
+        const compactReport = compactFinalReport ?? compactCadReport(full.document, full.report);
         const overallSize = overallAssemblySize(full.report);
         const partSummaries = compactReport.parts
           .filter(part => part.outline)

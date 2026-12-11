@@ -1,6 +1,8 @@
 import type { CadDocument, EvaluatedCadPart } from '@wbcnc/cad';
 import type { AssistantRecipeName, AssistantRecipeParameters, AssistantRequirements } from '@wbcnc/cad-assistant-core';
-import type { CadReport, CadReportIssue } from '@wbcnc/cad-script';
+import type { CadReport, CadReportIssue, compactCadReport } from '@wbcnc/cad-script';
+
+export type StoredDesignReport = CadReport | ReturnType<typeof compactCadReport>;
 
 export const AGENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -41,7 +43,7 @@ export interface AgentSessionRow {
   state: StoredSessionState;
   latestScriptId: string | null;
   latestCandidate: StoredCandidate | null;
-  latestReport: CadReport | null;
+  latestReport: StoredDesignReport | null;
   createdAt: string;
   updatedAt: string;
   expiresAt: string;
@@ -90,7 +92,7 @@ export async function createAgentSession(
     userId: string;
     baseDoc: CadDocument;
     targetDocId: string | null;
-    latestReport?: CadReport | null;
+    latestReport?: StoredDesignReport | null;
   }
 ): Promise<AgentSessionRow> {
   const nowMs = Date.now();
@@ -171,7 +173,7 @@ export async function getAgentSession(db: D1Database, sessionId: string, userId:
     state: parseSessionState(row.scripts_json),
     latestScriptId: row.latest_script_id,
     latestCandidate: row.latest_candidate_json ? (JSON.parse(row.latest_candidate_json) as StoredCandidate) : null,
-    latestReport: row.latest_report_json ? (JSON.parse(row.latest_report_json) as CadReport) : null,
+    latestReport: row.latest_report_json ? (JSON.parse(row.latest_report_json) as StoredDesignReport) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     expiresAt: row.expires_at,
@@ -186,7 +188,7 @@ export async function updateAgentSession(
     state: StoredSessionState;
     latestScriptId: string | null;
     latestCandidate: StoredCandidate | null;
-    latestReport: CadReport | null;
+    latestReport: StoredDesignReport | null;
   }
 ): Promise<void> {
   const nowMs = Date.now();

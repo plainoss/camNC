@@ -303,6 +303,45 @@ part can be reshaped with the normal part API. A mirrored detach snapshots the r
 evaluated outline and cuts as fixed polygon geometry at the evaluator’s chord tolerance;
 normal detach keeps the authored symbolic sketches.
 
+### Editing sketch entities and extruding sketches or faces
+
+Use `d.sketch(nameOrHandle)` to look up any profile or face sketch directly by its sketch
+name (such as `'foo'` or `'Sketch 1'`), its part's name, or its report handle. `d.part(name)`
+also finds an unextruded sketch by its sketch name when no part shares that name.
+
+- `sketch.remove(items)` deletes one or more curves/points (by `CadRef`, handle string, or
+  `{ edges }` selection) while preserving shared vertices, remaining constraints, and
+  downstream face sketches/cuts—prefer it over `sketch.clear()` when editing part of a sketch.
+- `sketch.replaceWithLine(entity)` swaps an open curve (spline, Bézier, arc, or conic) for a
+  straight line between its exact start and end points, keeping both endpoint IDs and their
+  attached constraints intact so you can immediately fillet its corners:
+  ```ts
+  const s = d.sketch('foo');
+  const line = s.replaceWithLine('a1b2'); // spline report handle
+  s.fillet([line.start, line.end], 10);
+  ```
+- `sketch.line(from, to)` accepts either coordinates (`[x, y]` or expressions) or existing
+  point references (`sketch.find(endHandle)`) so new segments join existing vertices exactly
+  without coordinate rounding gaps.
+- `part.extrude({ thickness?, addTo?, inward?, regions? })` extrudes an existing unextruded
+  sketch (`extrude: false -> true`) or updates an existing extrude's thickness, merge scope
+  (`addTo`), direction (`inward`), or selected profile `regions`:
+  ```ts
+  d.part('foo').extrude({ thickness: '2cm' });
+  d.part('BossSketch').extrude({ thickness: 15, addTo: d.part('Base') });
+  ```
+- `d.extrude(target, { thickness, addTo?, inward?, name? })` extrudes either a part face
+  (`base.face('top')`, `base.face('+x')`, ...) or a closed sketch region
+  (`sketch.regionAt(x, y)` on a face sketch or profile sketch) outward as a joined boss
+  (`addTo: base`) or as a separate new part (omit `addTo`), returning the new `PartEdit`:
+  ```ts
+  const plate = d.part('Plate');
+  const top = plate.sketchOn('top');
+  top.circle({ at: [60, 40], d: 24 });
+  d.extrude(top.regionAt(60, 40), { thickness: 20, addTo: plate, name: 'Boss' });
+  d.extrude(plate.face('+x'), { thickness: '2cm', name: 'Extension' });
+  ```
+
 ### Browser checks
 
 The in-app assistant runs plain JavaScript in an opaque, sandboxed frame's disposable

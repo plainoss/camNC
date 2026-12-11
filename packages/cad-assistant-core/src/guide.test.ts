@@ -41,5 +41,12 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(readAssistantGuide('joints')).toContain("d.step('Boolean 1').set({ style: 'tabs'");
   expect(readAssistantGuide('joints')).toContain('rail.profile.clear()');
   expect(readAssistantGuide('assembly')).not.toContain('## Joint steps');
+  expect(assistantGuide).toContain('d.sketch(');
+  expect(assistantGuide).toContain('replaceWithLine');
+  expect(assistantGuide).toContain('p.extrude(');
+  expect(assistantGuide).toContain('d.extrude(');
+  expect(readAssistantGuide('editing')).toContain('sketch.replaceWithLine');
+  expect(readAssistantGuide('editing')).toContain('part.extrude');
+  expect(readAssistantGuide('editing')).toContain('d.extrude');
   expect(readAssistantGuide('unknown')).toContain('Available: geometry, editing, variables, folders, assembly, joints, reports');
 });
