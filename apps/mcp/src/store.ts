@@ -236,6 +236,87 @@ export async function getLatestAgentDraftDocument(db: D1Database, sessionId: str
   }
 }
 
+interface AgentDraftDbRow {
+  id: string;
+  user_id: string;
+  session_id: string;
+  mode: 'new' | 'proposal';
+  target_doc_id: string | null;
+  base_revision: number | null;
+  revision_seq: number;
+  title: string;
+  summary: string;
+  document_json: string;
+  script_source: string;
+  warnings_json: string | null;
+  status: 'pending' | 'opened' | 'applied' | 'dismissed';
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}
+
+function rowToDraftRecord(row: AgentDraftDbRow): AgentDraftRecord {
+  let warnings: Array<CadReportIssue | { code?: string; message: string }> = [];
+  if (row.warnings_json) {
+    try {
+      const parsed = JSON.parse(row.warnings_json);
+      if (Array.isArray(parsed)) warnings = parsed as Array<CadReportIssue | { code?: string; message: string }>;
+    } catch {
+      warnings = [];
+    }
+  }
+  return {
+    id: row.id,
+    userId: row.user_id,
+    sessionId: row.session_id,
+    mode: row.mode,
+    targetDocId: row.target_doc_id,
+    baseRevision: row.base_revision,
+    revisionSeq: row.revision_seq,
+    title: row.title,
+    summary: row.summary,
+    documentJson: row.document_json,
+    scriptSource: row.script_source,
+    warnings,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    expiresAt: row.expires_at,
+  };
+}
+
+export async function getAgentDraftById(db: D1Database, draftId: string, userId: string): Promise<AgentDraftRecord | null> {
+  const now = new Date().toISOString();
+  const row = await db
+    .prepare(
+      `SELECT id, user_id, session_id, mode, target_doc_id, base_revision, revision_seq,
+              title, summary, document_json, script_source, warnings_json, status,
+              created_at, updated_at, expires_at
+       FROM agent_drafts
+       WHERE id = ? AND user_id = ? AND expires_at > ?`
+    )
+    .bind(draftId, userId, now)
+    .first<AgentDraftDbRow>();
+  return row ? rowToDraftRecord(row) : null;
+}
+
+export async function getLatestAgentDraftForUser(db: D1Database, userId: string): Promise<AgentDraftRecord | null> {
+  const now = new Date().toISOString();
+  const row = await db
+    .prepare(
+      `SELECT id, user_id, session_id, mode, target_doc_id, base_revision, revision_seq,
+              title, summary, document_json, script_source, warnings_json, status,
+              created_at, updated_at, expires_at
+       FROM agent_drafts
+       WHERE user_id = ? AND expires_at > ?
+       ORDER BY updated_at DESC
+       LIMIT 1`
+    )
+    .bind(userId, now)
+    .first<AgentDraftDbRow>();
+  return row ? rowToDraftRecord(row) : null;
+}
+
 export async function upsertAgentDraft(
   db: D1Database,
   params: {

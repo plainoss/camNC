@@ -222,6 +222,7 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     });
     expect(byName.get('finalize_design')?._meta).toEqual({
       ui: { resourceUri: MCP_PREVIEW_RESOURCE_URI },
+      'ui/resourceUri': MCP_PREVIEW_RESOURCE_URI,
     });
 
     const resourcesList = await rpc(handler, 'user-meta', 'resources/list');

@@ -1,3 +1,4 @@
+import { registerAppResource, registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
@@ -32,6 +33,7 @@ import { z } from 'zod';
 import type { BridgeOpenDesignResponse } from './bridge';
 import type { Env } from './env';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI, renderPreviewWidgetHtml } from './previewWidget';
+import { previewStructuredFields, registerRemotePreviewTools, REMOTE_PREVIEW_TOOL_META } from './previewTools';
 import { rasterizeSvgToPngBase64 } from './rasterize';
 import { appendUniqueWarnings, createCadSandbox, type CadSandboxFactoryOptions, type SandboxDrawing } from './sandbox';
 import { registerSettingsTools } from './settingsTools';
@@ -81,6 +83,7 @@ Remote MCP workflow:
 - To create a brand-new design, omit sessionId on your first check_design call, then pass the returned sessionId on subsequent repairs.
 - Reuse scriptId + expectedHash + short exact oldText/newText patches on repairs instead of resending full source.
 - Pass the user's request (and any follow-up confirmations such as custom seating joinery, non-default construction choices, cutter size, or consent to two-sided milling) in check_design's requestText so acceptance checks honor their explicit preferences. Because the server does not see your chat transcript, spell out what was confirmed (for example "User confirmed two-sided milling is acceptable" or "User confirmed custom glued chair", not just "Yes").
+- Use preview_design to re-open or display an interactive rotatable 3D preview of a finalized draft or checked session candidate inside chat.
 - Use get_app_settings and update_app_settings to inspect or configure the user's camNC bits (built-in bits include 1/8" flat 3.175mm, 1/8" compression, 3 mm flat, 6 mm flat, 8 mm flat, and 6 mm ball end), per-bit cutting data, clamp/screw hold hardware, machine bounds, controller connection, machine preferences, macros, and visualizer/depth settings; updates persist to the user's account and sync live to open camNC tabs.
 - Never generate G-code or claim machining acceptance.
 
@@ -258,13 +261,15 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     }
   );
 
-  server.registerResource(
+  registerAppResource(
+    server,
     'camnc-preview',
     MCP_PREVIEW_RESOURCE_URI,
     {
       title: 'camNC Design Preview',
-      description: 'Interactive preview widget for finalized camNC designs and proposals.',
+      description: 'Interactive rotatable 3D preview widget for finalized camNC designs and proposals.',
       mimeType: MCP_PREVIEW_MIME_TYPE,
+      _meta: { ui: { prefersBorder: false } },
     },
     async () => ({
       contents: [
@@ -272,12 +277,14 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           uri: MCP_PREVIEW_RESOURCE_URI,
           mimeType: MCP_PREVIEW_MIME_TYPE,
           text: renderPreviewWidgetHtml(),
+          _meta: { ui: { prefersBorder: false } },
         },
       ],
     })
   );
 
   registerSettingsTools(server, env, userId);
+  registerRemotePreviewTools(server, env, userId);
 
   server.registerTool(
     'cad_script_guide',
@@ -622,7 +629,8 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     }
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'finalize_design',
     {
       description:
@@ -639,11 +647,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         idempotentHint: true,
         openWorldHint: false,
       },
-      _meta: {
-        ui: {
-          resourceUri: MCP_PREVIEW_RESOURCE_URI,
-        },
-      },
+      _meta: REMOTE_PREVIEW_TOOL_META,
     },
     async ({ sessionId, title, summary }) => {
       try {
@@ -846,9 +850,12 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           }),
         };
 
+        // Attach compact 3D meshes in structuredContent only so model context tokens stay unchanged.
+        const previewFields = await previewStructuredFields(documentToSave, draft.title);
+
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
-          structuredContent: payload,
+          structuredContent: { ...payload, ...previewFields },
         };
       } catch (error) {
         return textResult(error instanceof Error ? error.message : 'finalize_design failed.', true);
