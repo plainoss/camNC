@@ -43,6 +43,7 @@ import { inspectCadDocument, shortHandles, type CadExpectation, type CadInspecti
 import { CadScriptError, fail, resolveHandle, existingDesignEdit, type EditContext, type ExistingScope } from './editExisting';
 import { runFolderScope } from './folderScope';
 import { createSketchEdit, type SketchEditContext } from './editSketch';
+import { extrudeExistingPart, extrudeTarget, type ExtrudeContext } from './editExtrude';
 import { declareScriptConstruction } from './constructionApi';
 
 export type * from './editTypes';
@@ -261,6 +262,9 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
         ...(typeof mm === 'string' && { thicknessExpression: mm }),
       }));
     },
+    extrude(options) {
+      extrudeExistingPart(extrudeContext(), partId, options);
+    },
     relief(diameter) {
       if (diameter === null) {
         replacePart(partId, ({ cornerRelief: _cornerRelief, ...part }) => part);
@@ -404,13 +408,27 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     measure,
   };
   const existing = existingDesignEdit(existingContext);
+  const extrudeContext = (
+    findPart: (nameOrId: string) => CadPart = existing.findPart,
+    insertPart?: (part: CadPart) => void
+  ): ExtrudeContext => ({
+    get: () => document,
+    set: next => {
+      document = next;
+    },
+    findPart,
+    measure,
+    solveForQuery,
+    insertPart,
+    partEdit,
+  });
   const optionsOnPart = (partId: string, options?: { thickness?: Len; relief?: Len }) => {
     const edit = partEdit(partId);
     if (options?.thickness !== undefined) edit.thickness(options.thickness);
     if (options?.relief !== undefined) edit.relief(options.relief);
     return edit;
   };
-  const { findPart: _findPart, cut: _cut, ...existingApi } = existing;
+  const { findPart: _findPart, findSketch: _findSketch, cut: _cut, ...existingApi } = existing;
   const folderContext = {
     get: () => document,
     set: (next: CadDocument) => {
@@ -418,6 +436,13 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
       variablesDirty = true;
     },
     existing: (scope: ExistingScope) => existingDesignEdit(existingContext, scope),
+    sketchEdit,
+    extrude: (
+      target: Parameters<DesignEdit['extrude']>[0],
+      options: Parameters<DesignEdit['extrude']>[1],
+      findPart: (nameOrId: string) => CadPart,
+      insertPart: (part: CadPart) => void
+    ) => extrudeTarget(extrudeContext(findPart, insertPart), target, options),
   };
   const edit: DesignEdit = {
     folder(name, script) {
@@ -434,6 +459,13 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     },
     part(name, options) {
       return optionsOnPart(existing.findPart(name).id, options);
+    },
+    sketch(nameOrHandle) {
+      const found = existing.findSketch(nameOrHandle);
+      return sketchEdit(found.partId, found.sketchId);
+    },
+    extrude(target, options) {
+      return extrudeTarget(extrudeContext(), target, options);
     },
     newPart(name, options) {
       if (!name.trim()) return fail('A new part needs a name.');

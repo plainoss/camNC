@@ -122,7 +122,7 @@ export const cadAssistantTools: readonly AssistantToolDefinition[] = [
   {
     name: 'read_design_report',
     description:
-      'Read detailed report data on demand. Sections: summary, parts, featureList, assembly, steps, errors, warnings. Filter by part name or report handle.',
+      'Read detailed report data on demand. Sections: summary, parts, featureList, assembly, steps, errors, warnings. Filter by part/sketch name or report handle.',
     parameters: object({ section: { type: 'string' }, part: { type: 'string' } }),
     annotations: {
       title: 'Read design report',

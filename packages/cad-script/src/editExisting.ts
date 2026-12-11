@@ -1,5 +1,6 @@
 import {
   cadCopyName,
+  cadFaceSketches,
   detachPartCopy,
   setCopyCutDepth,
   designSteps,
@@ -120,7 +121,11 @@ type ExistingApi = Pick<
   DesignEdit,
   'existingCopy' | 'detachCopy' | 'step' | 'removePart' | 'removeCopy' | 'removePattern' | 'removeStep' | 'removeVariable'
 >;
-export type ExistingEdit = ExistingApi & { findPart(name: string): CadPart; cut(partId: string, handle: string): ExistingCutEdit };
+export type ExistingEdit = ExistingApi & {
+  findPart(name: string): CadPart;
+  findSketch(nameOrHandle: string): { partId: string; sketchId: string };
+  cut(partId: string, handle: string): ExistingCutEdit;
+};
 
 export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): ExistingEdit {
   const save = (document: CadDocument) => ctx.set(trimCadFolders(document));
@@ -129,7 +134,71 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
     save({ ...ctx.get(), parts: ctx.get().parts.map(part => (part.id === id ? update(part) : part)) });
   const scopeParts = () => scope?.parts() ?? ctx.get().parts;
   const within = scope ? ` in ${scope.label}` : '';
-  const findPart = (name: string): CadPart => resolveNamed(scopeParts(), name, `part${within}`, part => part.name);
+  const sketchStepLabels = () => {
+    const profile = new Map<string, string>();
+    const face = new Map<string, string>();
+    for (const step of designSteps(ctx.get())) {
+      if (step.kind === 'sketch') profile.set(step.partId, step.label);
+      else if (step.kind === 'faceSketch') face.set(step.id, step.label);
+    }
+    return { profile, face };
+  };
+  const findPart = (name: string): CadPart => {
+    const parts = scopeParts();
+    const named = parts.filter(part => part.name === name);
+    if (named.length > 1) return fail(`More than one part${within} is named ${name}. Use its handle.`);
+    if (named[0]) return named[0];
+    const exact = parts.filter(part => part.id === name);
+    if (exact.length === 1) return exact[0]!;
+    const prefix = parts.filter(part => part.id.startsWith(name));
+    if (prefix.length === 1) return prefix[0]!;
+    if (prefix.length > 1) return fail(`The handle ${name} fits more than one part${within}. Use more of it.`);
+    const { profile } = sketchStepLabels();
+    const bySketch = parts.filter(
+      part => !part.sketchOf && !part.faceProfile && (part.sketchName === name || profile.get(part.id) === name)
+    );
+    if (bySketch.length > 1) return fail(`More than one sketch${within} is named ${name}. Use its handle.`);
+    if (bySketch[0]) return bySketch[0];
+    return fail(`There is no part${within} with the handle ${name}.`);
+  };
+  const findSketch = (query: string): { partId: string; sketchId: string } => {
+    const { profile, face } = sketchStepLabels();
+    const entries: { partId: string; sketchId: string; sketchNames: string[]; partName?: string; ids: string[] }[] = [];
+    for (const part of scopeParts()) {
+      if (!part.sketchOf && !part.faceProfile) {
+        const names = [part.sketchName, profile.get(part.id)].filter((value): value is string => !!value);
+        entries.push({
+          partId: part.id,
+          sketchId: part.sketch.id,
+          sketchNames: [...new Set(names)],
+          partName: part.name,
+          ids: [`${part.id}:sketch`, part.sketch.id, part.id],
+        });
+      }
+      for (const faceSketch of cadFaceSketches(part)) {
+        if (faceSketch.removedBy) continue;
+        const label = face.get(faceSketch.id);
+        entries.push({
+          partId: part.id,
+          sketchId: faceSketch.sketch.id,
+          sketchNames: label ? [label] : [],
+          ids: [faceSketch.id, faceSketch.sketch.id],
+        });
+      }
+    }
+    const bySketchName = entries.filter(entry => entry.sketchNames.includes(query));
+    if (bySketchName.length > 1) return fail(`More than one sketch${within} is named ${query}. Use its handle.`);
+    if (bySketchName[0]) return { partId: bySketchName[0].partId, sketchId: bySketchName[0].sketchId };
+    const byPartName = entries.filter(entry => entry.partName === query);
+    if (byPartName.length > 1) return fail(`More than one sketch${within} belongs to a part named ${query}. Use its handle.`);
+    if (byPartName[0]) return { partId: byPartName[0].partId, sketchId: byPartName[0].sketchId };
+    const exactId = entries.filter(entry => entry.ids.includes(query));
+    if (exactId.length === 1) return { partId: exactId[0]!.partId, sketchId: exactId[0]!.sketchId };
+    const prefixId = entries.filter(entry => entry.ids.some(id => id.startsWith(query)));
+    if (prefixId.length === 1) return { partId: prefixId[0]!.partId, sketchId: prefixId[0]!.sketchId };
+    if (prefixId.length > 1) return fail(`The handle ${query} fits more than one sketch${within}. Use more of it.`);
+    return fail(`There is no sketch${within} with the name or handle ${query}.`);
+  };
   const copies = (parts = ctx.get().parts) =>
     parts.flatMap(part =>
       (part.copies ?? []).map((copy, index) => ({ part, copy, name: cadCopyName(part, index), id: `${part.id}:${copy.id}` }))
@@ -313,6 +382,7 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
   };
   return {
     findPart,
+    findSketch,
     existingCopy(name) {
       const found = findCopy(name);
       return ctx.copy(found.part.id, found.copy.id);

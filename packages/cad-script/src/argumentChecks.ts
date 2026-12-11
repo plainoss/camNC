@@ -21,6 +21,44 @@ const options = (value: unknown, method: string, keys: readonly string[], requir
   return value as Record<string, unknown>;
 };
 
+const ref = (value: unknown, label: string) => {
+  if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string' || !value.id.trim())
+    fail(`${label} must be a reference with an id.`);
+};
+const refOrText = (value: unknown, label: string) => {
+  if (typeof value === 'string') text(value, label);
+  else ref(value, label);
+};
+const regionRef = (value: unknown, label: string) => {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('sketchId' in value) ||
+    typeof value.sketchId !== 'string' ||
+    !value.sketchId.trim() ||
+    !('regionId' in value) ||
+    typeof value.regionId !== 'string' ||
+    !value.regionId.trim()
+  )
+    fail(`${label} must be a region reference from sketch.regionAt(...).`);
+};
+const faceRef = (value: unknown) =>
+  !!value && typeof value === 'object' && 'partId' in value && typeof value.partId === 'string' && 'face' in value;
+const removeEntry = (item: unknown, method: string) => {
+  if (typeof item === 'string') {
+    text(item, method);
+    return;
+  }
+  if (item && typeof item === 'object' && 'edges' in item) {
+    const edges = item.edges;
+    if (!edges || typeof edges !== 'object') return fail(`${method} needs an edges array or record.`);
+    const entries = Array.isArray(edges) ? edges : Object.values(edges);
+    if (!entries.length) return fail(`${method} needs at least one edge.`);
+    entries.forEach(entry => ref(entry, method));
+    return;
+  }
+  ref(item, method);
+};
 const selection = (value: unknown, method: string) => {
   if (!Array.isArray(value) || !value.length) return fail(`${method} needs a nonempty array of sketch references.`);
   const reference = (ref: unknown) => {
@@ -185,7 +223,38 @@ function check(method: string, args: unknown[]) {
     first.forEach(point => tuple(point, 2, 'polygon point'));
   }
   if (method === 'distance') length(args[2], 'distance');
-  if (method === 'fillet') length(second, 'fillet radius');
+  if (method === 'fillet') {
+    if (!Array.isArray(first) || !first.length) return fail('fillet needs a non-empty array of corner references or handles.');
+    first.forEach(corner => refOrText(corner, 'fillet corner'));
+    length(second, 'fillet radius');
+  }
+  if (method === 'remove' && args.length > 0) {
+    if (Array.isArray(first)) {
+      if (!first.length) fail('remove needs at least one entity.');
+      first.forEach(item => removeEntry(item, method));
+    } else removeEntry(first, method);
+  }
+  if (method === 'replaceWithLine') refOrText(first, 'replaceWithLine');
+  if (method === 'extrude') {
+    if (args.length === 1 && first !== undefined) {
+      const value = options(first, method, ['thickness', 'addTo', 'inward', 'regions']);
+      if (value.thickness !== undefined) length(value.thickness, 'extrude.thickness');
+      if (value.addTo !== undefined && value.addTo !== null) refOrText(value.addTo, 'extrude.addTo');
+      if (value.inward !== undefined && typeof value.inward !== 'boolean') fail('extrude.inward must be true or false.');
+      if (value.regions !== undefined && value.regions !== null) {
+        if (!Array.isArray(value.regions) || !value.regions.length)
+          return fail('extrude.regions must be a non-empty array of regions or null.');
+        value.regions.forEach(item => regionRef(item, 'extrude.regions'));
+      }
+    } else if (args.length >= 2) {
+      if (!faceRef(first)) regionRef(first, 'extrude target');
+      const value = options(second, method, ['thickness', 'addTo', 'inward', 'name'], ['thickness']);
+      length(value.thickness, 'extrude.thickness');
+      if (value.addTo !== undefined) refOrText(value.addTo, 'extrude.addTo');
+      if (value.inward !== undefined && typeof value.inward !== 'boolean') fail('extrude.inward must be true or false.');
+      if (value.name !== undefined) text(value.name, 'extrude.name');
+    }
+  }
   if (method === 'pattern') {
     if (second === undefined) {
       const value = options(first, method, ['axis', 'count', 'spacing'], ['axis', 'count', 'spacing']);
@@ -205,8 +274,10 @@ function check(method: string, args: unknown[]) {
   }
   if (method === 'path' || method === 'lineTo') tuple(first, 2, method);
   if (method === 'line') {
-    tuple(first, 2, 'line start');
-    tuple(second, 2, 'line end');
+    if (Array.isArray(first)) tuple(first, 2, 'line start');
+    else ref(first, 'line start');
+    if (Array.isArray(second)) tuple(second, 2, 'line end');
+    else ref(second, 'line end');
   }
   if (method === 'arcTo') {
     tuple(first, 2, method);

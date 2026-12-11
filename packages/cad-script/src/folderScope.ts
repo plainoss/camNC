@@ -7,9 +7,10 @@ import {
   renameCadExpressionVariables,
   type CadDocument,
   type CadFolder,
+  type CadPart,
 } from '@wbcnc/cad';
 import { fail, resolveNamed, type ExistingEdit, type ExistingScope } from './editExisting';
-import type { CadScript, DesignEdit } from './editTypes';
+import type { CadScript, DesignEdit, PartEdit, SketchEdit } from './editTypes';
 import { scopedConstruction } from './constructionApi';
 
 interface ScopeContext {
@@ -17,6 +18,13 @@ interface ScopeContext {
   set(document: CadDocument): void;
   /** The design's find and remove calls, limited to what the scope owns. */
   existing(scope: ExistingScope): ExistingEdit;
+  sketchEdit(partId: string, sketchId: string): SketchEdit;
+  extrude(
+    target: Parameters<DesignEdit['extrude']>[0],
+    options: Parameters<DesignEdit['extrude']>[1],
+    findPart: (nameOrId: string) => CadPart,
+    insertPart: (part: CadPart) => void
+  ): PartEdit;
 }
 export interface ScriptFolderRef {
   id: string;
@@ -32,7 +40,8 @@ function translated(value: unknown, names: ReadonlyMap<string, string>): unknown
       Object.entries(value).map(([key, item]) => [
         key,
         // A joint's style is a keyword, never an expression: a folder variable named `fingers` mustn't rename it.
-        ['id', 'name', 'sketchId', 'regionId', 'partId', 'axis', 'x', 'y', 'style'].includes(key) || (key === 'depth' && item === 'through')
+        ['id', 'name', 'sketchId', 'regionId', 'partId', 'axis', 'x', 'y', 'style', 'addTo', 'face'].includes(key) ||
+        (key === 'depth' && item === 'through')
           ? item
           : translated(item, names),
       ])
@@ -73,7 +82,7 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
         const entry = Reflect.get(target, key, receiver);
         if (typeof entry !== 'function') return entry && typeof entry === 'object' && !Array.isArray(entry) ? wrap(entry) : entry;
         return (...args: unknown[]) => {
-          const unchanged = ['find', 'face', 'sketch', 'sketchOn', 'existingCut', 'remove'].includes(String(key));
+          const unchanged = ['find', 'face', 'sketch', 'sketchOn', 'existingCut', 'remove', 'replaceWithLine'].includes(String(key));
           const mapped = unchanged
             ? args
             : key === 'drawOn' || key === 'relate'
@@ -90,6 +99,7 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
     });
   const {
     findPart,
+    findSketch,
     cut: _cut,
     removeVariable: _removeVariable,
     ...found
@@ -111,22 +121,33 @@ export function runFolderScope(ctx: ScopeContext, root: DesignEdit, name: string
   ) as typeof found;
   const part = (name: string, options?: Parameters<DesignEdit['part']>[1]) =>
     wrap(root.part(findPart(name).id, translated(options, names) as typeof options));
+  const insertPart = (made: CadPart) => {
+    const document = ctx.get(),
+      members = current().partIds;
+    const last = Math.max(-1, ...members.map(id => document.parts.findIndex(candidate => candidate.id === id)));
+    const parts = [...document.parts];
+    // Append within the existing run, so editing an earlier folder cannot split the next one.
+    parts.splice(last < 0 ? parts.length : last + 1, 0, made);
+    ctx.set({ ...document, parts });
+    update({ partIds: [...members, made.id] });
+  };
   const scoped: DesignEdit = {
     ...existingApi,
     construction: options => root.construction(scopedConstruction(options, folderId, names, ownedParts(), ctx.get().constructions ?? [])),
     part,
+    sketch(nameOrHandle) {
+      const found = findSketch(nameOrHandle);
+      return wrap(ctx.sketchEdit(found.partId, found.sketchId));
+    },
+    extrude(target, options) {
+      const translatedOptions = translated(options, names) as typeof options;
+      return wrap(ctx.extrude(target, translatedOptions, findPart, insertPart));
+    },
     newPart(name, options) {
       if (!name.trim()) return fail('A new part needs a name.');
       if (ownedParts().some(part => part.name === name)) return fail(`There is already a part named ${name} in ${current().name}.`);
       const made = { ...createCadPart(name, 18), id: newCadId() };
-      const document = ctx.get(),
-        members = current().partIds;
-      const last = Math.max(-1, ...members.map(id => document.parts.findIndex(part => part.id === id)));
-      const parts = [...document.parts];
-      // Append within the existing run, so editing an earlier folder cannot split the next one.
-      parts.splice(last < 0 ? parts.length : last + 1, 0, made);
-      ctx.set({ ...document, parts });
-      update({ partIds: [...members, made.id] });
+      insertPart(made);
       return part(made.id, options);
     },
     removeVariable(input) {
