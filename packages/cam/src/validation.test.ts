@@ -46,6 +46,10 @@ describe('cutting input validation', () => {
     { tools: [{ number: 1, diameter: 3.175, stepdown: -1 }] },
     { tools: [{ number: 1, diameter: 3.175, stepover: 4 }] },
     { material: { name: 'test', stepdownFactor: 0 } },
+    { material: { name: 'test', stepdownFactor: 1, stepdownAllowance: { mm: -0.1, maxFactor: 0.15 } } },
+    { material: { name: 'test', stepdownFactor: 1, stepdownAllowance: { mm: 0.3, maxFactor: -0.1 } } },
+    { material: { name: 'test', stepdownFactor: 1, stepdownAllowance: { mm: NaN, maxFactor: 0.15 } } },
+    { material: { name: 'test', stepdownFactor: 1, stepdownAllowance: { mm: 0.3, maxFactor: NaN } } },
   ] satisfies Partial<CamSettings>[])('rejects invalid cutting data before geometry: %j', invalid => {
     expect(() => camPart(machiningCases.rectangle(), invalid)).toThrow(CamInputError);
   });

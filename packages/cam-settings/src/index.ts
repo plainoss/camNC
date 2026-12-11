@@ -1,5 +1,5 @@
 import type { LibraryTool } from '@wbcnc/cam';
-import { MATERIALS } from '@wbcnc/cam/settings';
+import { defaultStepdown, MATERIALS } from '@wbcnc/cam/settings';
 
 type MaterialKey = keyof typeof MATERIALS;
 
@@ -123,9 +123,14 @@ export function savedCuttingEntries(saved: Record<string, Partial<CuttingData>>,
 }
 
 const round = (v: number) => +v.toFixed(2);
+/** Round up to 0.01 mm so a cut-through allowance never rounds below D + cut-through on imperial bits (e.g. 1/8" = 3.175). */
+const ceil2 = (v: number) => +(Math.ceil((v - 1e-9) * 100) / 100).toFixed(2);
 
 /** Without a library or saved values: the material's stepdown (hardwood 0.5 × the bit), 40 % stepover. */
 export function defaultCutting(diameter: number, material: MaterialKey): CuttingData {
+  const mat = MATERIALS[material];
+  const rawStepdown = defaultStepdown(mat, diameter);
+  const stepdown = rawStepdown > mat.stepdownFactor * diameter ? ceil2(rawStepdown) : round(rawStepdown);
   return {
     feed: 1800,
     plungeFeed: 480,
@@ -135,7 +140,7 @@ export function defaultCutting(diameter: number, material: MaterialKey): Cutting
     finishFeed: 900,
     reducedFeed: 900,
     transitionFeed: 1800,
-    stepdown: round(MATERIALS[material].stepdownFactor * diameter),
+    stepdown,
     stepover: round(0.4 * diameter),
     rpm: 15000,
     finalFeedFactor: 0.5,

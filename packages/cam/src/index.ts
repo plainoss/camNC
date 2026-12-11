@@ -13,9 +13,11 @@ export {
   pocketOperation,
   profileOperation,
   placeTabs,
+  DEFAULT_CUT_THROUGH,
   DEFAULT_SETTINGS,
   DEFAULT_TABS,
   DEFAULT_TOOL,
+  defaultStepdown,
   stepdownFor,
   MATERIALS,
 } from './toolpaths';
