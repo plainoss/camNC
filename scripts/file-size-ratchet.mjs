@@ -164,7 +164,12 @@ export async function formatLikeHook(root, path, text) {
   const biome = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
   try {
     // An ignored file comes back unchanged.
-    return execFileSync(process.execPath, [biome, 'format', `--stdin-file-path=${path}`], { cwd: root, input: text, encoding: 'utf8', stdio: 'pipe' });
+    return execFileSync(process.execPath, [biome, 'format', `--stdin-file-path=${path}`], {
+      cwd: root,
+      input: text,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
   } catch {
     return text; // Biome fails the commit on its own for a syntax error.
   }

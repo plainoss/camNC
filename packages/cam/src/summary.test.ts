@@ -33,7 +33,7 @@ function toStl(meshes: Mesh[]): Uint8Array {
   for (const m of meshes)
     for (let t = 0; t < m.indices.length; t += 3) {
       o += 12;
-      for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++, o += 4) buf.setFloat32(o, m.positions[m.indices[t + k] * 3 + c], true);
+      for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++, o += 4) buf.setFloat32(o, m.positions[m.indices[t + k]! * 3 + c]!, true);
       o += 2;
     }
   return new Uint8Array(buf.buffer);
@@ -44,32 +44,32 @@ describe('part summary for the Model screen', () => {
     const res = await summaries('kinderregal eiche');
     const by = Object.fromEntries(res.map(r => [r.part.name, r.summary]));
     for (const r of res) console.log(r.part.name, JSON.stringify(r.summary));
-    expect(by.right.chips.map(c => c.label)).toEqual(['9 pockets 4.2 deep', 'edge groove 4.5 deep', 'curved edge']);
-    expect(by['Part 1'].chips.map(c => c.label)).toEqual(['edge groove 4.5 deep']);
-    expect(by['Part 2'].chips.map(c => c.label)).toEqual(['outline only']);
-    expect(by.back.chips.map(c => c.label)).toEqual(['outline only']);
-    expect(by.back.smallestInsideRadius).toBeNull();
+    expect(by.right!.chips.map(c => c.label)).toEqual(['9 pockets 4.2 deep', 'edge groove 4.5 deep', 'curved edge']);
+    expect(by['Part 1']!.chips.map(c => c.label)).toEqual(['edge groove 4.5 deep']);
+    expect(by['Part 2']!.chips.map(c => c.label)).toEqual(['outline only']);
+    expect(by.back!.chips.map(c => c.label)).toEqual(['outline only']);
+    expect(by.back!.smallestInsideRadius).toBeNull();
     // The back-panel groove has square ends: sharp inside corners, any bit leaves them round.
-    expect(by.right.smallestInsideRadius).toBeLessThan(0.25);
+    expect(by.right!.smallestInsideRadius).toBeLessThan(0.25);
     // Middle shelf: only the tenon corners, filleted in CAD.
-    expect(by['Part 2'].smallestInsideRadius).toBeGreaterThan(1);
+    expect(by['Part 2']!.smallestInsideRadius).toBeGreaterThan(1);
     expect(res.every(r => !r.summary.needsFlip && !r.summary.notFlat)).toBe(true);
   });
 
   it('besteckkasten: vert1 needs a flip, the connector is not a flat board', async () => {
     const by = Object.fromEntries((await summaries('besteckkasten')).map(r => [r.part.name, r.summary]));
-    expect(by.vert1.needsFlip).toBe(true);
-    expect(by.vert1.bottomDepths).toEqual([4.2]);
-    expect(by.vert1.chips.find(c => c.kind === 'holes')?.count).toBe(3);
-    expect(by['connector top'].notFlat).toBe(true);
-    expect(by.vert2.needsFlip).toBe(false);
+    expect(by.vert1!.needsFlip).toBe(true);
+    expect(by.vert1!.bottomDepths).toEqual([4.2]);
+    expect(by.vert1!.chips.find(c => c.kind === 'holes')?.count).toBe(3);
+    expect(by['connector top']!.notFlat).toBe(true);
+    expect(by.vert2!.needsFlip).toBe(false);
   });
 
   it('kinderregal 20 mm (older design): sides with curved outline walls are flat boards with pockets', async () => {
     const res = await summaries('kinderregal 20mm');
     const by = Object.fromEntries(res.map(r => [r.part.name, r]));
     for (const name of ['seite2', 'seitenteil']) {
-      const { part, summary } = by[name];
+      const { part, summary } = by[name]!;
       // Curved outline arcs and pocket corner radii are vertical walls: no sloped surface at all.
       expect(part.prismaticRatio).toBeGreaterThan(0.999);
       expect(summary.slopedShare).toBe(0);
@@ -99,13 +99,13 @@ describe('part summary for the Model screen', () => {
 
   it('flatMatrix maps the original mesh onto the flat one', async () => {
     const { bodies } = await loadStepCached('kinderregal eiche');
-    const part = detectFlat(bodies[0]);
+    const part = detectFlat(bodies[0]!);
     const m = flatMatrix(part);
-    const p = bodies[0].mesh.positions;
+    const p = bodies[0]!.mesh.positions;
     for (const i of [0, 30, 300]) {
-      const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
-      const out = [0, 1, 2].map(r => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
-      out.forEach((v, r) => expect(v).toBeCloseTo(part.mesh.positions[i * 3 + r], 6));
+      const [x, y, z] = [p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!];
+      const out = [0, 1, 2].map(r => m[r]! * x + m[4 + r]! * y + m[8 + r]! * z + m[12 + r]!);
+      out.forEach((v, r) => expect(v).toBeCloseTo(part.mesh.positions[i * 3 + r]!, 6));
     }
   });
 });

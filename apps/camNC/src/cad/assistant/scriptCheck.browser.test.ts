@@ -205,6 +205,55 @@ describe('isolated browser design checks', () => {
     expect(result.scriptError).toContain('exceeded');
     expect(performance.now() - started).toBeLessThan(5000);
   }, 10_000);
+  it('supports sketch entity replacement, filleting, unextruded sketch extrusion, and face-region boss extrusion in the browser sandbox', async () => {
+    const start = await editCad(
+      createCadDocument('Open'),
+      d => {
+        const p = d.newPart('Part 1', { thickness: 18 });
+        const s = p.profile;
+        const top = s.line([0, 100], [100, 100]);
+        const bottom = s.line([100, 0], [0, 0]);
+        const left = s.line([0, 0], [0, 100]);
+        s.place(left.end, [0, 100]);
+        s.place(top.end, [100, 100]);
+        s.place(bottom.start, [100, 0]);
+        s.spline({
+          points: [
+            [100, 100],
+            [120, 50],
+            [100, 0],
+          ],
+        });
+      },
+      { toolpaths: false }
+    );
+    const splineId = start.document.parts[0]!.sketch.entities.find(e => e.type === 'spline')!.id;
+    const base = structuredClone(start.document);
+    base.parts[0]!.sketchName = 'foo';
+    base.parts[0]!.extrude = false;
+
+    const result = await checkScriptInBrowser(
+      base,
+      `d => {
+        const s = d.sketch('foo');
+        const line = s.replaceWithLine('${splineId}');
+        s.fillet([line.start, line.end], 10);
+        const p = d.part('foo');
+        p.extrude({ thickness: '2cm' });
+        const top = p.sketchOn('top');
+        top.circle({ at: [50, 50], d: 24 });
+        d.extrude(top.regionAt(50, 50), { thickness: 12, addTo: p, name: 'Boss' });
+      }`,
+      { toolpaths: false }
+    );
+    expect(result.scriptError).toBeUndefined();
+    expect(result.ok).toBe(true);
+    expect(result.document.parts[0]!.extrude).toBeUndefined();
+    expect(result.document.parts[0]!.thickness).toBe(20);
+    expect(result.document.parts[0]!.sketch.entities.some(e => e.type === 'spline')).toBe(false);
+    expect(result.document.parts.find(p => p.name === 'Boss')?.addTo).toBe(result.document.parts[0]!.id);
+  }, 45_000);
+
   it('stops a running worker on user cancellation', async () => {
     const controller = new AbortController();
     const pending = checkScriptInBrowser(createCadDocument(), 'd=>{while(true){}}', { signal: controller.signal });

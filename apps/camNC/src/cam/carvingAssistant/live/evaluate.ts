@@ -3,7 +3,7 @@ import { outlineArt } from '../../carvingOutline';
 import { kDefaultPlan } from '../../planSettings';
 import { carvingDetailMm, prepareCarvingArt, type CarvingDetail, type Loop } from '../prepare';
 import { sanitizeCarvingSvg } from '../sanitize';
-import { difference, offset, polyArea } from '../../../../../../packages/cam/src/geom';
+import { difference, offset, polyArea } from '@wbcnc/cam/geom';
 
 /** The defaults a new carving job gets (jobDb.ts): 60° V ⌀6, 3 mm deep, flat clearing with the plan's bit. */
 export const kLiveCarving: CarvingV1 = { items: [], region: [], vBit: kDefaultVBit, maxDepth: 3, clearWithFlat: true };

@@ -9,19 +9,19 @@ export function simplifyLoop(loop: Loop, tol: number): Loop {
   let far = 0,
     farD = -1;
   loop.forEach((p, i) => {
-    const d = (p.x - loop[0].x) ** 2 + (p.y - loop[0].y) ** 2;
+    const d = (p.x - loop[0]!.x) ** 2 + (p.y - loop[0]!.y) ** 2;
     if (d > farD) {
       farD = d;
       far = i;
     }
   });
   keep[0] = keep[far] = 1;
-  const closed = [...loop, loop[0]];
+  const closed = [...loop, loop[0]!];
   stack.push([0, far], [far, loop.length]);
   while (stack.length) {
     const [a, b] = stack.pop()!;
-    const A = closed[a],
-      B = closed[b];
+    const A = closed[a]!,
+      B = closed[b]!;
     const dx = B.x - A.x,
       dy = B.y - A.y,
       lengthSquared = dx * dx + dy * dy;
@@ -29,8 +29,9 @@ export function simplifyLoop(loop: Loop, tol: number): Loop {
       bestD = tol;
     for (let i = a + 1; i < b; i++) {
       // Distance to the segment, not its infinite supporting line: returning branches must not disappear for free.
-      const t = lengthSquared ? Math.max(0, Math.min(1, ((closed[i].x - A.x) * dx + (closed[i].y - A.y) * dy) / lengthSquared)) : 0;
-      const d = Math.hypot(closed[i].x - A.x - t * dx, closed[i].y - A.y - t * dy);
+      const p = closed[i]!;
+      const t = lengthSquared ? Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.y - A.y) * dy) / lengthSquared)) : 0;
+      const d = Math.hypot(p.x - A.x - t * dx, p.y - A.y - t * dy);
       if (d > bestD) {
         bestD = d;
         best = i;

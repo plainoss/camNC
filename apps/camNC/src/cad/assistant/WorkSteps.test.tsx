@@ -3,7 +3,7 @@ import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it } from 'vitest';
 import { WorkSteps } from './WorkSteps';
 import { conversationItems, describeStep, turnOutcome } from './stepSummary';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 afterEach(cleanup);
 

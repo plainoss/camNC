@@ -5,7 +5,7 @@ import { afterEach, it, expect } from 'vitest';
 import '../../style.css';
 import '../cad.css';
 import { AssistantDock } from './Dock';
-import { defaultProvider, rememberAssistantCredentials } from './keyStore';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
 import { writeConversation } from './conversationStore';
 const originalViewport = { width: window.innerWidth, height: window.innerHeight };
 afterEach(async () => {

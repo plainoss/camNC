@@ -7,7 +7,7 @@ import { requirementProposalRefusal, subscribeRequirements } from './assistant/r
 import { ProposalTweaks } from './ProposalTweaks';
 import { proposalCheckIssues } from './assistant/proposalWarnings';
 import { groupWarnings } from './reviewWarnings';
-import type { ViewRequest } from '@/cam/model/ViewCameras';
+import type { ViewRequest } from '@/viewport/ViewCameras';
 
 const WorkspaceView = lazy(() => import('./WorkspaceView'));
 const ignore = () => {};
@@ -47,6 +47,10 @@ export function ProposalReview({
   session,
   currentDocument,
   disabled,
+  finalizing,
+  tweaksKey,
+  focusSeq,
+  autoOpened,
   onApply,
   onClose,
   onDiscard,
@@ -56,6 +60,14 @@ export function ProposalReview({
   session: CadSession;
   currentDocument: CadDocument;
   disabled?: boolean;
+  /** True while toolpath/final checks are still running on a draft proposal. */
+  finalizing?: boolean;
+  /** Bumped for a new proposal (not a local slider re-check) so ProposalTweaks resets its slider midpoints without remounting 3D. */
+  tweaksKey?: number;
+  /** Bumped on an explicit open/focus request so an already-open review takes keyboard focus for Escape without remounting. */
+  focusSeq?: number;
+  /** True when opened automatically by the assistant; avoids stealing focus if the user is already typing in the dock. */
+  autoOpened?: boolean;
   onApply: (document: CadDocument) => void;
   onClose: () => void;
   onDiscard?: () => void;
@@ -64,6 +76,13 @@ export function ProposalReview({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>('changes');
+  // A fresh proposal arriving in place (new tweaksKey) should show its Changes view rather than staying stuck on Before;
+  // local slider tweaks keep the same tweaksKey so they preserve the user's chosen view mode.
+  const [prevTweaksKey, setPrevTweaksKey] = useState(tweaksKey);
+  if (tweaksKey !== prevTweaksKey) {
+    setPrevTweaksKey(tweaksKey);
+    setMode('changes');
+  }
   const [rechecking, setRechecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, refreshRequirements] = useState(0);
@@ -87,11 +106,23 @@ export function ProposalReview({
     : (requirementProposalRefusal(proposal) ?? cadProposalRefusal(session, proposal));
   useEffect(() => {
     const element = dialog.current!;
+    const active = document.activeElement as HTMLElement | null;
+    const inDock = autoOpened && !!active?.closest?.('.cad-assistant-dock');
     // Not modal: the toolbar and the assistant stay in view while the person decides.
     element.show();
-    element.focus();
+    if (inDock && active) {
+      if (document.activeElement !== active) active.focus({ preventScroll: true });
+    } else if (!inDock) element.focus();
     return () => element.close();
+    // Initial dialog show/focus runs once on mount; explicit re-focus uses focusSeq below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const seenFocusSeq = useRef(focusSeq);
+  useEffect(() => {
+    if (focusSeq === seenFocusSeq.current) return;
+    seenFocusSeq.current = focusSeq;
+    if (focusSeq) dialog.current?.focus();
+  }, [focusSeq]);
   useEffect(() => setError(null), [proposal]);
   const summary = [
     comparison.changed.length && `${comparison.changed.length} changed`,
@@ -200,6 +231,7 @@ export function ProposalReview({
           </Suspense>
           {onReplace && (
             <ProposalTweaks
+              key={tweaksKey}
               proposal={proposal}
               currentDocument={currentDocument}
               stale={stale}
@@ -221,7 +253,11 @@ export function ProposalReview({
           {summary || 'No step changes'}
           {warnings.length > 0 && ` · ⚠ ${warnings.length} ${warnings.length === 1 ? 'warning' : 'warnings'}`}
         </span>
-        {(refusal || error) && <p role="status">{refusal || error}</p>}
+        {(refusal || error || finalizing) && (
+          <p role="status" className={!refusal && !error && finalizing ? 'cad-proposal-finalizing' : undefined}>
+            {refusal || error || 'Checking toolpaths…'}
+          </p>
+        )}
         <span className="cad-proposal-spacer" />
         {onDiscard && (
           <button type="button" onClick={onDiscard}>
@@ -234,10 +270,11 @@ export function ProposalReview({
         <button
           type="button"
           className="cad-proposal-apply"
-          disabled={!!refusal || rechecking || comparison.errors.length > 0}
+          disabled={!!refusal || rechecking || !!finalizing || comparison.errors.length > 0}
+          title={finalizing ? 'Checking toolpaths…' : undefined}
           onClick={() => {
             // A host feature preview is not a document change, so the snapshot guard alone cannot detect it.
-            if (disabled || rechecking) return;
+            if (disabled || rechecking || finalizing) return;
             try {
               const changedRequirements = requirementProposalRefusal(proposal);
               if (changedRequirements) throw new Error(changedRequirements);

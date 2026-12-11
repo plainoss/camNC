@@ -1,12 +1,12 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import '@/style.css';
-import '@/cam/carvingAssistant/panel.css';
+import '@/lib/ai/panel.css';
 import './dock.css';
-import { ProviderSettings } from './ProviderSettings';
+import { ProviderSettings } from '@/lib/ai/ProviderSettings';
 import { Requirements } from './RequirementSettings';
-import { RunSettings } from './RunSettings';
-import { AssistantSettingsDialog } from './SettingsDialog';
+import { RunSettings } from '@/lib/ai/RunSettings';
+import { AssistantSettingsDialog } from '@/lib/ai/SettingsDialog';
 
 afterEach(cleanup);
 

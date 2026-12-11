@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseCadDocument, setCadVariable, solveCadDocument, type CadDocument } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
-import { planarMeasurementFace } from '@/cam/model/measurementPick';
+import { planarMeasurementFace } from '@/viewport/measurementPick';
 import { assemblyModel, type AssemblyModel } from './assemblyModel';
 import { measureEntities, type MeasureEntity } from './measureGeometry';
 

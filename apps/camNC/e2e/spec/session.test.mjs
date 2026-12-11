@@ -52,7 +52,10 @@ test('a failed step reports the error and what is on screen, and the session car
 test('expect uses the scenario matchers, and a failure fails the line', async () => {
   const { session } = await fixture();
   assert.deepEqual(await session.run('expect {}').then(({ ok, failures }) => ({ ok, failures })), { ok: true, failures: [] });
-  assert.deepEqual(await session.run('expect {"fail":true}').then(({ ok, failures }) => ({ ok, failures })), { ok: false, failures: ['nope'] });
+  assert.deepEqual(await session.run('expect {"fail":true}').then(({ ok, failures }) => ({ ok, failures })), {
+    ok: false,
+    failures: ['nope'],
+  });
   assert.equal((await session.run('expect not json')).ok, false);
 });
 

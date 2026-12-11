@@ -1,31 +1,10 @@
-import {
-  CAD_MIN_THICKNESS,
-  cadSketchFrame,
-  evaluateCadPart,
-  resolveDrawnPlacements,
-  addedRegionStep,
-  rotateVector,
-  type CadDocument,
-} from '@wbcnc/cad';
+import { cadSketchFrame, evaluateCadPart, resolveDrawnPlacements, addedRegionStep, rotateVector, type CadDocument } from '@wbcnc/cad';
+import { clampExtrudeDepth, distanceAlongAxis, type ExtrudeDepthControl, type ExtrudeDepthView } from '@/viewport/extrudeDepthMath';
 import { assemblyModel } from './assemblyModel';
 
+export { clampExtrudeDepth, distanceAlongAxis, type ExtrudeDepthControl, type ExtrudeDepthView };
+
 type Vec = [number, number, number];
-export interface ExtrudeDepthView {
-  partId: string;
-  origin: Vec;
-  direction: Vec;
-  depth: number;
-  /** Symmetric depth measures both halves; the positive handle moves only one half. */
-  factor: number;
-  editable: boolean;
-}
-export interface ExtrudeDepthControl extends ExtrudeDepthView {
-  dragging: boolean;
-  onStart: () => void;
-  onPreview: (depth: number) => void;
-  onFinish: (depth: number) => void;
-  onCancel: () => void;
-}
 
 /** The handle is attached to the sketch plane, independently of the camera and the depth being previewed. */
 export function extrudeDepthView(document: CadDocument, partId: string): ExtrudeDepthView | null {
@@ -63,8 +42,6 @@ export function extrudeDepthView(document: CadDocument, partId: string): Extrude
   };
 }
 
-export const clampExtrudeDepth = (depth: number) => Math.round(Math.max(CAD_MIN_THICKNESS, depth) * 10) / 10;
-
 export function withExtrudeDepth(document: CadDocument, partId: string, depth: number): CadDocument {
   return {
     ...document,
@@ -76,14 +53,4 @@ export function withExtrudeDepth(document: CadDocument, partId: string, depth: n
       return next;
     }),
   };
-}
-
-/** Closest distance along an arbitrary extrusion axis; no unstable division when looking straight along it. */
-export function distanceAlongAxis(rayOrigin: Vec, rayDirection: Vec, origin: Vec, direction: Vec): number | null {
-  const dot = (a: Vec, b: Vec) => a.reduce((sum, value, axis) => sum + value * b[axis]!, 0);
-  const parallel = dot(rayDirection, direction),
-    denominator = 1 - parallel * parallel;
-  if (denominator < 1e-4) return null;
-  const relative = rayOrigin.map((value, axis) => value - origin[axis]!) as Vec;
-  return (dot(relative, direction) - parallel * dot(relative, rayDirection)) / denominator;
 }

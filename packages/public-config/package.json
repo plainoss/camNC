@@ -4,7 +4,14 @@
   "description": "",
   "type": "module",
   "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./network": "./src/network.ts",
+    "./signal": "./src/signal.ts",
+    "./urls": "./src/urls.ts"
+  },
   "scripts": {
+    "test": "node --experimental-strip-types --test src/network.test.mjs",
     "check-types": "tsc --noEmit",
     "lint": "oxlint --max-warnings 0"
   },

@@ -554,7 +554,18 @@ export async function fullCadReport(
           ...base,
           settings:
             'by' in moved
-              ? { by: vector(moved.by), ...(moved.byExpressions && { byExpressions: moved.byExpressions }) }
+              ? {
+                  by: vector(moved.by),
+                  ...(moved.byExpressions && { byExpressions: moved.byExpressions }),
+                  ...(moved.turn && {
+                    turn: {
+                      about: vector(moved.turn.about),
+                      axis: vector(moved.turn.axis),
+                      degrees: round(moved.turn.degrees),
+                      ...(moved.turn.degreesExpression && { degreesExpression: moved.turn.degreesExpression }),
+                    },
+                  }),
+                }
               : { ...direction(moved), distance: round(moved.distance) },
           result: { placement: placement(part.placement) ?? 'not placed' },
         };

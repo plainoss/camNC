@@ -6,27 +6,36 @@
   "exports": {
     ".": {
       "browser": "./src/browser.ts",
+      "workerd": "./src/browser.ts",
+      "worker": "./src/browser.ts",
       "default": "./src/index.ts"
     },
+    "./browser": "./src/browser.ts",
+    "./assets": "./src/assets.ts",
     "./svg": "./src/svg/index.ts"
   },
   "scripts": {
+    "build": "vite build --config vite.mcp-app.config.ts",
     "check": "vite-node --config vite.config.ts src/cli.ts",
     "mcp": "vite-node --config vite.config.ts src/mcpMain.ts",
     "iterate": "vite-node --config vite.config.ts src/iteration/cli.ts",
     "tasks": "vite-node --config vite.config.ts src/tasks/cli.ts",
     "fingerprint": "vite-node --config vite.config.ts src/fingerprint/cli.ts",
+    "sync:assets": "node scripts/sync-assets.mjs",
     "test": "vitest",
-    "check-types": "tsc --noEmit",
+    "check-types": "tsc --noEmit && tsc --noEmit -p mcp-app/tsconfig.json",
     "lint": "oxlint --max-warnings 0"
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@wbcnc/cad": "workspace:*",
     "@wbcnc/cad-editor": "workspace:*",
+    "@wbcnc/cad-mesh": "workspace:*",
     "@wbcnc/cam": "workspace:*",
     "@xmldom/xmldom": "^0.9.12",
     "svg-pathdata": "^9.0.0",
+    "three": "catalog:",
     "typescript": "catalog:",
     "vite-node": "3.2.4",
     "zod": "catalog:"
@@ -34,7 +43,10 @@
   "devDependencies": {
     "@mergifyio/vitest": "catalog:",
     "@types/node": "catalog:",
+    "@types/three": "catalog:",
     "@wbcnc/typescript-config": "workspace:*",
+    "vite": "catalog:",
+    "vite-plugin-singlefile": "catalog:",
     "vitest": "catalog:"
   }
 }

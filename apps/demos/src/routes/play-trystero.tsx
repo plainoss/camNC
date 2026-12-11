@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ClientState, useTrysteroClient } from '@wbcnc/go2webrtc/trystero';
+import { ClientState, useSignalCameraClient } from '@wbcnc/go2webrtc/signal-client';
 import { LoadingSpinner } from '@wbcnc/ui/components/loading-spinner';
 import { useEffect, useRef } from 'react';
 
@@ -9,7 +9,7 @@ export const Route = createFileRoute('/play-trystero')({
 
 function RouteComponent() {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const { clientState, stream } = useTrysteroClient({
+  const { clientState, stream } = useSignalCameraClient({
     accessToken: 'test',
   });
 

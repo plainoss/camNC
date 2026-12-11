@@ -1,6 +1,7 @@
 import { isDemoMode } from '@/lib/demo/demo-mode';
 import { isDesktopApp } from '@/lib/desktop/is-desktop';
 import { normalizeHost } from '@wbcnc/fluidnc';
+import { isLanHost } from '@wbcnc/public-config/network';
 
 /** First Chrome/Edge version that applies Local Network Access to WebSockets (and lifts mixed content for them). */
 export const kMinChromeVersion = 147;
@@ -45,25 +46,25 @@ export function machineSupport(
   return { supported: true };
 }
 
-function isPrivateIpv4(host: string) {
-  const parts = host.split('.');
-  if (parts.length !== 4 || !parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return false;
-  const [a, b] = parts.map(Number) as [number, number];
-  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
-}
-
-function isPrivateIpv6(host: string) {
-  if (!host.startsWith('[')) return false;
-  const addr = host.slice(1, host.indexOf(']')).toLowerCase();
-  return addr === '::1' || /^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe[89ab][0-9a-f]?:/.test(addr);
-}
-
-/** Hostname part of what the user typed: no port, IPv6 keeps its brackets. */
-function hostname(input: string) {
-  const host = normalizeHost(input).toLowerCase();
-  if (host.startsWith('[')) return host.slice(0, host.indexOf(']') + 1);
-  const colon = host.indexOf(':');
-  return colon === -1 ? host : host.slice(0, colon);
+/** Hostname part of what the user typed, or null only when the input itself is empty. */
+function parseHostForCheck(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const raw = normalizeHost(trimmed).toLowerCase();
+  // Reject empty host-after-scheme (e.g. `http://`) and userinfo (`:80@evil.com`, `user@192.168.1.1`) rather than treating as empty.
+  if (!raw || raw.includes('@')) return raw || trimmed;
+  if (raw.startsWith('[')) {
+    const close = raw.indexOf(']');
+    if (close <= 1) return raw;
+    const rest = raw.slice(close + 1);
+    if (rest && !/^:\d+$/.test(rest)) return raw;
+    return raw.slice(0, close + 1);
+  }
+  const firstColon = raw.indexOf(':');
+  if (firstColon > 0 && firstColon === raw.lastIndexOf(':') && /^:\d+$/.test(raw.slice(firstColon))) {
+    return raw.slice(0, firstColon);
+  }
+  return raw;
 }
 
 /**
@@ -75,19 +76,23 @@ function hostname(input: string) {
 export function hostBlockedReason(input: string, protocol = location.protocol): string | null {
   if (isDesktopApp()) return desktopHostBlockedReason(input);
   if (protocol !== 'https:' || isDemoMode()) return null;
-  const host = hostname(input);
+  const host = parseHostForCheck(input);
   if (!host) return null;
-  if (host === 'localhost' || host.endsWith('.local') || isPrivateIpv4(host) || isPrivateIpv6(host)) return null;
+  const bare = host.replace(/\.$/, '');
+  const isIpLiteral = /^\d+\.\d+\.\d+\.\d+$/.test(bare) || bare.startsWith('[');
+  if (
+    isLanHost(bare, { allowSingleLabel: false }) &&
+    (bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local') || isIpLiteral)
+  ) {
+    return null;
+  }
   return `Chrome blocks "${host}" from the HTTPS app: only a local IP address (like 192.168.1.20) or a .local name is allowed. Enter the controller's IP address instead (shown on the FluidNC WebUI or in your router).`;
 }
 
-/** LAN name suffixes the desktop app's HTTP scope allows (`apps/camnc-desktop/src-tauri/capabilities/default.json`). */
-const kDesktopLanSuffixes = ['.local', '.lan', '.home', '.home.arpa', '.internal', '.localdomain', '.fritz.box'];
-
-/** The desktop app reaches the controller through Rust, but its file uploads may only go to private IPv4 addresses and LAN names. */
+/** The desktop app reaches the controller through Rust, but its file uploads may only go to private IPs and LAN names. */
 function desktopHostBlockedReason(input: string): string | null {
-  const host = hostname(input);
-  if (!host || host === 'localhost' || isPrivateIpv4(host) || kDesktopLanSuffixes.some(suffix => host.endsWith(suffix))) return null;
+  const host = parseHostForCheck(input);
+  if (!host || isLanHost(host, { allowSingleLabel: false })) return null;
   return `The desktop app only connects to controllers on your local network: enter its IP address (like 192.168.1.20) or a name ending in .local, .lan or .fritz.box.`;
 }
 

@@ -15,7 +15,12 @@ interface Board {
 const boards: Board[] = JSON.parse(readFileSync(fixturePath('varied-boards/boards.json'), 'utf8'));
 
 const area = (loop: { x: number; y: number }[]) =>
-  Math.abs(loop.reduce((s, p, i) => s + p.x * loop[(i + 1) % loop.length].y - loop[(i + 1) % loop.length].x * p.y, 0) / 2);
+  Math.abs(
+    loop.reduce((s, p, i) => {
+      const next = loop[(i + 1) % loop.length]!;
+      return s + p.x * next.y - next.x * p.y;
+    }, 0) / 2
+  );
 const points = (loop: Loop) => loop.map(([x, y]) => ({ x, y }));
 
 describe('varied STEP boards', () => {
@@ -28,13 +33,13 @@ describe('varied STEP boards', () => {
     const { bodies } = await loadStep(readStep(`varied-boards/${board.id}`));
     expect(bodies.map(b => b.name)).toEqual(board.parts.map(p => p.name));
     bodies.forEach((body, i) => {
-      const part = board.parts[i];
+      const part = board.parts[i]!;
       const flat = detectFlat(body);
       expect(flat.thickness, part.name).toBeCloseTo(board.thickness, 3);
       expect(flat.slopedShare, part.name).toBe(0);
       const features = extractFeatures(flat.mesh, flat.thickness);
       expect(features.outlines, part.name).toHaveLength(1);
-      expect(features.outlines[0].length, part.name).toBeGreaterThanOrEqual(3);
+      expect(features.outlines[0]!.length, part.name).toBeGreaterThanOrEqual(3);
       expect(features.throughHoles, part.name).toHaveLength(part.holes.length);
       expect(features.pockets, part.name).toEqual([]);
       const netArea = (outer: number, holes: number[]) => holes.reduce((s, h) => s - h, outer);
@@ -42,7 +47,7 @@ describe('varied STEP boards', () => {
         area(points(part.outer)),
         part.holes.map(h => area(points(h)))
       );
-      const got = netArea(area(features.outlines[0]), features.throughHoles.map(area));
+      const got = netArea(area(features.outlines[0]!), features.throughHoles.map(area));
       expect(Math.abs(got - expected) / expected, part.name).toBeLessThan(0.001);
     });
   });

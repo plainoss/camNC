@@ -66,7 +66,7 @@ describe('cutting input validation', () => {
 
   it('rejects invalid geometry and floors instead of emitting nonfinite output', () => {
     const features = machiningCases.rectangle();
-    features.pockets[0].region[0][0].x = NaN;
+    features.pockets[0]!.region[0]![0]!.x = NaN;
     expect(() => camPart(features)).toThrow(/\.x: must be finite/);
     expect(() => camPart(machiningPart([[rectangle(20, 20, 70, 50)]], 13))).toThrow(/floorZ/);
   });
@@ -79,7 +79,7 @@ describe('cutting input validation', () => {
 
   it('validates tools and depths when individual operation builders are used', () => {
     expect(() => profileOperation('profile', rectangle(0, 0, 40, 30), 12, { number: 1, diameter: NaN }, DEFAULT_SETTINGS)).toThrow();
-    expect(() => pocketOperation('pocket', [rectangle(0, 0, 40, 30)], 12, 14, DEFAULT_SETTINGS.tools[0], DEFAULT_SETTINGS)).toThrow(
+    expect(() => pocketOperation('pocket', [rectangle(0, 0, 40, 30)], 12, 14, DEFAULT_SETTINGS.tools[0]!, DEFAULT_SETTINGS)).toThrow(
       /floorZ/
     );
   });
@@ -88,13 +88,13 @@ describe('cutting input validation', () => {
     const tools = parseFusionToolLibrary({
       data: [{ type: 'flat end mill', guid: 'tool-zero', geometry: { DC: 3.175 }, 'post-process': { number: 0 } }],
     });
-    expect(tools[0].number).toBe(0);
+    expect(tools[0]!.number).toBe(0);
     const cam = camPart(machiningCases.rectangle(), { tools });
     expect(cam.operations.length).toBeGreaterThan(0);
     expect(cam.operations.every(operation => operation.tool.number === 0)).toBe(true);
     expect(toGcode(cam)).toContain('T0 D=3.175');
     expect(
-      splitByBit({ ...cam, operations: [...cam.operations, { ...cam.operations[0], tool: { ...tools[0], number: 1 } }] })
+      splitByBit({ ...cam, operations: [...cam.operations, { ...cam.operations[0]!, tool: { ...tools[0]!, number: 1 } }] })
     ).toHaveLength(2);
   });
 });
@@ -106,13 +106,13 @@ describe('axial profile limits', () => {
       'profile',
       rectangle(5, 5, 45, 35),
       2,
-      DEFAULT_SETTINGS.tools[0],
+      DEFAULT_SETTINGS.tools[0]!,
       { ...DEFAULT_SETTINGS, maxStepdown: step },
       inside
     );
     const levels = [2, ...new Set(op.passes.map(pass => Math.min(...pass.pts.map(point => point[2]))))];
     expect(levels.at(-1)).toBe(-0.3);
-    for (let i = 1; i < levels.length; i++) expect(levels[i - 1] - levels[i]).toBeLessThanOrEqual(step + 1e-9);
+    for (let i = 1; i < levels.length; i++) expect(levels[i - 1]! - levels[i]!).toBeLessThanOrEqual(step + 1e-9);
     expect(levels.filter(z => z === -0.3)).toHaveLength(1);
   });
 });
@@ -151,7 +151,7 @@ describe('physical tools and program spindle speeds', () => {
     const programs = splitByBit(cam);
     expect(programs).toHaveLength(2);
     expect(programs.flatMap(program => program.operations)).toEqual(cam.operations);
-    expect(toGcode(programs[1])).toContain(`M3 S${second.rpm}`);
+    expect(toGcode(programs[1]!)).toContain(`M3 S${second.rpm}`);
   });
 
   it('keeps one physical tool together when only its label or cutting feed changes', () => {

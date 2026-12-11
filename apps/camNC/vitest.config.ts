@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+import { opencvStaticPlugin } from '@wbcnc/load-opencv/vite';
 import { cadSandboxPlugin } from './cadSandboxPlugin';
 import { BalancedBrowserSequencer } from './vitest.browser-sequencer';
 import nodeFiles from './vitest.node-files.json';
@@ -10,12 +12,23 @@ import { defineConfig, type ViteUserConfig } from 'vitest/config';
 export default defineConfig({
   // Vitest 3 still types plugins against Vite 7. Drop the cast with Vitest 4.
   // Tailwind: layout tests import the app's CSS (src/style.css).
-  // resolve.alias below covers @ and @wbcnc/cad-script, so vite-tsconfig-paths is unnecessary (and avoids scanning unrelated workspace tsconfigs).
-  plugins: [cadSandboxPlugin(), react(), tailwindcss(), nodePolyfills()] as unknown as ViteUserConfig['plugins'],
+  // resolve.alias below covers @, so vite-tsconfig-paths is unnecessary (and avoids scanning unrelated workspace tsconfigs).
+  plugins: [
+    cadSandboxPlugin(),
+    opencvStaticPlugin(),
+    react({
+      babel: {
+        plugins: [['module:@preact/signals-react-transform']],
+      },
+    }),
+    tailwindcss(),
+    nodePolyfills(),
+  ] as unknown as ViteUserConfig['plugins'],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
-      '@wbcnc/cad-script': path.resolve(__dirname, '../../packages/cad-script/src/browser.ts'),
+      // Babel's signals transform injects this into shared workspace UI components (e.g. packages/ui) that don't declare it.
+      '@preact/signals-react/runtime': fileURLToPath(import.meta.resolve('@preact/signals-react/runtime')),
     },
   },
   optimizeDeps: {
@@ -34,9 +47,12 @@ export default defineConfig({
       'zustand/middleware/immer',
       'immer',
       '@testing-library/react',
-      '@heroui/react',
+      '@wbcnc/ui > @radix-ui/react-slider',
+      '@wbcnc/ui > @radix-ui/react-switch',
+      '@wbcnc/ui > @radix-ui/react-checkbox',
       '@hookform/resolvers/zod',
       '@preact/signals-react',
+      '@preact/signals-react/runtime',
       '@radix-ui/react-collapsible',
       '@radix-ui/react-separator',
       '@radix-ui/react-slot',
@@ -67,6 +83,7 @@ export default defineConfig({
       '@react-three/fiber',
       '@react-three/drei',
       'occt-import-js',
+      'three/examples/jsm/controls/OrbitControls.js',
       'three/examples/jsm/utils/BufferGeometryUtils.js',
       // Only a dependency of @wbcnc/cam, so not resolvable from here by its bare name: unresolved, Vite discovers it
       // mid-run and reloads the page, failing whichever test file is running.

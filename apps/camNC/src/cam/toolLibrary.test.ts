@@ -194,6 +194,7 @@ describe('stored bits', () => {
     expect(bits.map(b => [b.diameter, b.shape ?? 'flat'])).toEqual([
       [3.175, 'flat'],
       [3.175, 'flat'],
+      [3, 'flat'],
       [6, 'flat'],
       [8, 'flat'],
       [6, 'ball'],

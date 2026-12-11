@@ -10,11 +10,11 @@ import { splitByBit } from './board';
 import { camPart, DEFAULT_SETTINGS, DEFAULT_TABS, defaultStepdown, MATERIALS, stepdownFor, type Pass, type Tool } from './toolpaths';
 
 function segDist(a: number[], b: number[], x: number, y: number) {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1];
+  const dx = b[0]! - a[0]!,
+    dy = b[1]! - a[1]!;
   const l2 = dx * dx + dy * dy;
-  const t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
-  return Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
+  const t = l2 ? Math.max(0, Math.min(1, ((x - a[0]!) * dx + (y - a[1]!) * dy) / l2)) : 0;
+  return Math.hypot(a[0]! + t * dx - x, a[1]! + t * dy - y);
 }
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
@@ -48,7 +48,9 @@ function board(): PartFeatures {
 }
 
 describe('stepdown', () => {
-  const levels = (op: { passes: { pts: number[][] }[] }) => [...new Set(op.passes.map(p => +Math.min(...p.pts.map(q => q[2])).toFixed(3)))];
+  const levels = (op: { passes: { pts: number[][] }[] }) => [
+    ...new Set(op.passes.map(p => +Math.min(...p.pts.map(q => q[2]!)).toFixed(3))),
+  ];
   const rough = (op: { passes: Pass[] }) => ({ passes: op.passes.filter(p => p.phase === 'rough') });
   const fullDepthFinish = (op: { passes: Pass[] }) => {
     expect([...new Set(op.passes.filter(p => p.phase === 'finish').map(p => Math.min(...p.pts.map(q => q[2]))))]).toEqual([-0.3]);
@@ -56,32 +58,32 @@ describe('stepdown', () => {
   const boundedFinish = (op: { passes: Pass[] }, maxStep: number) => {
     const zs = [8, ...new Set(op.passes.filter(p => p.phase === 'finish').map(p => Math.min(...p.pts.map(q => q[2]))))];
     expect(zs.at(-1)).toBeCloseTo(-0.3);
-    for (let i = 1; i < zs.length; i++) expect(zs[i - 1] - zs[i]).toBeLessThanOrEqual(maxStep + 1e-8);
+    for (let i = 1; i < zs.length; i++) expect(zs[i - 1]! - zs[i]!).toBeLessThanOrEqual(maxStep + 1e-8);
   };
 
   it('a max stepdown limits pockets and outline roughing alike', () => {
     const [pocket, , outline] = camPart(board(), { maxStepdown: 4 }).operations;
-    expect(levels(pocket)).toEqual([4]);
-    expect(levels(rough(outline))).toEqual([4.5, 1]);
-    fullDepthFinish(outline);
+    expect(levels(pocket!)).toEqual([4]);
+    expect(levels(rough(outline!))).toEqual([4.5, 1]);
+    fullDepthFinish(outline!);
   });
 
   it('an outline-only stepdown leaves the pockets alone', () => {
     const [pocket, , outline] = camPart(board(), { profileStepdown: 4 }).operations;
-    expect(levels(pocket)).toEqual([6.667, 5.333, 4]);
-    expect(levels(rough(outline))).toEqual([4.5, 1]);
-    fullDepthFinish(outline);
+    expect(levels(pocket!)).toEqual([6.667, 5.333, 4]);
+    expect(levels(rough(outline!))).toEqual([4.5, 1]);
+    fullDepthFinish(outline!);
   });
 
   it('softer materials take deeper steps', () => {
     const [, , outline] = camPart(board(), { material: { name: 'mdf', stepdownFactor: 1 } }).operations;
-    expect(levels(rough(outline))).toEqual([5.667, 3.333, 1]);
-    fullDepthFinish(outline);
+    expect(levels(rough(outline!))).toEqual([5.667, 3.333, 1]);
+    fullDepthFinish(outline!);
   });
 
   it('bounds radial finishing depths only when explicitly requested', () => {
     const [, , outline] = camPart(board(), { profileFinishStepdown: 0.75 }).operations;
-    boundedFinish(outline, 0.75);
+    boundedFinish(outline!, 0.75);
   });
 
   it('adds default cut-through to softwood stepdown only when it is at most 15% of bit diameter', () => {
@@ -114,14 +116,14 @@ describe('stepdown', () => {
       tools: [{ number: 1, diameter: 3 }],
       leaveStock: 0,
     }).operations;
-    expect(levels(outline3)).toEqual([-0.3]);
+    expect(levels(outline3!)).toEqual([-0.3]);
 
     const [outline15] = camPart(thin(1.5), {
       material: MATERIALS.softwood,
       tools: [{ number: 1, diameter: 1.5 }],
       leaveStock: 0,
     }).operations;
-    expect(levels(outline15)).toEqual([0.6, -0.3]);
+    expect(levels(outline15!)).toEqual([0.6, -0.3]);
   });
 });
 
@@ -129,12 +131,12 @@ describe('spike 3/4: toolpaths + gcode', () => {
   it('uses configured clearance heights above the measured stock top', () => {
     const cam = camPart(board(), { stockTop: 10, safeHeight: 12, retractHeight: 7 });
     const rapids = readGcode(toGcode(cam)).filter(m => m.rapid);
-    expect(rapids[0].to[2]).toBe(22);
+    expect(rapids[0]!.to[2]).toBe(22);
     expect(rapids.some(m => m.to[2] === 17)).toBe(true);
     for (const move of rapids.filter(m => Math.hypot(m.to[0] - m.from[0], m.to[1] - m.from[1]) > 1e-6))
       expect(Math.min(move.from[2], move.to[2])).toBeGreaterThanOrEqual(17);
     // Explicit postprocessor overrides still take precedence over the toolpath settings.
-    expect(readGcode(toGcode(cam, { safeZ: 25, retractZ: 20 }))[0].to[2]).toBe(25);
+    expect(readGcode(toGcode(cam, { safeZ: 25, retractZ: 20 }))[0]!.to[2]).toBe(25);
   });
 
   it('orders pocket, hole, outline and steps down as configured', () => {
@@ -142,20 +144,20 @@ describe('spike 3/4: toolpaths + gcode', () => {
     expect(cam.operations.map(o => o.name)).toEqual(['Pocket 1 z=4', 'Hole 1', 'Outline 1']);
     const [pocket, hole, outline] = cam.operations;
     // Oak: 0.5D = 1.59 mm stepdown. The pocket, 4 mm deep, takes 3 levels.
-    const pocketLevels = [...new Set(pocket.passes.map(p => Math.min(...p.pts.map(q => q[2])).toFixed(3)))];
+    const pocketLevels = [...new Set(pocket!.passes.map(p => Math.min(...p.pts.map(q => q[2])).toFixed(3)))];
     expect(pocketLevels).toEqual(['6.667', '5.333', '4.000']);
     // Roughing respects the axial stepdown; radial finishing uses one full-depth lap.
-    expect([...new Set(outline.passes.filter(p => p.phase === 'rough').map(p => +Math.min(...p.pts.map(q => q[2])).toFixed(3)))]).toEqual([
+    expect([...new Set(outline!.passes.filter(p => p.phase === 'rough').map(p => +Math.min(...p.pts.map(q => q[2])).toFixed(3)))]).toEqual([
       6.6, 5.2, 3.8, 2.4, 1,
     ]);
-    const finish = outline.passes.at(-1)!;
+    const finish = outline!.passes.at(-1)!;
     expect(finish.feeds.filter((_, i) => finish.roles?.[i] === 'finish').every(f => f === 900)).toBe(true);
     expect(finish.feeds.filter((_, i) => finish.roles?.[i] === 'ramp').every(f => f === 480)).toBe(true);
-    expect(Math.min(...hole.passes.at(-1)!.pts.map(q => q[2]))).toBeCloseTo(-0.3);
+    expect(Math.min(...hole!.passes.at(-1)!.pts.map(q => q[2]))).toBeCloseTo(-0.3);
     // Climb: outline loop runs clockwise (negative signed area).
-    const pts = outline.passes.at(-1)!.pts;
+    const pts = outline!.passes.at(-1)!.pts;
     let a = 0;
-    for (let i = 1; i < pts.length; i++) a += pts[i - 1][0] * pts[i][1] - pts[i][0] * pts[i - 1][1];
+    for (let i = 1; i < pts.length; i++) a += pts[i - 1]![0] * pts[i]![1] - pts[i]![0] * pts[i - 1]![1];
     expect(a).toBeLessThan(0);
   });
 
@@ -204,14 +206,14 @@ describe('spike 3/4: toolpaths + gcode', () => {
       { floorZ: 4, region: [mortise], strictRegion: [mortise], above: difference([rect(0, 0, 200, 100)], [mortise]), area: 140 },
     ];
     const [pocket] = camPart(f, { cutThrough: false, stepoverFactor: 0.6 }).operations;
-    const xs = pocket.passes
+    const xs = pocket!.passes
       .flatMap(p => p.pts)
       .filter(q => q[2] === 4 && Math.abs(q[1] - 50) < 8)
       .map(q => q[0]);
     const r = 3.175 / 2;
     const covered = (x: number) =>
       xs.some(cx => Math.abs(cx - x) <= r) ||
-      pocket.passes.some(p => p.pts.some((q, i) => i > 0 && q[2] === 4 && segDist(p.pts[i - 1], q, x, 50) <= r));
+      pocket!.passes.some(p => p.pts.some((q, i) => i > 0 && q[2] === 4 && segDist(p.pts[i - 1]!, q, x, 50) <= r));
     for (let x = 100.05; x < 106.65; x += 0.05) expect(covered(x), `x=${x.toFixed(2)}`).toBe(true);
   });
 
@@ -238,7 +240,7 @@ describe('spike 3/4: toolpaths + gcode', () => {
 
     it.each([3.175, 6])('ramps in from the waste outside the part, never on the finished wall (D=%s)', d => {
       const [pocket] = camPart(rabbetBoard(), { tools: [bit(d)] }).operations;
-      const entries = pocket.passes.filter(p => p.link === 'retract');
+      const entries = pocket!.passes.filter(p => p.link === 'retract');
       expect(entries.length).toBeGreaterThan(0);
       for (const pass of entries) {
         const floor = Math.min(...pass.pts.map(q => q[2]));
@@ -250,34 +252,34 @@ describe('spike 3/4: toolpaths + gcode', () => {
 
     it.each([3.175, 6])('runs the bit 1mm past the edge so no sliver is left at the edge (D=%s)', d => {
       const [pocket, outline] = camPart(rabbetBoard(), { tools: [bit(d)] }).operations;
-      const ys = pocket.passes.flatMap(p => p.pts.map(q => q[1]));
+      const ys = pocket!.passes.flatMap(p => p.pts.map(q => q[1]));
       expect(Math.min(...ys)).toBeCloseTo(-1, 1);
       // ...and still reaches the inner wall (y = 3.5) exactly, before the outline is cut.
       expect(Math.max(...ys)).toBeCloseTo(3.5 - d / 2, 2);
-      expect(outline.kind).toBe('profile');
+      expect(outline!.kind).toBe('profile');
     });
 
     it('names the operation like the Model step names the feature', () => {
-      expect(camPart(rabbetBoard(), {}).operations[0].title).toBe('edge groove 4.5 deep');
-      expect(camPart(board(), {}).operations[0].title).toBe('1 pocket 4 deep');
+      expect(camPart(rabbetBoard(), {}).operations[0]!.title).toBe('edge groove 4.5 deep');
+      expect(camPart(board(), {}).operations[0]!.title).toBe('1 pocket 4 deep');
     });
 
     it('cuts toward the wall in rows no wider than the stepover allows, then finishes the wall at full depth, climb', () => {
       const d = 3.175;
       const [pocket] = camPart(rabbetBoard(), { tools: [bit(d)] }).operations;
       // The rows of the first depth level.
-      const level = pocket.passes[0].pts.at(-1)![2];
-      const ys = pocket.passes
+      const level = pocket!.passes[0]!.pts.at(-1)![2];
+      const ys = pocket!.passes
         .filter(p => p.phase === 'rough' && p.pts.at(-1)![2] === level)
         // Each row's y: that of its longest segment (the run along the rabbet).
         .map(p => {
           let best = 1;
           for (let i = 2; i < p.pts.length; i++)
-            if (Math.abs(p.pts[i][0] - p.pts[i - 1][0]) > Math.abs(p.pts[best][0] - p.pts[best - 1][0])) best = i;
-          return p.pts[best][1];
+            if (Math.abs(p.pts[i]![0] - p.pts[i - 1]![0]) > Math.abs(p.pts[best]![0] - p.pts[best - 1]![0])) best = i;
+          return p.pts[best]![1];
         })
         .sort((a, b) => a - b);
-      const gaps = ys.slice(1).map((y, i) => y - ys[i]);
+      const gaps = ys.slice(1).map((y, i) => y - ys[i]!);
       expect(gaps.length).toBeGreaterThan(1);
       for (const g of gaps) expect(g).toBeLessThanOrEqual(1.25 * 0.4 * d + 1e-6);
       // Roughing retains at least the selected 0.2 allowance plus its uncertainty reserve; the floor finish takes
@@ -286,11 +288,11 @@ describe('spike 3/4: toolpaths + gcode', () => {
       const roughAllowance = 3.5 - d / 2 - ys.at(-1)!;
       expect(roughAllowance).toBeGreaterThanOrEqual(0.2);
       expect(roughAllowance).toBeLessThanOrEqual(0.2 + (DEFAULT_SETTINGS.geometryTolerance ?? 0.05));
-      const finish = pocket.passes.at(-1)!;
+      const finish = pocket!.passes.at(-1)!;
       expect(finish.pts.every(q => q[2] === 3.5)).toBe(true);
       const wall = finish.pts.filter(q => Math.abs(q[1] - (3.5 - d / 2)) < 1e-3);
       expect(wall.length).toBeGreaterThan(1);
-      expect(wall.at(-1)![0]).toBeLessThan(wall[0][0]);
+      expect(wall.at(-1)![0]).toBeLessThan(wall[0]![0]);
       expect(
         checkGcodeSafety(toGcode(camPart(rabbetBoard(), { tools: [bit(d)] })), {
           stockTop: 8,
@@ -310,7 +312,7 @@ describe('spike 3/4: toolpaths + gcode', () => {
     const prims = fitArcs(circle);
     expect(prims.length).toBeLessThanOrEqual(3);
     // One arc for (almost) the full circle; a closing chord may stay a line.
-    expect(prims[0].type).toBe('arc');
+    expect(prims[0]!.type).toBe('arc');
   });
 
   it.each([false, true])('preserves planned ramp depths when fitting helical arcs (ascending=%s)', ascending => {
@@ -484,9 +486,11 @@ describe('tab borders', () => {
     for (const p of below) {
       expect(p.feeds).toHaveLength(p.pts.length);
       for (let i = 1; i < p.pts.length; i++) {
-        const sideways = Math.hypot(p.pts[i][0] - p.pts[i - 1][0], p.pts[i][1] - p.pts[i - 1][1]);
+        const prev = p.pts[i - 1]!,
+          cur = p.pts[i]!;
+        const sideways = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
         if (p.roles?.[i] === 'ramp') expect(p.feeds[i]).toBe(480);
-        if (sideways < 1e-9 && p.pts[i][2] < p.pts[i - 1][2]) {
+        if (sideways < 1e-9 && cur[2] < prev[2]) {
           expect(p.feeds[i]).toBe(480);
           steps++;
         }
@@ -523,36 +527,36 @@ describe('profile depth', () => {
     outlines: [],
     throughHoles: [circle(d)],
   });
-  const levels = (op: { passes: { pts: number[][] }[] }) => op.passes.map(p => Math.min(...p.pts.map(q => q[2])));
+  const levels = (op: { passes: { pts: number[][] }[] }) => op.passes.map(p => Math.min(...p.pts.map(q => q[2]!)));
 
   it('a hole far below the board steps down at the stepdown all the way', () => {
     const [op] = camPart(pinBoard(6), { tools: [{ number: 1, diameter: 3.175, stepdown: 1.6 }], finalZ: -6 }).operations;
-    const z = [18.3, ...levels(op)];
+    const z = [18.3, ...levels(op!)];
     expect(z.at(-1)).toBeCloseTo(-6);
-    const zs = [18.3, ...new Set(levels(op))];
+    const zs = [18.3, ...new Set(levels(op!))];
     for (let i = 1; i < zs.length; i++) {
-      expect(zs[i - 1] - zs[i]).toBeGreaterThan(0);
-      expect(zs[i - 1] - zs[i]).toBeLessThanOrEqual(1.6 + 1e-8);
+      expect(zs[i - 1]! - zs[i]!).toBeGreaterThan(0);
+      expect(zs[i - 1]! - zs[i]!).toBeLessThanOrEqual(1.6 + 1e-8);
     }
     // One pass at full depth, on the final path: what tab removal and freeing look for.
-    expect(op.passes.filter(p => p.pts.every(q => Math.abs(q[2] + 6) < 1e-6))).toHaveLength(1);
+    expect(op!.passes.filter(p => p.pts.every(q => Math.abs(q[2] + 6) < 1e-6))).toHaveLength(1);
   });
 
   it('keeps a light through pass and subdivides a deeper release strip', () => {
     const [op] = camPart(pinBoard(10), { tools: [{ number: 1, diameter: 3.175, stepdown: 1.6 }] }).operations;
-    expect(levels({ passes: op.passes.filter(p => p.phase === 'rough') }).at(-1)).toBe(1);
-    expect(levels(op).at(-1)).toBeCloseTo(-0.3);
-    const deepOp = camPart(pinBoard(10), { tools: [{ number: 1, diameter: 3.175, stepdown: 1.6 }], finalZ: -1 }).operations[0];
+    expect(levels({ passes: op!.passes.filter(p => p.phase === 'rough') }).at(-1)).toBe(1);
+    expect(levels(op!).at(-1)).toBeCloseTo(-0.3);
+    const deepOp = camPart(pinBoard(10), { tools: [{ number: 1, diameter: 3.175, stepdown: 1.6 }], finalZ: -1 }).operations[0]!;
     expect(levels(deepOp).at(-1)).toBeCloseTo(-1);
     const deeper = [18.3, ...new Set(levels(deepOp))];
-    for (let i = 1; i < deeper.length; i++) expect(deeper[i - 1] - deeper[i]).toBeLessThanOrEqual(1.6 + 1e-9);
+    for (let i = 1; i < deeper.length; i++) expect(deeper[i - 1]! - deeper[i]!).toBeLessThanOrEqual(1.6 + 1e-9);
   });
 
   it('a hole hardly wider than the bit is still cut', () => {
     for (const d of [5.9, 5.8]) {
       const [op] = camPart(pinBoard(6), { tools: [{ number: 1, diameter: d }] }).operations;
-      expect(op.passes.length).toBeGreaterThan(1);
-      expect(levels(op).at(-1)).toBeCloseTo(-0.3);
+      expect(op!.passes.length).toBeGreaterThan(1);
+      expect(levels(op!).at(-1)).toBeCloseTo(-0.3);
     }
   });
 });
@@ -584,7 +588,7 @@ describe('per-bit cutting data', () => {
     for (const operation of ofMain)
       for (const pass of operation.passes)
         for (const [i, feed] of pass.feeds.entries()) {
-          if (i <= 1 && pass.cuttingTransition && pass.pts[0].every((value, axis) => value === pass.cuttingTransition!.from[axis])) {
+          if (i <= 1 && pass.cuttingTransition && pass.pts[0]!.every((value, axis) => value === pass.cuttingTransition!.from[axis])) {
             transitions++;
             expect(feed).toBeGreaterThan(0);
             expect(feed).toBeLessThanOrEqual(main.feed!);
@@ -602,7 +606,7 @@ describe('per-bit cutting data', () => {
   });
 
   it('uses the bit’s own stepover and final feed factor', () => {
-    const rings = (tool: Tool) => camPart(board(), { tools: [{ ...tool, diameter: 3 }] }).operations[0].passes.length;
+    const rings = (tool: Tool) => camPart(board(), { tools: [{ ...tool, diameter: 3 }] }).operations[0]!.passes.length;
     expect(rings({ number: 1, diameter: 3, stepover: 0.6 })).toBeGreaterThan(rings({ number: 1, diameter: 3, stepover: 2 }));
     const outline = camPart(board(), { tools: [small] }).operations.at(-1)!;
     const final = outline.passes.at(-1)!;
@@ -717,29 +721,29 @@ describe('pocket wall pass', () => {
   const r = 3.175 / 2;
   // Bit center limits: the wall ring is the rectangle x 101.59..119.41, y 41.59..47.41.
   const wall = { x0: 100 + r, x1: 121 - r, y0: 40 + r, y1: 49 - r };
-  const distToWall = (q: number[]) => Math.min(q[0] - wall.x0, wall.x1 - q[0], q[1] - wall.y0, wall.y1 - q[1]);
+  const distToWall = (q: number[]) => Math.min(q[0]! - wall.x0, wall.x1 - q[0]!, q[1]! - wall.y0, wall.y1 - q[1]!);
   const angle = (a: number[], b: number[], c: number[]) => {
-    const u = [b[0] - a[0], b[1] - a[1]],
-      v = [c[0] - b[0], c[1] - b[1]];
+    const u: [number, number] = [b[0]! - a[0]!, b[1]! - a[1]!],
+      v: [number, number] = [c[0]! - b[0]!, c[1]! - b[1]!];
     return (Math.acos((u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))) * 180) / Math.PI;
   };
 
   it('joins and leaves the wall on tangent arcs inside the pocket, never pushing into it', () => {
     const [pocket] = camPart(mortiseBoard(), { cutThrough: false }).operations;
-    const walls = pocket.passes.filter(p => p.roles?.includes('lead-in') && p.roles?.includes('lead-out'));
+    const walls = pocket!.passes.filter(p => p.roles?.includes('lead-in') && p.roles?.includes('lead-out'));
     // One wall pass per depth step (3 for 4.2mm at 0.5D in oak).
     expect(walls).toHaveLength(3);
     for (const pass of walls) {
       const pts = pass.pts;
       const entry = pass.roles!.lastIndexOf('lead-in'),
         exit = pass.roles!.indexOf('lead-out') - 1;
-      const inP = pts[entry],
-        outP = pts[exit];
+      const inP = pts[entry]!,
+        outP = pts[exit]!;
       expect(distToWall(inP)).toBeCloseTo(0, 3);
       expect(distToWall(outP)).toBeCloseTo(0, 3);
       // Tangent: the arc arrives along the wall direction and leaves along it (chord vs. wall < 15°).
-      expect(angle(pts[entry - 1], inP, pts[entry + 1])).toBeLessThan(15);
-      expect(angle(pts[exit - 1], outP, pts[exit + 1])).toBeLessThan(15);
+      expect(angle(pts[entry - 1]!, inP, pts[entry + 1]!)).toBeLessThan(15);
+      expect(angle(pts[exit - 1]!, outP, pts[exit + 1]!)).toBeLessThan(15);
       // Lead arcs stay inside the pocket, off the wall (radius r: up to 2r from the wall).
       for (const q of [...pts.slice(0, entry), ...pts.slice(exit + 1)]) {
         expect(distToWall(q)).toBeGreaterThan(1e-6);
@@ -759,8 +763,8 @@ describe('pocket wall pass', () => {
     const tool: Tool = { number: 1, diameter: 6, name: 'flat', stepdown: 2.2 };
     const [plain] = camPart(f, { tools: [tool], cutThrough: false, pocketWallAllowance: 0 }).operations;
     const [pocket] = camPart(f, { tools: [tool], cutThrough: false, pocketWallAllowance: 1 }).operations;
-    expect(pocket.passes).toEqual(plain.passes);
-    const pts = pocket.passes.flatMap(p => p.pts);
+    expect(pocket!.passes).toEqual(plain!.passes);
+    const pts = pocket!.passes.flatMap(p => p.pts);
     expect(Math.min(...pts.map(q => q[2]))).toBeCloseTo(3.8, 6);
     expect(Math.min(...pts.map(q => q[1]))).toBeCloseTo(43, 2);
     expect(Math.max(...pts.map(q => q[1]))).toBeCloseTo(37 + width, 2);
@@ -772,22 +776,22 @@ describe('pocket wall pass', () => {
     f.pockets = [{ floorZ: 3.8, region: [slot], strictRegion: [slot], above: difference([rect(0, 0, 200, 100)], [slot]), area: 540 }];
     const tool: Tool = { number: 1, diameter: 6, name: 'flat', stepdown: 2.2 };
     const [pocket] = camPart(f, { tools: [tool], cutThrough: false, pocketWallAllowance: 1 }).operations;
-    const rough = pocket.passes.filter(p => p.phase !== 'finish').flatMap(p => p.pts);
-    const finish = pocket.passes.filter(p => p.phase === 'finish');
+    const rough = pocket!.passes.filter(p => p.phase !== 'finish').flatMap(p => p.pts);
+    const finish = pocket!.passes.filter(p => p.phase === 'finish');
     expect(finish.length).toBeGreaterThan(0);
     expect(Math.min(...rough.map(q => q[1]))).toBeGreaterThanOrEqual(44 - 1e-6);
   });
 
   it('with a wall allowance: roughing stays off the walls and bounded finishing passes cut them to size', () => {
     const [pocket] = camPart(mortiseBoard(), { cutThrough: false, pocketWallAllowance: 0.2, pocketFinishFeedFactor: 0.5 }).operations;
-    const finish = pocket.passes.at(-1)!;
-    const rough = pocket.passes.filter(p => p.phase === 'rough').flatMap(p => p.pts);
+    const finish = pocket!.passes.at(-1)!;
+    const rough = pocket!.passes.filter(p => p.phase === 'rough').flatMap(p => p.pts);
     expect(Math.min(...rough.map(distToWall))).toBeCloseTo(0.2, 3);
     expect(new Set(finish.pts.map(q => q[2]))).toEqual(new Set([3.8]));
     expect(Math.min(...finish.pts.map(distToWall))).toBeCloseTo(0, 3);
     expect(finish.feeds.filter((_, i) => finish.roles?.[i] === 'finish').every(f => f === 900)).toBe(true);
-    const levels = [8, ...pocket.passes.filter(p => p.phase === 'finish').map(p => Math.min(...p.pts.map(q => q[2])))];
-    for (let i = 1; i < levels.length; i++) expect(levels[i - 1] - levels[i]).toBeLessThanOrEqual(3.175 / 2 + 1e-8);
+    const levels = [8, ...pocket!.passes.filter(p => p.phase === 'finish').map(p => Math.min(...p.pts.map(q => q[2])))];
+    for (let i = 1; i < levels.length; i++) expect(levels[i - 1]! - levels[i]!).toBeLessThanOrEqual(3.175 / 2 + 1e-8);
   });
 });
 
@@ -827,7 +831,7 @@ describe('narrow spots of a pocket', () => {
     for (const op of ops)
       for (const pass of op.passes)
         for (let i = 1; i < pass.pts.length; i++)
-          if (segDist(pass.pts[i - 1], pass.pts[i], x, y) <= op.tool.diameter / 2) z = Math.min(z, pass.pts[i][2]);
+          if (segDist(pass.pts[i - 1]!, pass.pts[i]!, x, y) <= op.tool.diameter / 2) z = Math.min(z, pass.pts[i]![2]);
     return z;
   };
 
@@ -838,18 +842,18 @@ describe('narrow spots of a pocket', () => {
       ['Pocket 1 z=4', 6, '1 pocket 4 deep'],
     ]);
     const [narrow] = operations;
-    for (const x of [62, 100, 138]) expect(cutDepthAt([narrow], x, 50)).toBeCloseTo(4, 6);
+    for (const x of [62, 100, 138]) expect(cutDepthAt([narrow!], x, 50)).toBeCloseTo(4, 6);
     // Stays inside the slot, and joins the wide part without a wall left between them.
-    const pts = narrow.passes.flatMap(p => p.pts);
+    const pts = narrow!.passes.flatMap(p => p.pts);
     expect(Math.max(...pts.map(q => q[0]))).toBeCloseTo(138.5, 3);
     expect(Math.min(...pts.map(q => q[0]))).toBeLessThan(60);
     const inSlot = pts.filter(q => q[0] > 60);
     expect(Math.max(...inSlot.map(q => Math.abs(q[1] - 50)))).toBeLessThanOrEqual(0.5 + 1e-3);
-    expect(narrow.passes[0].pts[0][2]).toBe(8);
+    expect(narrow!.passes[0]!.pts[0]![2]).toBe(8);
     // Only the corners stay.
     expect(warnings.filter(w => w.includes('left in corners'))).toEqual([expect.stringMatching(/pocket z=4: [0-9.]+mm²/)]);
-    expect(parseFloat(warnings[0].split(': ')[1])).toBeLessThan(20);
-    expect(splitByBit({ operations, warnings, stockTop: 8 }).map(p => p.operations[0].tool.diameter)).toEqual([3, 6]);
+    expect(parseFloat(warnings[0]!.split(': ')[1]!)).toBeLessThan(20);
+    expect(splitByBit({ operations, warnings, stockTop: 8 }).map(p => p.operations[0]!.tool.diameter)).toEqual([3, 6]);
   });
 
   it('a slot just as wide as the smaller bit gets cut too', () => {
@@ -894,16 +898,16 @@ describe('narrow spots of a pocket', () => {
       const features = extractFeatures(panel.mesh, panel.size[2]);
       const { operations } = camPart(features, { tools: [T6, T3], cutThrough: false });
       expect(operations.map(o => o.tool.diameter)).toEqual([3, 6]);
-      expect(operations[0].passes.length).toBeGreaterThan(0);
+      expect(operations[0]!.passes.length).toBeGreaterThan(0);
 
       // Sweep both bits over the pocket: all of it is cut to the floor but for what its corners leave.
       const [pocket] = features.pockets;
-      const b = bounds2(pocket.strictRegion);
+      const b = bounds2(pocket!.strictRegion);
       const map = new DepthMap(b.minX, b.minY, b.maxX, b.maxY, 0.25);
       for (const op of operations)
         for (const pass of op.passes)
           for (let i = 1; i < pass.pts.length; i++) {
-            const [p, q] = [pass.pts[i - 1], pass.pts[i]];
+            const [p, q] = [pass.pts[i - 1]!, pass.pts[i]!];
             const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.2));
             for (let k = 0; k <= n; k++)
               map.stamp(
@@ -915,9 +919,9 @@ describe('narrow spots of a pocket', () => {
           }
       const cellArea = 0.25 ** 2;
       let cut = 0;
-      for (const z of map.data) if (z <= pocket.floorZ + 0.01) cut += cellArea;
+      for (const z of map.data) if (z <= pocket!.floorZ + 0.01) cut += cellArea;
       // Was 2143 mm² short of the 5005 with the 6 mm bit alone.
-      expect(pocket.area - cut).toBeLessThan(100);
+      expect(pocket!.area - cut).toBeLessThan(100);
     }
   }, 60000);
 });

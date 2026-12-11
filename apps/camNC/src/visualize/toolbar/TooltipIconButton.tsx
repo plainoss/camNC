@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { Button } from '@heroui/react';
+import { Button } from '@wbcnc/ui/components/button';
 import { allowCmdOnMac, Kbd } from '@wbcnc/ui/components/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@wbcnc/ui/components/tooltip';
 import { useHotkeys } from 'react-hotkeys-hook';
@@ -10,44 +10,40 @@ export function TooltipIconButton({
   icon,
   shortcut,
   onClick,
+  className,
   ...props
 }: {
   label: string;
   icon: React.ReactNode;
   shortcut?: string;
-  onClick: () => void;
-} & React.ComponentProps<typeof Button>) {
-  shortcut = allowCmdOnMac(shortcut ?? '');
+  onClick?: () => void;
+} & Omit<React.ComponentProps<typeof Button>, 'onClick'>) {
+  const resolvedShortcut = allowCmdOnMac(shortcut ?? '');
   useHotkeys(
-    shortcut,
+    resolvedShortcut,
     () => {
-      if (!isCadEditorActive()) onClick();
+      if (!isCadEditorActive()) onClick?.();
     },
-    { preventDefault: true }
+    { enabled: Boolean(shortcut && onClick), preventDefault: true }
   );
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        {/*
-          Wrap the HeroUI Button so Radix TooltipTrigger gets a real DOM element.
-          Some composite components don't forward refs/handlers Radix relies on.
-        */}
-        <span className="inline-flex">
-          <Button
-            {...(props as any)}
-            onPress={onClick}
-            aria-label={label}
-            variant="light"
-            size="sm"
-            className={cn('min-w-8 h-10 [&_svg:not([class*=size-])]:size-4', props.className)}>
-            {icon}
-          </Button>
-        </span>
+        <Button
+          type="button"
+          {...props}
+          onClick={onClick}
+          aria-label={label}
+          variant="ghost"
+          size="sm"
+          className={cn('min-w-8 h-10 [&_svg:not([class*=size-])]:size-4', className)}>
+          {icon}
+        </Button>
       </TooltipTrigger>
       <TooltipContent>
         <div className="flex items-center gap-2">
-          {label} <Kbd shortcut={shortcut} />
+          {label} {resolvedShortcut && <Kbd shortcut={resolvedShortcut} />}
         </div>
       </TooltipContent>
     </Tooltip>

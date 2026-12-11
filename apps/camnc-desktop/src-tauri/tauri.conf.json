@@ -7,12 +7,13 @@
     "frontendDist": "../../camNC/dist",
     "devUrl": "http://localhost:5173",
     "beforeDevCommand": "pnpm --filter @wbcnc/camNC dev",
-    "beforeBuildCommand": "pnpm --filter @wbcnc/camNC build"
+    "beforeBuildCommand": "pnpm --filter @wbcnc/camNC build",
+    "beforeBundleCommand": "node scripts/cef-bundle-files.mjs"
   },
   "app": {
     "windows": [],
     "security": {
-      "csp": null,
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' blob: data: wss://signal.camnc.app https://signal.camnc.app https: http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:* http://[::1]:* ws://[::1]:* http://*.local:* ws://*.local:* http://*.lan:* ws://*.lan:* http://*.home:* ws://*.home:* http://*.home.arpa:* ws://*.home.arpa:* http://*.internal:* ws://*.internal:* http://*.localdomain:* ws://*.localdomain:* http://*.fritz.box:* ws://*.fritz.box:*; object-src 'none'; base-uri 'self'",
       "headers": {
         "Cross-Origin-Opener-Policy": "same-origin",
         "Cross-Origin-Embedder-Policy": "require-corp"

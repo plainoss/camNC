@@ -1,6 +1,24 @@
 import { Link } from '@tanstack/react-router';
-import { Box, Bug, Cctv, ChevronsLeft, Gauge, HardDriveDownload, Layers, Info, Pin, Puzzle, Rocket, Scale3d, Wrench } from 'lucide-react';
+import {
+  Box,
+  Bug,
+  Cctv,
+  ChevronsLeft,
+  Gauge,
+  HardDriveDownload,
+  Layers,
+  Info,
+  MessageSquare,
+  Pin,
+  Puzzle,
+  Rocket,
+  Scale3d,
+  Wrench,
+} from 'lucide-react';
 import * as React from 'react';
+import { ConnectAgentsDialog } from '@/cam/agent/ConnectAgentsDialog';
+import { isDemoMode } from '@/lib/demo/demo-mode';
+import { isDesktopApp } from '@/lib/desktop/is-desktop';
 
 import { useLocation } from '@tanstack/react-router';
 import {
@@ -166,6 +184,7 @@ export function AppSidebar({ className, pinned = false, ...props }: AppSidebarPr
   const phone = useIsMobile();
   const location = useLocation({ select: l => l.pathname });
   const { setOpenMobile: setOpen } = useSidebar();
+  const [connectAgentsOpen, setConnectAgentsOpen] = React.useState(false);
   // Auto-close the sidebar when the location changes
   useEffect(() => {
     setOpen(false);
@@ -190,7 +209,20 @@ export function AppSidebar({ className, pinned = false, ...props }: AppSidebarPr
         <NavRoutes routes={machineRoutes} label="Machine setup" />
         <NavRoutes routes={toolRoutes} label="Tools" />
         <NavRoutes routes={appRoutes} label="App" />
+        {!isDemoMode() && !isDesktopApp() && (
+          <SidebarGroup>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip="Connect Chat Agents" onClick={() => setConnectAgentsOpen(true)}>
+                  <MessageSquare className="size-4" />
+                  <span>Connect Chat Agents</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        )}
       </SidebarContent>
+      <ConnectAgentsDialog open={connectAgentsOpen} onOpenChange={setConnectAgentsOpen} />
       {!phone && (pinned || roomForFull) && (
         <div className="px-2 pb-1">
           <SidebarMenuButton onClick={() => (setOpen(false), setRail(pinned ? 'icons' : 'full'))}>

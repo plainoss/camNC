@@ -1,4 +1,5 @@
 import { DepthBlendManager } from '@/depth/depthBlendManager';
+import { useSetBgTexture, useSetMaskTexture } from '@/depth/depthTextures';
 import { RemapStepParams } from '@/depth/remapPipeline';
 import {
   useCalibrationData,
@@ -7,10 +8,8 @@ import {
   useCameraExtrinsics,
   useDepthBlendEnabled,
   useDepthSettings,
-  useSetBgTexture,
   useSetDepthBlendEnabled,
   useSetDepthBlendInitializing,
-  useSetMaskTexture,
   useVideoUrl,
   useMachineBoundsOrNull,
 } from '@/store/store';

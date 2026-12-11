@@ -63,14 +63,16 @@ export function cadViewLines(body: CadViewBody): CadViewLine[] {
       result.push({ body: body.name, kind, ...(cut && { cut }), points: points.map(point => world(point, z)), closed: true });
     if (high === low) return;
     for (const [index, point] of points.entries()) {
-      const previous = points[(index + points.length - 1) % points.length],
-        next = points[(index + 1) % points.length];
+      const previous = points[(index + points.length - 1) % points.length]!,
+        next = points[(index + 1) % points.length]!;
       const ax = point.x - previous.x,
         ay = point.y - previous.y,
         bx = next.x - point.x,
         by = next.y - point.y;
-      // Straight tessellation vertices carry no edge. Keeping only turns avoids a dark wall of redundant verticals.
-      if (Math.abs(ax * by - ay * bx) < 1e-8) continue;
+      const la = Math.hypot(ax, ay),
+        lb = Math.hypot(bx, by);
+      // Smooth tessellation vertices (<= ~12 deg turn) carry no crease edge, avoiding vertical facet barcodes on curved walls.
+      if (la < 1e-9 || lb < 1e-9 || (ax * bx + ay * by) / (la * lb) > 0.978) continue;
       result.push({ body: body.name, kind, ...(cut && { cut }), points: [world(point, low), world(point, high)], closed: false });
     }
   };

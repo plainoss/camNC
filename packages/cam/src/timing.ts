@@ -87,7 +87,7 @@ function validateProfile(profile: MachineTimingProfile, options: ProgramTimingOp
 }
 
 function axisLimit(unit: Vec3, limits: readonly number[]): number {
-  return Math.min(...unit.map((v, axis) => (Math.abs(v) > 1e-12 ? limits[axis] / Math.abs(v) : Infinity)));
+  return Math.min(...unit.map((v, axis) => (Math.abs(v) > 1e-12 ? limits[axis]! / Math.abs(v) : Infinity)));
 }
 
 function segmentTime(segment: Segment, entry: number, exit: number): number {
@@ -102,7 +102,7 @@ function junctionSpeed(a: Segment, b: Segment, profile: MachineTimingProfile): n
   const cosine = Math.max(-1, Math.min(1, dot(a.unit, b.unit)));
   if (cosine > 1 - 1e-10) return Math.min(a.speed, b.speed);
   if (cosine < -1 + 1e-10 || profile.junctionDeviationMm === 0) return 0;
-  const change: Vec3 = a.unit.map((v, axis) => b.unit[axis] - v) as Vec3;
+  const change: Vec3 = a.unit.map((v, axis) => b.unit[axis]! - v) as Vec3;
   const size = norm(change);
   const acceleration = axisLimit(change.map(v => v / size) as Vec3, profile.accelerationMmPerSec2);
   const sine = Math.sqrt((1 + cosine) / 2);
@@ -113,7 +113,7 @@ function groupTime(group: Segment[], profile: MachineTimingProfile): number {
   if (!group.length) return 0;
   const count = group.length;
   const boundaries = Array.from({ length: count + 1 }, (_, index) =>
-    index === 0 || index === count ? 0 : junctionSpeed(group[index - 1], group[index], profile)
+    index === 0 || index === count ? 0 : junctionSpeed(group[index - 1]!, group[index]!, profile)
   );
   // Each lookahead window must be able to stop at its buffered end. Forward and
   // reverse passes then enforce acceleration/deceleration between these limits.
@@ -121,20 +121,20 @@ function groupTime(group: Segment[], profile: MachineTimingProfile): number {
   for (let index = 1; index < count; index++) {
     let reachable = 0;
     for (let future = Math.min(count, index + profile.plannerBlocks) - 1; future >= index; future--)
-      reachable = Math.min(boundaries[future], Math.sqrt(reachable * reachable + 2 * group[future].acceleration * group[future].length));
+      reachable = Math.min(boundaries[future]!, Math.sqrt(reachable * reachable + 2 * group[future]!.acceleration * group[future]!.length));
     limits[index] = reachable;
   }
   for (let index = 0; index < count; index++)
     limits[index + 1] = Math.min(
-      limits[index + 1],
-      Math.sqrt(limits[index] * limits[index] + 2 * group[index].acceleration * group[index].length)
+      limits[index + 1]!,
+      Math.sqrt(limits[index]! * limits[index]! + 2 * group[index]!.acceleration * group[index]!.length)
     );
   for (let index = count - 1; index >= 0; index--)
     limits[index] = Math.min(
-      limits[index],
-      Math.sqrt(limits[index + 1] * limits[index + 1] + 2 * group[index].acceleration * group[index].length)
+      limits[index]!,
+      Math.sqrt(limits[index + 1]! * limits[index + 1]! + 2 * group[index]!.acceleration * group[index]!.length)
     );
-  return group.reduce((seconds, segment, index) => seconds + segmentTime(segment, limits[index], limits[index + 1]), 0);
+  return group.reduce((seconds, segment, index) => seconds + segmentTime(segment, limits[index]!, limits[index + 1]!), 0);
 }
 
 /**
@@ -172,10 +172,10 @@ export function estimateProgramTime(
   let machine: Position = options.initialMachinePosition ? [...options.initialMachinePosition] : [undefined, undefined, undefined];
   let offset = options.workOffset;
   if (!offset && options.initialWorkPosition && options.initialMachinePosition)
-    offset = options.initialMachinePosition.map((v, i) => v - options.initialWorkPosition![i]) as Vec3;
+    offset = options.initialMachinePosition.map((v, i) => v - options.initialWorkPosition![i]!) as Vec3;
   if (offset) {
-    work = work.map((v, i) => v ?? (machine[i] === undefined ? undefined : machine[i]! - offset![i])) as Position;
-    machine = machine.map((v, i) => v ?? (work[i] === undefined ? undefined : work[i]! + offset![i])) as Position;
+    work = work.map((v, i) => v ?? (machine[i] === undefined ? undefined : machine[i]! - offset![i]!)) as Position;
+    machine = machine.map((v, i) => v ?? (work[i] === undefined ? undefined : work[i]! + offset![i]!)) as Position;
   }
   let units = 1,
     absolute = true,
@@ -209,7 +209,7 @@ export function estimateProgramTime(
       .trim()
       .toUpperCase();
     if (!text || text === '%') continue;
-    const words = [...text.matchAll(/([A-Z])[ \t]*([+-]?(?:\d+(?:\.\d*)?|\.\d+))/g)].map(m => [m[1], Number(m[2])] as const);
+    const words = [...text.matchAll(/([A-Z])[ \t]*([+-]?(?:\d+(?:\.\d*)?|\.\d+))/g)].map(m => [m[1]!, Number(m[2]!)] as const);
     if (
       text.replace(/([A-Z])[ \t]*([+-]?(?:\d+(?:\.\d*)?|\.\d+))/g, '').trim() ||
       words.some(([letter, value]) => !Number.isFinite(value) || !'GMXYZIJKRFSPNT'.includes(letter))
@@ -275,8 +275,9 @@ export function estimateProgramTime(
       const target = current.slice() as Position;
       const delta: Position = [0, 0, 0];
       axes.forEach((axis, i) => {
-        if (values[axis] === undefined) return;
-        const value = values[axis] * units;
+        const rawValue = values[axis];
+        if (rawValue === undefined) return;
+        const value = rawValue * units;
         if (absolute || machineMove) {
           target[i] = value;
           delta[i] = current[i] === undefined ? undefined : value - current[i]!;
@@ -288,12 +289,12 @@ export function estimateProgramTime(
       if (machineMove) {
         machine = target;
         axes.forEach((axis, i) => {
-          if (values[axis] !== undefined) work[i] = offset && target[i] !== undefined ? target[i]! - offset[i] : undefined;
+          if (values[axis] !== undefined) work[i] = offset && target[i] !== undefined ? target[i]! - offset[i]! : undefined;
         });
       } else {
         work = target;
         axes.forEach((axis, i) => {
-          if (values[axis] !== undefined) machine[i] = offset && target[i] !== undefined ? target[i]! + offset[i] : undefined;
+          if (values[axis] !== undefined) machine[i] = offset && target[i] !== undefined ? target[i]! + offset[i]! : undefined;
         });
       }
       let skip =
@@ -311,8 +312,8 @@ export function estimateProgramTime(
         flush();
       } else if (!circular) append(delta as Vec3, motion === 0);
       else {
-        const [u, v, axial] = plane === 17 ? [0, 1, 2] : plane === 18 ? [2, 0, 1] : [1, 2, 0];
-        const center = ['I', 'J', 'K'].map(axis => (values[axis] ?? 0) * units);
+        const [u, v, axial] = plane === 17 ? ([0, 1, 2] as const) : plane === 18 ? ([2, 0, 1] as const) : ([1, 2, 0] as const);
+        const center = ['I', 'J', 'K'].map(axis => (values[axis] ?? 0) * units) as Vec3;
         const radius = Math.hypot(center[u], center[v]);
         const d = delta as Vec3;
         const radiusError = Math.abs(Math.hypot(d[u] - center[u], d[v] - center[v]) - radius);
@@ -343,7 +344,7 @@ export function estimateProgramTime(
                 point[u] = d[u];
                 point[v] = d[v];
               }
-              append(point.map((value, axis) => value - previous[axis]) as Vec3, false);
+              append(point.map((value, axis) => value - previous[axis]!) as Vec3, false);
               previous = point;
             }
           }

@@ -16,7 +16,14 @@ const require = createRequire(import.meta.url);
 // Evaluates a workflow `if:` the way Actions would for these tests: `always()` is true, as for a gate after a failed
 // dependency, and `a.*.b` maps over a list.
 const actionsIf = (expression, github) =>
-  new Function('github', 'always', 'contains', 'fromJSON', 'startsWith', `return (${expression.replace(/\.\*\.(\w+)/g, '.map(item => item.$1)')});`)(
+  new Function(
+    'github',
+    'always',
+    'contains',
+    'fromJSON',
+    'startsWith',
+    `return (${expression.replace(/\.\*\.(\w+)/g, '.map(item => item.$1)')});`
+  )(
     { event: {}, ...github },
     () => true,
     (list, item) => list.includes(item),
@@ -60,7 +67,11 @@ test('desktop cache restores rediscover CMake tools while preserving compiled ar
   for (const file of retained) assert.equal(readFileSync(join(target, file), 'utf8'), 'cached');
 });
 
-for (const [workflow, job] of [['ci.yml', 'browser'], ['ci.yml', 'specs'], ['setup-smoke.yml', 'setup-smoke']]) {
+for (const [workflow, job] of [
+  ['ci.yml', 'browser'],
+  ['ci.yml', 'specs'],
+  ['setup-smoke.yml', 'setup-smoke'],
+]) {
   test(`${workflow} ${job}: preinstalled browsers match the locked and installed Playwright versions`, () => {
     const { container } = parse(read(`.github/workflows/${workflow}`)).jobs[job];
     const version = lock.importers['.'].devDependencies.playwright.version;
@@ -77,11 +88,18 @@ test('ci.yml test runs natively on ubuntu-24.04 without pulling the Playwright c
   assert.equal(headless['runs-on'], 'ubuntu-24.04');
   assert.equal(headless.container, undefined, 'headless suites must not pay the Playwright container pull/gzip penalty');
   const detect = headless.steps.find(step => step.name === 'Detect browser tests changed by the PR');
+  const pwNeeded = headless.steps.find(step => step.name === 'Check whether Playwright Chromium is needed');
   const ensure = headless.steps.find(step => step.name === 'Ensure Playwright Chromium is installed');
+  const runTests = headless.steps.find(step => step.name === 'Run tests');
   const changed = headless.steps.find(step => step.name === 'Browser tests the PR changed');
-  assert(detect && ensure && changed);
+  assert(detect && pwNeeded && ensure && runTests && changed);
+  assert(
+    headless.steps.indexOf(ensure) < headless.steps.indexOf(runTests),
+    'Chromium must be ready before Playwright-backed package tests run'
+  );
   assert.match(detect.run, /vitest\.node-files\.json/, 'skip Chromium when a PR only edits Node-allocated tests');
-  assert.equal(ensure.if, "steps.changed-browser.outputs.has-files == 'true'");
+  assert.match(pwNeeded.run, /playwright/);
+  assert.equal(ensure.if, "steps.pw-needed.outputs.needed == 'true'");
   assert.equal(changed.if, "steps.changed-browser.outputs.has-files == 'true'");
 });
 
@@ -110,7 +128,12 @@ test('the required Run tests check waits for every validation job and cannot hid
   const required = Object.values(jobs).filter(job => job.name === 'Run tests');
   assert.equal(required.length, 1, 'branch protection must have one unambiguous required check');
   const [gate] = required;
-  assert.deepEqual([...gate.needs].sort(), Object.keys(jobs).filter(id => jobs[id] !== gate).sort());
+  assert.deepEqual(
+    [...gate.needs].sort(),
+    Object.keys(jobs)
+      .filter(id => jobs[id] !== gate)
+      .sort()
+  );
   assert.equal(gate.if, "always() && github.event_name != 'push'");
   // An aggregate check must execute a real failure check, even when one of its dependencies fails or skips.
   for (const job of gate.needs) {
@@ -142,11 +165,13 @@ test('CI covers every runtime task and every browser shard, without duplicating 
   const suites = [...jobs.test.strategy.matrix.include, ...jobs.browser.strategy.matrix.include];
   const selected = (tasks, filters) => {
     const plan = execFileSync(process.execPath, [require.resolve('turbo/bin/turbo'), 'run', ...tasks, ...filters, '--dry=json'], {
-      cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 8 * 1024 * 1024,
     });
     // A task is either a name for every filtered package or a package#task id that runs regardless of the filter.
-    return JSON.parse(plan).tasks
-      .filter(task => (tasks.includes(task.task) || tasks.includes(task.taskId)) && task.command !== '<NONEXISTENT>')
+    return JSON.parse(plan)
+      .tasks.filter(task => (tasks.includes(task.task) || tasks.includes(task.taskId)) && task.command !== '<NONEXISTENT>')
       .map(task => task.taskId);
   };
   // Headless resolves non-camNC `test` tasks into explicit pkg#test ids and runs them alongside camNC's headless tasks
@@ -157,13 +182,18 @@ test('CI covers every runtime task and every browser shard, without duplicating 
   assert.match(headlessRun, /run "\$\{tasks\[@\]\}" --log-order=stream --concurrency=1/);
   assert.doesNotMatch(headlessRun, /--parallel(?:\s|$)/);
   const headless = suites.filter(suite => suite.tasks !== 'test:browser');
-  assert.deepEqual(headless.map(suite => suite.suite), ['headless']);
+  assert.deepEqual(
+    headless.map(suite => suite.suite),
+    ['headless']
+  );
   const headlessPkgTasks = selected(headless[0].tasks.split(/\s+/), headless[0].filter.split(/\s+/));
   const headlessAppTasks = headless[0]['app-tasks'].split(/\s+/).map(task => `@wbcnc/camNC#${task}`);
   const combinedHeadless = selected([...headlessPkgTasks, ...headlessAppTasks], []);
   const assigned = [
     ...combinedHeadless,
-    ...suites.filter(suite => suite.tasks === 'test:browser').flatMap(suite => selected(suite.tasks.split(/\s+/), suite.filter.split(/\s+/))),
+    ...suites
+      .filter(suite => suite.tasks === 'test:browser')
+      .flatMap(suite => selected(suite.tasks.split(/\s+/), suite.filter.split(/\s+/))),
   ];
   const expected = [
     ...selected(['test'], ['--filter=!@wbcnc/camNC']),
@@ -173,7 +203,13 @@ test('CI covers every runtime task and every browser shard, without duplicating 
   ];
   assert.deepEqual(assigned.sort(), expected.sort());
   assert(!combinedHeadless.includes('@wbcnc/camNC#test'), 'combined headless run must never schedule @wbcnc/camNC#test');
-  assert.deepEqual(suites.filter(suite => suite.tasks === 'test:browser').map(suite => suite.args).sort(), ['--shard=1/3', '--shard=2/3', '--shard=3/3']);
+  assert.deepEqual(
+    suites
+      .filter(suite => suite.tasks === 'test:browser')
+      .map(suite => suite.args)
+      .sort(),
+    ['--shard=1/3', '--shard=2/3', '--shard=3/3']
+  );
   // Both gates run serially in one job, after its functional tests, and never through turbo's cache.
   assert.deepEqual(suites.map(suite => suite.performance).filter(Boolean), ['pnpm run test:performance']);
   const scripts = JSON.parse(read('package.json')).scripts;
@@ -191,11 +227,12 @@ test('CI covers every runtime task and every browser shard, without duplicating 
   assert.deepEqual(specs.strategy.matrix.shard, ['1/3', '2/3', '3/3']);
   assert.match(specs.steps.find(step => step.name === 'Run sketch behaviour specs').run, /--shard=\$\{\{ matrix.shard \}\}/);
   // The scenario sharding reserves room on the first shard only, so its extra checks must stay there.
-  const extraShards = specs.steps.flatMap(step => [...String(step.if ?? '').matchAll(/matrix\.shard == '([^']+)'/g)].map(match => match[1]));
+  const extraShards = specs.steps.flatMap(step =>
+    [...String(step.if ?? '').matchAll(/matrix\.shard == '([^']+)'/g)].map(match => match[1])
+  );
   assert(extraShards.length > 0);
   assert.deepEqual([...new Set(extraShards)], ['1/3']);
 });
-
 
 test('the Mergify queue runs all validation, PRs run the quick suites and main only warms caches', () => {
   const workflow = parse(read('.github/workflows/ci.yml'));
@@ -219,15 +256,26 @@ test('the Mergify queue runs all validation, PRs run the quick suites and main o
   const onPr = Object.keys(workflow.jobs).filter(id => runs(workflow.jobs[id], pr(['enhancement'])));
   assert.deepEqual(onPr.sort(), ['checks', 'fluidnc-sim', 'results', 'test']);
   // A PR runs only the headless matrix entry; the browser shards are their own job, so no include adds them back.
-  assert.deepEqual(workflow.jobs.test.strategy.matrix.include.map(entry => entry.suite), ['headless']);
+  assert.deepEqual(
+    workflow.jobs.test.strategy.matrix.include.map(entry => entry.suite),
+    ['headless']
+  );
   assert(onPr.every(id => workflow.jobs[id].strategy?.matrix?.exclude === undefined));
   assert.equal(workflow.jobs.test.container, undefined, 'headless suites run natively on ubuntu-24.04');
   assert(workflow.jobs.browser.container?.image, 'browser shards run in the Playwright container');
   // The queue validated the commit that lands on main, so main only warms caches through the checks job.
   const onMain = Object.keys(workflow.jobs).filter(id => runs(workflow.jobs[id], { event_name: 'push' }));
   assert.deepEqual(onMain, ['checks']);
-  for (const [job, step] of [['test', 'Run tests'], ['browser', 'Run tests'], ['specs', 'Run sketch behaviour specs']]) {
-    assert.match(workflow.jobs[job].steps.find(entry => entry.name === step).env.TURBO_FORCE, /schedule/, `${step} must not replay cached results on scheduled runs`);
+  for (const [job, step] of [
+    ['test', 'Run tests'],
+    ['browser', 'Run tests'],
+    ['specs', 'Run sketch behaviour specs'],
+  ]) {
+    assert.match(
+      workflow.jobs[job].steps.find(entry => entry.name === step).env.TURBO_FORCE,
+      /schedule/,
+      `${step} must not replay cached results on scheduled runs`
+    );
   }
   // Scheduled and manual runs on main run every suite, so Mergify's flaky-test detection sees the tests on main.
   assert(workflow.on.schedule?.length, 'main must run the full suites on a schedule');
@@ -249,7 +297,10 @@ test('Mergify batches retain the required gate, branch protections and explicit 
   assert.equal(config.merge_queue.max_parallel_checks, 1);
   // Only a flaky-test fix discards running batches; other CI fixes wait for the running batch.
   const interrupting = config.priority_rules.filter(rule => rule.allow_checks_interruption);
-  assert.deepEqual(interrupting.map(rule => rule.conditions), [['label = flaky-test']]);
+  assert.deepEqual(
+    interrupting.map(rule => rule.conditions),
+    [['label = flaky-test']]
+  );
   assert.equal(config.merge_queue.skip_intermediate_results ?? false, false);
   assert.equal(config.queue_rules.length, 1);
   const [queue] = config.queue_rules;
@@ -265,22 +316,28 @@ test('Mergify batches retain the required gate, branch protections and explicit 
   const gate = `check-success = ${required.name}`;
   assert(queue.merge_conditions.includes(gate), 'batches must pass the validation gate');
   // Only a labelled test or CI fix may queue before its own CI passes.
-  assert.deepEqual(queue.queue_conditions.filter(condition => typeof condition === 'object'), [{ or: [gate, 'label = ci-fix', 'label = flaky-test'] }]);
+  assert.deepEqual(
+    queue.queue_conditions.filter(condition => typeof condition === 'object'),
+    [{ or: [gate, 'label = ci-fix', 'label = flaky-test'] }]
+  );
   assert.deepEqual(queue.queue_conditions.filter(condition => typeof condition === 'string').sort(), ['-draft', 'base = main']);
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const browserChecks = jobs.browser.strategy.matrix.include.map(({ suite }) => `Tests (${suite})`);
   const specChecks = jobs.specs.strategy.matrix.shard.map(shard => `Behaviour specs (${shard})`);
-  assert.deepEqual(queue.merge_conditions.filter(condition => !queue.queue_conditions.includes(condition)).sort(),
+  assert.deepEqual(
+    queue.merge_conditions.filter(condition => !queue.queue_conditions.includes(condition)).sort(),
     [required.name, ...browserChecks, ...specChecks].map(name => `check-success = ${name}`).sort(),
-    'distinct merge conditions must require all browser/spec checks, preventing direct merge after only light PR CI');
+    'distinct merge conditions must require all browser/spec checks, preventing direct merge after only light PR CI'
+  );
 });
 
 test('only merge-queue browser shards retry a failed test, and the flaky-test reporter reads what they retried', () => {
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const expression = jobs.browser.steps.find(step => step.name === 'Run tests').env.VITEST_RETRY.slice(3, -3);
   const retry = (head_ref, event_name = 'pull_request') =>
-    new Function('github', 'startsWith', `return (${expression});`)(
-      { event_name, head_ref }, (value, prefix) => (value ?? '').startsWith(prefix));
+    new Function('github', 'startsWith', `return (${expression});`)({ event_name, head_ref }, (value, prefix) =>
+      (value ?? '').startsWith(prefix)
+    );
   assert.equal(retry('mergify/merge-queue/main/batch-1'), '1');
   assert.equal(retry('feature/example'), '0', 'PR and full-ci runs must fail on a flaky try');
   assert.equal(retry('', 'schedule'), '0', 'scheduled runs feed flaky detection and retry nothing');
@@ -318,7 +375,9 @@ test('Mergify draft batch PRs trigger all validation without needing merge_group
   const github = {
     event_name: 'pull_request',
     head_ref: 'mergify/merge-queue/main/batch-example',
-    event: { pull_request: { labels: [], draft: true, user: { login: 'mergify[bot]' }, head: { ref: 'mergify/merge-queue/main/batch-example' } } },
+    event: {
+      pull_request: { labels: [], draft: true, user: { login: 'mergify[bot]' }, head: { ref: 'mergify/merge-queue/main/batch-example' } },
+    },
   };
   for (const [id, job] of Object.entries(workflow.jobs)) {
     const runs = job.if === undefined || actionsIf(job.if, github);
@@ -326,15 +385,17 @@ test('Mergify draft batch PRs trigger all validation without needing merge_group
   }
   const optionalExpression = workflow.jobs.results.steps[0].env.QUEUE_ONLY_OPTIONAL.slice(3, -3);
   assert.equal(actionsIf(optionalExpression, github), false, 'batch gates must reject skipped browser/spec jobs');
-  assert.equal(actionsIf(optionalExpression, { ...github, head_ref: 'feature/example' }), true,
-    'ordinary PRs retain the lighter CI path');
+  assert.equal(actionsIf(optionalExpression, { ...github, head_ref: 'feature/example' }), true, 'ordinary PRs retain the lighter CI path');
 });
 
 test('only the checks job on main saves the pnpm store, native jobs use zstd and container jobs keep gzip', () => {
   const workflow = parse(read('.github/workflows/ci.yml'));
   const action = parse(read('.github/actions/install-dependencies/action.yml'));
-  assert.doesNotMatch(read('.github/workflows/ci.yml'), /actions\/setup-node|pnpm install|cache: ["']?pnpm/,
-    'jobs install through the shared action');
+  assert.doesNotMatch(
+    read('.github/workflows/ci.yml'),
+    /actions\/setup-node|pnpm install|cache: ["']?pnpm/,
+    'jobs install through the shared action'
+  );
   assert.doesNotMatch(JSON.stringify(action), /"cache":/, 'setup-node must not save the store after every job');
   for (const [id, job] of Object.entries(workflow.jobs)) {
     if (id === 'results') continue;
@@ -360,8 +421,10 @@ test('only the checks job on main saves the pnpm store, native jobs use zstd and
   assert.match(saveContainer.if, /inputs\.save-cache == 'true'/);
   // A cached path outside the workspace resolves differently in the Playwright container.
   assert(!/^[/~]|\.\./.test(restore.with.path), 'cache a workspace-relative path');
-  assert.match(byName('Keep the pnpm store in the workspace').run,
-    new RegExp(`PNPM_CONFIG_STORE_DIR=\\$GITHUB_WORKSPACE/${restore.with.path}"`));
+  assert.match(
+    byName('Keep the pnpm store in the workspace').run,
+    new RegExp(`PNPM_CONFIG_STORE_DIR=\\$GITHUB_WORKSPACE/${restore.with.path}"`)
+  );
   assert(read('.gitignore').split('\n').includes(restore.with.path));
   // Native jobs restore with zstd (never hiding zstd during restore); only save-cache briefly hides zstd to maintain
   // the container gzip entry, then restores zstd before saving the native entry and later cache steps.
@@ -380,7 +443,12 @@ test('FluidNC simulator and performance gates scope PR diffs accurately without 
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const simScope = jobs['fluidnc-sim'].steps.find(step => step.id === 'scope');
   const simPattern = new RegExp(simScope.run.match(/grep -qE '([^']+)'/)[1]);
-  for (const file of ['packages/fluidnc/src/protocol.ts', 'packages/cam/src/pauseMarker.ts', 'pnpm-lock.yaml', '.github/workflows/ci.yml']) {
+  for (const file of [
+    'packages/fluidnc/src/protocol.ts',
+    'packages/cam/src/pauseMarker.ts',
+    'pnpm-lock.yaml',
+    '.github/workflows/ci.yml',
+  ]) {
     assert(simPattern.test(file), `fluidnc-sim must run for ${file}`);
   }
   for (const file of ['apps/camNC/src/cad/CadEditor.tsx', 'packages/cam/src/pocketOperation.ts', 'docs/TESTING.md']) {
@@ -393,9 +461,17 @@ test('FluidNC simulator and performance gates scope PR diffs accurately without 
     event: { pull_request: { labels: labels.map(name => ({ name })) } },
   });
   assert.equal(actionsIf(simScopedExpr, pr([])), true, 'ordinary PRs use fluidnc-sim diff scope');
-  assert.equal(actionsIf(simScopedExpr, pr([], 'mergify/merge-queue/main/batch-1')), true, 'merge-queue batches use fluidnc-sim diff scope');
+  assert.equal(
+    actionsIf(simScopedExpr, pr([], 'mergify/merge-queue/main/batch-1')),
+    true,
+    'merge-queue batches use fluidnc-sim diff scope'
+  );
   assert.equal(actionsIf(simScopedExpr, pr(['full-ci'])), false, 'full-ci PRs always run fluidnc-sim');
-  assert.equal(actionsIf(simScopedExpr, { event_name: 'schedule', head_ref: '', event: {} }), false, 'scheduled runs always run fluidnc-sim');
+  assert.equal(
+    actionsIf(simScopedExpr, { event_name: 'schedule', head_ref: '', event: {} }),
+    false,
+    'scheduled runs always run fluidnc-sim'
+  );
 
   const perfScope = jobs.test.steps.find(step => step.id === 'perf-scope');
   const perfStep = jobs.test.steps.find(step => step.name === 'Performance gates');
@@ -419,9 +495,17 @@ test('FluidNC simulator and performance gates scope PR diffs accurately without 
   }
   const perfScopedExpr = perfScope.env.ORDINARY_PR.slice(3, -3);
   assert.equal(actionsIf(perfScopedExpr, pr([])), true, 'ordinary PRs gate performance tests by path');
-  assert.equal(actionsIf(perfScopedExpr, pr([], 'mergify/merge-queue/main/batch-1')), false, 'merge-queue batches always run performance gates');
+  assert.equal(
+    actionsIf(perfScopedExpr, pr([], 'mergify/merge-queue/main/batch-1')),
+    false,
+    'merge-queue batches always run performance gates'
+  );
   assert.equal(actionsIf(perfScopedExpr, pr(['full-ci'])), false, 'full-ci PRs always run performance gates');
-  assert.equal(actionsIf(perfScopedExpr, { event_name: 'schedule', head_ref: '', event: {} }), false, 'scheduled runs always run performance gates');
+  assert.equal(
+    actionsIf(perfScopedExpr, { event_name: 'schedule', head_ref: '', event: {} }),
+    false,
+    'scheduled runs always run performance gates'
+  );
 });
 
 test('behaviour specs build once per shard with VITE_SPEC_HOOKS=1 and share vite preview on shard 1/3', () => {
@@ -458,21 +542,25 @@ test('remote caching uses short-lived tokens and skips untrusted fork PRs', () =
     assert.equal(auth.with.policy, '${{ vars.TURBO_POLICY_ID }}');
     const enabled = new Function('github', 'vars', `return (${auth.if});`);
     const event = (event_name, head = 'plainoss/camNC') => ({
-      event_name, repository: 'plainoss/camNC', event: { pull_request: { head: { repo: { full_name: head } } } },
+      event_name,
+      repository: 'plainoss/camNC',
+      event: { pull_request: { head: { repo: { full_name: head } } } },
     });
     for (const name of ['push', 'pull_request']) {
       assert.equal(enabled(event(name), { TURBO_TEAM: 'cache-team' }), true);
       assert.equal(enabled(event(name), { TURBO_TEAM: '' }), false);
     }
     assert.equal(enabled(event('pull_request', 'contributor/camNC'), { TURBO_TEAM: 'cache-team' }), false);
-    assert(jobs[id].steps.some(step => step.uses === 'actions/cache@v6'), 'retain local snapshot warming until remote reuse is verified');
+    assert(
+      jobs[id].steps.some(step => step.uses === 'actions/cache@v6'),
+      'retain local snapshot warming until remote reuse is verified'
+    );
   }
   for (const id of ['results', 'fluidnc-sim']) {
     assert.equal(jobs[id].permissions, undefined, 'non-Turbo jobs must not request identity tokens');
   }
   assert.doesNotMatch(read('.github/workflows/ci.yml'), /secrets\.TURBO_TOKEN|pull_request_target/);
 });
-
 
 test('production smoke runs after Deploy, on a schedule and on demand, not on every check run', () => {
   const workflow = parse(read('.github/workflows/setup-smoke.yml'));
@@ -526,10 +614,15 @@ test('worker cache includes its schema and migrations while browser tasks exclud
   }
 });
 
-
 test('scoped app task caches do not inherit the entire app through a same-package transit node', () => {
   const tasks = ['test:worker', 'test:licenses', 'test:browser', 'spec:cad'];
-  const plan = JSON.parse(execFileSync(process.execPath, [require.resolve('turbo/bin/turbo'), 'run', ...tasks, '--filter=@wbcnc/camNC', '--dry=json'], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  const plan = JSON.parse(
+    execFileSync(process.execPath, [require.resolve('turbo/bin/turbo'), 'run', ...tasks, '--filter=@wbcnc/camNC', '--dry=json'], {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 8 * 1024 * 1024,
+    })
+  );
   for (const name of tasks) {
     const task = plan.tasks.find(task => task.taskId === `@wbcnc/camNC#${name}`);
     assert(task, name);
@@ -538,23 +631,42 @@ test('scoped app task caches do not inherit the entire app through a same-packag
   }
 });
 
-
 test('license validation and distribution builds hash their verifier and canonical application license', () => {
-  const plan = JSON.parse(execFileSync(process.execPath, [require.resolve('turbo/bin/turbo'), 'run', 'test:licenses', 'build', '--filter=@wbcnc/camNC', '--dry=json'], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  const plan = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [require.resolve('turbo/bin/turbo'), 'run', 'test:licenses', 'build', '--filter=@wbcnc/camNC', '--dry=json'],
+      { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }
+    )
+  );
   for (const name of ['test:licenses', 'build']) {
     const task = plan.tasks.find(task => task.taskId === `@wbcnc/camNC#${name}`);
     const inputs = Object.keys(task.inputs);
-    assert(inputs.some(file => file.endsWith('e2e/cad/check-distribution.mjs')), `${name} must hash its verifier`);
-    assert(inputs.some(file => /(?:^|\/)LICENSE$/.test(file)), `${name} must hash the root license`);
+    assert(
+      inputs.some(file => file.endsWith('e2e/cad/check-distribution.mjs')),
+      `${name} must hash its verifier`
+    );
+    assert(
+      inputs.some(file => /(?:^|\/)LICENSE$/.test(file)),
+      `${name} must hash the root license`
+    );
   }
 });
 
-
 test('package and fast-task input overrides retain the shared timing reporter', () => {
-  const plan = JSON.parse(execFileSync(process.execPath, [require.resolve('turbo/bin/turbo'), 'run', 'test', 'test:fast', '--filter=@wbcnc/cam', '--filter=@wbcnc/camNC', '--dry=json'], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  const plan = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [require.resolve('turbo/bin/turbo'), 'run', 'test', 'test:fast', '--filter=@wbcnc/cam', '--filter=@wbcnc/camNC', '--dry=json'],
+      { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }
+    )
+  );
   for (const id of ['@wbcnc/cam#test', '@wbcnc/camNC#test:fast']) {
     const task = plan.tasks.find(task => task.taskId === id);
-    assert(Object.keys(task.inputs).some(file => file.endsWith('scripts/test-timings.mjs')), `${id} must hash its timing reporter`);
+    assert(
+      Object.keys(task.inputs).some(file => file.endsWith('scripts/test-timings.mjs')),
+      `${id} must hash its timing reporter`
+    );
   }
 });
 
@@ -570,25 +682,30 @@ test('all workflows use maintained Node.js 24 action releases', () => {
     'actions/download-artifact': 8,
   };
   const files = [
-    ...readdirSync(new URL('.github/workflows/', root)).filter(file => /\.ya?ml$/.test(file)).map(file => `workflows/${file}`),
+    ...readdirSync(new URL('.github/workflows/', root))
+      .filter(file => /\.ya?ml$/.test(file))
+      .map(file => `workflows/${file}`),
     'actions/install-dependencies/action.yml',
   ];
   for (const file of files) {
     const parsed = parse(read(`.github/${file}`));
     const workflow = parsed.jobs ? parsed : { jobs: { [parsed.name]: parsed.runs } };
-    assert.doesNotMatch(JSON.stringify(workflow), /ubuntu-latest/,
-      `${file}: pin Linux runners to avoid unplanned OS migrations`);
+    assert.doesNotMatch(JSON.stringify(workflow), /ubuntu-latest/, `${file}: pin Linux runners to avoid unplanned OS migrations`);
     for (const [id, job] of Object.entries(workflow.jobs)) {
       for (const step of job.steps ?? []) {
         if (!step.uses) continue;
-        assert(!step.uses.startsWith('seanmiddleditch/gha-setup-ninja@'),
-          `${file} ${id}: use hosted Ninja instead of the Node.js 20 installer`);
+        assert(
+          !step.uses.startsWith('seanmiddleditch/gha-setup-ninja@'),
+          `${file} ${id}: use hosted Ninja instead of the Node.js 20 installer`
+        );
         const [action, version] = step.uses.split('@');
         const repository = action.split('/').slice(0, 2).join('/');
         if (!(repository in minimumMajor)) continue;
         const major = /^v(\d+)(?:\.|$)/.exec(version);
-        assert(major && Number(major[1]) >= minimumMajor[repository],
-          `${file} ${id}: ${step.uses} must use a maintained Node.js 24 release`);
+        assert(
+          major && Number(major[1]) >= minimumMajor[repository],
+          `${file} ${id}: ${step.uses} must use a maintained Node.js 24 release`
+        );
       }
     }
   }
@@ -605,16 +722,22 @@ test('desktop builds run nightly and on demand, not on every merge, and skip a n
 
 test('every CI test run reports its results to Mergify, and fork PRs without the key skip the uploads', () => {
   const { jobs } = parse(read('.github/workflows/ci.yml'));
-  const testRun = step => (/\bvitest\s+run\b|turbo-shared-cache\.mjs run|test:performance/.test(step.run ?? '')) && !/\b(?:spec:cad|build)\b/.test(step.run ?? '');
+  const testRun = step =>
+    /\bvitest\s+run\b|turbo-shared-cache\.mjs run|test:performance/.test(step.run ?? '') && !/\b(?:spec:cad|build)\b/.test(step.run ?? '');
   for (const [id, job] of Object.entries(jobs)) {
     for (const [index, step] of job.steps?.entries() ?? []) {
       if (testRun(step)) assert(step.env?.MERGIFY_TOKEN, `${id} ${step.name}: Vitest needs MERGIFY_TOKEN`);
       const junit = /--test-reporter-destination=(test-results\/junit\/[\w.-]+)/.exec(step.env?.NODE_OPTIONS ?? '')?.[1];
       const uploads = job.steps.filter(other => other.uses?.startsWith('mergifyio/gha-mergify-ci@'));
       if (!junit) continue;
-      assert(uploads.some(upload => upload.with.report_path.endsWith(junit)), `${id} ${step.name}: no upload of ${junit}`);
-      assert(job.steps.slice(0, index).some(other => other.run?.startsWith('mkdir -p') && other.run.endsWith(dirname(junit))),
-        `${id} ${step.name}: node --test does not create ${dirname(junit)}`);
+      assert(
+        uploads.some(upload => upload.with.report_path.endsWith(junit)),
+        `${id} ${step.name}: no upload of ${junit}`
+      );
+      assert(
+        job.steps.slice(0, index).some(other => other.run?.startsWith('mkdir -p') && other.run.endsWith(dirname(junit))),
+        `${id} ${step.name}: node --test does not create ${dirname(junit)}`
+      );
     }
     for (const upload of job.steps?.filter(step => step.uses?.startsWith('mergifyio/gha-mergify-ci@')) ?? []) {
       assert.equal(job.env?.HAS_MERGIFY_TOKEN, "${{ secrets.MERGIFY_TOKEN != '' }}", `${id}: uploads need the key guard`);
@@ -624,7 +747,9 @@ test('every CI test run reports its results to Mergify, and fork PRs without the
   }
   const configs = ['apps', 'packages'].flatMap(dir =>
     readdirSync(new URL(`${dir}/`, root)).flatMap(pkg => {
-      const scripts = existsSync(new URL(`${dir}/${pkg}/package.json`, root)) ? JSON.parse(read(`${dir}/${pkg}/package.json`)).scripts ?? {} : {};
+      const scripts = existsSync(new URL(`${dir}/${pkg}/package.json`, root))
+        ? (JSON.parse(read(`${dir}/${pkg}/package.json`)).scripts ?? {})
+        : {};
       if (!Object.values(scripts).some(script => /\bvitest\b/.test(script))) return [];
       const files = readdirSync(new URL(`${dir}/${pkg}/`, root)).filter(file => /^vitest\..*config\.ts$/.test(file));
       assert(files.length, `${dir}/${pkg} runs Vitest without a config that adds the Mergify reporter`);
@@ -634,25 +759,40 @@ test('every CI test run reports its results to Mergify, and fork PRs without the
   for (const file of configs) {
     // The fast set merges the browser config, so it keeps its reporters.
     // The Workers pool cannot load the reporter's runner setup, so those suites write a JUnit report for an upload step.
-    if (!file.endsWith('vitest.fast.config.ts')) assert.match(read(file), /'@mergifyio\/vitest'|outputFile: \{ junit: 'test-results\/junit\/worker\.xml' \}/, file);
+    if (!file.endsWith('vitest.fast.config.ts'))
+      assert.match(read(file), /'@mergifyio\/vitest'|outputFile: \{ junit: 'test-results\/junit\/worker\.xml' \}/, file);
   }
 });
 
 test('Deploy ships production only from main pushes and previews only same-repository PRs', () => {
   const workflow = parse(read('.github/workflows/deploy.yml'));
   assert.deepEqual(workflow.on.push.branches, ['main']);
-  const { deploy, 'setup-smoke': smoke } = workflow.jobs;
-  const evaluate = new Function('github', 'startsWith', `return (${deploy.if});`);
-  const runs = github => evaluate({ repository: 'plainoss/camNC', ...github }, (value, prefix) => value.startsWith(prefix));
+  const { 'deploy-mcp': deployMcp, deploy, 'setup-smoke': smoke } = workflow.jobs;
+  assert.equal(deployMcp.if, "github.event_name == 'push'");
+  assert.equal(deploy.needs, 'deploy-mcp');
+  const expr = deploy.if.replaceAll('needs.deploy-mcp.', "needs['deploy-mcp'].");
+  const evaluate = new Function('github', 'startsWith', 'always', 'cancelled', 'needs', `return (${expr});`);
+  const runs = (github, { mcpResult = 'success', isCancelled = false } = {}) =>
+    evaluate(
+      { repository: 'plainoss/camNC', ...github },
+      (value, prefix) => value.startsWith(prefix),
+      () => true,
+      () => isCancelled,
+      { 'deploy-mcp': { result: mcpResult } }
+    );
   const pr = (head, repo = 'plainoss/camNC') => ({
     event_name: 'pull_request',
     head_ref: head,
     event: { pull_request: { head: { repo: { full_name: repo } } } },
   });
   assert.equal(runs({ event_name: 'push' }), true);
-  assert.equal(runs(pr('feat/x')), true);
-  assert.equal(runs(pr('feat/x', 'someone/camNC')), false, 'fork PRs have no token');
-  assert.equal(runs(pr('mergify/merge-queue/abc')), false, 'queue batches are not previewed');
+  assert.equal(runs({ event_name: 'push' }, { mcpResult: 'skipped' }), true);
+  assert.equal(runs({ event_name: 'push' }, { mcpResult: 'failure' }), false, 'camnc must wait for camnc-mcp');
+  assert.equal(runs({ event_name: 'push' }, { mcpResult: 'cancelled' }), false);
+  assert.equal(runs({ event_name: 'push' }, { isCancelled: true }), false);
+  assert.equal(runs(pr('feat/x'), { mcpResult: 'skipped' }), true);
+  assert.equal(runs(pr('feat/x', 'someone/camNC'), { mcpResult: 'skipped' }), false, 'fork PRs have no token');
+  assert.equal(runs(pr('mergify/merge-queue/abc'), { mcpResult: 'skipped' }), false, 'queue batches are not previewed');
   const step = name => deploy.steps.find(candidate => candidate.name === name);
   assert.equal(step('Deploy production').if, "github.event_name == 'push'");
   assert.match(step('Deploy production').run, /pnpm run deploy$/);

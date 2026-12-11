@@ -4,7 +4,7 @@ import { acceptCadSession, acknowledgeCadSession, cadSession, commitCadSession, 
 
 it('S5 replaces an older saved route session with another view’s newer draft', () => {
   const document = createPlateDocument();
-  const width = document.parts[0].sketch.constraints.find(c => c.label === 'Width')!;
+  const width = document.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
   const session = cadSession(document);
   const savedA = commitCadSession(session, updateDimension(document, width.id, 160));
   // A leaves the route and returns once to the source it durably saved.
@@ -21,7 +21,7 @@ it('S5 replaces an older saved route session with another view’s newer draft',
 
 it('S5 keeps unconfirmed local work recoverable and explicitly marks a conflicting incoming draft', () => {
   const document = createPlateDocument();
-  const width = document.parts[0].sketch.constraints.find(c => c.label === 'Width')!;
+  const width = document.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
   const session = cadSession(document);
   const savedA = commitCadSession(session, updateDimension(document, width.id, 160));
   cadSession(savedA);
@@ -37,7 +37,7 @@ it('S5 keeps unconfirmed local work recoverable and explicitly marks a conflicti
 
 it('S5 acknowledges an earlier queued save without dropping a newer unconfirmed local command', () => {
   const document = createPlateDocument();
-  const width = document.parts[0].sketch.constraints.find(c => c.label === 'Width')!;
+  const width = document.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
   const session = cadSession(document);
   const savedA = commitCadSession(session, updateDimension(document, width.id, 160));
   const local = commitCadSession(session, updateDimension(savedA, width.id, 170));
@@ -52,7 +52,7 @@ it('S5 acknowledges an earlier queued save without dropping a newer unconfirmed 
 
 it('S5 drops stale history when a foreign draft arrives after this view finished an undone source', () => {
   const document = createPlateDocument();
-  const width = document.parts[0].sketch.constraints.find(c => c.label === 'Width')!;
+  const width = document.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
   const session = cadSession(document);
   commitCadSession(session, updateDimension(document, width.id, 160));
   const accepted = undoCadSession(session);
@@ -69,7 +69,7 @@ it('S5 drops stale history when a foreign draft arrives after this view finished
 
 it('S5 uses an exact incoming snapshot for future CAS while preserving history for revision-only changes', () => {
   const document = createPlateDocument();
-  const width = document.parts[0].sketch.constraints.find(c => c.label === 'Width')!;
+  const width = document.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
   const session = cadSession(document);
   const local = commitCadSession(session, updateDimension(document, width.id, 160));
   acknowledgeCadSession(session, local);

@@ -1,14 +1,16 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { cadScriptExamples, cadScriptReference } from './assets';
 import { registerCupboardTool } from './cupboardTool';
+import { designNameSchema, PREVIEW_TOOL_META, registerPreviewApp, summarizeCheckPayload } from './mcpPreview';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
-const examplesDir = path.join(packageDir, 'examples');
 
 /**
  * Runs the check CLI in a process of its own, so every check imports the script afresh and a crash can't take the server.
@@ -44,10 +46,7 @@ function runCheck(file: string, out: string, svg: string, viewArgs: string[] = [
 }
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
-const nameSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Letters, digits, - and _ only, such as "bookshelf".')
-  .describe('The design\'s file name without extension, such as "bookshelf".');
+const nameSchema = designNameSchema;
 
 export type CadCheckRunner = (file: string, out: string, svg: string, viewArgs?: string[]) => Promise<{ report: string; ok: boolean }>;
 
@@ -56,11 +55,14 @@ export interface CadScriptServerOptions {
   runCheck?: CadCheckRunner;
   /** Passed through to insert_cupboard's editCad call; defaults to true. */
   toolpaths?: boolean;
+  /** Override the bundled MCP App HTML path (e.g. for tests or live UI iteration). */
+  previewHtmlPath?: string;
 }
 
 export function createCadScriptServer(dir: string, options: CadScriptServerOptions = {}) {
   const server = new McpServer({ name: 'camnc-cad-script', version: '0.0.1' });
   const check = options.runCheck ?? runCheck;
+  registerPreviewApp(server, dir, { htmlPath: options.previewHtmlPath });
   registerCupboardTool(server, dir, { toolpaths: options.toolpaths });
   const files = (name: string) => ({
     script: path.join(dir, `${name}.cad.ts`),
@@ -74,28 +76,33 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
       description:
         'How to write a camNC design script: the API, what the check reports, and the names of worked examples. Read it before writing the first design.',
       inputSchema: {},
+      annotations: { title: 'CAD script guide', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
-      const readme = await readFile(path.join(packageDir, 'README.md'), 'utf8');
-      const examples = (await readdir(examplesDir)).filter(file => file.endsWith('.cad.ts')).map(file => file.replace(/\.cad\.ts$/, ''));
-      return text(`${readme}\n\nExamples, readable with cad_script_example: ${examples.join(', ')}.`);
+      const examples = Object.keys(cadScriptExamples);
+      return text(`${cadScriptReference}\n\nExamples, readable with cad_script_example: ${examples.join(', ')}.`);
     }
   );
 
   server.registerTool(
     'cad_script_example',
-    { description: 'The source of one worked example design.', inputSchema: { name: z.string() } },
+    {
+      description: 'The source of one worked example design.',
+      inputSchema: { name: z.string() },
+      annotations: { title: 'CAD script example', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
     async ({ name }) => {
-      const examples = (await readdir(examplesDir)).filter(file => file.endsWith('.cad.ts'));
-      const file = examples.find(candidate => candidate === `${name}.cad.ts`);
-      if (!file) return { ...text(`No example ${name}. There are: ${examples.join(', ')}.`), isError: true };
-      return text(await readFile(path.join(examplesDir, file), 'utf8'));
+      const example = Object.hasOwn(cadScriptExamples, name) ? cadScriptExamples[name] : undefined;
+      if (!example) return { ...text(`No example ${name}. There are: ${Object.keys(cadScriptExamples).join(', ')}.`), isError: true };
+      return text(example);
     }
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'check_design',
     {
+      title: 'Check Design',
       description:
         "Saves a design script, type-checks and runs it, and returns the JSON report: errors, warnings, sizes, cuts, sketches' free movement, what CAM receives and a toolpath summary. " +
         'Leave out `source` to check the script already saved under that name. A design that checks out is written as <name>.json, ready to import into camNC; one that fails removes it. ' +
@@ -111,6 +118,14 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
           .object({ part: z.string(), cut: z.string(), axis: z.enum(['x', 'y']).optional(), at: z.number().finite().optional() })
           .optional()
           .describe('Draw a local section through this physical part and evaluated cut ID or unambiguous handle.'),
+      },
+      _meta: PREVIEW_TOOL_META,
+      annotations: {
+        title: 'Check design script',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
       },
     },
     async ({ name, source, views, section }) => {
@@ -132,8 +147,8 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
       const drawings =
         ok && (views || section)
           ? await Promise.all(
-              ['top', 'front', 'right', ...(section ? ['section'] : [])].map(async name => {
-                const file = path.join(viewDirectory, `${name}.svg`);
+              ['top', 'front', 'right', ...(section ? ['section'] : [])].map(async viewName => {
+                const file = path.join(viewDirectory, `${viewName}.svg`);
                 return {
                   type: 'resource' as const,
                   resource: { uri: pathToFileURL(file).href, mimeType: 'image/svg+xml', text: await readFile(file, 'utf8') },
@@ -142,7 +157,8 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
             )
           : [];
       return {
-        content: [{ type: 'text', text: report }, { type: 'text', text: `${script}\n${written}` }, ...drawings],
+        content: [{ type: 'text' as const, text: report }, { type: 'text' as const, text: `${script}\n${written}` }, ...drawings],
+        structuredContent: summarizeCheckPayload(name, ok, report),
         isError: !ok,
       };
     }
@@ -150,7 +166,11 @@ export function createCadScriptServer(dir: string, options: CadScriptServerOptio
 
   server.registerTool(
     'read_design',
-    { description: 'The script saved under a name, to edit it.', inputSchema: { name: nameSchema } },
+    {
+      description: 'The script saved under a name, to edit it.',
+      inputSchema: { name: nameSchema },
+      annotations: { title: 'Read design script', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
     async ({ name }) => {
       const { script } = files(name);
       return text(await readFile(script, 'utf8').catch(() => `No design ${name} in ${dir}.`));

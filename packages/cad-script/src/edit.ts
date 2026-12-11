@@ -2,6 +2,7 @@ import { lengthExpression } from './curveExpressions';
 import { prepareEmptyStudio } from './emptyStudio';
 import { checkedDesignApi } from './argumentChecks';
 import {
+  CAD_IDENTITY_PLACEMENT,
   addFaceSketch,
   addCopyFaceSketch,
   setCopyCutDepth,
@@ -25,12 +26,14 @@ import {
   removeCadFeature,
   setCadVariable,
   setCutDepth,
+  turnAbout,
   type CadDocument,
   type CadFaceRef,
   type CadDrawnOn,
   type CadPart,
   type CadPlacement,
   type CadSketch,
+  type CadTurn,
   cadCopyName,
   resolvePartPatterns,
   initializeCadSolver,
@@ -40,10 +43,24 @@ import { inspectCadDocument, shortHandles, type CadExpectation, type CadInspecti
 import { CadScriptError, fail, resolveHandle, existingDesignEdit, type EditContext, type ExistingScope } from './editExisting';
 import { runFolderScope } from './folderScope';
 import { createSketchEdit, type SketchEditContext } from './editSketch';
+import { extrudeExistingPart, extrudeTarget, type ExtrudeContext } from './editExtrude';
 import { declareScriptConstruction } from './constructionApi';
 
 export type * from './editTypes';
-import type { Xy, Len, CadAxis, SketchEdit, PartEdit, PartCopy, CadPlaceOptions, DesignEdit, CadScript } from './editTypes';
+import type {
+  Xy,
+  Len,
+  CadAxis,
+  CadMoveOptions,
+  CadRotateOptions,
+  CadRotationAxis,
+  SketchEdit,
+  PartEdit,
+  PartCopy,
+  CadPlaceOptions,
+  DesignEdit,
+  CadScript,
+} from './editTypes';
 
 /** Identity, so a design file gets the API's types without importing them by hand. */
 export const design = (script: CadScript) => script;
@@ -117,6 +134,51 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     document = { ...document, parts: document.parts.map(part => (part.id === partId ? edit(part) : part)) };
   };
   const partOf = (partId: string) => document.parts.find(part => part.id === partId)!;
+  // Remember pre-move placements for hand-placed parts (without drawnOn) so repeated move/rotate edits stay non-cumulative.
+  const basePlacements = new Map<string, CadPlacement>();
+  const axisVector = (axis: CadRotationAxis, label: string): [number, number, number] => {
+    if (axis === 'x') return [1, 0, 0];
+    if (axis === 'y') return [0, 1, 0];
+    if (axis === 'z') return [0, 0, 1];
+    if (!Array.isArray(axis) || axis.length !== 3) fail(`${label} must be 'x', 'y', 'z', or a [x, y, z] vector.`);
+    const coords = axis.map((value, i) => {
+      if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${label}[${i}] must be a finite number.`);
+      return value;
+    }) as [number, number, number];
+    const len = Math.hypot(coords[0], coords[1], coords[2]);
+    if (!(len > 1e-9)) fail(`${label} must be a non-zero vector.`);
+    return [coords[0] / len, coords[1] / len, coords[2] / len];
+  };
+  const turnOf = ({ about, axis, degrees }: CadRotateOptions, label: string): CadTurn => {
+    const point = about.map((value, i) => measure(value, `${label}.about[${i}]`)) as [number, number, number];
+    const unitAxis = axisVector(axis, `${label}.axis`);
+    const angle = measure(degrees, `${label}.degrees`, 'deg');
+    return {
+      about: point,
+      axis: unitAxis,
+      degrees: angle,
+      ...(typeof degrees === 'string' && { degreesExpression: degrees }),
+    };
+  };
+  const applyMoved = (
+    partId: string,
+    moved: { by: [number, number, number]; byExpressions?: [string | null, string | null, string | null]; turn?: CadTurn }
+  ) => {
+    const current = partOf(partId);
+    if (!current.drawnOn && !basePlacements.has(partId)) {
+      basePlacements.set(partId, current.placement ?? CAD_IDENTITY_PLACEMENT);
+    }
+    replacePart(partId, part => {
+      if (part.drawnOn) return { ...part, moved };
+      const base = basePlacements.get(partId) ?? CAD_IDENTITY_PLACEMENT;
+      const turned = moved.turn ? turnAbout(base, moved.turn.about, moved.turn.axis, moved.turn.degrees) : base;
+      const position = turned.position.map((v, i) => Math.round((v + moved.by[i]!) * 1e9) / 1e9 || 0) as [number, number, number];
+      return { ...part, moved, placement: { ...turned, position } };
+    });
+    if (partOf(partId).drawnOn) {
+      document = resolveDrawnPlacements(document, evaluateCadDocument(document).parts).document;
+    }
+  };
   // A cut-parts tool `<partId>:<copyId>` cuts with that one copy.
   // An unnamed copy is named by its place among the part's copies, which later copies can change.
   const copyHandle = (partId: string, copyId: string): PartCopy => ({
@@ -187,7 +249,7 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
   };
   const sketchEdit = (partId: string, sketchId: string): SketchEdit => createSketchEdit(sketchContext, partId, sketchId);
 
-  const partEdit = (partId: string): PartEdit => ({
+  const partEdit = (partId: string, findPart?: (nameOrId: string) => CadPart): PartEdit => ({
     id: partId,
     name: partOf(partId).name,
     profile: sketchEdit(partId, partOf(partId).sketch.id),
@@ -199,6 +261,9 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
         thickness: value,
         ...(typeof mm === 'string' && { thicknessExpression: mm }),
       }));
+    },
+    extrude(options) {
+      extrudeExistingPart(extrudeContext(findPart), partId, options);
     },
     relief(diameter) {
       if (diameter === null) {
@@ -248,7 +313,8 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     },
     place(options) {
       const placement = placementOf(options);
-      replacePart(partId, part => ({ ...part, placement }));
+      basePlacements.set(partId, placement);
+      replacePart(partId, ({ moved: _moved, ...part }) => ({ ...part, placement }));
     },
     copy({ mirrored, name, ...options }) {
       const placement = placementOf(options);
@@ -272,8 +338,12 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
       if (typeof on === 'object' && on.partId === partId) fail(`${partOf(partId).name} can't be drawn on itself.`);
       if (!partOf(partId).sketch.entities.some(e => e.type !== 'point'))
         fail(`Draw ${partOf(partId).name}’s profile before drawing it on a plane or face.`);
+      basePlacements.delete(partId);
       const drawnOn: CadDrawnOn = {
-        on: typeof on === 'string' ? { plane: on } : { partId: on.partId, face: on.face },
+        on:
+          typeof on === 'string'
+            ? { plane: on }
+            : { partId: on.partId, face: typeof on.face === 'string' ? on.face : { edge: on.face.edge } },
         offset: measure(offset, 'Offset'),
         ...(typeof offset === 'string' && { offsetExpression: offset }),
         ...(inward && { inward: true }),
@@ -281,6 +351,32 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
       replacePart(partId, part => ({ ...part, drawnOn }));
       // Placed now, so a face of this part can be picked by the way it looks.
       document = resolveDrawnPlacements(document, evaluateCadDocument(document).parts).document;
+    },
+    rotate(options) {
+      const turn = turnOf(options, 'rotate');
+      const existing = partOf(partId).moved;
+      const by: [number, number, number] = existing && 'by' in existing ? existing.by : [0, 0, 0];
+      const byExpressions = existing && 'by' in existing ? existing.byExpressions : undefined;
+      applyMoved(partId, {
+        by,
+        ...(byExpressions && { byExpressions }),
+        turn,
+      });
+    },
+    move({ by, turn }: CadMoveOptions) {
+      if (by === undefined && turn === undefined) fail('move needs at least one of by or turn.');
+      const vector = by
+        ? (by.map((value, i) => measure(value, `move.by[${i}]`)) as [number, number, number])
+        : ([0, 0, 0] as [number, number, number]);
+      const expressions = by
+        ? (by.map(value => (typeof value === 'string' ? value : null)) as [string | null, string | null, string | null])
+        : undefined;
+      const resolvedTurn = turn ? turnOf(turn, 'move.turn') : undefined;
+      applyMoved(partId, {
+        by: vector,
+        ...(expressions?.some(Boolean) && { byExpressions: expressions }),
+        ...(resolvedTurn && { turn: resolvedTurn }),
+      });
     },
     pattern({ axis, count, spacing }) {
       if (partOf(partId).pattern?.circular)
@@ -312,13 +408,29 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     measure,
   };
   const existing = existingDesignEdit(existingContext);
-  const optionsOnPart = (partId: string, options?: { thickness?: Len; relief?: Len }) => {
-    const edit = partEdit(partId);
+  const extrudeContext = (
+    findPart: (nameOrId: string) => CadPart = existing.findPart,
+    insertPart?: (part: CadPart) => void,
+    existingPartNames?: () => readonly string[]
+  ): ExtrudeContext => ({
+    get: () => document,
+    set: next => {
+      document = next;
+    },
+    findPart,
+    existingPartNames,
+    measure,
+    solveForQuery,
+    insertPart,
+    partEdit: id => partEdit(id, findPart),
+  });
+  const optionsOnPart = (partId: string, options?: { thickness?: Len; relief?: Len }, findPart?: (nameOrId: string) => CadPart) => {
+    const edit = partEdit(partId, findPart);
     if (options?.thickness !== undefined) edit.thickness(options.thickness);
     if (options?.relief !== undefined) edit.relief(options.relief);
     return edit;
   };
-  const { findPart: _findPart, cut: _cut, ...existingApi } = existing;
+  const { findPart: _findPart, findSketch: _findSketch, cut: _cut, ...existingApi } = existing;
   const folderContext = {
     get: () => document,
     set: (next: CadDocument) => {
@@ -326,6 +438,16 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
       variablesDirty = true;
     },
     existing: (scope: ExistingScope) => existingDesignEdit(existingContext, scope),
+    part: (partId: string, options: Parameters<DesignEdit['part']>[1], findPart: (nameOrId: string) => CadPart) =>
+      optionsOnPart(partId, options, findPart),
+    sketchEdit,
+    extrude: (
+      target: Parameters<DesignEdit['extrude']>[0],
+      options: Parameters<DesignEdit['extrude']>[1],
+      findPart: (nameOrId: string) => CadPart,
+      insertPart: (part: CadPart) => void,
+      existingPartNames: () => readonly string[]
+    ) => extrudeTarget(extrudeContext(findPart, insertPart, existingPartNames), target, options),
   };
   const edit: DesignEdit = {
     folder(name, script) {
@@ -342,6 +464,13 @@ function createDesignEdit(start: CadDocument, expectations: Map<string, CadExpec
     },
     part(name, options) {
       return optionsOnPart(existing.findPart(name).id, options);
+    },
+    sketch(nameOrHandle) {
+      const found = existing.findSketch(nameOrHandle);
+      return sketchEdit(found.partId, found.sketchId);
+    },
+    extrude(target, options) {
+      return extrudeTarget(extrudeContext(), target, options);
     },
     newPart(name, options) {
       if (!name.trim()) return fail('A new part needs a name.');

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>camNC Design Preview</title>
+    <style>/*__CAMNC_PREVIEW_CSS__*/</style>
+  </head>
+  <body>
+    <main class="card">
+      <header class="header">
+        <div class="title-group">
+          <h1 id="design-title" class="title">camNC Design Preview</h1>
+          <div id="design-badges" class="badges"></div>
+        </div>
+        <a id="open-link" class="open-btn" target="_blank" rel="noopener noreferrer" hidden>Open in camNC</a>
+      </header>
+
+      <div class="toolbar" role="toolbar" aria-label="3D view controls">
+        <div class="toolbar-group">
+          <div class="segmented" role="radiogroup" aria-label="Layout mode">
+            <button type="button" data-view="assembled" role="radio" aria-checked="true">Assembled</button>
+            <button type="button" data-view="exploded" role="radio" aria-checked="false">Exploded</button>
+            <button type="button" data-view="flat" role="radio" aria-checked="false">Flat</button>
+          </div>
+          <label id="explode-wrap" class="explode-wrap" hidden>
+            <span class="sr-only">Explosion amount</span>
+            <input id="explode-slider" type="range" min="0" max="100" value="100" />
+          </label>
+        </div>
+        <div class="toolbar-group">
+          <select id="display-select" aria-label="Display style">
+            <option value="edges" selected>Edges</option>
+            <option value="shaded">Shaded</option>
+            <option value="translucent">Translucent</option>
+          </select>
+        </div>
+      </div>
+
+      <section id="viewport-section" class="viewport-section" data-state="loading">
+        <canvas id="canvas"></canvas>
+        <div class="camera-bar" role="toolbar" aria-label="Camera presets">
+          <button type="button" data-camera="iso" title="Isometric view">Iso</button>
+          <button type="button" data-camera="top" title="Top view">Top</button>
+          <button type="button" data-camera="front" title="Front view">Front</button>
+          <button type="button" data-camera="right" title="Right view">Right</button>
+          <button type="button" data-camera="fit" title="Fit to view">Fit</button>
+        </div>
+        <div id="selection-pill" class="selection-pill" hidden>
+          <span id="selection-label"></span>
+          <button type="button" id="mention-btn" class="mention-btn" hidden>Mention in chat</button>
+          <button type="button" id="clear-selection-btn" class="icon-btn" aria-label="Clear selection">×</button>
+        </div>
+        <div id="viewport-overlay" class="viewport-overlay">Waiting for finalized camNC design data…</div>
+        <div id="viewport-hint" class="viewport-hint" hidden>Drag to rotate · Right-drag to pan · Scroll to zoom</div>
+      </section>
+
+      <div id="details-body" class="details-body"></div>
+    </main>
+    <script>/*__CAMNC_PREVIEW_JS__*/</script>
+  </body>
+</html>

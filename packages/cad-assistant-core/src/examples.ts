@@ -1,0 +1,129 @@
+import { cadScriptExamples } from '@wbcnc/cad-script';
+
+const cupboardConstructionNote = `// Plain-JS multi-part pattern inside cupboard() (draw profile BEFORE drawOn; front plane has Y = -offset, inward: true extrudes +Y):
+/*
+export default design(d => {
+  d.folder('Cupboard', f => {
+    f.variable('width', '600mm');
+    f.variable('height', '720mm');
+    f.variable('depth', '300mm');
+    f.variable('board', '18mm');
+    f.variable('back', '6mm');
+    f.variable('housing', '8mm');
+    const side = f.newPart('Side', { thickness: 'board' });
+    side.profile.rect({ at: [0, 0], w: 'depth', h: 'height' });
+    side.drawOn('right', { offset: 0 });
+    side.copy({ at: ['width', 0, 0], x: '-y', y: '+z', mirrored: true, name: 'Right side' });
+    const bottom = f.newPart('Bottom', { thickness: 'board' });
+    bottom.profile.rect({ at: ['board - housing', 0], w: 'width - 2*board + 2*housing', h: 'depth - back' });
+    bottom.drawOn('top', { offset: 0 });
+    const top = f.newPart('Top', { thickness: 'board' });
+    top.profile.rect({ at: ['board - housing', 0], w: 'width - 2*board + 2*housing', h: 'depth - back' });
+    top.drawOn('top', { offset: 'height - board' });
+    const backPanel = f.newPart('Back', { thickness: 'back' });
+    backPanel.profile.rect({ at: ['board - housing', 0], w: 'width - 2*board + 2*housing', h: 'height' });
+    backPanel.drawOn('front', { offset: '-(depth - back)', inward: true });
+    f.subtract(side, { with: [top, bottom, backPanel] });
+  });
+});
+*/`;
+
+const slottedBoxExample = `import { design } from '@wbcnc/cad-script';
+
+// Glue-free thin-board assembly: plain overlapping boards on top/front/right planes joined with finger joints and dogbone relief (default 3.175mm bit compatible).
+export default design(d => {
+  d.folder('Slotted box', f => {
+    f.variable('width', '100mm');
+    f.variable('depth', '60mm');
+    f.variable('height', '40mm');
+    f.variable('board', '4mm');
+    f.variable('cutter', '3.175mm');
+    f.variable('fit', '0.1mm');
+    f.variable('fingers', '3');
+
+    const front = f.newPart('Front', { thickness: 'board' });
+    front.profile.rect({ at: [0, 0], w: 'width', h: 'height' });
+    front.drawOn('front', { offset: 0, inward: true });
+
+    const back = f.newPart('Back', { thickness: 'board' });
+    back.profile.rect({ at: [0, 0], w: 'width', h: 'height' });
+    back.drawOn('front', { offset: '-(depth - board)', inward: true });
+
+    const left = f.newPart('Left', { thickness: 'board' });
+    left.profile.rect({ at: [0, 0], w: 'depth', h: 'height' });
+    left.drawOn('right', { offset: 0 });
+
+    const right = f.newPart('Right', { thickness: 'board' });
+    right.profile.rect({ at: [0, 0], w: 'depth', h: 'height' });
+    right.drawOn('right', { offset: 'width - board' });
+
+    const base = f.newPart('Base', { thickness: 'board' });
+    base.profile.rect({ at: [0, 0], w: 'width', h: 'depth' });
+    base.drawOn('top', { offset: 0 });
+
+    const joint = { style: 'fingers', count: 'fingers', fit: 'fit', cornerRelief: { dogbone: 'cutter' } };
+    f.joint([front, back], [left, right], joint);
+    f.joint([front, back, left, right], base, joint);
+  });
+});`;
+
+const interlockingFrameExample = `import { design } from '@wbcnc/cad-script';
+
+// Glue-free raised interlocking frame: inset side rails and centered shelf with 100% enclosed 360-degree through-slots (solid cheeks >= 1.5*board, zero open edge notches, 3.175mm default bit).
+export default design(d => {
+  d.folder('Interlocking frame', f => {
+    f.variable('length', '180mm');
+    f.variable('width', '120mm');
+    f.variable('board', '6mm');
+    f.variable('cutter', '3.175mm');
+    f.variable('fit', '0.1mm');
+    f.variable('railInset', '12mm'); // >= 1.5*board so end panels keep sturdy outer cheeks
+    f.variable('legClearance', '16mm');
+    f.variable('railHeight', '24mm'); // >= 3*cutter + 2*shoulder so tabs are strong and machinable
+    f.variable('endHeight', '54mm'); // extends >= board above rail top so every slot stays enclosed
+
+    const frontEnd = f.newPart('Front end', { thickness: 'board' });
+    frontEnd.profile.rect({ at: [0, 0], w: 'width', h: 'endHeight' });
+    frontEnd.drawOn('front', { offset: 0, inward: true });
+
+    const backEnd = f.newPart('Back end', { thickness: 'board' });
+    backEnd.profile.rect({ at: [0, 0], w: 'width', h: 'endHeight' });
+    backEnd.drawOn('front', { offset: '-(length - board)', inward: true });
+
+    // Side rails INSET from outer edges of frontEnd & backEnd -> 100% enclosed through-slots.
+    const leftRail = f.newPart('Left rail', { thickness: 'board' });
+    leftRail.profile.rect({ at: ['board', 'legClearance'], w: 'length - 2*board', h: 'railHeight' });
+    leftRail.drawOn('right', { offset: 'railInset' });
+
+    const rightRail = f.newPart('Right rail', { thickness: 'board' });
+    rightRail.profile.rect({ at: ['board', 'legClearance'], w: 'length - 2*board', h: 'railHeight' });
+    rightRail.drawOn('right', { offset: 'width - railInset - board' });
+
+    // Shelf seated vertically inside railHeight and tabbed into all four walls with enclosed slots.
+    const shelf = f.newPart('Shelf', { thickness: 'board' });
+    shelf.profile.rect({
+      at: ['railInset + board', 'board'],
+      w: 'width - 2*railInset - 2*board',
+      h: 'length - 2*board',
+    });
+    shelf.drawOn('top', { offset: 'legClearance + (railHeight - board) / 2' });
+
+    const relief = { dogbone: 'cutter' };
+    f.joint([leftRail, rightRail], [frontEnd, backEnd], { style: 'tabs', count: 1, shoulder: 4, fit: 'fit', cornerRelief: relief });
+    f.joint(shelf, [frontEnd, backEnd], { style: 'tabs', count: 2, shoulder: 10, fit: 'fit', cornerRelief: relief });
+    f.joint(shelf, [leftRail, rightRail], { style: 'tabs', count: 2, shoulder: 20, fit: 'fit', cornerRelief: relief });
+  });
+});`;
+
+/** Worked examples served to cad_script_example in both the browser dock and live runner. */
+export const assistantExamples: Record<string, string> = {
+  cupboard: `${cadScriptExamples.cupboard!.trim()}\n\n${cupboardConstructionNote}\n`,
+  'slotted-box': slottedBoxExample,
+  'interlocking-frame': interlockingFrameExample,
+  plate: cadScriptExamples.plate!,
+  tray: cadScriptExamples.tray!,
+  'shelf-side': cadScriptExamples['shelf-side']!,
+  'pebble-tray': cadScriptExamples['pebble-tray']!,
+  'pitched-dollhouse': cadScriptExamples['pitched-dollhouse']!,
+  'angled-stand': cadScriptExamples['angled-stand']!,
+};
