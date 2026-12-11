@@ -8,12 +8,13 @@ import { useBoardPlans, useCamJob, useCamModel, useSaveCamJob } from '@/cam/camQ
 import type { BoardRequest, CamPartInfo, OpSummary, PlanResult, ReleaseProgram } from '@/cam/camTypes';
 import type { FlipRegistration, LibraryTool } from '@wbcnc/cam';
 import { missingParts, useJobBoards, type MissingPart } from '@/cam/useJobBoards';
-import { boardSizeProblem, layoutBlock, loose, planBlock, releaseProblems, unstable } from '@/cam/boardBlock';
+import { boardSizeProblem, layoutBlock, planBlock, releaseProblems } from '@/cam/boardBlock';
 import { boardGeometryKey } from '@/cam/cadDesign';
 import { cutBoardWith, edgeNote, freezeSpacing, isCut, spacingProblem } from '@/cam/boards';
 import { CutBadge } from '@/cam/boards/CutBadge';
 import { orderBoardQueue } from '@wbcnc/cam/board';
-import { friendly, uncutNotes } from '@/cam/plan/planNotes';
+import { PlanChecks } from '@/cam/plan/PlanChecks';
+import { collectPlanChecks } from '@/cam/plan/planNotes';
 import { CamJobBar } from '@/cam/CamJobBar';
 import { Hint } from '@/cam/Hint';
 import { PlanSettingsPanel } from '@/cam/plan/PlanSettingsPanel';
@@ -43,7 +44,7 @@ import {
 } from '@wbcnc/ui/components/dropdown-menu';
 import { LoadingSpinner } from '@wbcnc/ui/components/loading-spinner';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { AlertTriangle, Factory, MoreHorizontal, Play, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Factory, MoreHorizontal, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
@@ -216,7 +217,16 @@ function PlanStep() {
     document.getElementById(tabId('settings'))?.focus();
   };
 
-  // Settings here are the job's: a change plans cut boards again too, which no longer match what's cut.
+  const partOf = (instance: string) => current.request.parts.find(p => p.id === instance);
+  const checkSummary = result && sideA ? collectPlanChecks(result, sideA, releaseSafety, partOf) : null;
+  const tabMark = !checkSummary
+    ? null
+    : checkSummary.tabProblemCount > 0
+      ? ('problem' as const)
+      : checkSummary.warningCount > 0
+        ? ('warning' as const)
+        : null;
+  const tabCount = !checkSummary ? 0 : checkSummary.tabProblemCount > 0 ? checkSummary.tabProblemCount : checkSummary.warningCount;
   const cut = queue.filter(e => isCut(e.board));
   const bar = (
     <CamJobBar
@@ -346,15 +356,8 @@ function PlanStep() {
           entry: entryOf(settings),
           onChange: patch => savePlan({ ...settings, ...patch }),
         }}
-        mark={
-          !result
-            ? null
-            : result.safety.length > 0 || releaseSafety.length > 0 || loose(sideA).length > 0 || unstable(sideA) || !!sideA?.flip?.problem
-              ? 'problem'
-              : hasWarnings(result)
-                ? 'warning'
-                : null
-        }
+        mark={tabMark}
+        markCount={tabCount}
         above={
           <>
             {sideA?.flip && <SideSwitch plan={sideA} side={onSideB ? 'b' : 'a'} onSide={setSide} />}
@@ -397,12 +400,13 @@ function PlanStep() {
           result &&
           sideA && (
             <>
-              <Checks
+              <PlanChecks
+                boardKey={`${current.board.id}:${onSideB ? 'b' : 'a'}`}
                 plan={result}
                 board={sideA}
                 checked={!empty && !blocked}
                 releaseSafety={releaseSafety}
-                partOf={instance => current.request.parts.find(p => p.id === instance)}
+                partOf={partOf}
                 canClearHole={partId =>
                   !current.stale &&
                   !current.fetching &&
@@ -418,8 +422,9 @@ function PlanStep() {
                   const key = part && holeChoiceKey(part, hole);
                   if (key !== undefined) savePlan(withHoleChoice(settings, partId, key, 'clear'));
                 }}
+                onOpenSettings={openSettings}
               />
-              <p className="text-xs text-muted-foreground">
+              <p className="border-t border-border/50 pt-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
                 {result.programs.length > 1
                   ? 'One program per bit: run them in order, swap the bit and zero Z in between; the board stays put.'
                   : 'One program per board.'}{' '}
@@ -456,6 +461,7 @@ function PlanWorkspace({
   editFor,
   passes,
   mark,
+  markCount,
   above,
   status,
   checks,
@@ -474,6 +480,8 @@ function PlanWorkspace({
   passes: PassChoices;
   /** A check failed, or a warning: flagged on the Operations tab, so it shows from the Settings tab too. */
   mark: 'problem' | 'warning' | null;
+  /** Number of grouped problems (when red) or warnings (when amber), shown beside the tab mark. */
+  markCount?: number;
   /** Banners above the view. */
   above: React.ReactNode;
   /** Instead of the view while there is no program with operations. */
@@ -519,8 +527,8 @@ function PlanWorkspace({
       <aside
         aria-label="Operations and settings"
         className={cn(
-          'flex flex-col border-t md:min-h-0 md:shrink-0 md:border-t-0 md:border-l',
-          tab === 'operations' && opsView === 'table' && playback ? 'md:w-[760px]' : 'md:w-[360px]'
+          'flex min-w-0 flex-col overflow-x-hidden border-t md:min-h-0 md:shrink-0 md:border-t-0 md:border-l',
+          tab === 'operations' && opsView === 'table' && playback ? 'md:w-[clamp(420px,52vw,760px)]' : 'md:w-[clamp(320px,27vw,380px)]'
         )}>
         <div role="tablist" aria-label="Operations and settings" className="flex gap-1 border-b px-3" onKeyDown={onKeyDown}>
           {kTabs.map(([t, text]) => (
@@ -539,11 +547,14 @@ function PlanWorkspace({
               {text}
               {t === 'operations' && mark && (
                 <>
-                  <AlertTriangle
-                    aria-hidden
-                    data-mark={mark}
-                    className={cn('size-3.5', mark === 'problem' ? 'text-destructive' : 'text-amber-600 dark:text-amber-400')}
-                  />
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
+                      mark === 'problem' ? 'bg-destructive/15 text-destructive' : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                    )}>
+                    <AlertTriangle aria-hidden data-mark={mark} className="size-3" />
+                    {markCount ? <span>{markCount}</span> : null}
+                  </span>
                   <span className="sr-only">{mark === 'problem' ? '(a check failed)' : '(warnings)'}</span>
                 </>
               )}
@@ -612,9 +623,6 @@ function SideSwitch({ plan, side, onSide }: { plan: PlanResult; side: 'a' | 'b';
 const jobMinutes = (plan: PlanResult | undefined) =>
   (plan?.timeMin ?? 0) + (plan?.sideB?.timeMin ?? 0) + (plan?.release ?? []).reduce((t, r) => t + r.timeMin, 0);
 
-/** What `Checks` shows in amber. */
-const hasWarnings = (plan: PlanResult) => plan.warnings.length > 0 || (plan.timeline ?? []).some(e => !e.block);
-
 /** Parts the job would silently not cut, and spacing too tight for the bit: fix on Boards or leave them out. */
 function MissingBanner({
   jobId,
@@ -631,7 +639,7 @@ function MissingBanner({
   onLeaveOut: () => void;
 }) {
   const fix = (
-    <Button size="sm" variant="outline" asChild>
+    <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" asChild>
       <Link to="/cam/$jobId/boards" params={{ jobId }}>
         Fix on Boards
       </Link>
@@ -639,45 +647,56 @@ function MissingBanner({
   );
   if (!missing.length && !tight.length)
     return edges.length ? (
-      <div role="status" className="flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3.5 text-[13px]">
-        {edges.map(t => (
-          <p key={t} className="flex gap-2">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" /> {t}
-          </p>
-        ))}
-        <div className="pl-6">{fix}</div>
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-[13px]">
+        <div className="flex min-w-48 flex-1 flex-col gap-1">
+          {edges.map(t => (
+            <p key={t} className="flex items-start gap-2">
+              <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="min-w-0 flex-1">{t}</span>
+            </p>
+          ))}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">{fix}</div>
       </div>
     ) : null;
   return (
-    <div role="alert" className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3.5 text-[13px]">
-      {missing.length > 0 && (
-        <p className="flex gap-2">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
-          <span>
-            <span className="font-medium">
-              {missing.length === 1 ? '1 part doesn’t' : `${missing.length} parts don’t`} fit on{' '}
-              {missing.length === 1 ? 'its board' : 'their boards'} and would not be cut:
-            </span>{' '}
-            {missing.map(m => `${m.name} (${m.board})`).join(', ')}.
-          </span>
-        </p>
-      )}
-      {tight.map(t => (
-        <p key={t} className="flex gap-2">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" /> {t}
-        </p>
-      ))}
-      {edges.map(t => (
-        <p key={t} className="flex gap-2">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" /> {t}
-        </p>
-      ))}
-      <div className="flex flex-wrap items-center gap-2 pl-6">
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-[13px]">
+      <div className="flex min-w-48 flex-1 flex-col gap-1">
+        {missing.length > 0 && (
+          <p className="flex items-start gap-2">
+            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">
+                {missing.length === 1 ? '1 part doesn’t' : `${missing.length} parts don’t`} fit on{' '}
+                {missing.length === 1 ? 'its board' : 'their boards'} and would not be cut:
+              </span>{' '}
+              {missing.map(m => `${m.name} (${m.board})`).join(', ')}.
+            </span>
+          </p>
+        )}
+        {tight.map(t => (
+          <p key={t} className="flex items-start gap-2">
+            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+            <span className="min-w-0 flex-1">{t}</span>
+          </p>
+        ))}
+        {edges.map(t => (
+          <p key={t} className="flex items-start gap-2">
+            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="min-w-0 flex-1">{t}</span>
+          </p>
+        ))}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
         {fix}
         {missing.length > 0 && !tight.length && (
           <Hint
             text={`The job goes ahead without ${missing.length === 1 ? 'this part' : 'these parts'}: ${missing.length === 1 ? 'it isn’t' : 'they aren’t'} cut. The exclusion stays until you choose Include again, even after fitting ${missing.length === 1 ? 'it' : 'them'} on Boards.`}>
-            <Button size="sm" variant="ghost" onClick={onLeaveOut}>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={onLeaveOut}>
               Leave {missing.length === 1 ? 'it' : 'them'} out
             </Button>
           </Hint>
@@ -686,134 +705,6 @@ function MissingBanner({
     </div>
   );
 }
-
-/**
- * `plan`: the side shown. `board`: its side A, which has what holds the parts, for both sides. `checked`: false while the
- * job is blocked by its layout (missing parts, nothing to cut): no "passed" for an incomplete job, nor for a blocked board.
- */
-function Checks({
-  plan,
-  board,
-  checked,
-  releaseSafety,
-  partOf,
-  canClearHole,
-  onClearHole,
-}: {
-  plan: PlanResult;
-  board: PlanResult;
-  checked: boolean;
-  releaseSafety: string[];
-  /** A body on the board. */
-  partOf: (instance: string) => { partId: string; name: string } | undefined;
-  /** Not with a copy of the part on a board already cut. */
-  canClearHole: (partId: string) => boolean;
-  /** Clear the middle of this hole, for every copy of the part. */
-  onClearHole: (partId: string, hole: number) => void;
-}) {
-  // One line per hole, however many copies of its part are on the board.
-  const looseHoles = [
-    ...new Map(
-      (board.holeMiddles ?? [])
-        .filter(m => m.state === 'loose')
-        .flatMap(m => {
-          const part = m.part ? partOf(m.part) : undefined;
-          return part ? [[`${part.partId}/${m.hole}`, { ...m, partId: part.partId, name: part.name }] as const] : [];
-        })
-    ).values(),
-  ];
-  const failed = [...plan.safety, ...releaseSafety];
-  // Not a safety problem, but the part wouldn't come out as drawn: said before any "passed".
-  const uncut = uncutNotes(board, instance => partOf(instance)?.name);
-  const skins = (plan.holding ?? []).filter(h => h.how === 'skin');
-  const moves = 'no rapid moves in the stock, stays on the board, never deeper than the cut-through depth.';
-  return (
-    <div className="flex flex-col gap-1.5 text-[13px]">
-      {loose(board).map(h => (
-        <p key={h.id ?? h.part} className="flex gap-2 text-destructive">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          {h.part}: {h.anchored === 0 ? 'none' : `only ${h.anchored}`} of its {h.tabs.length} tabs would hold it, so it would come loose. On
-          the Boards step, widen the gap or margin between parts, switch the board to a bottom skin, or use a smaller bit.
-        </p>
-      ))}
-      {(board.holdClash ?? []).length > 0 && (
-        <p className="flex gap-2 text-destructive">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          {board.holdClash!.length === 1 ? 'A screw or clamp is' : `${board.holdClash!.length} screws or clamps are`} in the bit’s way or on
-          a part (red on the board). On the Boards step, drag {board.holdClash!.length === 1 ? 'it' : 'them'} into the waste.
-        </p>
-      )}
-      {(board.timeline ?? [])
-        // A part whose tabs don't hold is already listed above.
-        .filter(e => !(e.kind === 'loose' && loose(board).some(h => (h.id ? h.id === e.id : h.part === e.what))))
-        .map(e => (
-          <p
-            key={`${e.kind}-${e.id ?? e.what}-${e.step}`}
-            className={cn('flex gap-2', e.block ? 'text-destructive' : 'text-amber-700 dark:text-amber-400')}>
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            {e.message}
-          </p>
-        ))}
-      {skins.length > 0 && plan.taped && (
-        <p className="text-muted-foreground">
-          Every outline stops {plan.skin ?? 1} mm above the bottom, so the parts stay on the tape while the board is cut. The last program,
-          “Cut the parts free”, cuts the skin for all parts together, smallest first.
-        </p>
-      )}
-      {skins.length > 0 && !plan.taped && (
-        <p className="text-muted-foreground">
-          Every part keeps a {plan.skin ?? 1} mm bottom skin, so nothing comes loose while the board is cut. At the machine, the “Cut the
-          parts free” step cuts {skins.length === 1 ? 'it' : 'them'} free one at a time.
-        </p>
-      )}
-      {uncut.map(w => (
-        <p key={w} className="flex gap-2 text-amber-700 dark:text-amber-400" data-uncut>
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {w}
-        </p>
-      ))}
-      {!checked ? null : failed.length > 0 ? (
-        failed.map(s => (
-          <p key={s} className="flex gap-2 text-destructive">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {s}
-          </p>
-        ))
-      ) : planBlock(board) ? null : (board.timeline ?? []).some(e => e.kind === 'loose') ? (
-        // Parts cut loose as the user chose: only the moves passed.
-        <p className="text-muted-foreground">The moves pass the safety checks, but nothing holds the parts: {moves}</p>
-      ) : uncut.length ? (
-        <p className="text-muted-foreground">The moves pass the safety checks, but not everything drawn gets cut (see above): {moves}</p>
-      ) : (
-        <p className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-          <ShieldCheck className="size-4" /> Safety checks passed: {moves}
-        </p>
-      )}
-      {looseHoles.map(h => (
-        <div key={`${h.partId}/${h.hole}`} className="flex gap-2 text-amber-700 dark:text-amber-400" data-loose-hole>
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <div className="flex flex-col items-start gap-1">
-            <p>
-              {h.name}: the {+h.size.toFixed(0)} mm piece in a through hole comes loose on the last pass and can catch the bit. Tape it,
-              screw it down, or clear it.
-            </p>
-            {canClearHole(h.partId) && (
-              <Button size="sm" variant="outline" onClick={() => onClearHole(h.partId, h.hole)}>
-                Clear it, about +{h.addMinutes.toFixed(1)} min
-              </Button>
-            )}
-          </div>
-        </div>
-      ))}
-      {[...new Set(plan.warnings.filter(w => !kLooseHoleWarning.test(w)).map(friendly))].map(w => (
-        <p key={w} className="flex gap-2 text-amber-700 dark:text-amber-400">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {w}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-/** Listed on their own, with a way to clear the hole. */
-const kLooseHoleWarning = /through hole \d+: .* comes loose on the last pass/;
 
 function Shell({
   bar,
