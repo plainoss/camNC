@@ -15,21 +15,24 @@
     "pretest": "pnpm run build:sandbox",
     "test": "vitest",
     "precheck-types": "pnpm run build:sandbox",
-    "check-types": "tsc --noEmit",
+    "check-types": "tsc --noEmit && tsc --noEmit -p preview-app/tsconfig.json",
     "lint": "oxlint --max-warnings 0"
   },
   "license": "Apache-2.0",
   "dependencies": {
     "@cfworker/json-schema": "^4.1.1",
     "@clerk/backend": "^2.33.8",
+    "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@resvg/resvg-wasm": "^2.6.2",
     "@salusoft89/planegcs": "1.3.0",
     "@wbcnc/cad": "workspace:*",
     "@wbcnc/cad-assistant-core": "workspace:*",
+    "@wbcnc/cad-mesh": "workspace:*",
     "@wbcnc/cad-script": "workspace:*",
     "@wbcnc/cam": "workspace:*",
     "@wbcnc/cam-settings": "workspace:*",
+    "three": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -37,6 +40,7 @@
     "@cloudflare/workers-types": "catalog:",
     "@mergifyio/vitest": "catalog:",
     "@types/node": "catalog:",
+    "@types/three": "catalog:",
     "@wbcnc/typescript-config": "workspace:*",
     "esbuild": "^0.27.3",
     "typescript": "catalog:",
