@@ -3,6 +3,7 @@ import { CamInputError, validateDepthRange } from './validation';
 import { pathLength, type Vec3 } from './geom';
 import { applyFeedPolicy, type MotionRole } from './motion';
 import { geometryTolerances } from './accuracy';
+import { defaultStepdown } from './settings';
 import type { CamSettings, Pass, Tool } from './toolpathTypes';
 
 export type Loop = PathD;
@@ -102,9 +103,9 @@ export function components(paths: PathsD): PathsD[] {
   return comps;
 }
 
-/** How deep one pass cuts with this bit: a max stepdown for all bits, else the bit's own, else the material's share. */
+/** How deep one pass cuts with this bit: a max stepdown for all bits, else the bit's own, else the material's default. */
 export function stepdownFor(tool: Tool, s: Pick<CamSettings, 'maxStepdown' | 'material'>): number {
-  return s.maxStepdown ?? tool.stepdown ?? s.material.stepdownFactor * tool.diameter;
+  return s.maxStepdown ?? tool.stepdown ?? defaultStepdown(s.material, tool.diameter);
 }
 
 export function depthLevels(top: number, bottom: number, maxStep: number): number[] {

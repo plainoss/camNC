@@ -188,6 +188,9 @@ describe('cutting data', () => {
   it('defaults to half the bit per pass in hardwood, deeper in softer material', () => {
     expect(defaultCutting(3.175, 'oak').stepdown).toBe(1.59);
     expect(defaultCutting(3.175, 'mdf').stepdown).toBe(3.17);
+    expect(defaultCutting(3, 'softwood').stepdown).toBe(3.3);
+    expect(defaultCutting(3.175, 'softwood').stepdown).toBe(3.48);
+    expect(defaultCutting(1.5, 'softwood').stepdown).toBe(1.5);
     expect(resolveCutting({ number: 1, diameter: 6, name: 'x' }, 'oak', undefined, undefined).source.feed).toBe('default');
   });
 

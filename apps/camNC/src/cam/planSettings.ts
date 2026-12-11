@@ -1,5 +1,5 @@
 import type { CamSettings, HoleChoice, LibraryTool, Tool } from '@wbcnc/cam';
-import { MATERIALS } from '@wbcnc/cam/settings';
+import { DEFAULT_CUT_THROUGH, MATERIALS } from '@wbcnc/cam/settings';
 import { savedCuttingFor, resolveCutting, type CuttingData } from '@wbcnc/cam-settings';
 import type { HoleChoices } from './holeChoices';
 
@@ -94,7 +94,7 @@ export const kBuiltInBits: LibraryTool[] = [
 export const kDefaultPlan: PlanSettingsV1 = {
   bit: kDefaultBit,
   material: 'oak',
-  cutBelow: 0.3,
+  cutBelow: DEFAULT_CUT_THROUGH,
 };
 
 /**
