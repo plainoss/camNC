@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./previewCodec": "./src/previewCodec.ts",
+    "./previewScene": "./src/previewScene.ts",
     "./serialize": "./src/serialize.ts",
     "./layoutFlat": "./src/layoutFlat.ts",
     "./modelGeometry": "./src/modelGeometry.ts"
