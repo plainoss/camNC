@@ -26,8 +26,7 @@ export const REMOTE_PREVIEW_PANE_META = {
 export async function tryBuildRemotePreview(document: CadDocument, title: string): Promise<SerializedAssemblyPreview | undefined> {
   try {
     await initializeCadSolver({ wasmModule: planegcsWasmModule });
-    const preview = buildAssemblyPreview(document, title);
-    return preview.meshes.length > 0 ? preview : undefined;
+    return buildAssemblyPreview(document, title);
   } catch {
     return undefined;
   }
@@ -36,14 +35,22 @@ export async function tryBuildRemotePreview(document: CadDocument, title: string
 /** Attach inline 3D preview meshes when compact, or mark as deferred so the iframe fetches via read_design_preview. */
 export async function previewStructuredFields(
   document: CadDocument,
-  title: string
+  title: string,
+  maxInlineChars = kMaxInlinePreviewChars
 ): Promise<{ preview?: SerializedAssemblyPreview; previewDeferred?: true }> {
   const preview = await tryBuildRemotePreview(document, title);
   if (!preview) return {};
-  if (JSON.stringify(preview).length <= kMaxInlinePreviewChars) {
+  if (JSON.stringify(preview).length <= maxInlineChars) {
     return { preview };
   }
   return { previewDeferred: true };
+}
+
+function resolveSessionTitle(document: CadDocument): string {
+  const trimmed = document.name?.trim() ?? '';
+  if (trimmed && !/^untitled(?:\s+design)?$/i.test(trimmed)) return trimmed;
+  const namedPart = document.parts.find(part => part.name.trim() && !/^part\s+1$/i.test(part.name.trim()));
+  return namedPart?.name.trim() || 'camNC Design';
 }
 
 async function resolvePreviewSource(
@@ -66,7 +73,7 @@ async function resolvePreviewSource(
   | { ok: false; error: string }
 > {
   const baseUrl = env.CAMNC_APP_URL.replace(/\/+$/, '');
-  if (args.draftId) {
+  if (args.draftId !== undefined) {
     const draft = await getAgentDraftById(env.DB, args.draftId, userId);
     if (!draft) return { ok: false, error: 'Unknown or expired draftId.' };
     return {
@@ -82,15 +89,16 @@ async function resolvePreviewSource(
       document: parseCadDocument(JSON.parse(draft.documentJson)),
     };
   }
-  if (args.sessionId) {
+  if (args.sessionId !== undefined) {
     const session = await getAgentSession(env.DB, args.sessionId, userId);
     if (!session) return { ok: false, error: 'Unknown or expired sessionId.' };
     if (!session.latestCandidate) return { ok: false, error: 'No passing candidate has been checked in this session yet.' };
+    const document = parseCadDocument(session.latestCandidate.document);
     return {
       ok: true,
-      title: session.latestCandidate.document.name || 'camNC Design',
+      title: resolveSessionTitle(document),
       sessionId: session.id,
-      document: parseCadDocument(session.latestCandidate.document),
+      document,
     };
   }
   const latest = await getLatestAgentDraftForUser(env.DB, userId);
@@ -119,8 +127,8 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
       description:
         'Display an interactive rotatable 3D preview of a finalized camNC draft or active session candidate. Omit both IDs to preview the most recent finalized draft.',
       inputSchema: {
-        draftId: z.string().optional().describe('Finalized draft ID from finalize_design.'),
-        sessionId: z.string().optional().describe('Session ID from check_design when previewing before finalizing.'),
+        draftId: z.string().min(1).optional().describe('Finalized draft ID from finalize_design.'),
+        sessionId: z.string().min(1).optional().describe('Session ID from check_design when previewing before finalizing.'),
       },
       annotations: {
         title: 'Preview 3D design',
@@ -176,8 +184,8 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
       title: 'Read 3D Preview Meshes',
       description: 'App-only tool returning compact base64 triangle meshes for the interactive 3D preview widget.',
       inputSchema: {
-        draftId: z.string().optional(),
-        sessionId: z.string().optional(),
+        draftId: z.string().min(1).optional(),
+        sessionId: z.string().min(1).optional(),
       },
       annotations: {
         title: 'Read 3D preview meshes',
@@ -205,9 +213,13 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
           structuredContent: {
             ok: true,
             title: resolved.title,
+            ...(resolved.summary && { summary: resolved.summary }),
             ...(resolved.draftId && { draftId: resolved.draftId }),
             ...(resolved.sessionId && { sessionId: resolved.sessionId }),
+            ...(resolved.mode && { mode: resolved.mode }),
+            ...(resolved.revisionSeq !== undefined && { revisionSeq: resolved.revisionSeq }),
             ...(resolved.openUrl && { openUrl: resolved.openUrl }),
+            ...(resolved.warnings && { warnings: resolved.warnings }),
             preview,
           },
           isError: false,

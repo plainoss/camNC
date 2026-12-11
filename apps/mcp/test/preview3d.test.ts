@@ -1,11 +1,12 @@
 import { env } from 'cloudflare:test';
-import { initializeCadSolver } from '@wbcnc/cad';
+import { createCadDocument, initializeCadSolver } from '@wbcnc/cad';
 import type { CadSandbox } from '@wbcnc/cad-assistant-core';
 import { deserializeAssemblyPreview, type SerializedAssemblyPreview } from '@wbcnc/cad-mesh/previewCodec';
 import { cupboard, editCad, type CadDrawing, type CadEditResult } from '@wbcnc/cad-script';
 import { describe, expect, it } from 'vitest';
 import planegcsWasmModule from '../src/generated/planegcs.wasm';
 import { createHandler } from '../src/index';
+import { previewStructuredFields } from '../src/previewTools';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI } from '../src/previewWidget';
 
 function createRealCadSandbox(): CadSandbox {
@@ -194,14 +195,39 @@ describe('Remote MCP 3D preview widget and tools', () => {
     expect(latestStructured.draftId).toBe(finPayload.draftId);
     expect(latestStructured.preview?.meshes.length).toBe(decodedFin.meshes.length);
 
-    // 6. App-only read_design_preview returns full decodable meshes for both draftId and sessionId.
+    // 6. App-only read_design_preview returns full decodable meshes and metadata for draftId, sessionId, and latest draft ({}).
     const readByDraft = await rpc(handler, userId, 'tools/call', {
       name: 'read_design_preview',
       arguments: { draftId: finPayload.draftId },
     });
     expect(readByDraft.result?.isError).toBe(false);
-    const readStructured = readByDraft.result?.structuredContent as { preview: SerializedAssemblyPreview };
+    const readStructured = readByDraft.result?.structuredContent as {
+      mode?: string;
+      revisionSeq?: number;
+      summary?: string;
+      preview: SerializedAssemblyPreview;
+    };
+    expect(readStructured.mode).toBe('new');
+    expect(readStructured.revisionSeq).toBe(1);
+    expect(readStructured.summary).toBeTruthy();
     expect(deserializeAssemblyPreview(readStructured.preview).meshes.length).toBe(decodedFin.meshes.length);
+
+    const readBySession = await rpc(handler, userId, 'tools/call', {
+      name: 'read_design_preview',
+      arguments: { sessionId: checked.sessionId },
+    });
+    expect(readBySession.result?.isError).toBe(false);
+    const readSessionStructured = readBySession.result?.structuredContent as { preview: SerializedAssemblyPreview };
+    expect(deserializeAssemblyPreview(readSessionStructured.preview).meshes.length).toBe(decodedSession.meshes.length);
+
+    const readLatest = await rpc(handler, userId, 'tools/call', {
+      name: 'read_design_preview',
+      arguments: {},
+    });
+    expect(readLatest.result?.isError).toBe(false);
+    const readLatestStructured = readLatest.result?.structuredContent as { draftId?: string; preview: SerializedAssemblyPreview };
+    expect(readLatestStructured.draftId).toBe(finPayload.draftId);
+    expect(deserializeAssemblyPreview(readLatestStructured.preview).meshes.length).toBe(decodedFin.meshes.length);
 
     // 7. Cross-user isolation: another user cannot preview or read this user's draft or session.
     for (const [name, args] of [
@@ -213,5 +239,84 @@ describe('Remote MCP 3D preview widget and tools', () => {
       const denied = await rpc(handler, otherUserId, 'tools/call', { name, arguments: args });
       expect(denied.result?.isError).toBe(true);
     }
+
+    // 8. Expired drafts and sessions are rejected by both preview_design and read_design_preview.
+    const expiredAt = new Date(Date.now() - 60_000).toISOString();
+    await env.DB.prepare('UPDATE agent_drafts SET expires_at = ? WHERE id = ?').bind(expiredAt, finPayload.draftId).run();
+    await env.DB.prepare('UPDATE agent_sessions SET expires_at = ? WHERE id = ?').bind(expiredAt, checked.sessionId).run();
+
+    for (const [name, args] of [
+      ['preview_design', { draftId: finPayload.draftId }],
+      ['preview_design', { sessionId: checked.sessionId }],
+      ['preview_design', {}],
+      ['read_design_preview', { draftId: finPayload.draftId }],
+      ['read_design_preview', { sessionId: checked.sessionId }],
+      ['read_design_preview', {}],
+    ] as const) {
+      const expired = await rpc(handler, userId, 'tools/call', { name, arguments: args });
+      expect(expired.result?.isError).toBe(true);
+    }
+  });
+
+  it('defers large previews above the inline cap and rejects previewing sessions with no passing candidate', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const built = await editCad(
+      createCadDocument(),
+      cupboard({ width: '320mm', depth: '200mm', height: '240mm', board: '18mm', shelves: 1 }),
+      { toolpaths: false }
+    );
+    expect(built.ok).toBe(true);
+
+    // Inline when under cap, deferred (omitting preview) when over cap.
+    const inlined = await previewStructuredFields(built.document, 'Cupboard');
+    expect(inlined.preview).toBeDefined();
+    expect(inlined.previewDeferred).toBeUndefined();
+
+    const deferred = await previewStructuredFields(built.document, 'Cupboard', 100);
+    expect(deferred).toEqual({ previewDeferred: true });
+
+    // Session whose check_design failed has latestCandidate = null -> preview_design returns isError: true.
+    const userId = `user-3d-fail-${crypto.randomUUID()}`;
+    const failingHandler = createHandler({
+      auth: {
+        async authenticate(request) {
+          const auth = request.headers.get('Authorization');
+          if (!auth?.startsWith('Bearer ')) return null;
+          return { userId: auth.slice('Bearer '.length).trim() };
+        },
+      },
+      createSandbox: () => ({
+        async check(_source, base): Promise<CadEditResult> {
+          return {
+            ok: false,
+            document: base,
+            parts: [],
+            scriptError: 'Syntax error in draft script',
+            report: { ok: false, status: 'invalid', errors: [], warnings: [], parts: [] },
+          };
+        },
+        async finalize(checked): Promise<CadEditResult> {
+          return checked;
+        },
+        renderViews(): CadDrawing[] {
+          return [];
+        },
+      }),
+    });
+
+    const failedCheck = await rpc(failingHandler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: { source: 'export default d => { throw new Error("bad"); };', views: false },
+    });
+    const parsedFail = JSON.parse(firstText(failedCheck)) as { ok: boolean; sessionId: string };
+    expect(parsedFail.ok).toBe(false);
+    expect(parsedFail.sessionId).toBeTruthy();
+
+    const noCandidatePreview = await rpc(failingHandler, userId, 'tools/call', {
+      name: 'preview_design',
+      arguments: { sessionId: parsedFail.sessionId },
+    });
+    expect(noCandidatePreview.result?.isError).toBe(true);
+    expect(firstText(noCandidatePreview)).toContain('No passing candidate');
   });
 });

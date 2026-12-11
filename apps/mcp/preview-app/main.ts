@@ -37,6 +37,8 @@ interface RemotePreviewPayload {
   preview?: SerializedAssemblyPreview;
   previewDeferred?: boolean;
   error?: string;
+  scriptError?: string;
+  next?: string;
 }
 
 const titleEl = document.getElementById('design-title') as HTMLElement;
@@ -55,11 +57,26 @@ const mentionBtn = document.getElementById('mention-btn') as HTMLButtonElement;
 const clearSelectionBtn = document.getElementById('clear-selection-btn') as HTMLButtonElement;
 const detailsBody = document.getElementById('details-body') as HTMLElement;
 
+const kDefaultViewportHint = 'Drag to orbit · Scroll to zoom · Right-drag to pan · Click a part to inspect';
+
 let scene: PreviewScene | null = null;
 let sceneInitError: string | null = null;
 let selectedPart: SelectedPartInfo | null = null;
 let currentTitle = 'camNC Design';
 let loadSeq = 0;
+let receivedToolEvent = false;
+let standaloneTimer: number | undefined;
+
+function cancelStandaloneFallback(): void {
+  if (standaloneTimer !== undefined) {
+    window.clearTimeout(standaloneTimer);
+    standaloneTimer = undefined;
+  }
+}
+
+function resetViewportHint(): void {
+  viewportHint.textContent = kDefaultViewportHint;
+}
 
 function safeHttpUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -117,6 +134,10 @@ function updateSelectionUi(part: SelectedPartInfo | null): void {
 
 try {
   scene = new PreviewScene(canvas, viewportSection, part => updateSelectionUi(part));
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    setViewportState('unavailable', 'WebGL context was lost. Re-open the preview to restore 3D rendering.');
+  });
 } catch (cause) {
   sceneInitError = cause instanceof Error ? cause.message : 'WebGL is unavailable in this browser.';
   setViewportState('unavailable', `3D preview unavailable: ${sceneInitError}`);
@@ -223,15 +244,33 @@ function renderMeshes(data: RemotePreviewPayload, serialized: SerializedAssembly
     setViewportState('unavailable', `3D preview unavailable: ${sceneInitError ?? 'WebGL unavailable.'}`);
     return;
   }
-  const decoded = deserializeAssemblyPreview(serialized);
-  renderMetadata(data, decoded.clashes.length);
-  scene.load(decoded);
-  if (decoded.meshes.length === 0) {
-    const reason = decoded.problems[0]?.message ?? 'No 3D bodies could be meshed for this design.';
-    setViewportState('unavailable', reason);
-    return;
+  try {
+    const decoded = deserializeAssemblyPreview(serialized);
+    const enriched: RemotePreviewPayload =
+      Array.isArray(data.parts) && data.parts.length > 0
+        ? data
+        : {
+            ...data,
+            parts: decoded.parts.map(part => ({
+              name: part.name,
+              thickness: Math.round(part.thickness * 10) / 10,
+              outline: [Math.round(part.size[0] * 10) / 10, Math.round(part.size[1] * 10) / 10],
+            })),
+          };
+    renderMetadata(enriched, decoded.clashes.length);
+    resetViewportHint();
+    scene.load(decoded);
+    if (decoded.meshes.length === 0) {
+      const reason = decoded.problems[0]?.message ?? 'No 3D bodies could be meshed for this design.';
+      setViewportState('unavailable', reason);
+      return;
+    }
+    setViewportState('ready');
+  } catch (cause) {
+    scene.clear();
+    const message = cause instanceof Error ? cause.message : 'Could not decode 3D geometry.';
+    setViewportState('unavailable', message);
   }
-  setViewportState('ready');
 }
 
 async function fetchDeferredPreview(data: RemotePreviewPayload, seq: number): Promise<void> {
@@ -260,6 +299,16 @@ async function fetchDeferredPreview(data: RemotePreviewPayload, seq: number): Pr
     const message = cause instanceof Error ? cause.message : 'Failed to load 3D geometry.';
     setViewportState('unavailable', message);
   }
+}
+
+function extractPlainText(result: { content?: Array<{ type: string; text?: string }> }): string | null {
+  if (!Array.isArray(result.content)) return null;
+  for (const block of result.content) {
+    if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+      return block.text.trim();
+    }
+  }
+  return null;
 }
 
 function extractPayload(result: {
@@ -324,6 +373,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]
 
 clearSelectionBtn.addEventListener('click', () => {
   scene?.clearSelection();
+  resetViewportHint();
 });
 
 mentionBtn.addEventListener('click', async () => {
@@ -348,6 +398,8 @@ mentionBtn.addEventListener('click', async () => {
 });
 
 app.ontoolinput = ({ arguments: args }) => {
+  receivedToolEvent = true;
+  cancelStandaloneFallback();
   ++loadSeq;
   const title = typeof args?.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
   if (title) titleEl.textContent = title;
@@ -355,19 +407,23 @@ app.ontoolinput = ({ arguments: args }) => {
 };
 
 app.ontoolresult = result => {
+  receivedToolEvent = true;
+  cancelStandaloneFallback();
   const seq = ++loadSeq;
   const payload = extractPayload(result);
   if (!payload) {
     if (scene) {
       scene.clear();
-      setViewportState('unavailable', 'Waiting for finalized camNC design data…');
+      const errorText = result.isError ? extractPlainText(result) : null;
+      setViewportState('unavailable', errorText ?? 'Waiting for finalized camNC design data…');
     }
     return;
   }
   renderMetadata(payload);
   if (result.isError || payload.ok === false) {
     scene?.clear();
-    setViewportState('unavailable', payload.error ?? 'Design could not be previewed.');
+    const message = payload.error ?? payload.scriptError ?? payload.next ?? extractPlainText(result) ?? 'Design could not be previewed.';
+    setViewportState('unavailable', message);
     return;
   }
   if (payload.preview) {
@@ -381,6 +437,8 @@ app.ontoolresult = result => {
 };
 
 app.ontoolcancelled = () => {
+  receivedToolEvent = true;
+  cancelStandaloneFallback();
   ++loadSeq;
   scene?.clear();
   if (scene) setViewportState('unavailable', 'Preview cancelled.');
@@ -390,10 +448,17 @@ app.onhostcontextchanged = ctx => {
   applyHostContext(ctx);
 };
 
-app.onteardown = async () => {
+function disposeScene(): void {
+  cancelStandaloneFallback();
   ++loadSeq;
   scene?.dispose();
   scene = null;
+}
+
+window.addEventListener('pagehide', disposeScene);
+
+app.onteardown = async () => {
+  disposeScene();
   return {};
 };
 
@@ -401,6 +466,16 @@ app
   .connect()
   .then(() => {
     applyHostContext(app.getHostContext());
+    // When opened or reloaded standalone (e.g. an aux_pane), fetch the user's latest finalized draft.
+    if (!receivedToolEvent && scene && app.getHostCapabilities()?.serverTools) {
+      const seq = ++loadSeq;
+      standaloneTimer = window.setTimeout(() => {
+        standaloneTimer = undefined;
+        if (!receivedToolEvent && seq === loadSeq) {
+          void fetchDeferredPreview({}, seq);
+        }
+      }, 250);
+    }
   })
   .catch(cause => {
     const message = cause instanceof Error ? cause.message : 'Host connection failed.';

@@ -68,8 +68,8 @@ export async function buildSandboxAssets() {
   if (!jsText || !cssText) throw new Error('Failed to bundle MCP 3D preview widget.');
   const template = readFileSync(path.join(appDir, 'preview-app', 'template.html'), 'utf8');
   const html = template
-    .replace('/*__CAMNC_PREVIEW_CSS__*/', () => cssText.replaceAll('</style', '<\\/style'))
-    .replace('/*__CAMNC_PREVIEW_JS__*/', () => jsText.replaceAll('</script', '<\\/script'));
+    .replace('/*__CAMNC_PREVIEW_CSS__*/', () => cssText.replace(/<\/style/gi, '<\\/style'))
+    .replace('/*__CAMNC_PREVIEW_JS__*/', () => jsText.replace(/<\/script/gi, '<\\/script'));
   writeFileSync(path.join(outDir, 'preview-widget.txt'), html, 'utf8');
 }
 
