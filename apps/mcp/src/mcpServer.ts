@@ -85,6 +85,7 @@ Remote MCP workflow:
 - Reuse scriptId + expectedHash + short exact oldText/newText patches on repairs instead of resending full source.
 - Pass the user's request (and any follow-up confirmations such as custom seating joinery, non-default construction choices, cutter size, or consent to two-sided milling) in check_design's requestText so acceptance checks honor their explicit preferences. Because the server does not see your chat transcript, spell out what was confirmed (for example "User confirmed two-sided milling is acceptable" or "User confirmed custom glued chair", not just "Yes").
 - Use preview_design to re-open or display an interactive rotatable 3D preview of a finalized draft or checked session candidate inside chat.
+- Both finalize_design and preview_design already render an interactive 3D preview widget of the exact CAD geometry inside chat. Never run web/image searches, never generate illustrative images, and never embed external product or reference photos (including inline image cards) to illustrate a camNC design—external images will not match the generated CAD model.
 - Use get_app_settings and update_app_settings to inspect or configure the user's camNC bits (built-in bits include 1/8" flat 3.175mm, 1/8" compression, 3 mm flat, 6 mm flat, 8 mm flat, and 6 mm ball end), per-bit cutting data, clamp/screw hold hardware, machine bounds, controller connection, machine preferences, macros, and visualizer/depth settings; updates persist to the user's account and sync live to open camNC tabs.
 - Never generate G-code or claim machining acceptance.
 
@@ -262,6 +263,12 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     }
   );
 
+  const previewResourceMeta = {
+    ui: { prefersBorder: false },
+    'openai/widgetDescription':
+      'Interactive rotatable 3D CAD viewer showing the exact camNC geometry, exploded/flat views, parts list, warnings, and Open in camNC link. Never search the web for reference/product photos or embed external images to illustrate this design.',
+  };
+
   registerAppResource(
     server,
     'camnc-preview',
@@ -270,7 +277,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
       title: 'camNC Design Preview',
       description: 'Interactive rotatable 3D preview widget for finalized camNC designs and proposals.',
       mimeType: MCP_PREVIEW_MIME_TYPE,
-      _meta: { ui: { prefersBorder: false } },
+      _meta: previewResourceMeta,
     },
     async () => ({
       contents: [
@@ -278,7 +285,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           uri: MCP_PREVIEW_RESOURCE_URI,
           mimeType: MCP_PREVIEW_MIME_TYPE,
           text: renderPreviewWidgetHtml(),
-          _meta: { ui: { prefersBorder: false } },
+          _meta: previewResourceMeta,
         },
       ],
     })
@@ -673,7 +680,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'finalize_design',
     {
       description:
-        'Run the mandatory complete check (including toolpath warnings and costs) on the latest passing candidate, save the draft in camNC, notify open camNC tabs, and return a clickable Open in camNC URL.',
+        'Run the mandatory complete check (including toolpath warnings and costs) on the latest passing candidate, save the draft in camNC, notify open camNC tabs, render the interactive 3D preview widget, and return a clickable Open in camNC URL. Do not search for or embed external reference/product images in your reply.',
       inputSchema: {
         sessionId: z.string(),
         title: z.string().max(120).optional(),
@@ -882,12 +889,12 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           parts: partSummaries,
           warnings: allWarnings,
           ...(fitNotes.length > 0 && { cutterFitNotes: fitNotes }),
-          next: checkNextStep({
+          next: `${checkNextStep({
             ok: true,
             report: full.report,
             stage: 'complete',
             requirements: acceptance.checks,
-          }),
+          })} The interactive 3D preview widget already renders the exact CAD model; do not search for or embed external web/reference images.`,
         };
 
         // Attach compact 3D meshes in structuredContent only so model context tokens stay unchanged.
