@@ -234,4 +234,134 @@ export default design(d => {
 
     wsClient.ws.close(1000);
   }, 30_000);
+
+  it('preserves compacted session.latestReport across scriptError so read_design_report and subsequent diffs stay intact', async () => {
+    const userId = `user-script-error-report-${crypto.randomUUID()}`;
+    const handler = createAuthedHandler();
+
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const built = await editCad(
+      null,
+      d => {
+        const plate = d.newPart('Plate', { thickness: 18 });
+        plate.profile.rect({ at: [0, 0], w: 120, h: 80 });
+      },
+      { toolpaths: false }
+    );
+    expect(built.ok).toBe(true);
+    const openDoc: CadDocument = {
+      ...built.document,
+      id: 'doc-script-error-recovery',
+      name: 'Recovery Test',
+      revision: 1,
+      parts: [{ ...built.document.parts[0]!, sketchName: 'foo' }],
+    };
+
+    const wsClient = await connectWs(userId, handler);
+    wsClient.send({ t: 'tab_state', tabId: 'tab-err', chatLinkEnabled: true, documentId: openDoc.id, revision: openDoc.revision });
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    const openPromise = rpc(handler, userId, 'tools/call', { name: 'get_open_design', arguments: {} });
+    const reqMsg = await wsClient.next(msg => msg.t === 'snapshot_request');
+    wsClient.send({ t: 'snapshot_response', requestId: reqMsg.requestId, ok: true, document: openDoc });
+    const openParsed = JSON.parse(firstText(await openPromise)) as { sessionId: string };
+
+    // Trigger a scriptError in check_design.
+    const badRes = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: openParsed.sessionId,
+        source: `import { design } from '@wbcnc/cad-script';\nexport default design(d => { d.part('DoesNotExist').thickness(20); });`,
+        views: false,
+      },
+    });
+    const badParsed = JSON.parse(firstText(badRes)) as { ok: boolean; scriptError?: string };
+    expect(badParsed.ok).toBe(false);
+    expect(badParsed.scriptError).toMatch(/DoesNotExist/i);
+
+    // During error recovery, read_design_report must still expose the compacted report (featureList + sketch name 'foo').
+    const featureListRes = await rpc(handler, userId, 'tools/call', {
+      name: 'read_design_report',
+      arguments: { sessionId: openParsed.sessionId, section: 'featureList' },
+    });
+    const featureList = JSON.parse(firstText(featureListRes)) as Array<{ kind: string; label: string }>;
+    expect(Array.isArray(featureList)).toBe(true);
+    expect(featureList.some(step => step.kind === 'sketch' && step.label === 'foo')).toBe(true);
+
+    const partRes = await rpc(handler, userId, 'tools/call', {
+      name: 'read_design_report',
+      arguments: { sessionId: openParsed.sessionId, part: 'foo' },
+    });
+    const partReport = JSON.parse(firstText(partRes)) as { parts: Array<{ name: string; ref?: string }> };
+    expect(partReport.parts).toHaveLength(1);
+    expect(partReport.parts[0]!.name).toBe('Plate');
+    expect(partReport.parts[0]!.ref).toBeTruthy();
+
+    // A subsequent passing check_design should diff cleanly against the preserved compacted report.
+    const goodRes = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: openParsed.sessionId,
+        source: `import { design } from '@wbcnc/cad-script';\nexport default design(d => { d.part('foo').thickness(24); });`,
+        views: false,
+      },
+    });
+    const goodParsed = JSON.parse(firstText(goodRes)) as { ok: boolean; scriptError?: string; report?: { ok: boolean } };
+    expect(goodParsed.scriptError).toBeUndefined();
+    expect(goodParsed.ok).toBe(true);
+    expect(goodParsed.report?.ok).toBe(true);
+
+    wsClient.ws.close(1000);
+  }, 30_000);
+
+  it('matches get_open_design parts against inspected report by part.id even when inspected parts expand with split pieces', async () => {
+    const userId = `user-part-id-match-${crypto.randomUUID()}`;
+    const handler = createAuthedHandler();
+
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    // Build a board split in two by a through cut (so inspected.document.parts inserts extra piece entries ahead of Part 2).
+    const built = await editCad(
+      null,
+      d => {
+        const board = d.newPart('SplitBoard', { thickness: 18 });
+        board.profile.rect({ at: [0, 0], w: 120, h: 60 });
+        const top = board.sketchOn('top');
+        top.rect({ at: [55, -5], w: 10, h: 70 });
+        board.cut(top.regionAt(60, 30), { depth: 'through' });
+
+        const second = d.newPart('Second', { thickness: 12 });
+        second.profile.rect({ at: [160, 0], w: 50, h: 40 });
+      },
+      { toolpaths: false }
+    );
+    const secondPart = built.document.parts.find(p => p.name === 'Second')!;
+    const openDoc: CadDocument = {
+      ...built.document,
+      id: 'doc-split-match',
+      name: 'Split Match',
+      revision: 2,
+      // Keep only the two original non-piece parts in baseDoc (as saved before piece materialization) with distinct sketchName on Second.
+      parts: built.document.parts.filter(p => !p.pieceOf).map(p => (p.id === secondPart.id ? { ...p, sketchName: 'secondSketch' } : p)),
+    };
+
+    const wsClient = await connectWs(userId, handler);
+    wsClient.send({ t: 'tab_state', tabId: 'tab-split', chatLinkEnabled: true, documentId: openDoc.id, revision: openDoc.revision });
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    const openPromise = rpc(handler, userId, 'tools/call', { name: 'get_open_design', arguments: {} });
+    const reqMsg = await wsClient.next(msg => msg.t === 'snapshot_request');
+    wsClient.send({ t: 'snapshot_response', requestId: reqMsg.requestId, ok: true, document: openDoc });
+
+    const openParsed = JSON.parse(firstText(await openPromise)) as {
+      parts: Array<{ id: string; name: string; sketchName?: string }>;
+    };
+    const reportedSecond = openParsed.parts.find(p => p.id === secondPart.id)!;
+    expect(reportedSecond).toMatchObject({
+      id: secondPart.id,
+      name: 'Second',
+      sketchName: 'secondSketch',
+    });
+
+    wsClient.ws.close(1000);
+  }, 30_000);
 });

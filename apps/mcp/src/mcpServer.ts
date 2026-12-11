@@ -351,13 +351,23 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
 
       const baseDoc = parseCadDocument(body.document);
       let initialReport: ReturnType<typeof compactCadReport> | null = null;
+      let inspectedPartIds: string[] | null = null;
       try {
         await initializeCadSolver({ wasmModule: planegcsWasmModule });
         const inspected = await inspectCadDocument(baseDoc, new Map(), { toolpaths: false });
         initialReport = compactCadReport(inspected.document, inspected.report);
+        inspectedPartIds = inspected.document.parts.map(part => part.id);
       } catch {
         // Keep get_open_design resilient even if the open document cannot be solved yet.
       }
+      const reportedByPartId = new Map(
+        inspectedPartIds && initialReport
+          ? inspectedPartIds.flatMap((id, index) => {
+              const reported = initialReport.parts[index];
+              return reported ? [[id, reported] as const] : [];
+            })
+          : []
+      );
       const session = await createAgentSession(env.DB, {
         userId,
         baseDoc,
@@ -371,8 +381,8 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         documentId: baseDoc.id,
         name: baseDoc.name,
         revision: baseDoc.revision,
-        parts: baseDoc.parts.map((part, index) => {
-          const reported = initialReport?.parts[index];
+        parts: baseDoc.parts.map(part => {
+          const reported = reportedByPartId.get(part.id);
           const profileSketch = reported?.sketches[0];
           const sketchName =
             profileSketch && 'name' in profileSketch && typeof profileSketch.name === 'string' ? profileSketch.name : part.sketchName;
@@ -519,8 +529,11 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         }
 
         const passed = checked.ok && acceptance.ok;
-        const storedReport =
-          checked.report && !checked.scriptError ? compactCadReport(checked.document, checked.report) : (checked.report ?? null);
+        const storedReport = checked.scriptError
+          ? (session.latestReport ?? (checked.report && checked.document ? compactCadReport(checked.document, checked.report) : null))
+          : checked.report
+            ? compactCadReport(checked.document, checked.report)
+            : null;
         await updateAgentSession(env.DB, {
           sessionId: session.id,
           userId,
@@ -839,7 +852,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           })
           .catch(() => {});
 
-        const compactReport = compactCadReport(full.document, full.report);
+        const compactReport = compactFinalReport ?? compactCadReport(full.document, full.report);
         const overallSize = overallAssemblySize(full.report);
         const partSummaries = compactReport.parts
           .filter(part => part.outline)

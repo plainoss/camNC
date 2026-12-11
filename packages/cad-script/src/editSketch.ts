@@ -392,6 +392,7 @@ export function createSketchEdit(context: SketchEditContext, partId: string, ske
       return edit;
     },
     line(from, to) {
+      solveForQuery();
       const resolveEnd = (
         input: LenXy | CadRef,
         entities: readonly CadEntity[],

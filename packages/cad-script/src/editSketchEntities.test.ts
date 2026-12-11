@@ -340,4 +340,37 @@ describe('sketch entity editing (remove, replaceWithLine, point-ref line, d.sket
     expect(arcs).toHaveLength(1);
     expect(arcs[0]!.radius).toBeCloseTo(10, 3);
   });
+
+  it('solves pending variable changes before sketch.line snaps endpoints or rejects zero-length lines', async () => {
+    const start = await edit(null, d => {
+      d.variable('w', '100mm');
+      const p = d.newPart('Plate', { thickness: 18 });
+      p.profile.rect({ at: [0, 0], w: 'w', h: 60 });
+    });
+    expect(start.ok).toBe(true);
+
+    // Changing w from 100 -> 150 moves the right edge to x = 150; sketch.line([0, 0], [150, 60]) must snap to existing moved corners.
+    const beforePoints = start.document.parts[0]!.sketch.entities.filter(e => e.type === 'point').length;
+    const snapped = await edit(start.document, d => {
+      d.variable('w', '150mm');
+      const p = d.part('Plate');
+      const s = p.profile;
+      const diag = s.line([0, 0], [150, 60]);
+      expect(diag.end.id).toBeTruthy();
+      p.extrude({ regions: [s.regionAt(30, 50)] });
+    });
+    expect(snapped.scriptError).toBeUndefined();
+    expect(snapped.ok).toBe(true);
+    expect(snapped.document.parts[0]!.sketch.entities.filter(e => e.type === 'point')).toHaveLength(beforePoints);
+
+    // Zero-length check against the post-solve corner position must trigger cleanly.
+    const topRightPoint = start.document.parts[0]!.sketch.entities.find(e => e.type === 'point' && Math.hypot(e.x - 100, e.y - 60) < 1e-6)!;
+    const zeroLen = await edit(start.document, d => {
+      const s = d.part('Plate').profile;
+      const topRight = s.find(topRightPoint.id);
+      d.variable('w', '150mm');
+      s.line(topRight, [150, 60]);
+    });
+    expect(zeroLen.scriptError).toMatch(/two distinct endpoints/i);
+  });
 });

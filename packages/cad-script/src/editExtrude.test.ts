@@ -435,4 +435,255 @@ describe('extrude capabilities in cad-script', () => {
     const folderBBoss = res.document.parts.find(p => p.name === 'Boss')!;
     expect(folderBBoss.addTo).toBe(folderBBase.id);
   });
+
+  it('refuses inward: true on hand-placed parts instead of teleporting them, and preserves inward on sketchOf parts', async () => {
+    // Hand-placed part via place(...)
+    const placedErr = await edit(null, d => {
+      const p = d.newPart('Placed', { thickness: 18 });
+      p.profile.rect({ at: [0, 0], w: 100, h: 60 });
+      p.place({ at: [100, 50, 0] });
+      p.extrude({ inward: true });
+    });
+    expect(placedErr.scriptError).toMatch(/placed by hand/i);
+
+    // Hand-placed part via rotate(...)
+    const rotatedErr = await edit(null, d => {
+      const p = d.newPart('Rotated', { thickness: 18 });
+      p.profile.rect({ at: [0, 0], w: 100, h: 60 });
+      p.rotate({ about: [0, 0, 0], axis: 'z', degrees: 45 });
+      p.extrude({ inward: true });
+    });
+    expect(rotatedErr.scriptError).toMatch(/placed by hand/i);
+
+    // d.extrude(profileRegion, { inward: true }) on a hand-placed owner
+    const regionOnPlacedErr = await edit(null, d => {
+      const p = d.newPart('Owner', { thickness: 18 });
+      p.profile.rect({ at: [0, 0], w: 100, h: 60 });
+      const split = p.profile.line([40, 0], [40, 60]);
+      p.profile.place(split.start, [40, 0]);
+      p.profile.place(split.end, [40, 60]);
+      p.place({ at: [50, 20, 0] });
+      p.extrude({ regions: [p.profile.regionAt(20, 30)] });
+      d.extrude(p.profile.regionAt(70, 30), { thickness: 12, inward: true, name: 'Right' });
+    });
+    expect(regionOnPlacedErr.scriptError).toMatch(/placed by hand/i);
+
+    // sketchOf part on implicit Top plane: both d.extrude(..., { inward: true }) and part.extrude({ inward: true }) extrude into -Z
+    const sketchOfInward = await edit(null, d => {
+      const owner = d.newPart('Left', { thickness: 18 });
+      owner.profile.rect({ at: [0, 0], w: 100, h: 60 });
+      const split = owner.profile.line([40, 0], [40, 60]);
+      owner.profile.place(split.start, [40, 0]);
+      owner.profile.place(split.end, [40, 60]);
+      owner.extrude({ regions: [owner.profile.regionAt(20, 30)] });
+      const right = d.extrude(owner.profile.regionAt(70, 30), { thickness: 12, inward: true, name: 'Right' });
+      right.expect({ size: [60, 60], thickness: 12 });
+    });
+    expect(sketchOfInward.scriptError).toBeUndefined();
+    expect(sketchOfInward.ok).toBe(true);
+    expect(sketchOfInward.report.assembly?.parts.find(p => p.name === 'Right')).toMatchObject({
+      at: [40, 0, -12],
+      size: [60, 60, 12],
+    });
+
+    // Toggling inward via part.extrude({ inward: false }) -> clears drawnOn/placement (back on Top plane z = 0), then inward: true -> back to z = -12
+    const toggledOut = await edit(sketchOfInward.document, d => {
+      d.part('Right').extrude({ inward: false });
+    });
+    expect(toggledOut.scriptError).toBeUndefined();
+    expect(toggledOut.ok).toBe(true);
+    const rightOut = toggledOut.document.parts.find(p => p.name === 'Right')!;
+    expect(rightOut.drawnOn).toBeUndefined();
+    expect(rightOut.placement).toBeUndefined();
+
+    const toggledBackIn = await edit(toggledOut.document, d => {
+      d.part('Right').extrude({ inward: true });
+    });
+    expect(toggledBackIn.scriptError).toBeUndefined();
+    expect(toggledBackIn.report.assembly?.parts.find(p => p.name === 'Right')).toMatchObject({
+      at: [40, 0, -12],
+      size: [60, 60, 12],
+    });
+  });
+
+  it('solves pending variable changes before extrudeExistingPart reads regions and writes back the document', async () => {
+    const start = await edit(null, d => {
+      d.variable('w', '160mm');
+      const p = d.newPart('Panel', { thickness: 18 });
+      p.profile.rect({ at: [0, 0], w: 'w', h: 80 });
+      const split = p.profile.line([80, 0], [80, 80]);
+      p.profile.place(split.start, [80, 0]);
+      p.profile.place(split.end, [80, 80]);
+      p.extrude({ regions: [p.profile.regionAt(40, 40)] });
+    });
+    expect(start.ok).toBe(true);
+
+    const updated = await edit(start.document, d => {
+      d.variable('w', '200mm');
+      const p = d.part('Panel');
+      const rightRegion = p.profile.regionAt(180, 40);
+      p.extrude({ regions: [rightRegion] });
+      p.expect({ size: [120, 80], thickness: 18, freedom: 0 });
+    });
+    expect(updated.scriptError).toBeUndefined();
+    expect(updated.ok).toBe(true);
+    expect(updated.report.parts[0]!.outline?.size).toEqual([120, 80]);
+
+    // Also test changing a variable immediately before p.extrude({ regions }) when region ref was captured earlier (variablesDirty is true inside extrudeExistingPart).
+    const updated2 = await edit(start.document, d => {
+      const p = d.part('Panel');
+      const rightRegion = p.profile.regionAt(120, 40);
+      d.variable('w', '200mm');
+      p.extrude({ regions: [rightRegion] });
+      p.expect({ size: [120, 80], thickness: 18, freedom: 0 });
+    });
+    expect(updated2.scriptError).toBeUndefined();
+    expect(updated2.ok).toBe(true);
+    expect(updated2.report.parts[0]!.outline?.size).toEqual([120, 80]);
+  });
+
+  it('rejects invalid addTo chains, remove steps, copy-drawn addTo, same-sketch whole-profile addTo, and copied sketchOf collapse', async () => {
+    // 1. Chained addTo on an already-joined body
+    const chained = await edit(null, d => {
+      const base = d.newPart('Base', { thickness: 18 });
+      base.profile.rect({ at: [0, 0], w: 200, h: 120 });
+      const top = base.sketchOn('top');
+      top.circle({ at: [100, 60], d: 40 });
+      const boss1 = d.extrude(top.regionAt(100, 60), { thickness: 10, addTo: base, name: 'Boss 1' });
+      const top2 = base.sketchOn('top');
+      top2.circle({ at: [40, 60], d: 20 });
+      d.extrude(top2.regionAt(40, 60), { thickness: 10, addTo: boss1, name: 'Boss 2' });
+    });
+    expect(chained.scriptError).toMatch(/already added to another part/i);
+
+    // 2. addTo targeting a remove step, and setting addTo ON a remove step
+    const baseWithRemove = await edit(null, d => {
+      const base = d.newPart('Base', { thickness: 18 });
+      base.profile.rect({ at: [0, 0], w: 200, h: 120 });
+      const cutter = d.newPart('Cutter', { thickness: 10 });
+      cutter.profile.circle({ at: [100, 60], d: 30 });
+      cutter.drawOn(base.face('top'), { offset: 0 });
+    });
+    const docWithRemove: CadDocument = {
+      ...baseWithRemove.document,
+      parts: baseWithRemove.document.parts.map(p => (p.name === 'Cutter' ? { ...p, remove: { depth: 6 } } : p)),
+    };
+    expect(
+      (
+        await edit(docWithRemove, d => {
+          const other = d.newPart('Other', { thickness: 10 });
+          other.profile.circle({ at: [40, 40], d: 20 });
+          other.extrude({ addTo: d.part('Cutter') });
+        })
+      ).scriptError
+    ).toMatch(/remove step/i);
+    expect(
+      (
+        await edit(docWithRemove, d => {
+          d.part('Cutter').extrude({ addTo: d.part('Base') });
+        })
+      ).scriptError
+    ).toMatch(/remove step/i);
+
+    // 3. Copy-drawn part cannot use part.extrude({ addTo })
+    const copyDrawn = await edit(null, d => {
+      const base = d.newPart('Base', { thickness: 18 });
+      base.profile.rect({ at: [0, 0], w: 100, h: 80 });
+      const copy = base.copy({ at: [150, 0, 0], name: 'Base 2' });
+      const top = copy.sketchOn('top');
+      top.circle({ at: [50, 40], d: 20 });
+      const boss = d.extrude(top.regionAt(50, 40), { thickness: 10, name: 'CopyBoss' });
+      boss.extrude({ addTo: base });
+    });
+    expect(copyDrawn.scriptError).toMatch(/copy/i);
+
+    // 4. Simultaneous thickness + addTo on a copied sketchOf part must check post-edit thickness (next, not stale current)
+    const copiedSketchOf = await edit(null, d => {
+      const left = d.newPart('Left', { thickness: 18 });
+      left.profile.rect({ at: [0, 0], w: 100, h: 60 });
+      const split = left.profile.line([40, 0], [40, 60]);
+      left.profile.place(split.start, [40, 0]);
+      left.profile.place(split.end, [40, 60]);
+      left.extrude({ regions: [left.profile.regionAt(20, 30)] });
+      const right = d.extrude(left.profile.regionAt(70, 30), { thickness: 25, name: 'Right' });
+      right.copy({ at: [0, 100, 0], name: 'Right 2' });
+      right.extrude({ thickness: 18, addTo: left });
+    });
+    expect(copiedSketchOf.scriptError).toMatch(/copied or cut/i);
+
+    // 5. Same-sketch addTo with thickness <= owner.thickness when owner has !owner.regions (whole sketch) fails cleanly
+    const wholeSketchAddTo = await edit(null, d => {
+      const owner = d.newPart('Owner', { thickness: 18 });
+      owner.profile.rect({ at: [0, 0], w: 100, h: 60 });
+      const split = owner.profile.line([40, 0], [40, 60]);
+      owner.profile.place(split.start, [40, 0]);
+      owner.profile.place(split.end, [40, 60]);
+      d.extrude(owner.profile.regionAt(70, 30), { thickness: 12, addTo: owner, name: 'Ghost' });
+    });
+    expect(wholeSketchAddTo.scriptError).toMatch(/whole sketch already/i);
+  });
+
+  it('extrudes face sketches on a mirrored copy at the exact mirrored world X on both top and underside', async () => {
+    const res = await edit(null, d => {
+      const plate = d.newPart('Plate', { thickness: 18 });
+      plate.profile.rect({ at: [0, 0], w: 100, h: 80 });
+      plate.place({ at: [0, 0, 0] });
+      // Mirrored copy at [200, 0, 0] occupies world x in [100, 200], y in [0, 80], z in [0, 18].
+      const mirror = plate.copy({ at: [200, 0, 0], mirrored: true, name: 'Plate M' });
+
+      // Top face sketch: source local [20, 40] -> mirrored local [-20, 40] -> world [180, 40, 18].
+      const top = mirror.sketchOn('top');
+      top.circle({ at: [20, 40], d: 20 });
+      d.extrude(top.regionAt(20, 40), { thickness: 10, name: 'MirrorTopBoss' });
+
+      // Underside face sketch: source underside u = -20 (source x = +20) -> mirrored local x = -20 -> world [180, 40, 0], extruded along -Z.
+      const under = mirror.sketchOn('underside');
+      under.circle({ at: [-20, 40], d: 20 });
+      d.extrude(under.regionAt(-20, 40), { thickness: 12, name: 'MirrorUnderBoss' });
+    });
+    expect(res.scriptError).toBeUndefined();
+    expect(res.ok).toBe(true);
+    expect(res.report.assembly?.collisions).toEqual([]);
+    const topBoss = res.report.assembly!.parts.find(p => p.name === 'MirrorTopBoss')!;
+    expect(topBoss.at[0]).toBeCloseTo(170, 1);
+    expect(topBoss.at[1]).toBeCloseTo(30, 1);
+    expect(topBoss.at[2]).toBeCloseTo(18, 1);
+    expect(topBoss.size[0]).toBeCloseTo(20, 1);
+    expect(topBoss.size[1]).toBeCloseTo(20, 1);
+    expect(topBoss.size[2]).toBeCloseTo(10, 1);
+
+    const underBoss = res.report.assembly!.parts.find(p => p.name === 'MirrorUnderBoss')!;
+    expect(underBoss.at[0]).toBeCloseTo(170, 1);
+    expect(underBoss.at[1]).toBeCloseTo(30, 1);
+    expect(underBoss.at[2]).toBeCloseTo(-12, 1);
+    expect(underBoss.size[0]).toBeCloseTo(20, 1);
+    expect(underBoss.size[1]).toBeCloseTo(20, 1);
+    expect(underBoss.size[2]).toBeCloseTo(12, 1);
+  });
+
+  it('keeps detachCopy inside a folder scoped so detached.extrude({ addTo }) resolves within the folder', async () => {
+    const res = await edit(null, d => {
+      d.folder('Folder A', f => {
+        const base = f.newPart('Base', { thickness: 18 });
+        base.profile.rect({ at: [0, 0], w: 100, h: 80 });
+        base.place({ at: [0, 0, 0] });
+      });
+      d.folder('Folder B', f => {
+        const base = f.newPart('Base', { thickness: 18 });
+        base.profile.rect({ at: [0, 0], w: 100, h: 80 });
+        base.place({ at: [200, 0, 0] });
+        const pin = f.newPart('Pin', { thickness: 10 });
+        pin.profile.circle({ at: [230, 40], d: 20 });
+        pin.drawOn(base.face('top'), { offset: 0 });
+        const copy = pin.copy({ at: [270, 40, 18], name: 'Pin 2' });
+        const detached = f.detachCopy(copy, 'Pin Detached');
+        detached.extrude({ addTo: 'Base' });
+      });
+    });
+    expect(res.scriptError).toBeUndefined();
+    expect(res.ok).toBe(true);
+    const folderBBase = res.document.parts.find(p => p.name === 'Base' && p.placement?.position[0] === 200)!;
+    const detached = res.document.parts.find(p => p.name === 'Pin Detached')!;
+    expect(detached.addTo).toBe(folderBBase.id);
+  });
 });

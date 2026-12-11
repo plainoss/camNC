@@ -105,7 +105,7 @@ export function resolveHandle(ids: readonly string[], handle: string, what: stri
 export interface EditContext {
   get(): CadDocument;
   set(document: CadDocument): void;
-  part(id: string): PartEdit;
+  part(id: string, findPart?: (nameOrId: string) => CadPart): PartEdit;
   copy(partId: string, copyId: string): PartCopy;
   measure(value: Len, what: string, unit?: 'mm' | 'scalar'): number;
 }
@@ -399,7 +399,7 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
       const result = detachPartCopy(ctx.get(), found.part.id, found.copy.id, name);
       if ('error' in result) return fail(result.error);
       save(result.document);
-      return ctx.part(result.partId);
+      return ctx.part(result.partId, findPart);
     },
     removeCopy(input) {
       const found = findCopy(typeof input === 'string' ? input : input.id);
