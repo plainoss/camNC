@@ -504,6 +504,24 @@ describe('extrude capabilities in cad-script', () => {
       at: [40, 0, -12],
       size: [60, 60, 12],
     });
+
+    // Moving an inward sketchOf part and then turning inward off returns it to z = 0 while preserving the move offset.
+    const movedInward = await edit(toggledBackIn.document, d => {
+      d.part('Right').move({ by: [50, 0, 0] });
+    });
+    expect(movedInward.report.assembly?.parts.find(p => p.name === 'Right')).toMatchObject({
+      at: [90, 0, -12],
+      size: [60, 60, 12],
+    });
+    const movedOutward = await edit(movedInward.document, d => {
+      d.part('Right').extrude({ inward: false });
+    });
+    expect(movedOutward.scriptError).toBeUndefined();
+    expect(movedOutward.ok).toBe(true);
+    expect(movedOutward.report.assembly?.parts.find(p => p.name === 'Right')).toMatchObject({
+      at: [90, 0, 0],
+      size: [60, 60, 12],
+    });
   });
 
   it('solves pending variable changes before extrudeExistingPart reads regions and writes back the document', async () => {
@@ -621,9 +639,53 @@ describe('extrude capabilities in cad-script', () => {
       d.extrude(owner.profile.regionAt(70, 30), { thickness: 12, addTo: owner, name: 'Ghost' });
     });
     expect(wholeSketchAddTo.scriptError).toMatch(/whole sketch already/i);
+
+    // 6. d.extrude(profileRegion, { addTo }) on a copy-drawn owner must fail instead of creating a vanishing ghost part
+    const copyOwnerProfileAddTo = await edit(null, d => {
+      const base = d.newPart('Base', { thickness: 18 });
+      base.profile.rect({ at: [0, 0], w: 100, h: 80 });
+      const copy = base.copy({ at: [150, 0, 0], name: 'Base 2' });
+      const top = copy.sketchOn('top');
+      top.rect({ at: [10, 10], w: 80, h: 60 });
+      const boss = d.extrude(top.regionAt(50, 40), { thickness: 12, name: 'CopyOwner' });
+      const split = boss.profile.line([200, 10], [200, 70]);
+      boss.profile.place(split.start, [200, 10]);
+      boss.profile.place(split.end, [200, 70]);
+      boss.extrude({ regions: [boss.profile.regionAt(180, 40)] });
+      d.extrude(boss.profile.regionAt(220, 40), { thickness: 15, addTo: base, name: 'GhostBoss' });
+    });
+    expect(copyOwnerProfileAddTo.scriptError).toMatch(/copy/i);
+
+    // 7. Extruding a face of a remove step or a face sketch on a suppressed copy fails cleanly
+    expect(
+      (
+        await edit(docWithRemove, d => {
+          d.extrude(d.part('Cutter').face('top'), { thickness: 10, name: 'BadFaceBoss' });
+        })
+      ).scriptError
+    ).toMatch(/remove step/i);
+
+    const copyFaceBase = await edit(null, d => {
+      const plate = d.newPart('Plate', { thickness: 18 });
+      plate.profile.rect({ at: [0, 0], w: 100, h: 80 });
+      const copy = plate.copy({ at: [150, 0, 0], name: 'Plate 2' });
+      const top = copy.sketchOn('top');
+      top.circle({ at: [50, 40], d: 20 });
+    });
+    const suppCopyDoc: CadDocument = structuredClone(copyFaceBase.document);
+    suppCopyDoc.parts[0]!.copies![0]!.suppressed = true;
+    const suppFace = suppCopyDoc.parts[0]!.features!.find(f => f.type === 'sketch')!;
+    if (suppFace.type !== 'sketch') throw new Error('missing face sketch');
+    expect(
+      (
+        await edit(suppCopyDoc, d => {
+          d.extrude(d.part('Plate').sketch(suppFace.sketch.id).regionAt(50, 40), { thickness: 10, name: 'SuppCopyBoss' });
+        })
+      ).scriptError
+    ).toMatch(/suppressed copy/i);
   });
 
-  it('extrudes face sketches on a mirrored copy at the exact mirrored world X on both top and underside', async () => {
+  it('extrudes face sketches on a mirrored copy at the exact mirrored world X on top, underside, pocket floors, and rotated copies', async () => {
     const res = await edit(null, d => {
       const plate = d.newPart('Plate', { thickness: 18 });
       plate.profile.rect({ at: [0, 0], w: 100, h: 80 });
@@ -640,6 +702,28 @@ describe('extrude capabilities in cad-script', () => {
       const under = mirror.sketchOn('underside');
       under.circle({ at: [-20, 40], d: 20 });
       d.extrude(under.regionAt(-20, 40), { thickness: 12, name: 'MirrorUnderBoss' });
+
+      // Top pocket floor on mirrored copy: source [50..90, 20..60] -> world x in [110, 150], floor at z = 8.
+      const topPocketSketch = mirror.sketchOn('top');
+      topPocketSketch.rect({ at: [50, 20], w: 40, h: 40 });
+      const topPocket = mirror.cut(topPocketSketch.regionAt(70, 40), { depth: 10 });
+      const onTopFloor = mirror.sketchOn({ floorOf: topPocket });
+      onTopFloor.circle({ at: [70, 40], d: 16 });
+      d.extrude(onTopFloor.regionAt(70, 40), { thickness: 15, name: 'MirrorTopFloorBoss' });
+
+      // Underside pocket floor on mirrored copy: source underside u in [-90..-60] -> world x in [110, 140], floor at z = 6.
+      const underPocketSketch = mirror.sketchOn('underside');
+      underPocketSketch.rect({ at: [-90, 20], w: 30, h: 40 });
+      const underPocket = mirror.cut(underPocketSketch.regionAt(-75, 40), { depth: 6 });
+      const onUnderFloor = mirror.sketchOn({ floorOf: underPocket });
+      onUnderFloor.circle({ at: [-75, 40], d: 14 });
+      d.extrude(onUnderFloor.regionAt(-75, 40), { thickness: 12, name: 'MirrorUnderFloorBoss' });
+
+      // Rotated (+90 deg CCW around Z) mirrored copy at [400, 0, 0]: local (lx, ly) -> world (400 - ly, lx).
+      const rotMirror = plate.copy({ at: [400, 0, 0], x: '+y', y: '-x', mirrored: true, name: 'Plate MR' });
+      const rotTop = rotMirror.sketchOn('top');
+      rotTop.circle({ at: [20, 30], d: 20 });
+      d.extrude(rotTop.regionAt(20, 30), { thickness: 10, name: 'RotMirrorTopBoss' });
     });
     expect(res.scriptError).toBeUndefined();
     expect(res.ok).toBe(true);
@@ -659,6 +743,23 @@ describe('extrude capabilities in cad-script', () => {
     expect(underBoss.size[0]).toBeCloseTo(20, 1);
     expect(underBoss.size[1]).toBeCloseTo(20, 1);
     expect(underBoss.size[2]).toBeCloseTo(12, 1);
+
+    const topFloorBoss = res.report.assembly!.parts.find(p => p.name === 'MirrorTopFloorBoss')!;
+    expect(topFloorBoss.at[0]).toBeCloseTo(122, 1);
+    expect(topFloorBoss.at[1]).toBeCloseTo(32, 1);
+    expect(topFloorBoss.at[2]).toBeCloseTo(8, 1);
+    expect(topFloorBoss.size[2]).toBeCloseTo(15, 1);
+
+    const underFloorBoss = res.report.assembly!.parts.find(p => p.name === 'MirrorUnderFloorBoss')!;
+    expect(underFloorBoss.at[0]).toBeCloseTo(118, 1);
+    expect(underFloorBoss.at[1]).toBeCloseTo(33, 1);
+    expect(underFloorBoss.at[2]).toBeCloseTo(-6, 1);
+    expect(underFloorBoss.size[2]).toBeCloseTo(12, 1);
+
+    const rotTopBoss = res.report.assembly!.parts.find(p => p.name === 'RotMirrorTopBoss')!;
+    expect(rotTopBoss.at[0]).toBeCloseTo(360, 1);
+    expect(rotTopBoss.at[1]).toBeCloseTo(-30, 1);
+    expect(rotTopBoss.at[2]).toBeCloseTo(18, 1);
   });
 
   it('keeps detachCopy inside a folder scoped so detached.extrude({ addTo }) resolves within the folder', async () => {

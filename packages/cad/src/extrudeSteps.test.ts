@@ -505,5 +505,12 @@ describe('another extrude of a sketch', () => {
     const outward = resolveExtrudeSteps({ ...plate, parts: [owner, withPlacement] });
     expect(outward.parts[1]!.drawnOn).toBeUndefined();
     expect(outward.parts[1]!.placement).toBeUndefined();
+
+    // When the sketchOf part also carries `moved`, turning off `inward` keeps `drawnOn` anchored to Top so placement recomputes cleanly.
+    const movedOutward = resolveExtrudeSteps({
+      ...plate,
+      parts: [owner, { ...withPlacement, moved: { by: [50, 0, 0] } }],
+    });
+    expect(movedOutward.parts[1]!.drawnOn).toEqual({ on: { plane: 'top' }, offset: 0 });
   });
 });

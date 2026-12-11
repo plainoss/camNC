@@ -437,14 +437,21 @@ export function cloneAndReframeSketch(
       } else {
         // General non-90° rotation: preserve line/point-pair orientation against a fixed horizontal construction axis.
         let line: CadLineEntity | undefined;
-        if ('entityId' in remapped) line = lineByNewId.get(remapped.entityId);
-        else {
-          line = { id: newCadId(), type: 'line', startId: remapped.pointAId, endId: remapped.pointBId, construction: true };
-          lineByNewId.set(line.id, line);
-          entities.push(line);
+        let a: CadPointEntity | undefined;
+        let b: CadPointEntity | undefined;
+        if ('entityId' in remapped) {
+          line = lineByNewId.get(remapped.entityId);
+          a = line && pointByNewId.get(line.startId);
+          b = line && pointByNewId.get(line.endId);
+        } else {
+          a = pointByNewId.get(remapped.pointAId);
+          b = pointByNewId.get(remapped.pointBId);
+          if (a && b && Math.hypot(b.x - a.x, b.y - a.y) > 1e-7) {
+            line = { id: newCadId(), type: 'line', startId: remapped.pointAId, endId: remapped.pointBId, construction: true };
+            lineByNewId.set(line.id, line);
+            entities.push(line);
+          }
         }
-        const a = line && pointByNewId.get(line.startId);
-        const b = line && pointByNewId.get(line.endId);
         if (line && a && b && Math.hypot(b.x - a.x, b.y - a.y) > 1e-7) {
           constraints.push({
             id: remapped.id,
@@ -483,7 +490,7 @@ export function cloneAndReframeSketch(
         if (remapped.pointAId === remapped.pointBId) continue;
         const a = constraint.type === 'distanceX' || constraint.type === 'distanceY' ? sourcePoints.get(constraint.pointAId) : undefined;
         const b = constraint.type === 'distanceX' || constraint.type === 'distanceY' ? sourcePoints.get(constraint.pointBId) : undefined;
-        if (a && b && Math.abs(remapped.type === 'distanceX' ? a.y - b.y : a.x - b.x) <= 1e-6) {
+        if (a && b && Math.abs(remapped.value) > 1e-6 && Math.abs(remapped.type === 'distanceX' ? a.y - b.y : a.x - b.x) <= 1e-6) {
           const converted = { ...remapped, type: 'distance' as const, value: Math.abs(remapped.value) };
           if (remapped.value < 0) delete converted.expression;
           constraints.push(converted);

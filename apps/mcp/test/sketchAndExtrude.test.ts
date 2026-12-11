@@ -364,4 +364,41 @@ export default design(d => {
 
     wsClient.ws.close(1000);
   }, 30_000);
+
+  it('compacts the fallback report when a brand-new session hits scriptError on its very first check_design', async () => {
+    const userId = `user-first-script-error-${crypto.randomUUID()}`;
+    const handler = createAuthedHandler();
+
+    const firstBadRes = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: `import { design } from '@wbcnc/cad-script';\nexport default design(d => { d.part('NoSuchPart').thickness(12); });`,
+        views: false,
+      },
+    });
+    const firstBad = JSON.parse(firstText(firstBadRes)) as { ok: boolean; sessionId: string; scriptError?: string };
+    expect(firstBad.ok).toBe(false);
+    expect(firstBad.sessionId).toBeTruthy();
+    expect(firstBad.scriptError).toMatch(/NoSuchPart/i);
+
+    const featureListRes = await rpc(handler, userId, 'tools/call', {
+      name: 'read_design_report',
+      arguments: { sessionId: firstBad.sessionId, section: 'featureList' },
+    });
+    const featureList = JSON.parse(firstText(featureListRes)) as unknown;
+    expect(Array.isArray(featureList)).toBe(true);
+
+    const recoveredRes = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        sessionId: firstBad.sessionId,
+        source: `import { design } from '@wbcnc/cad-script';\nexport default design(d => { const p = d.newPart('Tray', { thickness: 18 }); p.profile.rect({ at: [0, 0], w: 120, h: 80 }); });`,
+        views: false,
+      },
+    });
+    const recovered = JSON.parse(firstText(recoveredRes)) as { ok: boolean; scriptError?: string; report?: { ok: boolean } };
+    expect(recovered.scriptError).toBeUndefined();
+    expect(recovered.ok).toBe(true);
+    expect(recovered.report?.ok).toBe(true);
+  }, 30_000);
 });

@@ -246,12 +246,11 @@ export function resolveExtrudeSteps(document: CadDocument): CadDocument {
       delete next.drawnOn.offsetExpression;
       if (owner.drawnOn.datum) next.drawnOn.datum = owner.drawnOn.datum;
       else delete next.drawnOn.datum;
-    } else if (!owner.placement && !owner.moved && part.drawnOn?.inward) {
+    } else if (!owner.placement && !owner.moved && part.drawnOn && (part.drawnOn.inward || part.moved)) {
       next.drawnOn = {
         ...part.drawnOn,
         on: { plane: 'top' },
         offset: part.drawnOn.start ?? 0,
-        inward: true,
       };
       delete next.drawnOn.offsetExpression;
       delete next.drawnOn.datum;

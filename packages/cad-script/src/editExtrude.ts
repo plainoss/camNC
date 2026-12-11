@@ -175,6 +175,7 @@ export function extrudeTarget(ctx: ExtrudeContext, target: CadPartFace | CadRegi
     if (!host) return fail('The selected face’s part no longer exists.');
     if (host.extrude === false) return fail(`Cannot extrude a face of ${host.name} because it isn't extruded yet.`);
     if (host.suppressed) return fail(`Cannot extrude a face of ${host.name} because it is suppressed.`);
+    if (host.remove) return fail(`Cannot extrude a face of ${host.name} because it is a remove step, not a solid part.`);
     const name = explicitName ?? nextUniquePartName(document, `${host.name} extrude`);
     const face = typeof target.face === 'string' ? target.face : { edge: target.face.edge };
     try {
@@ -217,18 +218,25 @@ export function extrudeTarget(ctx: ExtrudeContext, target: CadPartFace | CadRegi
           made.drawnOn = { on: { plane: 'top' }, offset: 0, inward: true };
         }
       }
-      if (addTo && addsRegionsTo(addTo, made) && !addTo.regions) {
-        fail(
-          `${addTo.name} is its whole sketch already; restrict ${addTo.name}’s regions first or extrude thicker than ${addTo.thickness} mm.`
-        );
+      if (addTo) {
+        const copyProblem = copyFaceOperationProblem(made);
+        if (copyProblem) fail(copyProblem);
+        if (addsRegionsTo(addTo, made) && !addTo.regions) {
+          fail(
+            `${addTo.name} is its whole sketch already; restrict ${addTo.name}’s regions first or extrude thicker than ${addTo.thickness} mm.`
+          );
+        }
       }
     } else {
       const faceSketch = cadFaceSketches(owner).find(face => face.sketch.id === target.sketchId)!;
       if (owner.extrude === false) return fail(`Cannot extrude a face sketch on ${owner.name} because ${owner.name} isn't extruded yet.`);
       if (owner.suppressed) return fail(`Cannot extrude a face sketch on ${owner.name} because ${owner.name} is suppressed.`);
+      if (owner.remove)
+        return fail(`Cannot extrude a face sketch on ${owner.name} because ${owner.name} is a remove step, not a solid part.`);
       if (faceSketch.copyId && addTo) return fail('A face sketch on a copy cannot use addTo yet; omit addTo to create a separate part.');
       const copy = faceSketch.copyId ? owner.copies?.find(candidate => candidate.id === faceSketch.copyId) : undefined;
       if (faceSketch.copyId && !copy) return fail('The copy this face sketch sits on no longer exists.');
+      if (copy?.suppressed) return fail('Cannot extrude a face sketch on a suppressed copy.');
       const isMirroredCopy = Boolean(copy?.mirrored);
 
       const regions = cadSketchRegions(owner, faceSketch.sketch.id);
