@@ -375,7 +375,11 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
   const readDesign = (which = 'draft') =>
     page.evaluate(
       async ([id, key]) => {
-        if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(id))?.design?.[key] ?? null;
+        const studioOf = job => {
+          const d = job?.design;
+          return d?.studios?.find(s => s.id === d.activeStudioId) ?? d?.studios?.[0] ?? null;
+        };
+        if (window.__camncSpecHooks?.getJob) return studioOf(await window.__camncSpecHooks.getJob(id))?.[key] ?? null;
         const url = performance
           .getEntriesByType('resource')
           .map(entry => entry.name)
@@ -383,7 +387,7 @@ export async function createAdapter(page, url, { skipNewDesign = false } = {}) {
           .at(-1);
         if (!url) throw new Error('Specs need the Vite dev server or a VITE_SPEC_HOOKS=1 preview build');
         const { getJob } = await import(url);
-        return (await getJob(id))?.design?.[key] ?? null;
+        return studioOf(await getJob(id))?.[key] ?? null;
       },
       [jobId, which]
     );

@@ -2,7 +2,7 @@ import { addConstraint, addRectangle, updateDimension } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
 import { instancesOf, nestBoard, newBoard, reconcileBoards, withLayout } from './boards';
 import { acceptDesign, saveDesignDraft } from './cadDesign';
-import { createDesignJob, getJob, saveJob } from './jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob } from './jobDb';
 import { nativeCadModel } from './nativeCadModel';
 import { kDefaultPlan } from './planSettings';
 
@@ -12,7 +12,7 @@ it.each(setups)(
   'keeps saved CAM placement and settings when a freely positioned rectangle grows Width140→180 ($kind, rotated=$rotated)',
   async ({ rotated, kind }) => {
     const empty = await createDesignJob('Free rectangle fitted growth');
-    const document = structuredClone(empty.design!.draft);
+    const document = structuredClone(activeStudioOf(empty.design!).draft);
     const part = document.parts[0]!;
     part.sketch = addRectangle(part.sketch, { x: 24, y: 7, width: 152, height: 91 });
     const edge = part.sketch.entities.filter(entity => entity.type === 'line')[2]!;
@@ -28,7 +28,7 @@ it.each(setups)(
     });
     document.revision++;
     const initial = await acceptDesign(await saveDesignDraft(empty, document), document);
-    const firstModel = await nativeCadModel(initial.design!.accepted!);
+    const firstModel = await nativeCadModel(activeStudioOf(initial.design!).accepted!);
     const firstInstances = instancesOf(firstModel.model.parts, () => true);
     const instanceId = firstInstances[0]!.id;
     const stock = { w: rotated ? 105 : 154, h: rotated ? 154 : 105 };
@@ -49,12 +49,12 @@ it.each(setups)(
     const plan = { ...kDefaultPlan, material: 'oak' as const };
     expect(nestBoard(board, firstInstances, plan.bit.diameter, { preserveLayout: true, holds: false }).unplaced).toEqual([]);
     const saved = await saveJob({ ...initial, boards: [board], plan }, initial);
-    const changed = updateDimension(saved.design!.draft, 'width', 180);
+    const changed = updateDimension(activeStudioOf(saved.design!).draft, 'width', 180);
     const accepted = await acceptDesign(await saveDesignDraft(saved, changed), changed);
     const reloaded = (await getJob(accepted.id))!;
     expect(reloaded.boards).toEqual(saved.boards);
     expect(reloaded.plan).toEqual(saved.plan);
-    const { model } = await nativeCadModel(reloaded.design!.accepted!);
+    const { model } = await nativeCadModel(activeStudioOf(reloaded.design!).accepted!);
     const instances = instancesOf(model.parts, () => true);
     const reconciled = reconcileBoards(reloaded.boards, instances, plan.material, { preserveReferences: true });
     const nest = nestBoard(reconciled[0]!, instances, plan.bit.diameter, { preserveLayout: true, holds: false });

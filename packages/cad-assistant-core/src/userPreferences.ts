@@ -183,11 +183,16 @@ const kExplicitLooseOrRemovablePart = [
   /\b(?:loose|lift[- ]?off|removable|drop[- ]?in|unattached|free[- ]?resting|resting\s+on\s+top)\s+(?:lid|cover|top|tray|insert|divider|shelf|panel|part|piece)s?\b/i,
   /\b(?:lid|cover|tray|insert)\s+(?:that\s+)?(?:just\s+)?(?:sits|rests|lifts)\s+(?:loosely\s+)?(?:on\s+top|off)\b/i,
 ];
-const kNegatedSeparatePieces =
-  /\b(?:no|not|without|avoid(?:ing)?|don't\s+(?:make|want|leave|use)|do\s+not\s+(?:make|want|leave|use))\s+(?:any\s+|an?\s+)?(?:(?:separate|standalone|independent|detached|individual)\s+(?:[a-z0-9-]+\s+)?(?:parts?|pieces?|brackets?|coasters?|panels?|plates?|signs?|blocks?|stands?|shelves?)|spaced\s+apart|exploded\s+view|floating\s+(?:shelves?|parts?))\b/gi;
+const kSeparateNouns =
+  '(?:parts?|pieces?|brackets?|coasters?|panels?|plates?|signs?|blocks?|stands?|shelves?|ornaments?|decorations?|cutouts?|shapes?|tags?|tokens?|charms?|tiles?|baubles?)';
+const kSeparateAdjectiveGap = String.raw`(?:(?!(?:of|from|to|for|with|than|as|between)\b)[a-z0-9-]+\s+){0,4}`;
+const kNegatedSeparatePieces = new RegExp(
+  String.raw`\b(?:no|not|without|avoid(?:ing)?|don't\s+(?:make|want|leave|use)|do\s+not\s+(?:make|want|leave|use))\s+(?:any\s+|an?\s+)?(?:(?:separate|standalone|independent|detached|individual|loose)\s+${kSeparateAdjectiveGap}${kSeparateNouns}|spaced\s+apart|exploded\s+view|floating\s+(?:shelves?|parts?|ornaments?|decorations?|pieces?))\b`,
+  'gi'
+);
 const kExplicitSeparatePieces = [
-  /\b(?:separate|standalone|independent|detached|individual)\s+(?:[a-z0-9-]+\s+)?(?:parts?|pieces?|brackets?|coasters?|panels?|plates?|signs?|blocks?|stands?|shelves?)\b/i,
-  /\b(?:set|pack|pair|collection)\s+of\s+\d+\b/i,
+  new RegExp(String.raw`\b(?:separate|standalone|independent|detached|individual)\s+${kSeparateAdjectiveGap}${kSeparateNouns}\b`, 'i'),
+  /\b(?:nested\s+side[- ]?by[- ]?side|(?:set|pack|pair|collection)\s+of\s+\d+)\b/i,
   /\b(?:spaced\s+apart|exploded\s+view|floating\s+shelves?|allow\s+floating(?:\s+parts?)?)\b/i,
 ];
 

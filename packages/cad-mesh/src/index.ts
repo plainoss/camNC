@@ -4,7 +4,7 @@ export { cutPartMesh } from './cutPartMesh';
 export { centerAssembled, explodeAssembled, interpolateExplosion, layoutFlat } from './layoutFlat';
 export { asMilled, millsUndersideUp } from './millSide';
 export { modelGeometry } from './modelGeometry';
-export { nativeCadModel, nativePart, type NativeCadEntry } from './nativeCadModel';
+export { nativeCadModel, nativeCadProjectModel, nativePart, type NativeCadEntry } from './nativeCadModel';
 export { laidFlat } from './nativeLaidFlat';
 export {
   buildAssemblyPreview,

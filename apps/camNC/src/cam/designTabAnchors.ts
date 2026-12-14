@@ -90,22 +90,31 @@ function project(curve: Curve, part: CadPart, at: CadPoint) {
   return point ? { parameter, distance: Math.hypot(point.x - at.x, point.y - at.y) } : null;
 }
 
+const isSolveResultList = (results: CadSolveResult | readonly CadSolveResult[]): results is readonly CadSolveResult[] =>
+  Array.isArray(results);
+
+const asArray = (results: CadSolveResult | readonly CadSolveResult[] | null): readonly CadSolveResult[] =>
+  results === null ? [] : isSolveResultList(results) ? results : [results];
+
 /** Tabs follow their original boundary curve by ID and parameter; vanished boundaries remain explicit repairs. */
 export function carryDesignTabs(
   boards: BoardV1[] | undefined,
-  before: CadSolveResult | null,
-  after: CadSolveResult,
+  before: CadSolveResult | readonly CadSolveResult[] | null,
+  after: CadSolveResult | readonly CadSolveResult[],
   acceptedBoardSourceKeys: Readonly<Record<string, string | undefined>> = {}
 ): BoardV1[] | undefined {
-  if (!before || !boards) return boards;
-  const oldParts = new Map(before.document.parts.map(p => [p.id, p]));
-  const newParts = new Map(after.document.parts.map(p => [p.id, p]));
-  const oldShapes = new Map(before.parts.map(p => [p.partId, p]));
-  const newShapes = new Map(after.parts.map(p => [p.partId, p]));
+  const beforeList = asArray(before);
+  const afterList = asArray(after);
+  if (!beforeList.length || !boards) return boards;
+  const oldParts = new Map(beforeList.flatMap(r => r.document.parts.map(p => [p.id, p] as const)));
+  const newParts = new Map(afterList.flatMap(r => r.document.parts.map(p => [p.id, p] as const)));
+  const oldShapes = new Map(beforeList.flatMap(r => r.parts.map(p => [p.partId, p] as const)));
+  const newShapes = new Map(afterList.flatMap(r => r.parts.map(p => [p.partId, p] as const)));
   // Each piece CAM cuts, with its own cuts: a copy whose cuts differ is a piece of its own and can lie another way up.
-  const pieces = (result: CadSolveResult) => new Map(studioCutParts(result).map(({ part }) => [part.partId, part]));
-  const oldPieces = pieces(before),
-    newPieces = pieces(after);
+  const pieces = (results: readonly CadSolveResult[]) =>
+    new Map(results.flatMap(result => studioCutParts(result).map(({ part }) => [part.partId, part] as const)));
+  const oldPieces = pieces(beforeList),
+    newPieces = pieces(afterList);
   return boards.map(board => {
     if (!board.tabsAt) return board;
     const tabsAt = { ...board.tabsAt };

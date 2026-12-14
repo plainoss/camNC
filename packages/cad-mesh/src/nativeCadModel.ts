@@ -287,25 +287,49 @@ function laidFlatPart(
   };
 }
 
+/** CAM's parts for a multi-studio project, each as milled: parts cut only from below lie turned over (see `asMilled`). */
+export async function nativeCadProjectModel(
+  documents: readonly CadDocument[],
+  preSolved?: readonly (CadSolveResult | undefined)[]
+): Promise<{ model: ModelImport; entries: Map<string, NativeCadEntry> }> {
+  const started = performance.now();
+  const entries = new Map<string, NativeCadEntry>();
+  const infos: CamPartInfo[] = [];
+  const meshes: BodyMesh[] = [];
+
+  for (let i = 0; i < documents.length; i++) {
+    const doc = documents[i]!;
+    const solved = preSolved?.[i] ?? (await solveCadDocument(doc));
+    if (solved.status !== 'solved') {
+      const studioLabel = documents.length > 1 && doc.name ? `${doc.name}: ` : '';
+      throw new Error(`${studioLabel}${solved.diagnostics.map(d => d.message).join(' ') || 'The design could not be solved.'}`);
+    }
+    const studioName = solved.document.name || doc.name;
+    for (const { part, names } of studioCutParts(solved)) {
+      const native = nativePart(asMilled(part));
+      native.info.names = names;
+      native.info.studioId = solved.document.id;
+      native.info.studioName = studioName;
+      // A mirrored copy is cut as a part of its own, relieved like the part it mirrors.
+      // Its Subtract and Joint steps may relieve their openings for a smaller bit than the part's own setting.
+      const relief = smallestCornerRelief(solved.document, part.partId.split(':')[0]!);
+      if (relief) native.entry.cornerRelief = relief;
+      entries.set(native.info.id, native.entry);
+      infos.push(native.info);
+      meshes.push(native.mesh);
+    }
+  }
+
+  return {
+    entries,
+    model: { parts: infos, meshes, readMs: 0, analyzeMs: performance.now() - started },
+  };
+}
+
 /** CAM's parts for a design, each as milled: parts cut only from below lie turned over (see `asMilled`). */
 export async function nativeCadModel(
   document: CadDocument,
   preSolved?: CadSolveResult
 ): Promise<{ model: ModelImport; entries: Map<string, NativeCadEntry> }> {
-  const started = performance.now();
-  const solved = preSolved ?? (await solveCadDocument(document));
-  if (solved.status !== 'solved') throw new Error(solved.diagnostics.map(d => d.message).join(' ') || 'The design could not be solved.');
-  const parts = studioCutParts(solved).map(({ part, names }) => {
-    const native = nativePart(asMilled(part));
-    native.info.names = names;
-    // A mirrored copy is cut as a part of its own, relieved like the part it mirrors.
-    // Its Subtract and Joint steps may relieve their openings for a smaller bit than the part's own setting.
-    const relief = smallestCornerRelief(solved.document, part.partId.split(':')[0]!);
-    if (relief) native.entry.cornerRelief = relief;
-    return native;
-  });
-  return {
-    entries: new Map(parts.map(p => [p.info.id, p.entry])),
-    model: { parts: parts.map(p => p.info), meshes: parts.map(p => p.mesh), readMs: 0, analyzeMs: performance.now() - started },
-  };
+  return nativeCadProjectModel([document], preSolved ? [preSolved] : undefined);
 }

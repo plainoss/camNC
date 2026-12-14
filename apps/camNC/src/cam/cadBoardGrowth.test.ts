@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addRectangle, createCadPart, createPlateDocument, updateDimension } from '@wbcnc/cad';
 import { instancesOf, nestBoard, newBoard, reconcileBoards, withLayout, type BoardV1, type PartInstance } from './boards';
 import { acceptDesign, saveDesignDraft } from './cadDesign';
-import { createDesignJob, getJob, saveJob, type CamJobV1 } from './jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob, type CamJobV1 } from './jobDb';
 import { nativeCadModel } from './nativeCadModel';
 import { kDefaultPlan } from './planSettings';
 
@@ -23,10 +23,10 @@ async function nativeFittedJob(name: string) {
   const empty = await createDesignJob(name);
   const document = {
     ...createPlateDocument({ name, width: 180, height: 100, thickness: 18 }),
-    id: empty.design!.draft.id,
+    id: activeStudioOf(empty.design!).draft.id,
   };
   const first = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const partId = first.design!.accepted!.parts[0]!.id;
+  const partId = activeStudioOf(first.design!).accepted!.parts[0]!.id;
   const instanceId = `${partId}#0`;
   const board: BoardV1 = {
     ...newBoard([], 18, 'plywood', [instanceId]),
@@ -89,14 +89,14 @@ function expectRetainedSettings(job: CamJobV1, original: CamJobV1, board: BoardV
 describe('accepted native source through the persisted CAM board pipeline', () => {
   it('accepts a native Width180→500 edit and grows128×194 stock to128×514 while retaining its rotated placement and CAM choices', async () => {
     const initial = await nativeFittedJob('Native width growth');
-    const source = initial.job.design!.draft;
+    const source = activeStudioOf(initial.job.design!).draft;
     const width = source.parts[0]!.sketch.constraints.find(constraint => constraint.label === 'Width')!;
     const changed = updateDimension(source, width.id, 500);
     const drafted = await saveDesignDraft(initial.job, changed);
-    expect(drafted.design!.accepted).toEqual(initial.job.design!.accepted);
+    expect(activeStudioOf(drafted.design!).accepted).toEqual(activeStudioOf(initial.job.design!).accepted);
     const accepted = await acceptDesign(drafted, changed);
     expect(accepted.design!.acceptedRevision).toBe(initial.job.design!.acceptedRevision + 1);
-    const { model } = await nativeCadModel(accepted.design!.accepted!);
+    const { model } = await nativeCadModel(activeStudioOf(accepted.design!).accepted!);
     expect(model.parts.map(part => ({ id: part.id, size: part.size }))).toEqual([{ id: initial.partId, size: [500, 100, 18] }]);
     const instances = instancesOf(model.parts, id => accepted.parts.find(part => part.id === id)?.milled ?? false);
     expect(instances.map(part => part.id)).toEqual([initial.instanceId]);
@@ -119,10 +119,11 @@ describe('accepted native source through the persisted CAM board pipeline', () =
 
   it('accepts an added native80×80 part on the same18mm stock and nests it around the unchanged grown part without a false unplaced result', async () => {
     const initial = await nativeFittedJob('Native additional part');
-    const width = initial.job.design!.draft.parts[0]!.sketch.constraints.find(constraint => constraint.label === 'Width')!;
-    const changed = updateDimension(initial.job.design!.draft, width.id, 500);
+    const initialDraft = activeStudioOf(initial.job.design!).draft;
+    const width = initialDraft.parts[0]!.sketch.constraints.find(constraint => constraint.label === 'Width')!;
+    const changed = updateDimension(initialDraft, width.id, 500);
     const acceptedWidth = await acceptDesign(await saveDesignDraft(initial.job, changed), changed);
-    const initialModel = await nativeCadModel(acceptedWidth.design!.accepted!);
+    const initialModel = await nativeCadModel(activeStudioOf(acceptedWidth.design!).accepted!);
     const initialInstances = instancesOf(initialModel.model.parts, () => true);
     const initialBoards = reconcileBoards(acceptedWidth.boards, initialInstances, acceptedWidth.plan!.material, {
       preserveReferences: true,
@@ -135,12 +136,12 @@ describe('accepted native source through the persisted CAM board pipeline', () =
     const grown = await saveJob({ ...acceptedWidth, boards: [withLayout(initialBoards[0]!, initialNest)] }, acceptedWidth);
     const added = createCadPart('Added shelf', 18);
     added.sketch = addRectangle(added.sketch, { x: 0, y: 0, width: 80, height: 80, dimensioned: true });
-    const document = structuredClone(grown.design!.draft);
+    const document = structuredClone(activeStudioOf(grown.design!).draft);
     document.parts.push(added);
     document.revision++;
     const accepted = await acceptDesign(await saveDesignDraft(grown, document), document);
     expect(accepted.design!.partGeometryKeys[initial.partId]).toBe(grown.design!.partGeometryKeys[initial.partId]);
-    const { model } = await nativeCadModel(accepted.design!.accepted!);
+    const { model } = await nativeCadModel(activeStudioOf(accepted.design!).accepted!);
     expect(model.parts.map(part => ({ id: part.id, size: part.size }))).toEqual([
       { id: initial.partId, size: [500, 100, 18] },
       { id: added.id, size: [80, 80, 18] },

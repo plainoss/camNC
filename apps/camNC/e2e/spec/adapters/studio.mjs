@@ -17,8 +17,12 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
     checkpoints = new Map();
   const readDocument = () =>
     page.evaluate(async () => {
+      const activeDraft = job => {
+        const d = job?.design;
+        return (d?.studios?.find(s => s.id === d.activeStudioId) ?? d?.studios?.[0])?.draft ?? null;
+      };
       const jobId = location.pathname.split('/')[2];
-      if (window.__camncSpecHooks?.getJob) return (await window.__camncSpecHooks.getJob(jobId))?.design?.draft ?? null;
+      if (window.__camncSpecHooks?.getJob) return activeDraft(await window.__camncSpecHooks.getJob(jobId));
       const moduleUrl = performance
         .getEntriesByType('resource')
         .map(entry => entry.name)
@@ -26,7 +30,7 @@ export async function createAdapter(page, url, { baseDir = process.env.INIT_CWD 
         .at(-1);
       if (!moduleUrl) throw new Error('Studio specs require the dev server or a VITE_SPEC_HOOKS=1 preview build');
       const { getJob } = await import(moduleUrl);
-      return (await getJob(jobId))?.design?.draft ?? null;
+      return activeDraft(await getJob(jobId));
     });
   const read = async () => {
     // A modal dialog playing its closing animation still hides the page from accessibility queries: let it finish.

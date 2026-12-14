@@ -13,7 +13,7 @@ import {
 } from '@wbcnc/cad';
 import { useImperativeHandle, useRef, useState, type ComponentType, type Ref, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDesignJob, getJob, type CamJobV1 } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, getJob, type CamJobV1 } from '@/cam/jobDb';
 import { acknowledgeCadSession, cadSession, commitCadSession, endCadSession, type CadSession } from '@wbcnc/cad-editor/session';
 import { keepPendingDesignDraft, pendingDesignDraft } from '@/cam/designDraftRecovery';
 import type { CadEditorController } from '@/cad/CadEditor';
@@ -44,7 +44,8 @@ vi.mock('@/cam/camQueries', () => ({
   useCamJob: () => ({ data: state.job, isPending: false }),
   camKeys: { job: (id: string) => ['job', id], jobs: ['jobs'] },
 }));
-vi.mock('@/cam/cadDesign', () => ({
+vi.mock('@/cam/cadDesign', async original => ({
+  ...(await original<typeof import('@/cam/cadDesign')>()),
   saveDesignDraft: (...args: unknown[]) => state.save(...args),
   acceptDesign: (...args: unknown[]) => state.accept(...args),
 }));
@@ -173,6 +174,18 @@ vi.mock('@/cad/CadEditor', () => ({
   },
 }));
 
+function withUpdatedStudioDraft(job: CamJobV1, document: CadDocument): CamJobV1 {
+  return {
+    ...job,
+    design: {
+      ...job.design!,
+      studios: job.design!.studios.map(studio =>
+        studio.id === document.id ? { ...studio, name: document.name, draft: document } : studio
+      ),
+    },
+  };
+}
+
 const Design = (Route as unknown as { options: { component: ComponentType } }).options.component;
 beforeEach(() => {
   sessionStorage.clear();
@@ -186,14 +199,19 @@ beforeEach(() => {
     createdAt: 0,
     updatedAt: 0,
     parts: [],
-    design: { draft: document, accepted: document, acceptedRevision: 1, partGeometryKeys: {} },
+    design: {
+      studios: [{ id: document.id, name: document.name, draft: document, accepted: document, acceptedRevision: 1 }],
+      activeStudioId: document.id,
+      acceptedRevision: 1,
+      partGeometryKeys: {},
+    },
   };
   state.search = {};
   state.editorBlocked = false;
   state.prepared = undefined;
   state.blockedReason = undefined;
   state.openAtMachine.mockReturnValue('/visualize/2DView');
-  state.save.mockImplementation(async (job: CamJobV1, document: CadDocument) => ({ ...job, design: { ...job.design!, draft: document } }));
+  state.save.mockImplementation(async (job: CamJobV1, document: CadDocument) => withUpdatedStudioDraft(job, document));
   state.accept.mockImplementation(async (job: CamJobV1) => job);
 });
 afterEach(cleanup);
@@ -207,7 +225,7 @@ const open = () =>
 describe('returning from a design edit', () => {
   it('retains SVG source across the face-sketch editor and releases it when the document route closes', async () => {
     const view = open();
-    const store = svgAssetsForDocument(state.job!.design!.draft.id);
+    const store = svgAssetsForDocument(activeStudioOf(state.job!.design!).draft.id);
     const asset = store.register('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>');
     fireEvent.click(screen.getByRole('button', { name: 'Open face sketch' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Open face sketch' })).toBeNull());
@@ -235,7 +253,7 @@ describe('returning from a design edit', () => {
   });
 
   it('recovers the newest edit when reloading interrupts an older queued save', async () => {
-    const saved = state.job!.design!.draft;
+    const saved = activeStudioOf(state.job!.design!).draft;
     state.save.mockImplementation(() => new Promise<CamJobV1>(() => {}));
     const view = open();
     fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
@@ -246,10 +264,7 @@ describe('returning from a design edit', () => {
     expect(state.save).toHaveBeenCalledTimes(1);
     view.unmount();
     endCadSession(saved.id);
-    state.save.mockImplementation(async (job: CamJobV1, document: CadDocument) => ({
-      ...job,
-      design: { ...job.design!, draft: document },
-    }));
+    state.save.mockImplementation(async (job: CamJobV1, document: CadDocument) => withUpdatedStudioDraft(job, document));
     open();
     expect(JSON.parse(screen.getByTestId('editor-document').textContent!)).toEqual(latest);
     await waitFor(() => expect(pendingDesignDraft(state.job!.id, saved)).toBeNull());
@@ -257,7 +272,7 @@ describe('returning from a design edit', () => {
   });
 
   it('resumes the latest draft after reloading before its IndexedDB save', async () => {
-    const saved = state.job!.design!.draft;
+    const saved = activeStudioOf(state.job!.design!).draft;
     const latest = { ...saved, name: 'Last edit before reload', revision: saved.revision + 1 };
     keepPendingDesignDraft(state.job!.id, saved, latest);
     open();
@@ -271,18 +286,18 @@ describe('returning from a design edit', () => {
   });
 
   it('requires recovery when another view changed the source before reload', async () => {
-    const saved = state.job!.design!.draft;
+    const saved = activeStudioOf(state.job!.design!).draft;
     const latest = { ...saved, name: 'Unsaved local edit' };
     keepPendingDesignDraft(state.job!.id, saved, latest);
-    state.job = { ...state.job!, design: { ...state.job!.design!, draft: { ...saved, name: 'Changed elsewhere' } } };
+    state.job = withUpdatedStudioDraft(state.job!, { ...saved, name: 'Changed elsewhere' });
     open();
     expect(JSON.parse(screen.getByTestId('editor-document').textContent!)).toEqual(latest);
     expect(screen.getByRole('button', { name: 'Save sketch copy' })).toBeTruthy();
     expect(state.save).not.toHaveBeenCalled();
-    expect(cadSession(state.job!.design!.draft).saved).toEqual(saved);
+    expect(cadSession(activeStudioOf(state.job!.design!).draft).saved).toEqual(saved);
   });
   it.each(['boards', 'plan', 'machine'] as const)('Finish and Cancel preserve the %s context and board', async returnTo => {
-    state.search = { returnTo, board: 'board-b', part: state.job!.design!.draft.parts[0].id };
+    state.search = { returnTo, board: 'board-b', part: activeStudioOf(state.job!.design!).draft.parts[0].id };
     open();
     expect(screen.getByTestId('preferred-part').textContent).toBe(state.search.part);
     fireEvent.click(screen.getByRole('button', { name: 'Finish sketch' }));
@@ -300,7 +315,8 @@ describe('returning from a design edit', () => {
   });
 
   it('defaults a newly finished design to Boards', async () => {
-    state.job!.design!.accepted = undefined;
+    const only = state.job!.design!.studios[0]!;
+    state.job!.design!.studios[0] = { id: only.id, name: only.name, draft: only.draft, acceptedRevision: 0 };
     open();
     fireEvent.click(screen.getByRole('button', { name: 'Finish sketch' }));
     await waitFor(() =>
@@ -370,13 +386,14 @@ describe('returning from a design edit', () => {
           release = resolve;
         })
     );
-    const edited = { ...state.job!.design!.draft, revision: state.job!.design!.draft.revision + 1 };
+    const currentDraft = activeStudioOf(state.job!.design!).draft;
+    const edited = { ...currentDraft, revision: currentDraft.revision + 1 };
     open();
     fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
     await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Go boards' }));
     expect(state.accept).not.toHaveBeenCalled();
-    release({ ...state.job!, design: { ...state.job!.design!, draft: edited } });
+    release(withUpdatedStudioDraft(state.job!, edited));
     await waitFor(() => expect(state.accept).toHaveBeenCalled());
     expect(state.accept.mock.calls[0]![1]).toEqual(edited);
     expect(state.save).toHaveBeenCalledTimes(1);
@@ -397,7 +414,7 @@ describe('returning from a design edit', () => {
 async function conflictingView() {
   const actual = await vi.importActual<typeof import('@/cam/cadDesign')>('@/cam/cadDesign');
   const empty = await createDesignJob('Two-view sketch');
-  const document = { ...createPlateDocument(), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument(), id: activeStudioOf(empty.design!).draft.id };
   const savedA = await actual.saveDesignDraft(empty, document);
   const session = cadSession(document);
   acknowledgeCadSession(session, document);
@@ -433,13 +450,13 @@ describe('finishing a face sketch', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Finish sketch' }));
     await waitFor(() => expect(screen.getByTestId('start-in-3d').textContent).toBe('part'));
     expect(screen.getByTestId('selected-step').textContent).toBe('');
-    endCadSession(state.job!.design!.draft.id);
+    endCadSession(activeStudioOf(state.job!.design!).draft.id);
   });
 });
 
 describe('leaving in the middle of a face sketch', () => {
   it('shows its saved edits on coming back, instead of the design from before them', async () => {
-    const start = state.job!.design!.draft;
+    const start = activeStudioOf(state.job!.design!).draft;
     endCadSession(start.id);
     const view = open();
     fireEvent.click(screen.getByRole('button', { name: 'Open face sketch' }));
@@ -457,7 +474,7 @@ describe('cancelling a face sketch', () => {
   it('keeps saving without a conflict after cancelling saved face edits', async () => {
     const actual = await vi.importActual<typeof import('@/cam/cadDesign')>('@/cam/cadDesign'),
       empty = await createDesignJob('Cancelled face'),
-      start = { ...createPlateDocument(), id: empty.design!.draft.id },
+      start = { ...createPlateDocument(), id: activeStudioOf(empty.design!).draft.id },
       saved = await actual.saveDesignDraft(empty, start);
     state.job = saved;
     state.save.mockImplementation(actual.saveDesignDraft);
@@ -465,13 +482,13 @@ describe('cancelling a face sketch', () => {
     open();
     fireEvent.click(screen.getByRole('button', { name: 'Open face sketch' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
-    await waitFor(async () => expect(cadFaceSketches((await getJob(saved.id))!.design!.draft.parts[0]!)).toHaveLength(1));
+    await waitFor(async () => expect(cadFaceSketches(activeStudioOf((await getJob(saved.id))!.design!).draft.parts[0]!)).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel sketch' }));
     await waitFor(() => expect(screen.getByTestId('editor-document').textContent).not.toContain(':face:'));
-    const before = (await getJob(saved.id))!.design!.draft.revision;
+    const before = activeStudioOf((await getJob(saved.id))!.design!).draft.revision;
     // A conflict would refuse this save, and leave the stored draft where it was.
     fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
-    await waitFor(async () => expect((await getJob(saved.id))!.design!.draft.revision).toBeGreaterThan(before));
+    await waitFor(async () => expect(activeStudioOf((await getJob(saved.id))!.design!).draft.revision).toBeGreaterThan(before));
     expect(screen.queryByRole('alert')).toBeNull();
     endCadSession(start.id);
   });
@@ -486,7 +503,7 @@ describe('recovering a conflicting editor source', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
     await waitFor(() => expect(state.save).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('changed in another view'));
-    expect((await getJob(f.savedB.id))!.design!.draft).toEqual(f.savedB.design!.draft);
+    expect(activeStudioOf((await getJob(f.savedB.id))!.design!).draft).toEqual(activeStudioOf(f.savedB.design!).draft);
     expect(f.session.document).toEqual(f.local);
     expect(state.accept).not.toHaveBeenCalled();
     expect(state.navigate).not.toHaveBeenCalled();
@@ -502,12 +519,13 @@ describe('recovering a conflicting editor source', () => {
     expect(destination.to).toBe('/cam/$jobId/design');
     expect(destination.params.jobId).not.toBe(f.savedB.id);
     const copy = (await getJob(destination.params.jobId))!;
-    expect(copy.design!.draft.parts).toEqual(state.prepared.parts);
-    expect(copy.design!.draft.id).not.toBe(f.savedB.design!.draft.id);
-    expect(copy.design!.draft.name).toMatch(/recovered copy/);
-    expect(copy.design!.accepted).toBeUndefined();
+    const copyStudio = activeStudioOf(copy.design!);
+    expect(copyStudio.draft.parts).toEqual(state.prepared.parts);
+    expect(copyStudio.draft.id).not.toBe(activeStudioOf(f.savedB.design!).draft.id);
+    expect(copyStudio.draft.name).toMatch(/recovered copy/);
+    expect(copyStudio.accepted).toBeUndefined();
     expect(copy.boards).toBeUndefined();
-    expect((await getJob(f.savedB.id))!.design!.draft).toEqual(f.savedB.design!.draft);
+    expect(activeStudioOf((await getJob(f.savedB.id))!.design!).draft).toEqual(activeStudioOf(f.savedB.design!).draft);
     expect(f.session.document).toEqual(f.local);
   });
 
@@ -518,7 +536,7 @@ describe('recovering a conflicting editor source', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save sketch copy' }));
     expect(state.save).not.toHaveBeenCalled();
     expect(state.navigate).not.toHaveBeenCalled();
-    expect((await getJob(f.savedB.id))!.design!.draft).toEqual(f.savedB.design!.draft);
+    expect(activeStudioOf((await getJob(f.savedB.id))!.design!).draft).toEqual(activeStudioOf(f.savedB.design!).draft);
     expect(f.session.document).toEqual(f.local);
   });
 
@@ -532,7 +550,7 @@ describe('recovering a conflicting editor source', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save sketch copy' }));
     await waitFor(() => expect(state.navigate).toHaveBeenCalled());
     const destination = state.navigate.mock.calls.at(-1)![0] as { params: { jobId: string } },
-      copy = (await getJob(destination.params.jobId))!.design!.draft;
+      copy = activeStudioOf((await getJob(destination.params.jobId))!.design!).draft;
     expect(copy.parts[0]!.sketch).toEqual(f.local.parts[0]!.sketch);
     expect(cadFaceSketches(copy.parts[0]!).map(face => face.sketch)).toEqual([sketch]);
   });
@@ -544,23 +562,26 @@ describe('recovering a conflicting editor source', () => {
     expect(screen.getByTestId('editor-document').textContent).toContain(':face:');
     fireEvent.click(screen.getByRole('button', { name: 'Use saved sketch' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(JSON.parse(screen.getByTestId('editor-document').textContent!)).toEqual(f.savedB.design!.draft);
+    expect(JSON.parse(screen.getByTestId('editor-document').textContent!)).toEqual(activeStudioOf(f.savedB.design!).draft);
     fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
     await waitFor(() => expect(screen.getByText('Edit draft')).toBeTruthy());
-    await waitFor(async () => expect((await getJob(f.savedB.id))!.design!.draft.revision).toBe(f.savedB.design!.draft.revision + 1));
-    expect(cadFaceSketches((await getJob(f.savedB.id))!.design!.draft.parts[0]!)).toEqual([]);
+    await waitFor(async () =>
+      expect(activeStudioOf((await getJob(f.savedB.id))!.design!).draft.revision).toBe(activeStudioOf(f.savedB.design!).draft.revision + 1)
+    );
+    expect(cadFaceSketches(activeStudioOf((await getJob(f.savedB.id))!.design!).draft.parts[0]!)).toEqual([]);
   });
 
   it('explicitly reloads the freshest saved sketch and removes the old session history', async () => {
     const f = await conflictingView();
     open();
-    const newest = updateDimension(f.savedB.design!.draft, f.width.id, 190);
+    const newest = updateDimension(activeStudioOf(f.savedB.design!).draft, f.width.id, 190);
     const saved = await f.actual.saveDesignDraft(f.savedB, newest);
     fireEvent.click(screen.getByRole('button', { name: 'Use saved sketch' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(JSON.parse(screen.getByTestId('editor-document').textContent!)).toEqual(saved.design!.draft);
-    expect(cadSession(saved.design!.draft).past).toHaveLength(0);
-    expect((await getJob(f.savedB.id))!.design!.draft).toEqual(saved.design!.draft);
+    const savedDraft = activeStudioOf(saved.design!).draft;
+    expect(JSON.parse(screen.getByTestId('editor-document').textContent!)).toEqual(savedDraft);
+    expect(cadSession(savedDraft).past).toHaveLength(0);
+    expect(activeStudioOf((await getJob(f.savedB.id))!.design!).draft).toEqual(savedDraft);
     expect(f.session.document).toEqual(f.local);
   });
 });
@@ -568,7 +589,7 @@ describe('recovering a conflicting editor source', () => {
 it('preserves the durable checkpoint when a unit change remounts the editor before autosave', async () => {
   const actual = await vi.importActual<typeof import('@/cam/cadDesign')>('@/cam/cadDesign');
   state.job = await createDesignJob('Unit checkpoint');
-  const source = state.job.design!.draft;
+  const source = activeStudioOf(state.job.design!).draft;
   state.save.mockImplementation(actual.saveDesignDraft);
   open();
   fireEvent.click(screen.getByRole('button', { name: 'Design settings' }));
@@ -576,11 +597,11 @@ it('preserves the durable checkpoint when a unit change remounts the editor befo
   fireEvent.submit(screen.getByRole('button', { name: 'Save settings' }).closest('form')!);
   await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
   expect(state.save.mock.calls[0]![2]).toEqual(source);
-  await waitFor(async () => expect((await getJob(state.job!.id))!.design!.draft.lengthUnit).toBe('in'));
+  await waitFor(async () => expect(activeStudioOf((await getJob(state.job!.id))!.design!).draft.lengthUnit).toBe('in'));
   // Wait for the closing animation to release the modal before the next editor action.
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
-  await waitFor(async () => expect((await getJob(state.job!.id))!.design!.draft.revision).toBe(source.revision + 2));
+  await waitFor(async () => expect(activeStudioOf((await getJob(state.job!.id))!.design!).draft.revision).toBe(source.revision + 2));
   expect(screen.queryByRole('alert')).toBeNull();
 });

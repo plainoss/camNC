@@ -1,6 +1,6 @@
-import { parseCadDocument } from '@wbcnc/cad';
+import { parseCamncProjectFile } from '@wbcnc/cad';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { createJob, importDesignJob, kDesignFile, kModelFile, type CamJobV1 } from './jobDb';
+import { createJob, importDesignJob, importProjectJob, kDesignFile, kModelFile, type CamJobV1 } from './jobDb';
 
 /** Let the user pick a STEP/STL file; resolves to the new job, or null if nothing was picked. */
 export function pickModelFile(): Promise<File | null> {
@@ -32,13 +32,16 @@ export const firstStage = (job: CamJobV1) =>
   job.carving ? ('/cam/$jobId/carve' as const) : job.design ? ('/cam/$jobId/design' as const) : ('/cam/$jobId/model' as const);
 
 async function importDesignFile(file: File): Promise<CamJobV1> {
-  let document;
+  let project;
   try {
-    document = parseCadDocument(JSON.parse(await file.text()));
+    project = parseCamncProjectFile(JSON.parse(await file.text()));
   } catch (cause) {
     throw new Error(`${file.name} isn't a camNC design: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
-  return importDesignJob(document, file.name);
+  if (project.studios.length === 1) {
+    return importDesignJob(project.studios[0]!, file.name);
+  }
+  return importProjectJob(project, file.name);
 }
 
 /**

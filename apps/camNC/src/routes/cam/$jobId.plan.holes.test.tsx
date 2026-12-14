@@ -1,6 +1,6 @@
 import { instancesOf, reconcileBoards } from '@/cam/boards';
 import { wrapCamWorker, camWorker, modelKey } from '@/cam/camQueries';
-import { createDesignJob, createJob, getJob, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, createJob, getJob, saveJob } from '@/cam/jobDb';
 import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
 import { addCircle, createPlateDocument } from '@wbcnc/cad';
 import * as Comlink from 'comlink';
@@ -61,7 +61,7 @@ afterEach(cleanup);
 describe('Plan step: a hole whose middle comes loose', () => {
   it('saves a native hole choice under its source loop identity instead of its current display index', { timeout: 60_000 }, async () => {
     const empty = await createDesignJob('Native plate');
-    const document = { ...createPlateDocument({ width: 180, height: 100, thickness: 18 }), id: empty.design!.draft.id };
+    const document = { ...createPlateDocument({ width: 180, height: 100, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
     const part = document.parts[0]!;
     part.sketch = addCircle(part.sketch, { x: 90, y: 50, radius: 20 });
     const circle = part.sketch.entities.at(-1)!;
