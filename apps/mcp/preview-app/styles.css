@@ -150,6 +150,70 @@ body {
   white-space: nowrap;
 }
 
+.studio-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px 0;
+  background: var(--subtle);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.studio-tabs[hidden] {
+  display: none;
+}
+
+.studio-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.studio-tab:hover {
+  color: var(--text);
+  background: var(--card);
+}
+
+.studio-tab[aria-selected='true'] {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--card);
+  border-color: var(--border);
+  border-bottom-color: var(--accent);
+}
+
+.studio-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.studio-tab-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.studio-tab[aria-selected='true'] .studio-tab-count {
+  background: var(--badge-bg);
+  color: var(--badge-text);
+}
+
 .toolbar {
   display: flex;
   align-items: center;

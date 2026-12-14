@@ -1,4 +1,5 @@
 export * from './edit';
+export * from './projectEdit';
 export * from './inspect';
 export type { CadPhysicalReportBody, CadSpatialReport, CadSpatialReportOperation } from './spatialReport';
 export * from './render';

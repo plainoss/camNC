@@ -1,5 +1,15 @@
-import { initializeCadSolver, parseCadDocument } from '@wbcnc/cad';
-import { cupboard, editCad, frameStool, panelChair, stepStool, type CadScript } from '@wbcnc/cad-script';
+import { initializeCadSolver, parseCamncProjectFile } from '@wbcnc/cad';
+import {
+  cupboard,
+  editCad,
+  editCadProject,
+  frameStool,
+  isCadProjectScript,
+  panelChair,
+  project,
+  stepStool,
+  type CadScript,
+} from '@wbcnc/cad-script';
 // Resolved by Cloudflare Dynamic Worker Loader from modules['planegcs.wasm'] = { wasm: ArrayBuffer }.
 import planegcsWasm from './planegcs.wasm';
 // Resolved by Cloudflare Dynamic Worker Loader from modules['user-script.js'].
@@ -27,7 +37,8 @@ export default {
     try {
       const body = (await request.json()) as { base: unknown; source?: string; toolpaths?: boolean };
       source = typeof body.source === 'string' ? body.source : '';
-      const start = parseCadDocument(body.base);
+      const baseProject = parseCamncProjectFile(body.base);
+      const start = baseProject.studios[0]!;
       await initializeCadSolver({ wasmModule: planegcsWasm as WebAssembly.Module });
 
       // Defense in depth alongside globalOutbound: null inside Dynamic Worker Loader.
@@ -57,18 +68,42 @@ export default {
 
       const factory = userScriptFactory as (
         design: (fn: CadScript) => CadScript,
+        projectFn: typeof project,
         cupboardFn: typeof cupboard,
         panelChairFn: typeof panelChair,
         frameStoolFn: typeof frameStool,
         stepStoolFn: typeof stepStool
       ) => unknown;
-      const script = factory(fn => fn, kPatterns.cupboard, kPatterns.panelChair, kPatterns.frameStool, kPatterns.stepStool);
+      const script = factory(fn => fn, project, kPatterns.cupboard, kPatterns.panelChair, kPatterns.frameStool, kPatterns.stepStool);
+
+      if (isCadProjectScript(script)) {
+        let thrown: unknown;
+        const wrappedDescriptor = {
+          ...script,
+          run: (p: Parameters<typeof script.run>[0]) => {
+            try {
+              return script.run(p);
+            } catch (error) {
+              thrown = error;
+              throw error;
+            }
+          },
+        };
+        const projectResult = await editCadProject(baseProject, wrappedDescriptor, {
+          toolpaths: body.toolpaths !== false,
+        });
+        if (projectResult.scriptError && thrown) {
+          projectResult.scriptError += located(thrown, source);
+        }
+        return Response.json({ kind: 'project', ...projectResult });
+      }
+
       if (typeof script !== 'function') {
         return Response.json({
           ok: false,
           document: start,
           parts: [],
-          scriptError: 'Export default design(d => { ... }) or pass a JavaScript function.',
+          scriptError: 'Export default design(d => { ... }) or project(name, p => { ... }).',
           report: { ok: false, status: 'invalid', errors: [], warnings: [], parts: [] },
         });
       }

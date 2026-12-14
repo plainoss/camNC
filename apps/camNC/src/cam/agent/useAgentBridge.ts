@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
+import { isCamncProjectFile } from '@wbcnc/cad';
 import { cadProposal } from '@wbcnc/cad-editor/proposal';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { bindProposalWarnings } from '@/cad/assistant/proposalWarnings';
@@ -26,7 +27,7 @@ import {
   setAgentBridgeStatus,
   subscribeBridgeDesignState,
 } from './agentBridgeStore';
-import { importAgentDraftJob, resolveAgentDraftTitle, validateAgentDraftDocument } from './agentImport';
+import { importAgentDraftJob, resolveAgentDraftTitle, validateAgentDraftDocument, validateAgentDraftProject } from './agentImport';
 
 const kKeepalivePing = 'ping';
 const kKeepalivePong = 'pong';
@@ -104,6 +105,11 @@ function buildTabStateMessage() {
       documentId: active.document.id,
       documentName: active.document.name,
       revision: active.document.revision,
+      ...(active.studioCount &&
+        active.studioCount > 1 && {
+          studioCount: active.studioCount,
+          ...(active.projectName && { projectName: active.projectName }),
+        }),
     }),
   };
 }
@@ -163,9 +169,9 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
       return client.getDraft(incoming.id);
     };
 
-    const openDraftInEditor = async (draft: AgentDraftDetail, client: AgentApiClient) => {
+    const openDraftInEditor = async (draft: AgentDraftDetail, client: AgentApiClient, targetJobId?: string) => {
       const { queryClient, navigate } = optionsRef.current;
-      const { job } = await importAgentDraftJob(draft, { client });
+      const { job } = await importAgentDraftJob(draft, { client, ...(targetJobId && { targetJobId }) });
       queryClient?.setQueryData(camKeys.job(job.id), job);
       void queryClient?.invalidateQueries({ queryKey: camKeys.jobs });
       void queryClient?.invalidateQueries({ queryKey: agentDraftsQueryKey });
@@ -190,8 +196,31 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
         handledRevisions.add(key);
         const active = getActiveBridgeDesign();
 
-        // Already viewing this session in Part Studio: update ProposalReview live without remounting WebGL.
+        // Already viewing this session in Part Studio: update ProposalReview live (single studio) or reload clean multi-studio project.
+        const incomingIsMultiStudio = isCamncProjectFile(draft.document) && draft.document.studios.length > 1;
         if (active?.sessionId && active.sessionId === draft.sessionId) {
+          if (incomingIsMultiStudio || (active.studioCount ?? 1) > 1) {
+            if (!active.hasUnsavedChanges) {
+              try {
+                await openDraftInEditor(draft, client, active.jobId);
+                return;
+              } catch (cause) {
+                toast.error(cause instanceof Error ? cause.message : 'Could not validate updated draft from Chat.');
+                return;
+              }
+            }
+            toast(`${draft.title || 'Project'} update ready from Chat`, {
+              action: {
+                label: 'Open',
+                onClick: () => {
+                  void openDraftInEditor(draft, client, active.jobId).catch(cause => {
+                    toast.error(cause instanceof Error ? cause.message : 'Could not validate updated draft from Chat.');
+                  });
+                },
+              },
+            });
+            return;
+          }
           try {
             const inspected = await validateAgentDraftDocument(draft.document);
             const nextDocument = {
@@ -252,7 +281,44 @@ export function useAgentBridge(options: UseAgentBridgeOptions = {}) {
         }
         handledRevisions.add(key);
         const active = getActiveBridgeDesign();
-        if (!active || !draft.targetDocId || active.document.id !== draft.targetDocId) return;
+        const matchesActive =
+          !!active && !!draft.targetDocId && (active.document.id === draft.targetDocId || !!active.studioIds?.includes(draft.targetDocId));
+        if (!matchesActive) return;
+
+        const incomingIsMultiStudio = isCamncProjectFile(draft.document) && draft.document.studios.length > 1;
+        if (incomingIsMultiStudio || (active.studioCount ?? 1) > 1) {
+          try {
+            const { project } = await validateAgentDraftProject(draft.document);
+            const matchesProject = project.studios.some(
+              studio => studio.id === draft.targetDocId || !!active.studioIds?.includes(studio.id)
+            );
+            if (!matchesProject) {
+              throw new Error('Proposal document ID does not match the open design.');
+            }
+            const targetRevision =
+              draft.targetDocId !== null
+                ? (active.studioRevisions?.[draft.targetDocId] ??
+                  (active.document.id === draft.targetDocId ? active.document.revision : undefined))
+                : undefined;
+            if (draft.baseRevision !== null && targetRevision !== undefined && draft.baseRevision !== targetRevision) {
+              toast.error('Chat proposal is out of date — this design was modified in camNC after Chat read it.');
+              return;
+            }
+            toast(`${draft.title || 'Project'} update ready from Chat`, {
+              action: {
+                label: 'Apply',
+                onClick: () => {
+                  void openDraftInEditor(draft, client, active.jobId).catch(cause => {
+                    toast.error(cause instanceof Error ? cause.message : 'Unable to apply project proposal from Chat.');
+                  });
+                },
+              },
+            });
+          } catch (cause) {
+            toast.error(cause instanceof Error ? cause.message : 'Unable to preview proposal from Chat.');
+          }
+          return;
+        }
 
         try {
           const inspected = await validateAgentDraftDocument(draft.document);

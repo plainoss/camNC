@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { CadDocument } from '@wbcnc/cad';
+import type { CadDocument, CamncProjectFileV1 } from '@wbcnc/cad';
 import type { CadProposal } from '@wbcnc/cad-editor/proposal';
 import type { AgentDraftDetail } from './agentApiClient';
 
@@ -11,8 +11,14 @@ export interface ActiveBridgeDesign {
   /** True for jobs created/opened from Chat (`job.origin?.kind === 'agent'`). */
   isAgentOrigin?: boolean;
   document: CadDocument;
+  projectName?: string;
+  studioCount?: number;
+  studioIds?: string[];
+  studioRevisions?: Record<string, number>;
+  activeStudioId?: string;
+  hasUnsavedChanges?: boolean;
   isBlank: boolean;
-  getSnapshot: () => CadDocument;
+  getSnapshot: () => CadDocument | CamncProjectFileV1;
 }
 
 export type IncomingProposalHandler = (proposal: CadProposal, draft: AgentDraftDetail) => void;
