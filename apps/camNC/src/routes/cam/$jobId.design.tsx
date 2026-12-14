@@ -65,7 +65,7 @@ import { StudioExportButton } from '@/cad/export/StudioExportButton';
 import { PartStudioTabs } from '@/cad/PartStudioTabs';
 import { isBlankDesign } from '@/cad/studioParts';
 import { setActiveBridgeDesign } from '@/cam/agent/agentBridgeStore';
-import { Download } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import { useProjectSvgAssetSessions } from '@/cad/svg/useSvgAssetSession';
 
 const designContextSchema = z.object({
@@ -607,6 +607,18 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
           tools={
             <>
               <DesignSettings value={settings} onSave={updateSettings} />
+              {designState.studios.length <= 1 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  disabled={conflicted || recovering || tabBusy || !!faceEdit}
+                  aria-label="New Part Studio"
+                  title="Add another Part Studio tab to this project"
+                  onClick={() => void handleAddStudio()}>
+                  <Plus /> New Part Studio
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -623,17 +635,19 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
             </>
           }
         />
-        <PartStudioTabs
-          studios={designState.studios}
-          activeStudioId={activeStudioId}
-          disabled={conflicted || recovering || tabBusy || !!faceEdit}
-          onSelect={id => void switchToStudio(id)}
-          onAdd={() => void handleAddStudio()}
-          onImportFile={file => void handleImportStudioFile(file)}
-          onRename={(id, name) => void handleRenameStudio(id, name)}
-          onDuplicate={id => void handleDuplicateStudio(id)}
-          onDelete={id => void handleDeleteStudio(id)}
-        />
+        {designState.studios.length > 1 && (
+          <PartStudioTabs
+            studios={designState.studios}
+            activeStudioId={activeStudioId}
+            disabled={conflicted || recovering || tabBusy || !!faceEdit}
+            onSelect={id => void switchToStudio(id)}
+            onAdd={() => void handleAddStudio()}
+            onImportFile={file => void handleImportStudioFile(file)}
+            onRename={(id, name) => void handleRenameStudio(id, name)}
+            onDuplicate={id => void handleDuplicateStudio(id)}
+            onDelete={id => void handleDeleteStudio(id)}
+          />
+        )}
         <div className="relative min-h-0 flex-1">
           {conflicted && (
             <div

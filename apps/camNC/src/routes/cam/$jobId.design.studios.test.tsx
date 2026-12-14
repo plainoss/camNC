@@ -125,12 +125,12 @@ describe('Part Studio tabs in Design route', () => {
     const initialJob = await saveDesignDraft(empty, sidePlate);
     const view = await renderDesignJob(initialJob);
 
-    const tablist = screen.getByRole('tablist', { name: 'Part Studios' });
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(1);
+    expect(screen.queryByRole('tablist', { name: 'Part Studios' })).toBeNull();
     expect(screen.getByTestId('active-part-names').textContent).toBe('Side');
 
     // Add a second Part Studio tab and draw a Shelf part in it.
     await userEvent.click(screen.getByRole('button', { name: 'New Part Studio' }));
+    const tablist = await screen.findByRole('tablist', { name: 'Part Studios' });
     await waitFor(() => expect(within(tablist).getAllByRole('tab')).toHaveLength(2));
     const secondTab = within(tablist).getByRole('tab', { name: /Part Studio 2/ });
     expect(secondTab.getAttribute('aria-selected')).toBe('true');
