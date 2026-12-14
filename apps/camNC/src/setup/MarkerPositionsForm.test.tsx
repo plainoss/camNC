@@ -27,13 +27,13 @@ describe('MarkerPositionsForm', () => {
     expect(xInput).toBeTruthy();
 
     fireEvent.change(xInput, { target: { value: '-' } });
-    expect(screen.getByRole('button', { name: /Generate pockets gcode/i }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Generate pockets G-code/i }).hasAttribute('disabled')).toBe(true);
 
     fireEvent.change(xInput, { target: { value: '' } });
-    expect(screen.getByRole('button', { name: /Generate pockets gcode/i }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Generate pockets G-code/i }).hasAttribute('disabled')).toBe(true);
 
     fireEvent.change(xInput, { target: { value: '-12.5' } });
-    expect(screen.getByRole('button', { name: /Generate pockets gcode/i }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: /Generate pockets G-code/i }).hasAttribute('disabled')).toBe(false);
   });
 
   it('submits negative/decimal marker coordinates accurately', async () => {

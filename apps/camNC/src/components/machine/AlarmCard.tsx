@@ -60,13 +60,15 @@ export function AlarmCard({ onShowConsole }: { onShowConsole?: () => void }) {
   return (
     <div className="rounded-md bg-red-600 text-white p-3 text-sm flex flex-col gap-2" role="alert" data-testid="alarm-card">
       <div className="flex flex-row items-baseline justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <b>{help.title}</b>
           {!plan.positionLost && (
-            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-medium text-red-50">Position kept</span>
+            <span className="shrink-0 whitespace-nowrap rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-medium text-red-50">
+              Position kept
+            </span>
           )}
         </div>
-        {known && <span className="text-xs text-red-100">{new Date(known.at).toLocaleTimeString()}</span>}
+        {known && <span className="shrink-0 whitespace-nowrap text-xs text-red-100">{new Date(known.at).toLocaleTimeString()}</span>}
       </div>
       <p>{help.cause}</p>
       <ol className="list-decimal pl-4 space-y-0.5 text-xs text-red-50" aria-label="Recovery steps">
@@ -118,7 +120,7 @@ export function AlarmCard({ onShowConsole }: { onShowConsole?: () => void }) {
           );
         })}
         {onShowConsole && (
-          <Button size="sm" variant="link" className="text-white ml-auto px-0" onClick={onShowConsole}>
+          <Button size="sm" variant="link" className="ml-auto px-1 text-white underline underline-offset-2" onClick={onShowConsole}>
             Show console
           </Button>
         )}

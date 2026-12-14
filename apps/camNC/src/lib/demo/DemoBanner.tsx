@@ -22,7 +22,10 @@ function SpeedControl() {
           key={value}
           type="button"
           aria-pressed={speed === value}
-          className={cn('rounded px-1.5 py-0.5', speed === value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+          className={cn(
+            'rounded px-1.5 py-0.5 max-sm:min-h-8',
+            speed === value ? 'bg-primary text-primary-foreground' : 'border border-border/60 bg-background/70 hover:bg-muted'
+          )}
           onClick={() => {
             const demo = getDemoMachine();
             if (demo) demo.speed = value;
@@ -67,7 +70,7 @@ export function DemoBanner() {
           type="button"
           aria-label="Demo mode controls"
           onClick={() => setMobileExpanded(true)}
-          className="fixed bottom-[calc(74dvh+4rem)] right-3 z-40 inline-flex items-center gap-1.5 rounded-full border bg-background/95 px-2.5 py-1 text-xs font-medium shadow-md backdrop-blur">
+          className="fixed top-12 right-2 z-40 inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-background/95 px-2.5 py-1 text-xs font-medium shadow-md backdrop-blur">
           <FlaskConical className="size-3.5" />
           Demo
         </button>
@@ -88,13 +91,13 @@ export function DemoBanner() {
           <FlaskConical className="size-4" /> Demo machine
         </span>
         <SpeedControl />
-        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={openDemoTour}>
+        <Button size="sm" variant="outline" className="h-7 max-sm:h-8 px-2" onClick={openDemoTour}>
           <CircleHelp /> Tour
         </Button>
-        <Button size="sm" className="h-7 px-2" onClick={() => exitDemo('/start')}>
+        <Button size="sm" className="h-7 max-sm:h-8 px-2" onClick={() => exitDemo('/start')}>
           <Wrench /> Set up my machine
         </Button>
-        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => exitDemo('/')}>
+        <Button size="sm" variant="outline" className="h-7 max-sm:h-8 px-2" onClick={() => exitDemo('/')}>
           <LogOut /> Exit
         </Button>
         {!hasToolpath && (

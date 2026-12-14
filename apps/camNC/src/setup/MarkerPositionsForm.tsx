@@ -139,7 +139,7 @@ export function MarkerPositionsForm({ onConfirmed, onBack }: { onConfirmed: () =
           <ul className="list-disc list-inside space-y-1 ml-4">
             <li>
               Recommended: Add four small 40x40mm pockets to the wasteboard and place (3d) printed{' '}
-              <a href="/aruco.pdf" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
+              <a href="/aruco.pdf" target="_blank" rel="noopener noreferrer" className="text-blue-500 underline underline-offset-2">
                 ArUco markers <ExternalLink className="size-4 inline-block" />
               </a>{' '}
               inside. They can be (re-)detected automatically (e.g. in case the camera or table moves). Pocketing gcode for 3.175mm (1/8in)

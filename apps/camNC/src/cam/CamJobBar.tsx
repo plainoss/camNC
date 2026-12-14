@@ -64,7 +64,7 @@ export function CamJobBar({
     <>
       <header
         className={cn(
-          'z-10 flex min-h-11 w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-black/5 bg-background/75 px-3 py-2 sm:py-px shadow-sm backdrop-blur-md dark:border-white/10',
+          'z-10 flex min-h-11 w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 max-sm:gap-y-1 border-b border-black/5 bg-background/75 px-3 py-2 max-sm:py-1 sm:py-px shadow-sm backdrop-blur-md dark:border-white/10',
           className
         )}>
         <RailButtonSlot />
@@ -166,7 +166,7 @@ function AtTheMachine({
     <button
       type="button"
       disabled={navigationPending}
-      className="whitespace-nowrap rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted"
+      className="h-8 max-sm:h-10 whitespace-nowrap rounded-md border border-input bg-background px-3 py-1.5 text-sm font-medium text-foreground shadow-xs hover:bg-accent disabled:opacity-50"
       onClick={event => {
         if (onStageNavigate) {
           onStageNavigate({ stage: 'machine', board, newTab: event.ctrlKey || event.metaKey || event.shiftKey || event.altKey });

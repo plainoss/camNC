@@ -232,7 +232,10 @@ function PlanStep() {
     <CamJobBar
       job={job}
       tools={
-        <div role="tablist" aria-label="Boards in cutting order" className="flex flex-wrap gap-1">
+        <div
+          role="tablist"
+          aria-label="Boards in cutting order"
+          className="inline-flex flex-wrap gap-1 rounded-lg border border-border/70 bg-muted p-0.5">
           {queue.map((e, i) => (
             <button
               key={e.board.id}
@@ -240,8 +243,10 @@ function PlanStep() {
               aria-selected={e === current}
               onClick={() => void navigate({ to: '.', search: { board: e.board.id }, replace: true })}
               className={cn(
-                'h-8 rounded-md px-3 text-sm',
-                e === current ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60'
+                'min-h-10 sm:min-h-8 rounded-md border px-3 text-sm transition-colors',
+                e === current
+                  ? 'border-primary/40 bg-background font-semibold text-foreground shadow-xs'
+                  : 'border-border/50 bg-background/55 font-medium text-foreground/85 hover:bg-background hover:text-foreground'
               )}>
               {i + 1} · {e.board.name} {e.board.thickness} mm
               <CutBadge board={e.board} />
@@ -270,7 +275,7 @@ function PlanStep() {
           <DropdownMenu>
             <Hint text={`More actions for board ${current.board.name}: show it on the machine on its own, download its G-code.`}>
               <DropdownMenuTrigger asChild>
-                <Button size="icon" variant="ghost" className="size-8" aria-label="More actions">
+                <Button size="icon" variant="outline" className="size-10 sm:size-8" aria-label="More actions">
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
@@ -308,7 +313,7 @@ function PlanStep() {
                 ? 'Opens the machine view with every board in cutting order: place, align, zero and cut each one, with the bit swaps in between.'
                 : 'Opens the machine view with every board in cutting order, once every board has toolpaths that pass the checks.'
             }>
-            <Button size="sm" disabled={!allReady} onClick={takeToMachine}>
+            <Button size="sm" className="max-sm:h-10" disabled={!allReady} onClick={takeToMachine}>
               <Factory /> Take the job to the machine
             </Button>
           </Hint>

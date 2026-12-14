@@ -13,6 +13,7 @@ import { Checkbox } from '@wbcnc/ui/components/checkbox';
 import { Input } from '@wbcnc/ui/components/input';
 import { Label } from '@wbcnc/ui/components/label';
 import { Popover, PopoverAnchor, PopoverContent } from '@wbcnc/ui/components/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
 import { Slider } from '@wbcnc/ui/components/slider';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { cn } from '@wbcnc/ui/lib/utils';
@@ -460,8 +461,11 @@ function KeyboardJogToggle() {
   return (
     <Button
       size="sm"
-      variant="ghost"
-      className={cn('h-6 self-end px-1.5 text-xs font-normal text-muted-foreground', on && 'text-amber-700 dark:text-amber-400')}
+      variant="outline"
+      className={cn(
+        'h-7 max-sm:h-9 self-end px-2 text-xs font-medium',
+        on ? 'border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'text-foreground/80'
+      )}
       aria-pressed={on}
       title="Arrows or WASD jog X/Y as in Top View; R/F, Alt+Up/Down or PgUp/PgDn jog Z. Hold to move, Shift for one micro step, Esc/Space to stop."
       onClick={e => {
@@ -506,16 +510,20 @@ export function SpindleSetting() {
   const spindle = useStore(s => s.machinePrefs.spindleSwitch ?? 'hand');
   const setPrefs = useStore(s => s.setMachinePrefs);
   return (
-    <Label className="text-sm flex flex-row gap-2 items-center">
-      Spindle switched
-      <select
-        className="rounded-md border bg-transparent px-1.5 py-0.5"
-        value={spindle}
-        onChange={e => setPrefs({ spindleSwitch: e.target.value as 'hand' | 'controller' })}>
-        <option value="hand">by hand (a router)</option>
-        <option value="controller">by the controller (M3/M5)</option>
-      </select>
-    </Label>
+    <div className="flex flex-row flex-wrap items-center gap-2 text-sm">
+      <Label htmlFor="spindle-switch" className="text-sm font-medium">
+        Spindle switched
+      </Label>
+      <Select value={spindle} onValueChange={v => setPrefs({ spindleSwitch: v as 'hand' | 'controller' })}>
+        <SelectTrigger id="spindle-switch" className="h-9 max-sm:h-10 w-auto min-w-48">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="hand">by hand (a router)</SelectItem>
+          <SelectItem value="controller">by the controller (M3/M5)</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -557,7 +565,7 @@ export function ProbeSettings() {
             type="text"
             inputMode="decimal"
             placeholder="Not set"
-            className="h-7 w-24 font-mono tabular-nums"
+            className="h-7 max-sm:h-10 w-24 font-mono tabular-nums"
             value={plateDraft}
             onChange={e => {
               const raw = e.target.value;
@@ -582,7 +590,7 @@ export function ProbeSettings() {
             ref={travelRef}
             type="text"
             inputMode="decimal"
-            className="h-7 w-16 font-mono tabular-nums"
+            className="h-7 max-sm:h-10 w-16 font-mono tabular-nums"
             value={travelDraft}
             onChange={e => {
               const raw = e.target.value;
@@ -599,7 +607,7 @@ export function ProbeSettings() {
             ref={feedRef}
             type="text"
             inputMode="decimal"
-            className="h-7 w-16 font-mono tabular-nums"
+            className="h-7 max-sm:h-10 w-16 font-mono tabular-nums"
             value={feedDraft}
             onChange={e => {
               const raw = e.target.value;
@@ -621,7 +629,7 @@ export function ProbeSettings() {
               setPrefs({ probePlateThickness: preset.value });
             }}
             className={cn(
-              'rounded border px-2 py-0.5 text-xs transition-colors',
+              'rounded border px-2 py-0.5 max-sm:min-h-9 max-sm:px-2.5 text-xs transition-colors',
               prefs.probePlateThickness === preset.value
                 ? 'border-primary bg-primary/10 text-foreground'
                 : 'border-border bg-background text-muted-foreground hover:border-primary hover:text-foreground'

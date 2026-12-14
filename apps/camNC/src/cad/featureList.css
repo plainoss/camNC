@@ -39,11 +39,14 @@
   display: inline-flex;
   flex: none;
   inline-size: auto;
-  min-inline-size: 24px;
-  min-block-size: 24px;
+  min-inline-size: 26px;
+  min-block-size: 26px;
   align-items: center;
   justify-content: center;
   padding: 0;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 4px;
+  background: #fff;
 }
 @media (pointer: coarse) {
   .cad-editor .cad-studio-features .cad-panel-heading > button {

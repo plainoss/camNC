@@ -219,9 +219,9 @@ export function CamQueueCard() {
         <Popover open={queueOpen} onOpenChange={setQueueOpen}>
           <PopoverTrigger asChild>
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
-              className="min-w-0 flex-1 justify-start gap-1 px-1 text-[13px] font-medium"
+              className="min-w-0 flex-1 justify-start gap-1 max-sm:h-9 px-2 text-[13px] font-medium"
               aria-label={`Board queue: ${stripTitle}`}>
               <span className="truncate">{stripTitle}</span>
               {at >= 0 && (
@@ -300,8 +300,8 @@ export function CamQueueCard() {
         </Popover>
         <Button
           size="icon"
-          variant="ghost"
-          className="size-6 shrink-0"
+          variant="outline"
+          className="size-7 max-sm:size-9 shrink-0"
           aria-label="Previous board"
           disabled={setupLocked || reviewing || at <= 0}
           onClick={() => load(queue[at - 1]!)}>
@@ -309,8 +309,8 @@ export function CamQueueCard() {
         </Button>
         <Button
           size="icon"
-          variant="ghost"
-          className="size-6 shrink-0"
+          variant="outline"
+          className="size-7 max-sm:size-9 shrink-0"
           aria-label="Next board"
           disabled={setupLocked || reviewing || at < 0 || at >= queue.length - 1}
           onClick={() => load(queue[at + 1]!)}>
@@ -321,7 +321,7 @@ export function CamQueueCard() {
             {/* Only for what could be loaded: a program not there yet, or blocked, wasn't cut. Not while one runs: what's loaded stays. */}
             <Button
               size="sm"
-              className="h-7 shrink-0 px-2"
+              className="h-7 max-sm:h-9 shrink-0 px-2.5"
               variant={current.kind === 'flip' ? 'default' : 'outline'}
               disabled={
                 busy ||

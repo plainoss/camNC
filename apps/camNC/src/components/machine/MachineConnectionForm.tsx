@@ -88,11 +88,11 @@ export function MachineConnectionForm() {
               spellCheck={false}
             />
             {connection === 'connected' && host.trim() === machine?.host ? (
-              <Button type="button" variant="outline" onClick={() => cncApi.disconnect()}>
+              <Button type="button" variant="outline" className="max-sm:h-10" onClick={() => cncApi.disconnect()}>
                 Disconnect
               </Button>
             ) : (
-              <Button type="submit" variant="default" disabled={!host.trim() || !!blocked}>
+              <Button type="submit" variant="default" className="max-sm:h-10" disabled={!host.trim() || !!blocked}>
                 Connect
               </Button>
             )}

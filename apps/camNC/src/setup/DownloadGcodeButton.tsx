@@ -24,8 +24,8 @@ export function DownloadGcodeButton({
   }
   const disabled = externalDisabled || tagSize !== 30;
   return (
-    <Button variant="secondary" onClick={handleClick} disabled={disabled}>
-      Generate pockets gcode {tagSize !== 30 ? '(30mm only)' : ''}
+    <Button variant="outline" onClick={handleClick} disabled={disabled}>
+      Generate pockets G-code {tagSize !== 30 ? '(30mm only)' : ''}
     </Button>
   );
 }

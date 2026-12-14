@@ -26,7 +26,10 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 vi.mock('@/components/page-header', () => ({ PageHeader: () => null }));
-vi.mock('@/setup/SetupHubNav', () => ({ SetupHubNav: () => null }));
+vi.mock('@/setup/SetupHubNav', () => ({
+  SetupHubNav: () => null,
+  SetupFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock('../store/store', () => ({
   useStore: Object.assign((selector: (state: typeof store) => unknown) => selector(store), { getState: () => store }),
   useCamSource: () => (store.activeCamId ? store.camSources[store.activeCamId] : null),

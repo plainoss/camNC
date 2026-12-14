@@ -357,8 +357,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
               <DesignSettings value={settings} onSave={updateSettings} />
               <Button
                 size="sm"
-                variant="ghost"
-                className="text-muted-foreground"
+                variant="outline"
                 title="Save the whole design, with its sketches and features, as a .json file. Open it again from Projects."
                 onClick={saveToFile}>
                 <Download /> Save to file
@@ -371,7 +370,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
               <button
                 type="button"
                 disabled={navigationPending}
-                className="whitespace-nowrap rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted disabled:opacity-50"
+                className="h-8 max-sm:h-9 whitespace-nowrap rounded-md border border-input bg-background px-3 py-1.5 text-sm font-medium text-foreground shadow-xs hover:bg-accent disabled:opacity-50"
                 onClick={event =>
                   void navigateStage({
                     stage: 'machine',

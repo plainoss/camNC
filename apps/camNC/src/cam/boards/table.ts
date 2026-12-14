@@ -48,7 +48,13 @@ const grown = (r: TableRect, by: number): TableRect => ({ x: r.x - by, y: r.y - 
  * is to its right and in the rows below. A part off its board lies where it was dropped; one that no board took, or that a board
  * has since grown over, goes on the nearest free spot under its board.
  */
-export function layoutTable(boards: TableBoard[], cols: number): TableLayout {
+export function layoutTable(
+  boards: TableBoard[],
+  cols: number,
+  opts?: { rowGap?: number; colGap?: number; includeNewBoard?: boolean }
+): TableLayout {
+  const rowGap = opts?.rowGap ?? kTableGap;
+  const colGap = opts?.colGap ?? kTableGap;
   const out: TableLayout = { boards: new Map(), off: new Map(), newBoard: { x: 0, y: 0, w: 0, h: 0 }, bounds: { x: 0, y: 0, w: 0, h: 0 } };
   let top = 0;
   let rightOfFirstRow = 0;
@@ -62,10 +68,10 @@ export function layoutTable(boards: TableBoard[], cols: number): TableLayout {
       const rect = { x, y: top, w: b.w, h: b.h };
       rects.push(rect);
       boardRects.push(rect);
-      x += b.w + kTableGap;
+      x += b.w + colGap;
     }
     if (i === 0) rightOfFirstRow = x;
-    top += Math.max(...row.map(b => b.h)) + kTableGap;
+    top += Math.max(...row.map(b => b.h)) + rowGap;
   }
   out.newBoard = { x: rightOfFirstRow, y: 0, w: 320, h: 300 };
   rects.push(out.newBoard);
@@ -105,7 +111,9 @@ export function layoutTable(boards: TableBoard[], cols: number): TableLayout {
       taken.push({ ...spot, w: p.w, h: p.h });
     }
   }
-  const all = [...rects, ...taken];
+  // Omit the empty new-board drop slot from fit bounds by default so small viewports don't reserve 320mm of blank space.
+  const boundRects = opts?.includeNewBoard ? rects : rects.filter(r => r !== out.newBoard);
+  const all = [...(boundRects.length ? boundRects : rects), ...taken];
   const [x0, y0] = [Math.min(...all.map(r => r.x)), Math.min(...all.map(r => r.y))];
   out.bounds = { x: x0, y: y0, w: Math.max(...all.map(r => r.x + r.w)) - x0, h: Math.max(...all.map(r => r.y + r.h)) - y0 };
   return out;
@@ -138,7 +146,9 @@ const kFrameRoom = 8;
  * board, that pad is wider than the room, so the frame, with `kFrameRoom` px beyond it, is what has to fit then.
  */
 export function fitScale(area: { w: number; h: number }, size: { w: number; h: number }) {
-  const room = Math.min((area.w - 72) / Math.max(1, size.w), (area.h - 88) / Math.max(1, size.h));
+  // Reserve enough top/bottom room for labels above and XY-zero caption below without crushing short mobile panes.
+  const vMargin = area.h <= 460 ? Math.max(60, Math.round(area.h * 0.18)) : Math.min(132, Math.round(83 + (area.h - 460) * 0.35));
+  const room = Math.min((area.w - 72) / Math.max(1, size.w), (area.h - vMargin) / Math.max(1, size.h));
   const [w, h] = [size.w + 2 * kBoardPad, size.h + 2 * kBoardPad];
   const framed = Math.min((area.w - 2 * kFrameRoom) / w, (area.h - 2 * kFrameRoom) / h);
   return Math.min(kMaxScale, Math.max(kMinScale, Math.min(room, framed)));

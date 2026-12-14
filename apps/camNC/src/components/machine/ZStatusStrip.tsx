@@ -116,7 +116,7 @@ export function ZStatusStrip({
 
   if (tier === 'prior') {
     return (
-      <div className="flex flex-col gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs">
+      <div className="flex flex-col gap-1.5 max-sm:gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 max-sm:py-1 text-xs">
         <div className="flex flex-row items-center justify-between gap-2 text-amber-800 dark:text-amber-300">
           <span className="flex items-center gap-1.5 font-medium">
             <Circle className="size-3.5 shrink-0" />
@@ -129,24 +129,30 @@ export function ZStatusStrip({
             <span className="opacity-80">{homed ? 'prior' : 'prior · unhomed'}</span>
           </span>
         </div>
-        <div className="flex flex-row items-center gap-1.5">
+        <div className="flex flex-row flex-wrap items-center gap-1.5">
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 flex-1 px-2 text-xs"
+            className="h-7 max-sm:h-10 flex-1 px-2 text-xs"
             disabled={!canConfirm}
             onClick={onConfirmPrior}>
             <Check className="size-3" /> Keep Z
           </Button>
-          <Button type="button" size="sm" variant="outline" className="h-7 flex-1 px-2 text-xs" disabled={disabled} onClick={onProbe}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 max-sm:h-10 flex-1 px-2 text-xs"
+            disabled={disabled}
+            onClick={onProbe}>
             <ArrowDown className="size-3" /> Probe Z
           </Button>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-7 max-sm:h-10 px-2.5 text-xs"
             disabled={disabled}
             title="Zero Z at the current bit height"
             onClick={onZeroHere}>
@@ -168,7 +174,7 @@ export function ZStatusStrip({
           : 'Z0 not set on controller';
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/15 px-2.5 py-2 text-xs">
+    <div className="flex flex-col gap-1.5 max-sm:gap-1 rounded-md border border-amber-500/50 bg-amber-500/15 px-2.5 py-2 max-sm:py-1 text-xs">
       <div className="flex flex-row flex-wrap items-start justify-between gap-x-2 gap-y-1 font-medium text-amber-900 dark:text-amber-200">
         <span className="flex min-w-0 flex-1 items-start gap-1.5">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -181,12 +187,18 @@ export function ZStatusStrip({
           type="button"
           size="sm"
           variant={homed ? 'default' : 'outline'}
-          className="h-8 flex-1 px-2.5 text-xs"
+          className="h-8 max-sm:h-10 flex-1 px-2.5 text-xs"
           disabled={disabled}
           onClick={onProbe}>
           <ArrowDown className="size-3.5" /> Probe Z
         </Button>
-        <Button type="button" size="sm" variant="outline" className="h-8 flex-1 px-2.5 text-xs" disabled={disabled} onClick={onZeroHere}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8 max-sm:h-10 flex-1 px-2.5 text-xs"
+          disabled={disabled}
+          onClick={onZeroHere}>
           <Crosshair className="size-3.5" /> Zero Z here
         </Button>
       </div>

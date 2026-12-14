@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@wbcnc/ui/components/dropdown-menu';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { FileCog, HardDrive, MoreHorizontal, Pencil, Plug, SquareTerminal, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileCog, HardDrive, MoreHorizontal, Pencil, Plug, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfigView } from './ConfigView';
 import { ConsolePanel } from './ConsolePanel';
@@ -47,7 +47,17 @@ function useMachineView() {
  * The machine panel, organised by what you are doing: preparing the machine and the job, then running it.
  * Rarely used tools (console, SD card, macro editing, config) live in the ⋯ menu.
  */
-export function MachinePanelContent({ onClose, className }: { onClose?: () => void; className?: string }) {
+export function MachinePanelContent({
+  onClose,
+  mobileExpanded,
+  onToggleMobileExpand,
+  className,
+}: {
+  onClose?: () => void;
+  mobileExpanded?: boolean;
+  onToggleMobileExpand?: () => void;
+  className?: string;
+}) {
   'use no memo';
   const api = getCncApi();
   const machine = useStore(s => s.machine);
@@ -78,7 +88,7 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
 
   return (
     <div className={cn('flex flex-col h-full min-h-0', className)} data-testid="machine-panel">
-      <div className="flex flex-col gap-2 p-3 border-b">
+      <div className="flex flex-col gap-2 p-3 max-sm:gap-1 max-sm:px-2.5 max-sm:py-1.5 border-b">
         <div className="flex flex-row items-center gap-2">
           <h2 className="font-semibold">Machine</h2>
           <MachineStateBadge />
@@ -92,7 +102,7 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
           <div className="ml-auto flex shrink-0 flex-row items-center">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="icon" variant="ghost" className="size-8" aria-label="More machine tools">
+                <Button size="icon" variant="outline" className="size-8 max-sm:size-10" aria-label="More machine tools">
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
@@ -117,24 +127,42 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {onToggleMobileExpand && (
+              <Button
+                size="icon"
+                variant="outline"
+                className="ml-1 size-10 sm:hidden"
+                aria-label={mobileExpanded ? 'Collapse machine panel' : 'Expand machine panel'}
+                onClick={onToggleMobileExpand}>
+                {mobileExpanded ? <ChevronDown /> : <ChevronUp />}
+              </Button>
+            )}
             {onClose && (
-              <Button size="icon" variant="ghost" className="size-8" aria-label="Close machine panel" onClick={onClose}>
+              <Button
+                size="icon"
+                variant="outline"
+                className="ml-1 size-8 max-sm:size-10"
+                aria-label="Close machine panel"
+                onClick={onClose}>
                 <X />
               </Button>
             )}
           </div>
         </div>
         {connected && (
-          <div className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-row flex-wrap min-[375px]:max-sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2">
             {/* Labelled: Reset must be easy to find. */}
             <RealtimeButtons />
-            <div className="flex flex-row rounded-md border p-0.5 text-xs" role="tablist">
+            <div className="flex flex-row shrink-0 rounded-md border border-border/70 bg-muted/60 p-0.5 text-xs" role="tablist">
               {(['setup', 'running'] as const).map(v => (
                 <button
                   key={v}
                   role="tab"
                   aria-selected={view === v}
-                  className={cn('px-2 py-1 rounded', view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
+                  className={cn(
+                    'min-h-7 max-sm:min-h-10 rounded px-2.5 max-sm:px-1.5 py-1 font-medium transition-colors',
+                    view === v ? 'bg-primary text-primary-foreground shadow-xs' : 'text-foreground/80 hover:text-foreground'
+                  )}
                   onClick={() => setView(v)}>
                   {v === 'setup' ? 'Setup' : 'Running'}
                 </button>
@@ -146,7 +174,7 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
       </div>
 
       <div className="relative flex-1 min-h-0 flex flex-col">
-        <div ref={scrollRef} onScroll={updateScrollCue} className="flex-1 min-h-0 overflow-y-auto p-2.5 pb-4 sm:p-3 sm:pb-4 scroll-pb-3">
+        <div ref={scrollRef} onScroll={updateScrollCue} className="flex-1 min-h-0 overflow-y-auto p-2.5 pb-2 sm:p-3 sm:pb-4 scroll-pb-2">
           {!support.supported && <p className="text-sm text-muted-foreground mb-4">{support.reason}</p>}
           {support.supported && !machine?.host && (
             <p className="text-sm mb-4">
@@ -165,10 +193,21 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
         {moreBelow && (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-background/95 via-background/55 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-3 max-sm:hidden bg-gradient-to-t from-background/95 to-transparent"
           />
         )}
       </div>
+
+      {moreBelow && (
+        <button
+          type="button"
+          onClick={() => scrollRef.current?.scrollBy({ top: 180, behavior: 'smooth' })}
+          className="flex w-full shrink-0 items-center justify-center border-t border-border/50 bg-muted/30 py-1 max-sm:min-h-10 hover:bg-muted/60">
+          <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background px-3 py-0.5 text-[11px] font-medium text-foreground/85 shadow-2xs">
+            <ChevronDown className="size-3" /> Scroll for jog &amp; tools
+          </span>
+        </button>
+      )}
 
       {connected && view !== 'running' && <RunFooter docked />}
 

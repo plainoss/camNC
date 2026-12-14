@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/page-header';
-import { SetupHubNav } from '@/setup/SetupHubNav';
+import { SetupFooter, SetupHubNav } from '@/setup/SetupHubNav';
 import { ImportToolLibrary } from '@/cam/plan/ImportToolLibrary';
 import { isBallBit, kBuiltInBits } from '@/cam/planSettings';
 import { useToolLibrary, type StoredBit } from '@/cam/toolLibrary';
@@ -7,7 +7,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 import { Input } from '@wbcnc/ui/components/input';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 export const Route = createFileRoute('/settings/bits')({
@@ -107,8 +107,8 @@ function BitsPage() {
     <div className="h-full w-full">
       <PageHeader title="Bits" />
       <SetupHubNav active="tools" toolsSub="bits" />
-      <div className="flex flex-row justify-center px-1 py-3">
-        <div className="flex max-w-xl flex-1 flex-col gap-4 pb-8">
+      <div className="flex flex-row justify-center px-3 sm:px-1 py-3">
+        <div className="flex max-w-xl min-w-0 w-full flex-1 flex-col gap-4 pb-2 md:pb-8">
           <Card>
             <CardHeader>
               <CardTitle>Your bits</CardTitle>
@@ -121,7 +121,7 @@ function BitsPage() {
             <CardContent className="flex flex-col gap-2">
               <div className="flex flex-wrap gap-2">
                 <ImportToolLibrary onImport={importLibrary} />
-                <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
+                <Button size="sm" variant="outline" className="max-sm:h-10" onClick={() => setEditing('new')}>
                   <Plus /> Custom bit
                 </Button>
               </div>
@@ -217,14 +217,17 @@ function BitsPage() {
                 </CardContent>
               </Card>
             ))}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Button variant="ghost" asChild>
-              <Link to="/setup/machine-bounds">Back to Work Area</Link>
+          <SetupFooter>
+            <Button variant="outline" asChild>
+              <Link to="/setup/machine-bounds">
+                <ArrowLeft className="size-4" aria-hidden />
+                Back to Work Area
+              </Link>
             </Button>
             <Button asChild>
               <Link to="/setup/cameras">Continue to Camera setup</Link>
             </Button>
-          </div>
+          </SetupFooter>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/page-header';
-import { SetupHubNav } from '@/setup/SetupHubNav';
+import { SetupFooter, SetupHubNav } from '@/setup/SetupHubNav';
 import { bitKey, kCuttingLabels, savedCuttingEntries, useCuttingData, type CuttingField } from '@/cam/cuttingData';
 import { CuttingDataEditor } from '@/cam/plan/CuttingDataEditor';
 import { ImportToolLibrary } from '@/cam/plan/ImportToolLibrary';
@@ -12,7 +12,7 @@ import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 import { Label } from '@wbcnc/ui/components/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
-import { Trash2 } from 'lucide-react';
+import { ArrowLeft, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 export const Route = createFileRoute('/settings/cutting-data')({
@@ -36,8 +36,8 @@ function CuttingDataPage() {
     <div className="h-full w-full">
       <PageHeader title="Cutting data" />
       <SetupHubNav active="tools" toolsSub="cutting-data" />
-      <div className="flex flex-row justify-center px-1 py-3">
-        <div className="flex max-w-xl flex-1 flex-col gap-4 pb-8">
+      <div className="flex flex-row justify-center px-3 sm:px-1 py-3">
+        <div className="flex max-w-xl min-w-0 w-full flex-1 flex-col gap-4 pb-2 md:pb-8">
           <Card>
             <CardHeader>
               <CardTitle>Bit and material</CardTitle>
@@ -119,14 +119,17 @@ function CuttingDataPage() {
               </CardContent>
             </Card>
           )}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Button variant="ghost" asChild>
-              <Link to="/setup/machine-bounds">Back to Work Area</Link>
+          <SetupFooter>
+            <Button variant="outline" asChild>
+              <Link to="/setup/machine-bounds">
+                <ArrowLeft className="size-4" aria-hidden />
+                Back to Work Area
+              </Link>
             </Button>
             <Button asChild>
               <Link to="/setup/cameras">Continue to Camera setup</Link>
             </Button>
-          </div>
+          </SetupFooter>
         </div>
       </div>
     </div>

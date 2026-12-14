@@ -139,8 +139,9 @@ export function usePartDrag(
       // all edge: it would run away from the board under the pointer.
       const box = moved && scroller.current?.getBoundingClientRect();
       if (box && box.height > 200 && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
-        const by = (at: number, lo: number, hi: number) => (at < lo + 48 ? -24 : at > hi - 48 ? 24 : 0);
-        const [dx, dy] = [by(e.clientX, box.left, box.right), by(e.clientY, box.top, box.bottom)];
+        // Keep horizontal edge-scroll narrower (24 px) than fitScale's 36 px side margin so dropping onto a small board at the edge of a fitted table doesn't scroll it away from under the pointer.
+        const by = (at: number, lo: number, hi: number, edge: number) => (at < lo + edge ? -24 : at > hi - edge ? 24 : 0);
+        const [dx, dy] = [by(e.clientX, box.left, box.right, 24), by(e.clientY, box.top, box.bottom, 48)];
         if (dx || dy) {
           fitted.current = null;
           scroller.current!.scrollBy(dx, dy);

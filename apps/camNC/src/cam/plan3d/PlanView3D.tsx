@@ -334,7 +334,7 @@ function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhea
 }
 
 const kChip =
-  'inline-flex h-7 items-center rounded-md border border-white/15 bg-zinc-950/70 text-xs text-zinc-300 backdrop-blur hover:text-white';
+  'inline-flex h-7 max-sm:h-10 items-center rounded-md border border-white/15 bg-zinc-950/70 text-xs text-zinc-300 backdrop-blur hover:text-white';
 
 function Segmented<T extends string>({
   label,

@@ -44,7 +44,7 @@ function JobStep() {
       title={<span className="truncate">{hasToolpath ? (name ?? 'Program loaded') : 'Open a G-code file'}</span>}
       summary={hasToolpath && stockHeight > 0 ? `stock ${stockHeight} mm` : undefined}
       action={
-        <Button size="sm" variant="outline" disabled={locked} onClick={openGcodeFile}>
+        <Button size="sm" variant="outline" className="max-sm:h-10" disabled={locked} onClick={openGcodeFile}>
           <FolderOpen /> Open…
         </Button>
       }>
@@ -90,7 +90,7 @@ function ToolsDrawer() {
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-3">
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="-ml-1 self-start px-1 text-muted-foreground">
+        <Button variant="outline" size="sm" className="max-sm:h-9 self-start px-2.5 text-muted-foreground hover:text-foreground">
           <ChevronRight className={cn('transition-transform', open && 'rotate-90')} /> <Wrench /> Tools: feeds, probe
         </Button>
       </CollapsibleTrigger>

@@ -21,8 +21,7 @@ export function StudioExportButton({
     <>
       <Button
         size="sm"
-        variant="ghost"
-        className="text-muted-foreground"
+        variant="outline"
         title="Download the parts shown in the 3D view as a STEP file, for other CAD and CAM programs."
         onClick={() => {
           const document = design();

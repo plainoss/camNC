@@ -1,6 +1,6 @@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { AlertTriangle, Check, ChevronRight } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 export type StepState = 'done' | 'todo' | 'warn';
@@ -28,6 +28,7 @@ export function DoneMenu({
   label,
   onChange,
   disabled,
+  triggerClassName,
   children,
 }: {
   done: boolean;
@@ -35,6 +36,7 @@ export function DoneMenu({
   label: string;
   onChange: (done: boolean) => void;
   disabled?: boolean;
+  triggerClassName?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -42,7 +44,10 @@ export function DoneMenu({
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${label}: ${done ? 'done' : 'not done'}, options`}
-        className="rounded-full hover:ring-2 hover:ring-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
+        className={cn(
+          'inline-flex shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+          triggerClassName
+        )}>
         {children}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
@@ -96,8 +101,31 @@ export function SetupStep({
       className={cn('flex flex-col gap-2 rounded-lg border px-3 py-2', open && state !== 'done' && 'border-primary/30 bg-primary/[0.03]')}>
       <div className="flex min-h-7 flex-row items-center gap-2.5">
         {markable ? (
-          <DoneMenu done={marked} label={label ?? 'Step'} onChange={setMarked}>
-            <StepIcon state={state} n={n} />
+          <DoneMenu
+            done={marked}
+            label={label ?? 'Step'}
+            onChange={setMarked}
+            triggerClassName={cn(
+              'h-7 max-sm:h-9 gap-1 border px-1.5 shadow-2xs hover:bg-muted',
+              state === 'done'
+                ? 'border-green-500/40 bg-green-500/10 text-green-600 dark:text-green-400'
+                : 'border-border/80 bg-background text-foreground'
+            )}>
+            {state === 'done' ? (
+              <Check className="size-3.5" aria-label="Done" />
+            ) : state === 'warn' ? (
+              <AlertTriangle className="size-3.5 text-amber-500" aria-label="To do" />
+            ) : (
+              <span
+                aria-label="To do"
+                className={cn(
+                  'inline-flex items-center justify-center',
+                  n !== undefined ? 'text-[11px] font-semibold text-primary' : 'size-2 rounded-full bg-primary/80'
+                )}>
+                {n ?? ''}
+              </span>
+            )}
+            <ChevronDown className="size-3 opacity-60" aria-hidden />
           </DoneMenu>
         ) : (
           <StepIcon state={state} n={n} />

@@ -223,7 +223,7 @@ export function RtspTab({ defaults, onConnect }: { defaults: RtspConnectionParam
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-row items-center justify-between">
           <Label>Cameras on your network</Label>
-          <Button variant="ghost" size="sm" onClick={search} disabled={searching}>
+          <Button variant="outline" size="sm" className="max-sm:h-10" onClick={search} disabled={searching}>
             {searching ? <Loader2 className="animate-spin" /> : <RefreshCw />} {searching ? 'Searching…' : 'Search again'}
           </Button>
         </div>
@@ -265,7 +265,7 @@ export function RtspTab({ defaults, onConnect }: { defaults: RtspConnectionParam
         )}
         <Collapsible open={manualOpen} onOpenChange={setManualOpen}>
           <CollapsibleTrigger asChild>
-            <Button variant="link" className="px-0">
+            <Button variant="outline" size="sm" className="max-sm:h-10">
               <ChevronDown className={manualOpen ? 'rotate-180' : ''} /> Enter an RTSP URL
             </Button>
           </CollapsibleTrigger>

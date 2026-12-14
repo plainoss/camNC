@@ -110,7 +110,14 @@ export function AppRail() {
         {steps.map(step => (
           <RailStep key={step.key} step={step} className="h-full w-auto flex-1 rounded-none" />
         ))}
-        <button type="button" onClick={toggleSidebar} className={cn(kRailItem, kRailOther, 'h-full w-auto flex-1 rounded-none')}>
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          className={cn(
+            kRailItem,
+            !steps.some(s => s.current) ? 'bg-sidebar-accent font-semibold text-sidebar-foreground' : kRailOther,
+            'h-full w-auto flex-1 rounded-none'
+          )}>
           <Menu aria-hidden />
           Menu
         </button>

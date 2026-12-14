@@ -26,8 +26,8 @@ function RouteComponent() {
     <div className="w-full h-full">
       <PageHeader title="Marker Positions" />
       <SetupHubNav active="camera" />
-      <div className="flex justify-center px-1 py-3 flex-row">
-        <div className="flex w-full max-w-2xl flex-col gap-3">
+      <div className="flex justify-center px-3 sm:px-1 py-3 flex-row">
+        <div className="flex w-full min-w-0 max-w-xl flex-col gap-3">
           <AddCameraSteps current="markers" showReuse={showReuse} />
           <Card className="w-full">
             <CardHeader>

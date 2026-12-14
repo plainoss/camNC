@@ -38,7 +38,7 @@ import {
 } from '@wbcnc/ui/components/dropdown-menu';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { AlertTriangle, Check, Circle, CirclePlay, Ellipsis, MoveRight } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, CirclePlay, Ellipsis, MoveRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DoneMenu } from './SetupStep';
 import { ProbeZDialog } from './ProbeZDialog';
@@ -57,10 +57,26 @@ function report(promise: Promise<unknown>, what: string) {
   return promise.catch(err => toast.error(`${what} failed`, { description: errorText(err) }));
 }
 
-function DoneMark({ done, label }: { done: boolean; label: string }) {
+function DoneMark({ done, label, interactive = false }: { done: boolean; label: string; interactive?: boolean }) {
+  if (!interactive) {
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center gap-1.5 text-[11px] font-medium',
+          done ? 'text-green-600 dark:text-green-400' : 'text-muted-foreground'
+        )}>
+        {done ? <Check className="size-3" /> : <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/60" />} {label}
+      </span>
+    );
+  }
   return (
-    <span className={cn('flex items-center gap-1 text-xs', done ? 'text-green-600 dark:text-green-400' : 'text-muted-foreground')}>
-      {done ? <Check className="size-3.5" /> : <Circle className="size-3.5" />} {label}
+    <span
+      className={cn(
+        'inline-flex min-h-8 max-sm:min-h-9 items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-medium shadow-2xs transition-colors hover:bg-muted/60',
+        done ? 'border-green-500/40 bg-green-500/10 text-green-600 dark:text-green-400' : 'border-border/70 bg-background text-foreground'
+      )}>
+      {done ? <Check className="size-3" /> : <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/60" />} {label}
+      <ChevronDown className="size-3 opacity-60" />
     </span>
   );
 }
@@ -114,7 +130,7 @@ export function JobWarningsBanner() {
       {hasDetails && (
         <button
           type="button"
-          className="self-start pl-6 text-[11px] text-amber-700/90 underline dark:text-amber-400/90 sm:hidden"
+          className="ml-6 self-start rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 max-sm:min-h-9 max-sm:px-3 text-xs font-medium text-amber-700 dark:text-amber-300 sm:hidden"
           onClick={() => setMobileDetailsOpen(o => !o)}>
           {mobileDetailsOpen ? 'Hide details' : 'Show details'}
         </button>
@@ -123,6 +139,7 @@ export function JobWarningsBanner() {
         <Button
           size="sm"
           variant="outline"
+          className="max-sm:h-10"
           disabled={!!lockReason || !idle}
           title="Jog the axes outside the travel 0.5 mm into it"
           onClick={() => report(api.moveIntoTravel(), 'Moving into the travel')}>
@@ -274,7 +291,7 @@ export function RunFooter({ docked = false }: { docked?: boolean } = {}) {
         aria-label="Run"
         className={
           docked
-            ? 'shrink-0 flex flex-col gap-2 border-t bg-background px-3 py-2.5'
+            ? 'shrink-0 flex flex-col gap-2 max-sm:gap-1 border-t bg-background px-3 py-2.5 max-sm:px-2.5 max-sm:py-1'
             : 'sticky bottom-0 z-10 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background px-3 py-2.5 shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.25)]'
         }>
         {controllerAlarm && alarmPlan ? (
@@ -287,7 +304,7 @@ export function RunFooter({ docked = false }: { docked?: boolean } = {}) {
           <>
             <div className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
               <DoneMenu disabled={!!lockReason} done={homed} label="Home" onChange={done => (api.homed.value = done)}>
-                <DoneMark done={homed} label="Home" />
+                <DoneMark done={homed} label="Home" interactive />
               </DoneMenu>
               {hasToolpath && <DoneMark done={false} label="XY when you run" />}
             </div>
@@ -312,14 +329,14 @@ export function RunFooter({ docked = false }: { docked?: boolean } = {}) {
               <Button
                 size="lg"
                 variant={buttonVariant}
-                className="flex-1 rounded-r-none"
+                className="flex-1 max-sm:h-10 rounded-r-none"
                 disabled={!!lockReason || !idle || locked || (step === 'run' && (blocked || !hasToolpath))}
                 onClick={next}>
                 {step === 'run' && <CirclePlay />} {kStepLabels[step]}
               </Button>
               <DropdownMenu onOpenChange={onMenuOpen}>
                 <DropdownMenuTrigger asChild>
-                  <Button size="lg" variant={buttonVariant} className="rounded-l-none px-3" aria-label="More actions">
+                  <Button size="lg" variant={buttonVariant} className="max-sm:h-10 rounded-l-none px-3" aria-label="More actions">
                     <Ellipsis />
                   </Button>
                 </DropdownMenuTrigger>

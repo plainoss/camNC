@@ -183,7 +183,7 @@ export function ProbeZDialog({
           ) : (
             <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
               <span className="text-muted-foreground">Z0 surface:</span>
-              <div className="inline-flex rounded-md border bg-muted/40 p-0.5" role="group" aria-label="Z0 surface">
+              <div className="inline-flex rounded-md border border-border/70 bg-muted p-0.5" role="group" aria-label="Z0 surface">
                 {(['stock-top', 'spoilboard'] as const).map(option => (
                   <button
                     key={option}
@@ -191,10 +191,10 @@ export function ProbeZDialog({
                     aria-pressed={activeDatum === option}
                     onClick={() => setSelectedDatum(option)}
                     className={cn(
-                      'rounded px-2 py-0.5 text-xs transition-colors',
+                      'rounded px-2.5 py-0.5 text-xs transition-all',
                       activeDatum === option
-                        ? 'bg-background font-medium text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-background font-semibold text-foreground shadow-xs ring-1 ring-border/50'
+                        : 'font-medium text-foreground/75 hover:text-foreground'
                     )}>
                     {option === 'stock-top' ? 'Top of stock' : 'Spoilboard'}
                   </button>
@@ -309,7 +309,7 @@ export function ProbeZDialog({
               variant="link"
               size="sm"
               disabled={disabled}
-              className="h-auto px-0 sm:mr-auto"
+              className="h-auto px-0 underline underline-offset-2 sm:mr-auto"
               onClick={() => {
                 onOpenChange(false);
                 onZeroHere();

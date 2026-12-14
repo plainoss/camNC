@@ -34,9 +34,12 @@ export function TooltipIconButton({
       {...props}
       onClick={onClick}
       aria-label={label}
-      variant="ghost"
+      variant="outline"
       size="sm"
-      className={cn('min-w-8 h-10 [&_svg:not([class*=size-])]:size-4', className)}>
+      className={cn(
+        'min-w-8 h-10 border-border/70 bg-background/70 hover:bg-muted/80 dark:border-white/15 dark:bg-white/5 dark:hover:bg-white/15 [&_svg:not([class*=size-])]:size-4',
+        className
+      )}>
       {icon}
     </Button>
   );

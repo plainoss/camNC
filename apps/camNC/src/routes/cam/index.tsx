@@ -107,7 +107,7 @@ function CamIndex() {
             <span className="text-xs leading-relaxed text-muted-foreground">
               Sketch and dimension a flat part, then prepare its cuts and machining here.
             </span>
-            <span className="mt-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-foreground">
+            <span className="mt-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 max-sm:min-h-10 max-sm:px-3.5 text-xs font-medium text-foreground">
               Start design →
             </span>
           </button>
@@ -119,7 +119,7 @@ function CamIndex() {
             <span className="text-xs leading-relaxed text-muted-foreground">
               Type lettering or open an SVG, place it on a board, and V-carve it.
             </span>
-            <span className="mt-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-foreground">
+            <span className="mt-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 max-sm:min-h-10 max-sm:px-3.5 text-xs font-medium text-foreground">
               Start carving →
             </span>
           </button>
@@ -131,7 +131,7 @@ function CamIndex() {
             <span className="text-xs leading-relaxed text-muted-foreground">
               Drop a 3D model or saved design. Parts are laid flat automatically.
             </span>
-            <span className="mt-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+            <span className="mt-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 max-sm:min-h-10 max-sm:px-3.5 text-xs font-medium text-primary-foreground">
               <FileUp className="size-3.5" /> Open model…
             </span>
           </button>
@@ -139,7 +139,7 @@ function CamIndex() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>Already have a G-code file (.nc, .gcode)?</span>
-          <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => void openDirectGcode()}>
+          <Button type="button" variant="outline" size="sm" className="h-7 max-sm:h-10 text-xs" onClick={() => void openDirectGcode()}>
             <FileCode2 className="size-3.5" /> Open G-code…
           </Button>
         </div>

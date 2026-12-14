@@ -289,8 +289,8 @@ export function useBoardPlans(
       last.current.set(id, r.data);
       return { ...r, isPlaceholderData: false };
     }
-    // A failed one shows its error, not the program before it.
-    const shown = r.isError ? undefined : last.current.get(id);
+    // A failed or idle (e.g. empty board with no work) query shows its actual state, not stale placeholder data.
+    const shown = r.isError || !hasWork(boards[i].request) || (!r.isFetching && !r.isPending) ? undefined : last.current.get(id);
     return shown ? { ...r, data: shown, isPlaceholderData: true } : r;
   });
 }

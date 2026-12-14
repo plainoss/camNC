@@ -44,7 +44,7 @@ export function BoardRail({
   showBoard: (id: string) => void;
 }) {
   return (
-    <nav aria-label="Boards" className="flex min-w-0 flex-wrap items-center gap-1">
+    <nav aria-label="Boards" className="inline-flex min-w-0 flex-wrap items-center gap-1 rounded-lg border border-border/70 bg-muted p-0.5">
       <button
         type="button"
         aria-current={allShown ? 'page' : undefined}
@@ -53,8 +53,10 @@ export function BoardRail({
           showAll();
         }}
         className={cn(
-          'flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs whitespace-nowrap hover:bg-muted',
-          allShown && 'border-primary/60 bg-muted'
+          'flex min-h-10 sm:min-h-7 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors',
+          allShown
+            ? 'border-primary/40 bg-background text-foreground shadow-xs'
+            : 'border-border/50 bg-background/55 text-foreground/85 hover:bg-background hover:text-foreground'
         )}>
         <LayoutGrid className="size-3.5 shrink-0" /> All boards
       </button>
@@ -74,8 +76,10 @@ export function BoardRail({
               showBoard(board.id);
             }}
             className={cn(
-              'flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs whitespace-nowrap hover:bg-muted',
-              board.id === selectedId && !allShown && 'border-primary/60 bg-muted',
+              'flex min-h-10 sm:min-h-7 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors',
+              board.id === selectedId && !allShown
+                ? 'border-primary/40 bg-background text-foreground shadow-xs'
+                : 'border-border/50 bg-background/55 text-foreground/85 hover:bg-background hover:text-foreground',
               dragging && 'border-dashed border-primary/60',
               over?.ok && 'border-solid border-primary bg-primary/10 ring-1 ring-primary',
               over && !over.ok && 'border-solid border-red-500 ring-1 ring-red-500'
@@ -123,7 +127,9 @@ export function SelectedBoardHead({
   onBoardChange: (board: JobBoard['board']) => void;
 }) {
   return (
-    <div data-board-head className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 border-b bg-background px-3 py-0.5 text-sm">
+    <div
+      data-board-head
+      className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 max-sm:gap-y-0.5 border-b bg-background px-3 py-0.5 max-sm:py-1 text-sm">
       <span className="font-medium">{boardLabel(selJob.board)}</span>
       {isCut(selJob.board) && <CutBadge board={selJob.board} />}
       {selHere ? (
@@ -219,14 +225,14 @@ export function DrawingControls({
   showAll: () => void;
 }) {
   return (
-    <div className="absolute right-4 bottom-3 z-20 flex items-center gap-1.5">
+    <div className="absolute right-4 bottom-3 z-20 flex items-center gap-1.5 max-sm:static max-sm:shrink-0 max-sm:justify-end max-sm:border-t max-sm:bg-background/95 max-sm:px-3 max-sm:py-1">
       <Popover>
         <PopoverTrigger asChild>
           <button
             type="button"
             aria-label="What the drawing shows"
             title="What the drawing shows"
-            className="rounded-md border bg-background/90 p-1.5 text-muted-foreground shadow-sm hover:bg-muted hover:text-foreground">
+            className="flex items-center justify-center rounded-md border bg-background/90 p-1.5 max-sm:size-10 text-muted-foreground shadow-sm hover:bg-muted hover:text-foreground">
             <CircleHelp className="size-3.5" />
           </button>
         </PopoverTrigger>
@@ -260,7 +266,7 @@ export function DrawingControls({
           aria-label="Zoom out"
           title="Zoom out (Ctrl/⌘ + wheel)"
           onClick={() => zoomTo(pxPerMm / 1.25)}
-          className="rounded p-1 hover:bg-muted disabled:opacity-40">
+          className="flex items-center justify-center rounded p-1 max-sm:size-10 hover:bg-muted disabled:opacity-40">
           <Minus className="size-3.5" />
         </button>
         <span className="w-10 text-center font-mono text-[11px] text-muted-foreground" aria-live="polite">
@@ -272,10 +278,15 @@ export function DrawingControls({
           title="Zoom in (Ctrl/⌘ + wheel)"
           onClick={() => zoomTo(pxPerMm * 1.25)}
           disabled={pxPerMm >= kMaxScale}
-          className="rounded p-1 hover:bg-muted disabled:opacity-40">
+          className="flex items-center justify-center rounded p-1 max-sm:size-10 hover:bg-muted disabled:opacity-40">
           <Plus className="size-3.5" />
         </button>
-        <button type="button" aria-label="Fit boards to view" title="Fit to view" onClick={showAll} className="rounded p-1 hover:bg-muted">
+        <button
+          type="button"
+          aria-label="Fit boards to view"
+          title="Fit to view"
+          onClick={showAll}
+          className="flex items-center justify-center rounded p-1 max-sm:size-10 hover:bg-muted">
           <Maximize className="size-3.5" />
         </button>
       </div>

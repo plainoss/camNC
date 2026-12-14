@@ -29,7 +29,7 @@ export function DetectArucosButton({
 
   return (
     <Button onClick={handleClick} disabled={disabled || isDetecting}>
-      {isDetecting ? <LoadingSpinner /> : <ScanQrCode />} Detect Arucos
+      {isDetecting ? <LoadingSpinner /> : <ScanQrCode />} Detect markers
     </Button>
   );
 }

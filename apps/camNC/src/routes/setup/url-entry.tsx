@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/page-header';
-import { SetupHubNav } from '@/setup/SetupHubNav';
+import { SetupFooter, SetupHubNav } from '@/setup/SetupHubNav';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { zodValidator } from '@tanstack/zod-adapter';
 import {
@@ -16,7 +16,7 @@ import {
 import { Alert, AlertDescription } from '@wbcnc/ui/components/alert';
 import { Button } from '@wbcnc/ui/components/button';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { Trash2 } from 'lucide-react';
+import { ArrowLeft, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { IOnChangeArgs, VideoSourceSelection } from '../../setup/video-source-selection/VideoSourceSelection';
 import { AddCameraSteps } from '@/components/AddCameraSteps';
@@ -112,8 +112,8 @@ function UrlEntryComponent() {
     <div className="w-full h-full">
       <PageHeader title={adding ? 'Add camera' : `Change source of "${currentCamSource.name}"`} />
       <SetupHubNav active="camera" />
-      <div className="flex justify-center px-1 py-3 flex-row">
-        <div className="max-w-xl gap-4 flex flex-1 flex-col">
+      <div className="flex justify-center px-3 py-2 sm:px-1 sm:py-3 flex-row">
+        <div className="max-w-xl min-w-0 w-full gap-3 sm:gap-4 flex flex-1 flex-col">
           {adding && <AddCameraSteps current="source" showReuse={Object.values(camSources).some(hasSetup)} />}
           {!adding && isCamCalibrated(currentCamSource) && (
             <Alert>
@@ -129,14 +129,17 @@ function UrlEntryComponent() {
               <DeleteCameraButton />
             </div>
           )}
-          <div className="flex items-center justify-between gap-2 pb-6 pt-2">
-            <Button variant="ghost" asChild>
-              <Link to="/settings/bits">Back to Bits &amp; Feeds</Link>
-            </Button>
+          <SetupFooter>
             <Button variant="outline" asChild>
-              <Link to="/cam">Done · Back to Projects</Link>
+              <Link to="/settings/bits">
+                <ArrowLeft className="size-4" aria-hidden />
+                Back to Bits &amp; Feeds
+              </Link>
             </Button>
-          </div>
+            <Button asChild>
+              <Link to="/cam">Done — Projects</Link>
+            </Button>
+          </SetupFooter>
         </div>
       </div>
     </div>

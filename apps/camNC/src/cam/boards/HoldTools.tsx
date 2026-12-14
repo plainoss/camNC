@@ -24,12 +24,12 @@ const TabIcon = () => (
 );
 
 const kButton =
-  'relative flex items-center justify-center rounded-md text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35 aria-pressed:bg-primary aria-pressed:text-primary-foreground';
+  'relative flex items-center justify-center rounded-md border border-border/70 bg-background text-foreground shadow-2xs hover:bg-muted disabled:pointer-events-none disabled:opacity-35 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground';
 
 /** The tools for the selected board, in a row above the table, as in a drawing app: select, what to place, Suggest holds, Undo and Redo. */
 export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUndo?: () => void; onRedo?: () => void }) {
   const { tool, setTool, setEdit, canPlace, tabsOn, holdCount, suggest, nudgeHolds, setSelectedHold } = holds;
-  const size = 'size-8 xl:h-8 xl:w-auto xl:px-2 xl:gap-1.5';
+  const size = 'size-8 max-sm:size-10 xl:h-8 xl:w-auto xl:px-2 xl:gap-1.5';
   const pick = (next: HoldTool | null) => {
     setTool(next);
     setEdit(null);
@@ -46,7 +46,7 @@ export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUnd
         className={cn(kButton, size)}>
         {icon}
         <span className="hidden text-xs font-medium xl:inline">{label}</span>
-        <kbd aria-hidden className="absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60 xl:static xl:text-[10px]">
+        <kbd aria-hidden className="max-sm:hidden absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60 xl:static xl:text-[10px]">
           {key}
         </kbd>
       </button>
@@ -58,7 +58,7 @@ export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUnd
         <button type="button" aria-label="Select" aria-pressed={!tool} onClick={() => pick(null)} className={cn(kButton, size)}>
           <MousePointer2 className="size-[18px]" />
           <span className="hidden text-xs font-medium xl:inline">Select</span>
-          <kbd aria-hidden className="absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60 xl:static xl:text-[10px]">
+          <kbd aria-hidden className="max-sm:hidden absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60 xl:static xl:text-[10px]">
             V
           </kbd>
         </button>
@@ -108,10 +108,22 @@ export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUnd
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <button type="button" aria-label="Undo" title="Undo (⌘Z)" disabled={!onUndo} onClick={onUndo} className={cn(kButton, 'size-8')}>
+      <button
+        type="button"
+        aria-label="Undo"
+        title="Undo (⌘Z)"
+        disabled={!onUndo}
+        onClick={onUndo}
+        className={cn(kButton, 'size-8 max-sm:size-10')}>
         <Undo2 className="size-[18px]" />
       </button>
-      <button type="button" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!onRedo} onClick={onRedo} className={cn(kButton, 'size-8')}>
+      <button
+        type="button"
+        aria-label="Redo"
+        title="Redo (⇧⌘Z)"
+        disabled={!onRedo}
+        onClick={onRedo}
+        className={cn(kButton, 'size-8 max-sm:size-10')}>
         <Redo2 className="size-[18px]" />
       </button>
     </div>

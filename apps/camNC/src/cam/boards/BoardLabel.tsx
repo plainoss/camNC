@@ -40,11 +40,15 @@ export function BoardLabel({
   return (
     <div
       data-board-label
-      className="pointer-events-none absolute flex flex-nowrap items-center gap-x-2 whitespace-nowrap text-xs leading-tight"
+      className={
+        compact
+          ? 'pointer-events-none absolute flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-tight'
+          : 'pointer-events-none absolute flex flex-nowrap items-center gap-x-2 whitespace-nowrap text-xs leading-tight'
+      }
       style={{ left, bottom, maxWidth }}>
       <span className="shrink-0 font-medium">{boardLabel(board)}</span>
       {isCut(board) && <CutBadge board={board} />}
-      <span className={compact ? 'w-0 overflow-hidden' : 'min-w-0 truncate text-muted-foreground'}>
+      <span className={compact ? 'sr-only' : 'min-w-0 truncate text-muted-foreground'}>
         parts {fmt(board.thickness)} mm · <span className="font-mono text-[11px]">{boardSizeLabel(sized, nest)}</span>
       </span>
       {nest.unplaced.length > 0 && (

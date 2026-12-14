@@ -9,7 +9,10 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }));
 vi.mock('@/components/page-header', () => ({ PageHeader: () => null }));
-vi.mock('@/setup/SetupHubNav', () => ({ SetupHubNav: () => null }));
+vi.mock('@/setup/SetupHubNav', () => ({
+  SetupHubNav: () => null,
+  SetupFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
 
 const BitsPage = (Route as unknown as { options: { component: ComponentType } }).options.component;
 

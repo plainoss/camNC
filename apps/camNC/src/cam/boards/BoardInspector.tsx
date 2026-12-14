@@ -4,6 +4,7 @@ import { Label } from '@wbcnc/ui/components/label';
 import { Input } from '@wbcnc/ui/components/input';
 import { useEffect, useState } from 'react';
 import { cn } from '@wbcnc/ui/lib/utils';
+import { ChevronRight } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
 import { boardLabel, fixtureCount, kRetentionLabels, type BoardNest, type BoardV1, type Retention, type StockBoardV1 } from '../boards';
 import { Hint } from '../Hint';
@@ -48,7 +49,7 @@ function BoardName({ board, onRename }: { board: BoardV1; onRename: (name: strin
       id="board-name"
       aria-label="Board name"
       autoComplete="off"
-      className="h-7 min-w-0 flex-1 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-[15px] font-semibold shadow-none focus-visible:border-solid focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent"
+      className="h-7 max-sm:h-10 min-w-0 flex-1 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-[15px] font-semibold shadow-none focus-visible:border-solid focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent"
       value={draft ?? boardLabel(board)}
       onFocus={e => e.target.select()}
       onChange={e => setDraft(e.target.value)}
@@ -142,7 +143,7 @@ export function BoardInspector({
         )}
         {onRelayout && board.items.length > 0 && (
           <Hint text="Back to the tight nest, moved only as far as the fixtures need. On “Fit to parts” the board gets as small as it can. Parts you placed by hand may move.">
-            <Button size="sm" variant="outline" onClick={onRelayout}>
+            <Button size="sm" variant="outline" className="max-sm:h-10" onClick={onRelayout}>
               Tighten layout
             </Button>
           </Hint>
@@ -172,7 +173,7 @@ export function BoardInspector({
           text="Double-sided tape under the board: it stays put without fixtures. Use both if you like."
           id="board-tape-hint"
           side="left">
-          <label className="flex items-center gap-2 self-start text-[13px]">
+          <label className="flex max-sm:min-h-10 items-center gap-2 self-start text-[13px]">
             <input
               type="checkbox"
               checked={taped}
@@ -190,7 +191,7 @@ export function BoardInspector({
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-[13px] font-semibold">Parts stay in place with</legend>
         {(Object.keys(kRetentionLabels) as Retention[]).map(r => (
-          <label key={r} className="flex items-center gap-2 self-start text-[13px]">
+          <label key={r} className="flex max-sm:min-h-10 items-center gap-2 self-start text-[13px]">
             <input
               type="radio"
               name="retention"
@@ -203,7 +204,7 @@ export function BoardInspector({
           </label>
         ))}
         <Hint text="A guided program stops at each tab at the machine so you can cut it off cleanly." id="guided-tabs-hint" side="left">
-          <label className="mt-1 flex items-center gap-2 self-start text-[13px] has-disabled:opacity-50">
+          <label className="mt-1 flex max-sm:min-h-10 items-center gap-2 self-start text-[13px] has-disabled:opacity-50">
             <input
               type="checkbox"
               checked={tabs && !!board.guidedTabs}
@@ -233,7 +234,7 @@ export function BoardInspector({
             const s = matching.find(x => x.id === v);
             if (s) onChange({ ...board, size: { fit: false, w: s.w, h: s.h } });
           }}>
-          <SelectTrigger id="board-size" className="h-8 w-full">
+          <SelectTrigger id="board-size" className="h-8 max-sm:h-10 w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -249,8 +250,11 @@ export function BoardInspector({
         </Select>
       </div>
 
-      <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground">Tabs and skin</summary>
+      <details className="group">
+        <summary className="flex w-full max-sm:min-h-10 cursor-pointer list-none items-center justify-between rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60">
+          <span>Tabs and skin</span>
+          <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
+        </summary>
         <div className="mt-2 flex flex-col gap-2">
           <div className="grid grid-cols-3 gap-2">
             <NumberField

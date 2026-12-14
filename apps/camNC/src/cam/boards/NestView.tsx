@@ -124,6 +124,10 @@ export function NestView({
   const u = unit ?? Math.max(w, h);
   const pad = padMm ?? u * 0.05;
   const stroke = u / 600;
+  // On narrow zoomed-out overviews (<180px on screen), hide idle tab drag rings so part labels stay readable over crisp tab bars.
+  const compactOverview = !!pxPerMm && w * pxPerMm < 180;
+  const eventRadius = Math.min(stroke * 14, Math.min(w, h) / 16);
+  const eventStroke = Math.min(stroke * 3, Math.min(w, h) / 55);
   const byInst = new Map(instances.map(i => [i.id, i]));
   const byPart = new Map(parts.map(p => [p.id, p]));
   const tabTol = Math.max(15, u * 0.04);
@@ -425,7 +429,7 @@ export function NestView({
             x2={b[0]}
             y2={b[1]}
             className="stroke-amber-600 dark:stroke-amber-500"
-            strokeWidth={stroke * 5}
+            strokeWidth={compactOverview ? stroke * 3 : stroke * 5}
             strokeLinecap="square"
           />
         ))}
@@ -537,10 +541,12 @@ export function NestView({
                     cy={pos.y}
                     r={stroke * 6}
                     className={cn(
-                      'stroke-amber-600 group-focus-visible:stroke-primary dark:stroke-amber-500',
+                      'group-focus-visible:stroke-primary',
                       dragged || (selectedTab?.part === item && selectedTab.i === i)
-                        ? 'fill-amber-500/70'
-                        : 'fill-amber-500/0 group-hover:fill-amber-500/40'
+                        ? 'fill-amber-500/70 stroke-amber-600 dark:stroke-amber-500'
+                        : compactOverview
+                          ? 'fill-transparent stroke-transparent group-hover:fill-amber-500/40 group-hover:stroke-amber-600'
+                          : 'fill-amber-500/0 stroke-amber-600 group-hover:fill-amber-500/40 dark:stroke-amber-500'
                     )}
                     strokeWidth={stroke * 1.5}
                   />
@@ -549,19 +555,21 @@ export function NestView({
             });
           })}
         {/* What comes loose during the job: stock with too few holds (amber), parts with nothing holding them (red). */}
-        {plan?.timeline?.map((ev, i) => (
-          <g key={`ev-${i}`} className="pointer-events-none" data-hold-event={ev.kind}>
-            <circle
-              cx={ev.at.x}
-              cy={ev.at.y}
-              r={stroke * 14}
-              className={cn('fill-none', ev.block ? 'stroke-red-600 dark:stroke-red-500' : 'stroke-amber-500')}
-              strokeWidth={stroke * 3}
-              strokeDasharray={ev.kind === 'pivot' ? `${stroke * 4} ${stroke * 3}` : undefined}
-            />
-            <title>{ev.message}</title>
-          </g>
-        ))}
+        {plan?.timeline
+          ?.filter(ev => ev.kind !== 'board')
+          .map((ev, i) => (
+            <g key={`ev-${i}`} className="pointer-events-none" data-hold-event={ev.kind}>
+              <circle
+                cx={ev.at.x}
+                cy={ev.at.y}
+                r={eventRadius}
+                className={cn('fill-none', ev.block ? 'stroke-red-600 dark:stroke-red-500' : 'stroke-amber-500')}
+                strokeWidth={eventStroke}
+                strokeDasharray={ev.kind === 'pivot' ? `${eventStroke * 1.3} ${eventStroke}` : undefined}
+              />
+              <title>{ev.message}</title>
+            </g>
+          ))}
         {/* Where the bit can't come, and how far off a fixture can be. */}
         {fixtures &&
           nest.holds.map((hp, i) => {
@@ -796,10 +804,10 @@ export function NestView({
           ±{Math.round(fixtures.play.r)} mm
         </text>
       )}
-      {!quiet && w * (pxPerMm ?? 1) >= 120 && (
+      {!quiet && w * (pxPerMm ?? 1) >= 120 && pad * (pxPerMm ?? 1) >= 22 && (
         <text
           x={0}
-          y={padMm === undefined ? pad * 0.8 : u / 22}
+          y={padMm === undefined ? pad * 0.8 : Math.min(u / 22, pad * 0.82)}
           fontSize={u / 50}
           className="pointer-events-none fill-emerald-700 dark:fill-emerald-400">
           XY zero · lower left

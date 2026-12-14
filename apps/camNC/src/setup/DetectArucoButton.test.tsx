@@ -20,7 +20,7 @@ afterEach(() => {
 describe('DetectArucosButton', () => {
   it('disables detection when requested by parent video readiness gating', () => {
     render(<DetectArucosButton onMarkersDetected={vi.fn()} disabled />);
-    const btn = screen.getByRole('button', { name: /Detect Arucos/i });
+    const btn = screen.getByRole('button', { name: /Detect markers/i });
     expect(btn.hasAttribute('disabled')).toBe(true);
     fireEvent.click(btn);
     expect(detectMarkersInStillFrame).not.toHaveBeenCalled();
@@ -31,7 +31,7 @@ describe('DetectArucosButton', () => {
     const onDetected = vi.fn();
     render(<DetectArucosButton onMarkersDetected={onDetected} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Detect Arucos/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Detect markers/i }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Failed to detect ArUco markers', {

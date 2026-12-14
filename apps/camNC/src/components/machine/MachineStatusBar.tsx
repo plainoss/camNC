@@ -91,20 +91,21 @@ export function RealtimeButtons({ compact = false }: { compact?: boolean }) {
   const notHomed = state === 'Idle' && !api.homed.value;
   const size = compact ? 'icon' : 'sm';
   const canHome = state === 'Alarm' || state === 'Idle';
+  const mobileBtn = compact ? '' : 'max-sm:h-10 max-sm:px-1.5 max-sm:gap-1 max-sm:text-xs';
   return (
     <div className="flex flex-row flex-nowrap gap-1 items-center">
       {state !== 'Alarm' &&
         (holding ? (
-          <Button size={size} variant="outline" title="Resume (~)" onClick={() => report(api.resume(), 'Resume')}>
+          <Button size={size} variant="outline" className={mobileBtn} title="Resume (~)" onClick={() => report(api.resume(), 'Resume')}>
             <Play /> {!compact && 'Resume'}
           </Button>
         ) : (
-          <Button size={size} variant="outline" title="Feed hold (!)" onClick={() => api.feedHold()}>
+          <Button size={size} variant="outline" className={mobileBtn} title="Feed hold (!)" onClick={() => api.feedHold()}>
             <Pause /> {!compact && 'Hold'}
           </Button>
         ))}
       {state === 'Alarm' && (
-        <Button size={size} variant="outline" title="Unlock ($X)" onClick={() => report(api.unlock(), 'Unlock')}>
+        <Button size={size} variant="outline" className={mobileBtn} title="Unlock ($X)" onClick={() => report(api.unlock(), 'Unlock')}>
           <LockOpen /> {!compact && 'Unlock'}
         </Button>
       )}
@@ -113,13 +114,18 @@ export function RealtimeButtons({ compact = false }: { compact?: boolean }) {
         size={size}
         variant="outline"
         disabled={!canHome}
-        className={cn(notHomed && 'border-amber-500/60 text-amber-700 dark:text-amber-400')}
+        className={cn(mobileBtn, notHomed && 'border-amber-500/60 text-amber-700 dark:text-amber-400')}
         title={notHomed ? 'Not homed since connecting. Home all axes ($H)' : 'Home all axes ($H)'}
         onClick={() => report(api.home(), 'Homing')}>
         <Home /> {!compact && 'Home'}
       </Button>
-      <span aria-hidden className="mx-0.5 h-4 w-px bg-border shrink-0" />
-      <Button size={size} variant="destructive" title="Soft reset (Ctrl-X): stops everything immediately" onClick={() => api.softReset()}>
+      <span aria-hidden className="mx-0.5 h-4 w-px bg-border shrink-0 max-sm:hidden" />
+      <Button
+        size={size}
+        variant="destructive"
+        className={mobileBtn}
+        title="Soft reset (Ctrl-X): stops everything immediately"
+        onClick={() => api.softReset()}>
         <OctagonX /> {!compact && 'Reset'}
       </Button>
     </div>

@@ -20,12 +20,12 @@ afterEach(() => {
 describe('SetupHubNav', () => {
   it('renders all 4 top-level setup tabs with current page marker', () => {
     render(<SetupHubNav active="bounds" />);
-    expect(screen.getByRole('link', { name: 'Connection & Spindle' }).getAttribute('href')).toBe('/setup/fluidnc');
+    expect(screen.getByRole('link', { name: 'Connection' }).getAttribute('href')).toBe('/setup/fluidnc');
     const bounds = screen.getByRole('link', { name: 'Work Area' });
     expect(bounds.getAttribute('href')).toBe('/setup/machine-bounds');
     expect(bounds.getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Bits & Feeds' }).getAttribute('href')).toBe('/settings/bits');
-    expect(screen.getByRole('link', { name: 'Camera (Optional)' }).getAttribute('href')).toBe('/setup/cameras');
+    expect(screen.getByRole('link', { name: 'Camera' }).getAttribute('href')).toBe('/setup/cameras');
     expect(screen.queryByRole('link', { name: 'Cutting data & feeds' })).toBeNull();
   });
 

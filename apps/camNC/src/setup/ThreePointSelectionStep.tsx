@@ -225,7 +225,7 @@ export function ThreePointSelectionStep() {
         </div>
       </div>
 
-      <div className="relative flex-1 min-h-0 overflow-hidden">
+      <div className="relative flex-1 min-h-0 overflow-hidden bg-muted/20">
         <PresentCanvas>
           <ArucoPointsScene markers={markers} onVideoLoading={setVideoLoading} onVideoError={setVideoError} />
         </PresentCanvas>
@@ -246,7 +246,7 @@ export function ThreePointSelectionStep() {
           {videoError
             ? 'Camera stream unavailable. Go back or check camera connection.'
             : videoLoading
-              ? 'Wait for the live camera view, verify all 4 markers are visible, then click Detect Arucos.'
+              ? 'Wait for the live camera view, verify all 4 markers are visible, then click Detect markers.'
               : 'Verify all 4 markers are detected on the corners, then click Save.'}
         </div>
 
