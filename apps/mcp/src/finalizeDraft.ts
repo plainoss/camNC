@@ -1,72 +1,40 @@
-import type { CadDocument, EvaluatedCadPart } from '@wbcnc/cad';
+import { parseCamncProjectFile, type CadDocument, type CamncProjectFileV1 } from '@wbcnc/cad';
 import {
-  checkAssistantRequirements,
   checkNextStep,
-  cutterCheck,
   cutterFitNotes,
-  evaluateDesignStability,
-  evaluateMillingSides,
-  evaluateSeatingConstruction,
-  evaluatedCutterMm,
   fixedSizeWarnings,
   kDefaultCheckBit,
-  kInformationalWarningCodes,
-  requestedCutter,
-  requestedThinStock,
   stripUnusedStarterPart,
   structuralWarnings,
-  type AssistantRequirementCheck,
-  type AssistantRequirements,
   type CadSandbox,
 } from '@wbcnc/cad-assistant-core';
-import { compactCadReport, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
-import { readUserAppSettings } from './appSettings';
+import { compactCadReport, type CadEditResult, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
 import type { Env } from './env';
 import { previewStructuredFields } from './previewTools';
+import {
+  buildStoredProjectReport,
+  evaluateAcceptance,
+  hasActionableGeometryWarnings,
+  kAutoFinalizeNonBlockingCodes,
+  matchBaseStudioOrBlank,
+  overallAssemblySize,
+  preserveProjectStableIds,
+  resolveEffectiveCheckBit,
+} from './projectSession';
 import { appendUniqueWarnings } from './sandbox';
 import { preserveStableIdsByName } from './stableIds';
 import {
   getLatestAgentDraftMeta,
   saveAgentSession,
   saveSessionAndDraft,
+  type AgentDraftRecord,
   type AgentSessionRow,
   type StoredCandidate,
   type StoredScriptRecord,
   type StoredSessionState,
 } from './store';
 
-/**
- * Warnings that do not block auto-finalizing inside `check_design`.
- * Genuine geometry/workflow warnings (e.g. `thin-joint-cheek`, `unmachined-solid-cut`, `demo-warn`)
- * stay at `stage: 'geometry-only'` so the caller can inspect or explicitly call `finalize_design`.
- * Advisory stability/closure notes (`may-tip` for tall/wall-mounted racks, `close-straight`) still appear
- * in `warnings` without stalling Turn-1 auto-finalize.
- */
-export const kAutoFinalizeNonBlockingCodes: ReadonlySet<string> = new Set([
-  ...kInformationalWarningCodes,
-  'fixed-thickness',
-  'fixed-offset',
-  'fixed-board-size',
-  'fixed-clearance',
-  'fixed-bit',
-  'bit-downgrade',
-  'may-tip',
-  'close-straight',
-]);
-
-export function hasActionableGeometryWarnings(report: CadReport | undefined): boolean {
-  return (report?.warnings ?? []).some(warning => !kAutoFinalizeNonBlockingCodes.has(warning.code));
-}
-
-export function overallAssemblySize(report: CadReport): [number, number, number] | undefined {
-  const bodies = report.assembly?.parts ?? [];
-  if (!bodies.length) return undefined;
-  return [0, 1, 2].map(axis => {
-    const min = Math.min(...bodies.map(body => body.at[axis]!));
-    const max = Math.max(...bodies.map(body => body.at[axis]! + body.size[axis]!));
-    return Math.round((max - min) * 100) / 100;
-  }) as [number, number, number];
-}
+export { evaluateAcceptance, hasActionableGeometryWarnings, kAutoFinalizeNonBlockingCodes, overallAssemblySize, resolveEffectiveCheckBit };
 
 const isUntitledName = (name: string | undefined): boolean => {
   const trimmed = name?.trim() ?? '';
@@ -89,137 +57,45 @@ function autoSummary(doc: CadDocument, report: CadReport, bit?: number): string 
   return `${activeParts.length} ${activeParts.length === 1 ? 'part' : 'parts'}${sizeText} in ${autoTitle(doc)}.${bitText}`;
 }
 
-export function evaluateAcceptance(params: {
-  requirements?: AssistantRequirements;
-  requests: readonly string[];
-  baseDoc: CadDocument;
-  candidateDoc: CadDocument;
-  report?: CadReport;
-  parts?: readonly EvaluatedCadPart[];
-  bit?: number;
-  scriptError?: string;
-  stage: 'geometry-only' | 'complete';
-}): { ok: boolean; checks: AssistantRequirementCheck[]; stabilityBlocked: boolean; hasOpenNotches: boolean } {
-  const req = params.requirements;
-  const confirmed =
-    req && Object.keys(req).length > 0
-      ? params.report && params.parts
-        ? checkAssistantRequirements(req, params.baseDoc, params.candidateDoc, params.report, params.parts)
-        : {
-            ok: false,
-            checks: [{ requirement: 'trusted geometry', passed: false, message: 'The checker did not supply trusted evaluated geometry.' }],
-          }
-      : { ok: true, checks: [] };
-
-  const stability =
-    params.report && params.parts?.length
-      ? evaluateDesignStability({
-          base: params.baseDoc,
-          document: params.candidateDoc,
-          report: params.report,
-          parts: params.parts,
-          requests: params.requests,
-          bit: params.bit,
-          stage: params.stage,
-        })
-      : { warnings: [], blockingChecks: [], hasOpenNotches: false };
-
-  const seating = evaluateSeatingConstruction(params.baseDoc, params.candidateDoc, params.requests);
-  const milling = params.scriptError
-    ? { twoSidedParts: [] }
-    : evaluateMillingSides({
-        base: params.baseDoc,
-        document: params.candidateDoc,
-        parts: params.parts,
-        report: params.report,
-        requests: params.requests,
-      });
-
-  const extraWarnings = [
-    ...stability.warnings,
-    ...(seating.warning ? [seating.warning] : []),
-    ...(milling.warning ? [milling.warning] : []),
-  ];
-  if (params.report && extraWarnings.length) {
-    appendUniqueWarnings(params.report, extraWarnings);
-  }
-
-  const extra = [
-    seating.check,
-    milling.check,
-    cutterCheck(params.requests, params.baseDoc, params.candidateDoc, params.bit),
-    ...stability.blockingChecks,
-  ].filter((item): item is AssistantRequirementCheck => item !== undefined);
-
-  const stabilityBlocked = stability.blockingChecks.length > 0;
-  if (!extra.length) return { ...confirmed, stabilityBlocked, hasOpenNotches: stability.hasOpenNotches };
-  const checks = [...confirmed.checks, ...extra];
-  return {
-    ok: confirmed.ok && extra.every(item => item.passed),
-    checks,
-    stabilityBlocked,
-    hasOpenNotches: stability.hasOpenNotches,
-  };
-}
-
-/**
- * Resolves the CAM check bit diameter for a candidate when none was explicitly supplied:
- * explicit `bit` / `lastBit` -> cutter named in `requestText` -> candidate's `cutter` variable ->
- * largest flat bit from user's synced settings that fits thin stock (<= 3.175 mm).
- */
-export async function resolveEffectiveCheckBit(params: {
-  explicitBit?: number;
-  lastBit?: number;
-  requests: readonly string[];
-  baseDoc?: CadDocument;
-  candidateDoc: CadDocument;
-  parts: readonly EvaluatedCadPart[];
-  db: D1Database;
+async function persistDraftAndNotify(params: {
+  env: Env;
   userId: string;
-}): Promise<number | undefined> {
-  const direct = params.explicitBit ?? params.lastBit ?? requestedCutter(params.requests);
-  if (direct !== undefined) return direct;
-
-  const declared = evaluatedCutterMm(params.candidateDoc);
-  if (declared !== undefined && declared >= 0.5 && declared <= 25 && Math.abs(declared - kDefaultCheckBit) >= 1e-3) {
-    return Math.round(declared * 1000) / 1000;
-  }
-
-  const nonStarterParts = params.parts.filter(p => p.outline.length > 0 && p.name !== 'Part 1');
-  const activeParts = nonStarterParts.length > 0 ? nonStarterParts : params.parts.filter(p => p.outline.length > 0);
-  const baseNonStarterParts = params.baseDoc?.parts.filter(p => p.name !== 'Part 1') ?? [];
-  let scopedParts = activeParts;
-  if (baseNonStarterParts.length > 0) {
-    const baseById = new Map(baseNonStarterParts.map(p => [p.id, JSON.stringify(p)]));
-    const candidateById = new Map(params.candidateDoc.parts.map(p => [p.id, p]));
-    const touched = activeParts.filter(p => {
-      const docPart = candidateById.get(p.partId);
-      return !docPart || baseById.get(docPart.id) !== JSON.stringify(docPart);
-    });
-    if (touched.length > 0) {
-      scopedParts = touched;
-    } else if (requestedThinStock(params.requests) === undefined) {
-      return undefined;
-    }
-  }
-  const thicknesses = scopedParts.map(p => p.thickness).filter(t => Number.isFinite(t) && t > 0);
-  if (!thicknesses.length) return undefined;
-
-  const minThickness = Math.min(...thicknesses);
-  if (minThickness > kDefaultCheckBit) return undefined;
-
-  try {
-    const settings = await readUserAppSettings(params.db, params.userId);
-    const flatBits = [...settings.bits, ...settings.builtInBits]
-      .filter(b => b.shape !== 'ball' && b.diameter >= 0.5 && b.diameter <= minThickness + 1e-6)
-      .sort((a, b) => b.diameter - a.diameter);
-    if (flatBits[0]) return flatBits[0].diameter;
-  } catch {
-    // Settings lookup is best-effort; fall back to half-mm thin-stock sizing below.
-  }
-
-  const fallback = Math.max(0.5, Math.floor(minThickness * 2) / 2);
-  return fallback < kDefaultCheckBit ? fallback : undefined;
+  session: Parameters<typeof saveSessionAndDraft>[1]['session'];
+  draft: Parameters<typeof saveSessionAndDraft>[1]['draft'];
+}): Promise<{ draft: AgentDraftRecord; openUrl: string }> {
+  const savedDraft = await saveSessionAndDraft(params.env.DB, {
+    session: params.session,
+    draft: params.draft,
+  });
+  const baseUrl = params.env.CAMNC_APP_URL.replace(/\/+$/, '');
+  const openUrl = `${baseUrl}/cam/open/${savedDraft.id}`;
+  // Notify any connected camNC browser tabs (best-effort; D1 draft remains available via URL/inbox).
+  const stub = params.env.DESIGN_BRIDGE.get(params.env.DESIGN_BRIDGE.idFromName(params.userId));
+  await stub
+    .fetch('https://bridge/internal/notify-draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        draft: {
+          id: savedDraft.id,
+          sessionId: savedDraft.sessionId,
+          mode: savedDraft.mode,
+          targetDocId: savedDraft.targetDocId,
+          baseRevision: savedDraft.baseRevision,
+          revisionSeq: savedDraft.revisionSeq,
+          title: savedDraft.title,
+          summary: savedDraft.summary,
+          warnings: savedDraft.warnings,
+          status: savedDraft.status,
+          createdAt: savedDraft.createdAt,
+          updatedAt: savedDraft.updatedAt,
+          expiresAt: savedDraft.expiresAt,
+          openUrl,
+        },
+      }),
+    })
+    .catch(() => {});
+  return { draft: savedDraft, openUrl };
 }
 
 export async function finalizeAndPersistDraft(params: {
@@ -244,6 +120,10 @@ export async function finalizeAndPersistDraft(params: {
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
 }> {
+  if (params.candidate.project && params.candidate.studios && params.candidate.studios.length > 1) {
+    return finalizeProjectAndPersistDraft(params);
+  }
+
   const {
     env,
     userId,
@@ -375,7 +255,8 @@ export async function finalizeAndPersistDraft(params: {
     ? null
     : await getLatestAgentDraftMeta(env.DB, session.id, userId, { includeDocument: session.targetDocId === null });
   if (session.targetDocId === null && existingDraft?.document) {
-    documentToSave = preserveStableIdsByName(existingDraft.document, documentToSave);
+    const prevSingle = parseCamncProjectFile(existingDraft.document).studios[0]!;
+    documentToSave = preserveStableIdsByName(prevSingle, documentToSave);
   }
 
   const resolvedSummary = summary?.trim() || autoSummary(documentToSave, full.report, effectiveBit);
@@ -390,7 +271,9 @@ export async function finalizeAndPersistDraft(params: {
   ];
 
   // Atomically persist session + draft in one D1 batch, then notify open tabs, concurrently with 3D preview meshing.
-  const draftAndNotifyPromise = saveSessionAndDraft(env.DB, {
+  const draftAndNotifyPromise = persistDraftAndNotify({
+    env,
+    userId,
     session: {
       session,
       userId,
@@ -413,36 +296,6 @@ export async function finalizeAndPersistDraft(params: {
       warnings: allWarnings,
       existingDraft,
     },
-  }).then(async savedDraft => {
-    const baseUrl = env.CAMNC_APP_URL.replace(/\/+$/, '');
-    const openUrl = `${baseUrl}/cam/open/${savedDraft.id}`;
-    // Notify any connected camNC browser tabs (best-effort; D1 draft remains available via URL/inbox).
-    const stub = env.DESIGN_BRIDGE.get(env.DESIGN_BRIDGE.idFromName(userId));
-    await stub
-      .fetch('https://bridge/internal/notify-draft', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          draft: {
-            id: savedDraft.id,
-            sessionId: savedDraft.sessionId,
-            mode: savedDraft.mode,
-            targetDocId: savedDraft.targetDocId,
-            baseRevision: savedDraft.baseRevision,
-            revisionSeq: savedDraft.revisionSeq,
-            title: savedDraft.title,
-            summary: savedDraft.summary,
-            warnings: savedDraft.warnings,
-            status: savedDraft.status,
-            createdAt: savedDraft.createdAt,
-            updatedAt: savedDraft.updatedAt,
-            expiresAt: savedDraft.expiresAt,
-            openUrl,
-          },
-        }),
-      })
-      .catch(() => {});
-    return { draft: savedDraft, openUrl };
   });
 
   // Attach compact 3D meshes in structuredContent only so model context tokens stay unchanged.
@@ -488,6 +341,350 @@ export async function finalizeAndPersistDraft(params: {
       stage: 'complete',
       requirements: acceptance.checks,
     })} ALREADY FINALIZED AND SAVED (draftId: ${draft.id}, openUrl: ${openUrl}). The interactive 3D preview widget is already rendered for the user. STOP calling tools and reply now with your proposal summary, verified dimensions, chosen defaults, warnings, and clickable Open in camNC link.`,
+  };
+
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify(payload) }, ...(extraImages ?? [])],
+    structuredContent: { ...payload, ...previewFields },
+  };
+}
+
+async function finalizeProjectAndPersistDraft(params: {
+  env: Env;
+  userId: string;
+  session: AgentSessionRow;
+  state: StoredSessionState;
+  latestScriptId: string | null;
+  candidate: StoredCandidate;
+  sandbox: CadSandbox;
+  title?: string;
+  summary?: string;
+  record?: StoredScriptRecord;
+  compactGeometryReport?: unknown;
+  extraImages?: Array<{ type: 'image'; data: string; mimeType: 'image/png' }>;
+  isNewSession?: boolean;
+  fallbackReportOnMismatch?: AgentSessionRow['latestReport'];
+}) {
+  const {
+    env,
+    userId,
+    session,
+    state,
+    latestScriptId,
+    candidate,
+    sandbox,
+    title,
+    summary,
+    record,
+    compactGeometryReport,
+    extraImages,
+    isNewSession = false,
+    fallbackReportOnMismatch,
+  } = params;
+  const project = candidate.project!;
+  const studios = candidate.studios!;
+  const baseProject = session.baseProject ?? parseCamncProjectFile(session.baseDoc);
+  const effectiveBit = candidate.bit ?? state.lastBit;
+  const checkBit = effectiveBit ?? kDefaultCheckBit;
+  const requests = state.requests ?? [];
+
+  const finalizedStudios: Array<{
+    id: string;
+    name: string;
+    baseDoc: CadDocument;
+    full: CadEditResult;
+    acceptance: ReturnType<typeof evaluateAcceptance>;
+  }> = [];
+
+  for (const studio of studios) {
+    const baseDoc = matchBaseStudioOrBlank(baseProject, studio.id, studio.name, studio.document);
+    const expectedSnapshot = JSON.stringify(studio.document);
+    const full = await sandbox.finalize(
+      {
+        ok: true,
+        document: structuredClone(studio.document),
+        parts: studio.parts ?? [],
+        report: studio.report,
+      },
+      { bit: checkBit }
+    );
+    if (JSON.stringify(full.document) !== expectedSnapshot) {
+      if (fallbackReportOnMismatch !== undefined) {
+        await saveAgentSession(env.DB, {
+          session,
+          userId,
+          state,
+          latestScriptId,
+          latestCandidate: null,
+          latestReport: fallbackReportOnMismatch,
+          isNewSession,
+        }).catch(() => {});
+      }
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: `Final verification changed candidate geometry in studio "${studio.name}". Run check_design again.`,
+          },
+        ],
+        isError: true,
+      };
+    }
+
+    if (full.report) {
+      appendUniqueWarnings(full.report, [
+        ...structuralWarnings(full.report, full.document, full.parts),
+        ...fixedSizeWarnings(baseDoc, full.document),
+      ]);
+    }
+
+    const acceptance = evaluateAcceptance({
+      requirements: state.requirements,
+      requests,
+      baseDoc,
+      candidateDoc: full.document,
+      report: full.report,
+      parts: full.parts,
+      bit: effectiveBit,
+      scriptError: full.scriptError,
+      stage: 'complete',
+    });
+
+    finalizedStudios.push({ id: studio.id, name: studio.name, baseDoc, full, acceptance });
+  }
+
+  const passed = finalizedStudios.every(item => item.full.ok && item.acceptance.ok);
+  const anyStabilityBlocked = finalizedStudios.some(item => item.acceptance.stabilityBlocked);
+  const anyScriptError = finalizedStudios.some(item => !!item.full.scriptError);
+  const nextSessionState: StoredSessionState = {
+    ...state,
+    consecutiveStabilityFailures: anyStabilityBlocked
+      ? (state.consecutiveStabilityFailures ?? 0) + 1
+      : passed && !anyScriptError
+        ? 0
+        : (state.consecutiveStabilityFailures ?? 0),
+  };
+
+  const finalProjectReport = buildStoredProjectReport(
+    project,
+    finalizedStudios.map(item => ({
+      id: item.id,
+      name: item.name,
+      document: item.full.document,
+      report: item.full.report,
+    }))
+  );
+
+  if (!passed) {
+    await saveAgentSession(env.DB, {
+      session,
+      userId,
+      state: nextSessionState,
+      latestScriptId,
+      latestCandidate: null,
+      latestReport: finalProjectReport,
+      isNewSession,
+    });
+    const failed = finalizedStudios.find(item => !item.full.ok || !item.acceptance.ok) ?? finalizedStudios[0]!;
+    const failPayload = {
+      ok: false,
+      stage: 'complete' as const,
+      kind: 'project' as const,
+      sessionId: session.id,
+      ...(record && {
+        scriptId: record.scriptId,
+        hash: record.hash,
+      }),
+      studios: finalizedStudios.map(item => ({
+        id: item.id,
+        name: item.name,
+        ok: item.full.ok && item.acceptance.ok,
+        ...(!item.full.scriptError && { report: item.full.report }),
+        requirements: { ok: item.acceptance.ok, checks: item.acceptance.checks },
+        ...(item.full.scriptError && { scriptError: item.full.scriptError }),
+      })),
+      next: checkNextStep({
+        ok: false,
+        report: failed.full.report,
+        scriptError: failed.full.scriptError,
+        stage: 'complete',
+        requirements: failed.acceptance.checks,
+        consecutiveStabilityFailures: nextSessionState.consecutiveStabilityFailures,
+      }),
+    };
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify(failPayload) }, ...(extraImages ?? [])],
+      ...(anyScriptError && { isError: true }),
+    };
+  }
+
+  const mode: 'new' | 'proposal' = session.targetDocId ? 'proposal' : 'new';
+  const resolvedTitle = title?.trim() || project.name.trim() || 'camNC Project';
+  const cleanedDocs: CadDocument[] = [];
+  const allWarnings: Array<CadReportIssue | { code?: string; message: string }> = [];
+  const fitNotes: string[] = [];
+
+  for (const item of finalizedStudios) {
+    let docToSave = structuredClone(item.full.document);
+    let studioWarnings = item.full.report.warnings ?? [];
+    if (mode === 'new') {
+      const stripped = stripUnusedStarterPart(item.baseDoc, docToSave, studioWarnings);
+      docToSave = stripped.document;
+      studioWarnings = stripped.warnings ?? studioWarnings;
+    }
+    docToSave.name = item.name;
+    cleanedDocs.push(docToSave);
+    for (const warning of studioWarnings) {
+      allWarnings.push({
+        ...warning,
+        message: `[${item.name}] ${warning.message}`,
+      });
+    }
+    for (const note of cutterFitNotes(requests, item.baseDoc, docToSave, item.full.report, effectiveBit)) {
+      fitNotes.push(`[${item.name}] ${note}`);
+    }
+  }
+
+  const customBit = effectiveBit !== undefined && Math.abs(effectiveBit - kDefaultCheckBit) >= 1e-3 ? effectiveBit : undefined;
+  if (customBit !== undefined) {
+    fitNotes.push(`Toolpaths and corner reach checked with custom ⌀${customBit} mm bit.`);
+  }
+  for (const note of fitNotes) {
+    allWarnings.push({ code: 'cutter-fit', message: note });
+  }
+
+  let projectToSave: CamncProjectFileV1 = {
+    version: 1,
+    kind: 'camnc-project',
+    name: resolvedTitle,
+    studios: cleanedDocs,
+    activeStudioId: cleanedDocs.some(doc => doc.id === project.activeStudioId) ? project.activeStudioId : cleanedDocs[0]!.id,
+  };
+
+  const existingDraft = isNewSession
+    ? null
+    : await getLatestAgentDraftMeta(env.DB, session.id, userId, { includeDocument: session.targetDocId === null });
+  if (session.targetDocId === null && existingDraft?.document) {
+    projectToSave = preserveProjectStableIds(existingDraft.document, projectToSave);
+  }
+
+  const totalParts = finalizedStudios.reduce((sum, item) => sum + item.full.report.parts.filter(part => part.outline).length, 0);
+  const studioNames = finalizedStudios.map(item => item.name).join(', ');
+  const bitText = customBit !== undefined ? ` Checked with ⌀${customBit} mm bit.` : '';
+  const resolvedSummary =
+    summary?.trim() || `${finalizedStudios.length} Part Studios (${studioNames}), ${totalParts} parts total in ${resolvedTitle}.${bitText}`;
+
+  const preservedProjectReport = buildStoredProjectReport(
+    projectToSave,
+    finalizedStudios.map((item, index) => {
+      const savedDoc = projectToSave.studios[index]!;
+      return {
+        id: savedDoc.id,
+        name: savedDoc.name,
+        document: savedDoc,
+        report: item.full.report,
+      };
+    })
+  );
+
+  const activeSavedDoc = projectToSave.studios.find(studio => studio.id === projectToSave.activeStudioId) ?? projectToSave.studios[0]!;
+  const activeFinalized =
+    finalizedStudios.find((_, index) => projectToSave.studios[index]?.id === activeSavedDoc.id) ?? finalizedStudios[0]!;
+  const preservedCandidate: StoredCandidate = {
+    ...candidate,
+    document: activeSavedDoc,
+    report: activeFinalized.full.report,
+    parts: activeFinalized.full.parts ?? candidate.parts,
+    project: projectToSave,
+    studios: finalizedStudios.map((item, index) => {
+      const savedDoc = projectToSave.studios[index]!;
+      return {
+        id: savedDoc.id,
+        name: savedDoc.name,
+        document: savedDoc,
+        parts: item.full.parts ?? candidate.studios?.[index]?.parts ?? [],
+        report: item.full.report,
+      };
+    }),
+  };
+
+  const studioSizes: Record<string, [number, number, number]> = {};
+  const studioSummaries = finalizedStudios.map((item, index) => {
+    const savedDoc = projectToSave.studios[index]!;
+    const size = overallAssemblySize(item.full.report);
+    if (size) studioSizes[savedDoc.id] = size;
+    const compact = compactCadReport(savedDoc, item.full.report);
+    return {
+      id: savedDoc.id,
+      name: savedDoc.name,
+      ...(size && { overallSize: size }),
+      parts: compact.parts
+        .filter(part => part.outline)
+        .map(part => ({
+          name: part.name,
+          thickness: part.thickness,
+          outline: part.outline?.size,
+          cuts: part.cuts.length,
+          holes: part.holes,
+        })),
+    };
+  });
+
+  const activeStudioSummary = studioSummaries.find(s => s.id === projectToSave.activeStudioId) ?? studioSummaries[0]!;
+
+  const draftAndNotifyPromise = persistDraftAndNotify({
+    env,
+    userId,
+    session: {
+      session,
+      userId,
+      state: nextSessionState,
+      latestScriptId,
+      latestCandidate: preservedCandidate,
+      latestReport: preservedProjectReport,
+      isNewSession,
+    },
+    draft: {
+      userId,
+      sessionId: session.id,
+      mode,
+      targetDocId: session.targetDocId,
+      baseRevision: session.targetDocId ? session.baseRevision : null,
+      title: resolvedTitle,
+      summary: resolvedSummary,
+      document: projectToSave,
+      scriptSource: candidate.source,
+      warnings: allWarnings,
+      existingDraft,
+    },
+  });
+
+  const previewPromise = previewStructuredFields(projectToSave, resolvedTitle, { studioSizes });
+  const [{ draft, openUrl }, previewFields] = await Promise.all([draftAndNotifyPromise, previewPromise]);
+
+  const payload = {
+    ok: true,
+    stage: 'complete' as const,
+    kind: 'project' as const,
+    draftId: draft.id,
+    sessionId: session.id,
+    ...(record && {
+      scriptId: record.scriptId,
+      hash: record.hash,
+    }),
+    mode: draft.mode,
+    revisionSeq: draft.revisionSeq,
+    title: draft.title,
+    summary: draft.summary,
+    openUrl,
+    activeStudioId: projectToSave.activeStudioId,
+    studios: studioSummaries,
+    ...(activeStudioSummary.overallSize && { overallSize: activeStudioSummary.overallSize }),
+    parts: activeStudioSummary.parts,
+    ...(compactGeometryReport !== undefined && { report: compactGeometryReport }),
+    warnings: allWarnings,
+    ...(fitNotes.length > 0 && { cutterFitNotes: fitNotes }),
+    next: `Multi-studio project complete across ${finalizedStudios.length} Part Studios (${studioNames}). ALREADY FINALIZED AND SAVED (draftId: ${draft.id}, openUrl: ${openUrl}). The interactive tabbed 3D preview widget is already rendered for the user. STOP calling tools and reply now with your proposal summary, verified dimensions per Part Studio, chosen defaults, warnings, and clickable Open in camNC link.`,
   };
 
   return {

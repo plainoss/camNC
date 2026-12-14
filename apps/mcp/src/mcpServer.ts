@@ -2,7 +2,14 @@ import { registerAppResource, registerAppTool } from '@modelcontextprotocol/ext-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
-import { createCadDocument, createCadPart, initializeCadSolver, parseCadDocument, type CadDocument } from '@wbcnc/cad';
+import {
+  createCadDocument,
+  createCadPart,
+  initializeCadSolver,
+  parseCadDocument,
+  parseCamncProjectFile,
+  type CadDocument,
+} from '@wbcnc/cad';
 import {
   assistantExamples,
   checkNextStep,
@@ -16,7 +23,7 @@ import {
   type AssistantRequirements,
   type CadSandbox,
 } from '@wbcnc/cad-assistant-core';
-import { compactCadReport, inspectCadDocument, renderCadSvg, type CadReport } from '@wbcnc/cad-script';
+import { compactCadReport, inspectCadDocument, renderCadSvg, type CadEditResult, type CadReport } from '@wbcnc/cad-script';
 import { z } from 'zod';
 import type { BridgeOpenDesignResponse } from './bridge';
 import type { Env } from './env';
@@ -25,12 +32,14 @@ import planegcsWasmModule from './generated/planegcs.wasm';
 import { buildRemoteMcpInstructions } from './instructions';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI, renderPreviewWidgetHtml } from './previewWidget';
 import { registerRemotePreviewTools, REMOTE_PREVIEW_TOOL_META } from './previewTools';
+import { buildStoredProjectReport, evaluateProjectCheck, isStoredProjectReport, readProjectAssistantReport } from './projectSession';
 import { rasterizeSvgToPngBase64 } from './rasterize';
-import { createCadSandbox, type CadSandboxFactoryOptions, type SandboxDrawing } from './sandbox';
+import { createCadSandbox, type CadSandboxFactoryOptions, type ProjectAwareCadSandbox, type SandboxDrawing } from './sandbox';
 import { registerSettingsTools } from './settingsTools';
 import {
   createAgentSession,
   createInMemoryAgentSession,
+  getAgentDraftById,
   getAgentSession,
   saveAgentSession,
   type AgentSessionRow,
@@ -222,7 +231,68 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         return textResult(body.error ?? 'No open design is linked to chat.', true);
       }
 
-      const baseDoc = parseCadDocument(body.document);
+      const parsedProject = parseCamncProjectFile(body.document);
+      if (parsedProject.studios.length > 1) {
+        const activeStudio = parsedProject.studios.find(studio => studio.id === parsedProject.activeStudioId) ?? parsedProject.studios[0]!;
+        let storedReport = null;
+        const inspectedStudios: Array<{ id: string; name: string; document: CadDocument; report: CadReport }> = [];
+        try {
+          await initializeCadSolver({ wasmModule: planegcsWasmModule });
+          for (const studio of parsedProject.studios) {
+            const inspected = await inspectCadDocument(studio, new Map(), { toolpaths: false });
+            inspectedStudios.push({ id: studio.id, name: studio.name, document: inspected.document, report: inspected.report });
+          }
+          storedReport = buildStoredProjectReport(parsedProject, inspectedStudios);
+        } catch {
+          // Keep get_open_design resilient even if a studio cannot be solved yet.
+        }
+        const activeStoredReport = storedReport?.studios.find(studio => studio.id === activeStudio.id)?.report ?? null;
+        const session = await createAgentSession(env.DB, {
+          userId,
+          baseDoc: activeStudio,
+          baseProject: parsedProject,
+          targetDocId: activeStudio.id,
+          latestReport: storedReport,
+        });
+        return textResult({
+          sessionId: session.id,
+          mode: 'proposal',
+          kind: 'project',
+          projectName: parsedProject.name,
+          activeStudioId: parsedProject.activeStudioId,
+          documentId: activeStudio.id,
+          name: parsedProject.name,
+          revision: activeStudio.revision,
+          studios: parsedProject.studios.map(studio => {
+            const sr = storedReport?.studios.find(item => item.id === studio.id)?.report;
+            return {
+              id: studio.id,
+              name: studio.name,
+              revision: studio.revision,
+              parts: studio.parts.map(part => ({
+                id: part.id,
+                name: part.name,
+                thickness: part.thickness,
+                extrude: part.extrude !== false,
+              })),
+              ...(sr && 'featureList' in sr && { featureList: sr.featureList }),
+            };
+          }),
+          parts: activeStudio.parts.map(part => ({
+            id: part.id,
+            name: part.name,
+            thickness: part.thickness,
+            extrude: part.extrude !== false,
+          })),
+          folders: (activeStudio.folders ?? []).map(folder => ({ id: folder.id, name: folder.name })),
+          ...(activeStoredReport && 'featureList' in activeStoredReport && { featureList: activeStoredReport.featureList }),
+          ...(storedReport && {
+            detail: 'Multi-studio project loaded. Call read_design_report with studio and section/part to inspect details.',
+          }),
+        });
+      }
+
+      const baseDoc = parseCadDocument(parsedProject.studios[0]);
       let initialReport: ReturnType<typeof compactCadReport> | null = null;
       let inspectedPartIds: string[] | null = null;
       try {
@@ -287,6 +357,11 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         'Check a candidate against the session base design without modifying the open design. Auto-finalizes, saves the draft in camNC, and renders the interactive 3D preview widget when passing cleanly (unless finalize: false). Supply exactly one of source, recipe+parameters, or scriptId (+ expectedHash and patches for repairs).',
       inputSchema: {
         sessionId: z.string().optional().describe('Session ID from an earlier check_design or get_open_design call.'),
+        baseDraftId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Optional finalized draft ID to start a new editing session from (single or multi-studio).'),
         source: z.string().optional(),
         recipe: z.enum(['pebble-tray', 'cupboard']).optional(),
         parameters: z.record(z.unknown()).optional(),
@@ -335,6 +410,9 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     },
     async args => {
       try {
+        if (args.sessionId && args.baseDraftId) {
+          return textResult('Supply either sessionId or baseDraftId, not both.', true);
+        }
         const isNewSession = !args.sessionId;
         let session: AgentSessionRow;
         if (args.sessionId) {
@@ -343,6 +421,19 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
             return textResult('Unknown or expired sessionId. Omit sessionId or call get_open_design to start a new session.', true);
           }
           session = existing;
+        } else if (args.baseDraftId) {
+          const baseDraft = await getAgentDraftById(env.DB, args.baseDraftId, userId);
+          if (!baseDraft) {
+            return textResult('Unknown or expired baseDraftId.', true);
+          }
+          const parsedBase = parseCamncProjectFile(JSON.parse(baseDraft.documentJson));
+          const activeStudio = parsedBase.studios.find(studio => studio.id === parsedBase.activeStudioId) ?? parsedBase.studios[0]!;
+          session = createInMemoryAgentSession({
+            userId,
+            baseDoc: activeStudio,
+            ...(parsedBase.studios.length > 1 && { baseProject: parsedBase }),
+            targetDocId: null,
+          });
         } else {
           // Defer D1 insert until after validation + check so invalid inputs write 0 rows and Turn 1 persists in 1 batch.
           session = createInMemoryAgentSession({
@@ -396,11 +487,163 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
 
         const explicitViews = args.views !== undefined;
         const requestedViews = normalizeAssistantViews(args.views ?? false);
-        const checked = await sandbox.check(record.source, structuredClone(session.baseDoc), {
-          views: requestedViews.length ? requestedViews : false,
-          ...(initialBit !== undefined && { bit: initialBit }),
-          toolpaths: false,
-        });
+        const baseInput = session.baseProject ? structuredClone(session.baseProject) : structuredClone(session.baseDoc);
+        const checkOutcome =
+          'checkScript' in sandbox && typeof sandbox.checkScript === 'function'
+            ? await (sandbox as ProjectAwareCadSandbox).checkScript!(record.source, baseInput, {
+                views: requestedViews.length ? requestedViews : false,
+                ...(initialBit !== undefined && { bit: initialBit }),
+                toolpaths: false,
+              })
+            : {
+                kind: 'single' as const,
+                result: await sandbox.check(record.source, structuredClone(session.baseDoc), {
+                  views: requestedViews.length ? requestedViews : false,
+                  ...(initialBit !== undefined && { bit: initialBit }),
+                  toolpaths: false,
+                }),
+              };
+
+        if (
+          checkOutcome.kind === 'project' &&
+          (!checkOutcome.result.ok || checkOutcome.result.studios.length !== 1 || Boolean(checkOutcome.result.scriptError))
+        ) {
+          const checkedProject = checkOutcome.result;
+          const baseProject = session.baseProject ?? parseCamncProjectFile(session.baseDoc);
+          const evaluated = await evaluateProjectCheck({
+            checkedProject,
+            baseProject,
+            requests,
+            requirements: nextState.requirements,
+            explicitBit: args.bit,
+            lastBit: nextState.lastBit,
+            db: env.DB,
+            userId,
+            record,
+            previousReport: session.latestReport,
+          });
+
+          if (evaluated.stabilityBlocked) {
+            nextState.consecutiveStabilityFailures = (nextState.consecutiveStabilityFailures ?? 0) + 1;
+          }
+
+          const shouldAutoFinalize =
+            evaluated.passed &&
+            evaluated.candidateRecord !== null &&
+            args.finalize !== false &&
+            (args.finalize === true || !evaluated.hasActionableWarnings);
+
+          const persistProjectSession = () =>
+            saveAgentSession(env.DB, {
+              session,
+              userId,
+              state: nextState,
+              latestScriptId: record.scriptId,
+              latestCandidate: evaluated.candidateRecord,
+              latestReport: checkedProject.scriptError ? (session.latestReport ?? evaluated.storedReport) : evaluated.storedReport,
+              isNewSession,
+            });
+
+          if (!shouldAutoFinalize) {
+            await persistProjectSession();
+          }
+
+          const renderProjectImages = async (): Promise<Array<{ type: 'image'; data: string; mimeType: 'image/png' }>> => {
+            const images: Array<{ type: 'image'; data: string; mimeType: 'image/png' }> = [];
+            const viewsToRender = !explicitViews && evaluated.passed ? normalizeAssistantViews(['iso']) : requestedViews;
+            const studiosForViews = checkedProject.studios.slice(0, 4);
+            for (let i = 0; i < studiosForViews.length; i++) {
+              const studio = studiosForViews[i]!;
+              if (viewsToRender.length > 0 && studio.result.parts?.length) {
+                const drawings: SandboxDrawing[] = await sandbox.renderViews(studio.result.document, studio.result.parts, {
+                  views: viewsToRender,
+                });
+                for (const drawing of drawings) {
+                  const png = drawing.pngBase64 ?? (await rasterize(drawing.svg));
+                  images.push({ type: 'image', data: png, mimeType: 'image/png' });
+                }
+              }
+              if (evaluated.studioAcceptances[i]?.hasOpenNotches && args.views !== false && studio.result.parts?.length) {
+                const activeFlatParts = studio.result.parts.filter(part => part.outline.length > 0);
+                if (activeFlatParts.length > 0) {
+                  const flatPng = await rasterize(renderCadSvg(activeFlatParts));
+                  images.push({ type: 'image', data: flatPng, mimeType: 'image/png' });
+                }
+              }
+            }
+            return images;
+          };
+
+          if (shouldAutoFinalize && evaluated.candidateRecord) {
+            try {
+              const extraImages = await renderProjectImages();
+              return await finalizeAndPersistDraft({
+                env,
+                userId,
+                session,
+                state: nextState,
+                latestScriptId: record.scriptId,
+                candidate: evaluated.candidateRecord,
+                sandbox,
+                title: args.title,
+                summary: args.summary,
+                record,
+                compactGeometryReport: { studios: evaluated.compactStudios },
+                extraImages,
+                isNewSession,
+                fallbackReportOnMismatch: session.latestReport ?? evaluated.storedReport,
+              });
+            } catch (error) {
+              await persistProjectSession().catch(() => {});
+              throw error;
+            }
+          }
+
+          const extraImages = await renderProjectImages();
+          const firstFailed =
+            checkedProject.studios.find((s, i) => !s.result.ok || !evaluated.studioAcceptances[i]?.ok) ?? checkedProject.studios[0];
+          const firstFailedAcceptance = firstFailed ? evaluated.studioAcceptances[checkedProject.studios.indexOf(firstFailed)] : undefined;
+          const payload = {
+            ok: evaluated.passed,
+            stage: 'geometry-only' as const,
+            kind: 'project' as const,
+            sessionId: session.id,
+            scriptId: record.scriptId,
+            hash: record.hash,
+            projectName: checkedProject.project.name,
+            studios: evaluated.compactStudios,
+            ...(checkedProject.scriptError && { scriptError: checkedProject.scriptError }),
+            next: checkNextStep({
+              ok: evaluated.passed,
+              report: firstFailed?.result.report,
+              scriptError: checkedProject.scriptError,
+              stage: 'geometry-only',
+              requirements: firstFailedAcceptance?.checks,
+              consecutiveStabilityFailures: nextState.consecutiveStabilityFailures,
+            }),
+          };
+          return {
+            content: [{ type: 'text', text: JSON.stringify(payload) }, ...extraImages],
+            ...(checkedProject.scriptError && { isError: true }),
+          };
+        }
+
+        const checked: CadEditResult =
+          checkOutcome.kind === 'project'
+            ? {
+                ...checkOutcome.result.studios[0]!.result,
+                ...(session.targetDocId !== null &&
+                  !session.baseProject && {
+                    document: {
+                      ...checkOutcome.result.studios[0]!.result.document,
+                      id: session.baseDoc.id,
+                    },
+                  }),
+              }
+            : checkOutcome.result;
+        const resolvedCheckTitle =
+          args.title ??
+          (checkOutcome.kind === 'project' && checkOutcome.result.project.name.trim() ? checkOutcome.result.project.name : undefined);
 
         const effectiveBit = checked.scriptError
           ? initialBit
@@ -507,7 +750,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
               latestScriptId: record.scriptId,
               candidate: candidateRecord,
               sandbox,
-              title: args.title,
+              title: resolvedCheckTitle,
               summary: args.summary,
               record,
               compactGeometryReport: compact,
@@ -584,9 +827,10 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'read_design_report',
     {
       description:
-        'Read detailed report data on demand. Sections: summary, parts, featureList, assembly, steps, errors, warnings. Filter by part/sketch name or report handle.',
+        'Read detailed report data on demand. Sections: summary, parts, featureList, assembly, steps, errors, warnings. Filter by studio (in multi-studio projects) or part/sketch name/handle.',
       inputSchema: {
         sessionId: z.string(),
+        studio: z.string().optional().describe('Part Studio name or ID when inspecting a multi-studio project.'),
         section: z.string().optional(),
         part: z.string().optional(),
       },
@@ -598,10 +842,13 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
         openWorldHint: false,
       },
     },
-    async ({ sessionId, section, part }) => {
+    async ({ sessionId, studio, section, part }) => {
       const session = await getAgentSession(env.DB, sessionId, userId);
       if (!session) return textResult('Unknown or expired sessionId.', true);
       if (!session.latestReport) return textResult('No report has been recorded in this session yet.', true);
+      if (isStoredProjectReport(session.latestReport)) {
+        return textResult(readProjectAssistantReport(session.latestReport, { studio, section, part }));
+      }
       return textResult(readAssistantReport(session.latestReport, { section, part }));
     }
   );

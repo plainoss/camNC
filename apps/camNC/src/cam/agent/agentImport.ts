@@ -1,6 +1,6 @@
 import { parseCamncProjectFile, type CadDocument, type CamncProjectFileV1 } from '@wbcnc/cad';
 import { inspectCadDocument, type CadInspection } from '@wbcnc/cad-script';
-import { importDesignJob, importProjectJob, listJobs, saveJob, type CamJobV1, type PartStudioV1 } from '../jobDb';
+import { getJob, importDesignJob, importProjectJob, listJobs, saveJob, type CamJobV1, type PartStudioV1 } from '../jobDb';
 import { agentApiClient, type AgentApiClient, type AgentDraftDetail } from './agentApiClient';
 
 export interface ImportedAgentDraft {
@@ -54,13 +54,15 @@ export async function validateAgentDraftDocument(rawDocument: unknown): Promise<
  */
 export async function importAgentDraftJob(
   draft: AgentDraftDetail,
-  options: { client?: AgentApiClient; markOpened?: boolean } = {}
+  options: { client?: AgentApiClient; markOpened?: boolean; targetJobId?: string } = {}
 ): Promise<ImportedAgentDraft> {
   const { project, inspections } = await validateAgentDraftProject(draft.document);
   const inspected = inspections[0]!;
   const isSingle = project.studios.length === 1;
   const title = resolveAgentDraftTitle(isSingle ? inspected.document.name : project.name, draft.title);
-  const existing = (await listJobs()).find(job => job.origin?.kind === 'agent' && job.origin.sessionId === draft.sessionId);
+  const existing = options.targetJobId
+    ? await getJob(options.targetJobId)
+    : (await listJobs()).find(job => job.origin?.kind === 'agent' && job.origin.sessionId === draft.sessionId);
   const origin = { kind: 'agent', sessionId: draft.sessionId, draftId: draft.id } as const;
 
   let job: CamJobV1;

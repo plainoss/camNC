@@ -1,8 +1,19 @@
-import type { CadDocument, EvaluatedCadPart } from '@wbcnc/cad';
+import { isCamncProjectFile, parseCamncProjectFile, type CadDocument, type CamncProjectFileV1, type EvaluatedCadPart } from '@wbcnc/cad';
 import type { AssistantRecipeName, AssistantRecipeParameters, AssistantRequirements } from '@wbcnc/cad-assistant-core';
 import type { CadReport, CadReportIssue, compactCadReport } from '@wbcnc/cad-script';
 
-export type StoredDesignReport = CadReport | ReturnType<typeof compactCadReport>;
+export interface StoredProjectReport {
+  kind: 'project-report';
+  name: string;
+  activeStudioId: string;
+  studios: Array<{
+    id: string;
+    name: string;
+    report: CadReport | ReturnType<typeof compactCadReport>;
+  }>;
+}
+
+export type StoredDesignReport = CadReport | ReturnType<typeof compactCadReport> | StoredProjectReport;
 
 export const AGENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -24,6 +35,14 @@ export interface StoredSessionState {
   consecutiveStabilityFailures?: number;
 }
 
+export interface StoredStudioCandidate {
+  id: string;
+  name: string;
+  document: CadDocument;
+  parts: EvaluatedCadPart[];
+  report: CadReport;
+}
+
 export interface StoredCandidate {
   scriptId: string;
   hash: string;
@@ -32,6 +51,8 @@ export interface StoredCandidate {
   parts: EvaluatedCadPart[];
   report: CadReport;
   bit?: number;
+  project?: CamncProjectFileV1;
+  studios?: StoredStudioCandidate[];
 }
 
 export interface AgentSessionRow {
@@ -40,6 +61,7 @@ export interface AgentSessionRow {
   targetDocId: string | null;
   baseRevision: number;
   baseDoc: CadDocument;
+  baseProject?: CamncProjectFileV1;
   state: StoredSessionState;
   latestScriptId: string | null;
   latestCandidate: StoredCandidate | null;
@@ -89,6 +111,7 @@ function parseSessionState(raw: string): StoredSessionState {
 export function createInMemoryAgentSession(params: {
   userId: string;
   baseDoc: CadDocument;
+  baseProject?: CamncProjectFileV1;
   targetDocId: string | null;
   latestReport?: StoredDesignReport | null;
 }): AgentSessionRow {
@@ -101,6 +124,7 @@ export function createInMemoryAgentSession(params: {
     targetDocId: params.targetDocId,
     baseRevision: params.baseDoc.revision,
     baseDoc: params.baseDoc,
+    ...(params.baseProject && { baseProject: params.baseProject }),
     state: { scripts: [] },
     latestScriptId: null,
     latestCandidate: null,
@@ -116,6 +140,7 @@ export async function createAgentSession(
   params: {
     userId: string;
     baseDoc: CadDocument;
+    baseProject?: CamncProjectFileV1;
     targetDocId: string | null;
     latestReport?: StoredDesignReport | null;
   }
@@ -159,12 +184,23 @@ export async function getAgentSession(db: D1Database, sessionId: string, userId:
     }>();
 
   if (!row) return null;
+  const parsedBaseRaw = JSON.parse(row.base_doc_json) as unknown;
+  let baseDoc: CadDocument;
+  let baseProject: CamncProjectFileV1 | undefined;
+  if (isCamncProjectFile(parsedBaseRaw)) {
+    const project = parseCamncProjectFile(parsedBaseRaw);
+    baseProject = project;
+    baseDoc = project.studios.find(s => s.id === project.activeStudioId) ?? project.studios[0]!;
+  } else {
+    baseDoc = parsedBaseRaw as CadDocument;
+  }
   return {
     id: row.id,
     userId: row.user_id,
     targetDocId: row.target_doc_id,
     baseRevision: row.base_revision,
-    baseDoc: JSON.parse(row.base_doc_json) as CadDocument,
+    baseDoc,
+    ...(baseProject && { baseProject }),
     state: parseSessionState(row.scripts_json),
     latestScriptId: row.latest_script_id,
     latestCandidate: row.latest_candidate_json ? (JSON.parse(row.latest_candidate_json) as StoredCandidate) : null,
@@ -207,7 +243,7 @@ function buildSaveAgentSessionStatement(db: D1Database, params: SaveAgentSession
         params.userId,
         params.session.targetDocId,
         params.session.baseRevision,
-        JSON.stringify(params.session.baseDoc),
+        JSON.stringify(params.session.baseProject ?? params.session.baseDoc),
         stateJson,
         params.latestScriptId,
         candidateJson,
@@ -278,7 +314,7 @@ export interface ExistingAgentDraftMeta {
   id: string;
   revisionSeq: number;
   createdAt: string;
-  document?: CadDocument | null;
+  document?: CadDocument | CamncProjectFileV1 | null;
 }
 
 export async function getLatestAgentDraftMeta(
@@ -300,10 +336,10 @@ export async function getLatestAgentDraftMeta(
     .bind(sessionId, userId, now)
     .first<{ id: string; revision_seq: number; created_at: string; document_json?: string }>();
   if (!row) return null;
-  let document: CadDocument | null | undefined;
+  let document: CadDocument | CamncProjectFileV1 | null | undefined;
   if (options.includeDocument) {
     try {
-      document = row.document_json ? (JSON.parse(row.document_json) as CadDocument) : null;
+      document = row.document_json ? (JSON.parse(row.document_json) as CadDocument | CamncProjectFileV1) : null;
     } catch {
       document = null;
     }
@@ -316,7 +352,11 @@ export async function getLatestAgentDraftMeta(
   };
 }
 
-export async function getLatestAgentDraftDocument(db: D1Database, sessionId: string, userId: string): Promise<CadDocument | null> {
+export async function getLatestAgentDraftDocument(
+  db: D1Database,
+  sessionId: string,
+  userId: string
+): Promise<CadDocument | CamncProjectFileV1 | null> {
   const meta = await getLatestAgentDraftMeta(db, sessionId, userId, { includeDocument: true });
   return meta?.document ?? null;
 }
@@ -410,7 +450,7 @@ export interface UpsertAgentDraftParams {
   baseRevision: number | null;
   title: string;
   summary: string;
-  document: CadDocument;
+  document: CadDocument | CamncProjectFileV1;
   scriptSource: string;
   warnings: Array<CadReportIssue | { code?: string; message: string }>;
   /** Pre-fetched existing draft metadata (null means known absent; undefined queries D1). */

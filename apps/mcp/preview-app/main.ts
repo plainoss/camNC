@@ -21,6 +21,19 @@ interface PreviewWarning {
   message?: string;
 }
 
+interface PreviewStudioSummary {
+  id: string;
+  name: string;
+  partCount: number;
+  overallSize?: [number, number, number];
+}
+
+interface CachedStudioPreview {
+  preview: SerializedAssemblyPreview;
+  parts?: PartSummary[];
+  overallSize?: [number, number, number];
+}
+
 interface RemotePreviewPayload {
   ok?: boolean;
   draftId?: string;
@@ -32,6 +45,8 @@ interface RemotePreviewPayload {
   openUrl?: string;
   overallSize?: [number, number, number];
   parts?: PartSummary[];
+  studios?: PreviewStudioSummary[];
+  activeStudioId?: string;
   warnings?: Array<string | PreviewWarning>;
   cutterFitNotes?: string[];
   preview?: SerializedAssemblyPreview;
@@ -44,6 +59,7 @@ interface RemotePreviewPayload {
 const titleEl = document.getElementById('design-title') as HTMLElement;
 const badgesEl = document.getElementById('design-badges') as HTMLElement;
 const openLinkEl = document.getElementById('open-link') as HTMLAnchorElement;
+const studioTabsEl = document.getElementById('studio-tabs') as HTMLElement;
 const viewportSection = document.getElementById('viewport-section') as HTMLElement;
 const viewportOverlay = document.getElementById('viewport-overlay') as HTMLElement;
 const viewportHint = document.getElementById('viewport-hint') as HTMLElement;
@@ -63,6 +79,10 @@ let scene: PreviewScene | null = null;
 let sceneInitError: string | null = null;
 let selectedPart: SelectedPartInfo | null = null;
 let currentTitle = 'camNC Design';
+let currentPayload: RemotePreviewPayload | null = null;
+let currentScopeKey = '';
+let activeStudioId: string | null = null;
+const studioCache = new Map<string, CachedStudioPreview>();
 let loadSeq = 0;
 let receivedToolEvent = false;
 let standaloneTimer: number | undefined;
@@ -239,6 +259,74 @@ function renderMetadata(data: RemotePreviewPayload, clashCount = 0): void {
   detailsBody.replaceChildren(...children);
 }
 
+function updateTabSelectionUi(): void {
+  for (const button of studioTabsEl.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
+    const selected = button.dataset.studioId === activeStudioId;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+}
+
+function selectStudio(studioId: string): void {
+  if (!currentPayload || studioId === activeStudioId) return;
+  const seq = ++loadSeq;
+  activeStudioId = studioId;
+  updateTabSelectionUi();
+  const cached = studioCache.get(studioId);
+  const studioMeta = currentPayload.studios?.find(item => item.id === studioId);
+  if (cached) {
+    renderMeshes(
+      {
+        ...currentPayload,
+        activeStudioId: studioId,
+        parts: cached.parts,
+        overallSize: cached.overallSize ?? studioMeta?.overallSize,
+      },
+      cached.preview
+    );
+    return;
+  }
+  void fetchDeferredPreview(currentPayload, seq, studioId);
+}
+
+function renderStudioTabs(data: RemotePreviewPayload): void {
+  const studios = Array.isArray(data.studios) ? data.studios : [];
+  if (studios.length <= 1) {
+    studioTabsEl.hidden = true;
+    studioTabsEl.replaceChildren();
+    return;
+  }
+  const currentId = activeStudioId && studios.some(item => item.id === activeStudioId) ? activeStudioId : studios[0]!.id;
+  activeStudioId = currentId;
+
+  const buttons = studios.map((studio, index) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'studio-tab';
+    btn.setAttribute('role', 'tab');
+    btn.dataset.studioId = studio.id;
+    const isSelected = studio.id === currentId;
+    btn.setAttribute('aria-selected', String(isSelected));
+    btn.tabIndex = isSelected ? 0 : -1;
+    btn.appendChild(el('span', undefined, studio.name));
+    btn.appendChild(el('span', 'studio-tab-count', studio.partCount));
+    btn.addEventListener('click', () => selectStudio(studio.id));
+    btn.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      event.preventDefault();
+      const nextIndex = (index + (event.key === 'ArrowRight' ? 1 : studios.length - 1)) % studios.length;
+      const nextStudio = studios[nextIndex]!;
+      const nextButton = studioTabsEl.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex];
+      nextButton?.focus();
+      selectStudio(nextStudio.id);
+    });
+    return btn;
+  });
+
+  studioTabsEl.replaceChildren(...buttons);
+  studioTabsEl.hidden = false;
+}
+
 function renderMeshes(data: RemotePreviewPayload, serialized: SerializedAssemblyPreview): void {
   if (!scene) {
     setViewportState('unavailable', `3D preview unavailable: ${sceneInitError ?? 'WebGL unavailable.'}`);
@@ -258,6 +346,13 @@ function renderMeshes(data: RemotePreviewPayload, serialized: SerializedAssembly
             })),
           };
     renderMetadata(enriched, decoded.clashes.length);
+    if (data.activeStudioId) {
+      studioCache.set(data.activeStudioId, {
+        preview: serialized,
+        ...(Array.isArray(enriched.parts) && { parts: enriched.parts }),
+        ...(Array.isArray(enriched.overallSize) && enriched.overallSize.length === 3 && { overallSize: enriched.overallSize }),
+      });
+    }
     resetViewportHint();
     scene.load(decoded);
     if (decoded.meshes.length === 0) {
@@ -273,7 +368,7 @@ function renderMeshes(data: RemotePreviewPayload, serialized: SerializedAssembly
   }
 }
 
-async function fetchDeferredPreview(data: RemotePreviewPayload, seq: number): Promise<void> {
+async function fetchDeferredPreview(data: RemotePreviewPayload, seq: number, targetStudioId?: string): Promise<void> {
   if (!scene) return;
   if (!app.getHostCapabilities()?.serverTools) {
     setViewportState('unavailable', 'Interactive 3D mesh loading is not supported by this chat host.');
@@ -284,6 +379,7 @@ async function fetchDeferredPreview(data: RemotePreviewPayload, seq: number): Pr
     const args: Record<string, string> = {};
     if (data.draftId) args.draftId = data.draftId;
     else if (data.sessionId) args.sessionId = data.sessionId;
+    if (targetStudioId) args.studioId = targetStudioId;
     const response = await app.callServerTool({ name: 'read_design_preview', arguments: args });
     if (seq !== loadSeq) return;
     const result = (response.structuredContent ?? {}) as RemotePreviewPayload;
@@ -292,7 +388,27 @@ async function fetchDeferredPreview(data: RemotePreviewPayload, seq: number): Pr
       setViewportState('unavailable', result.error ?? 'Could not load 3D geometry.');
       return;
     }
-    renderMeshes({ ...data, ...result }, result.preview);
+    const merged: RemotePreviewPayload = {
+      ...data,
+      ...result,
+      parts: result.parts,
+      overallSize: result.overallSize,
+      // Preserve project-level summary/studios unless result supplies fresher ones.
+      ...(data.studios && !result.studios && { studios: data.studios }),
+    };
+    if (result.draftId) {
+      const nextScopeKey = `${result.draftId}:${result.revisionSeq ?? ''}`;
+      if (nextScopeKey !== currentScopeKey) {
+        studioCache.clear();
+        currentScopeKey = nextScopeKey;
+      }
+    }
+    currentPayload = merged;
+    if (result.activeStudioId) {
+      activeStudioId = result.activeStudioId;
+    }
+    renderStudioTabs(merged);
+    renderMeshes(merged, result.preview);
   } catch (cause) {
     if (seq !== loadSeq) return;
     scene.clear();
@@ -412,6 +528,8 @@ app.ontoolresult = result => {
   const seq = ++loadSeq;
   const payload = extractPayload(result);
   if (!payload) {
+    studioTabsEl.hidden = true;
+    studioTabsEl.replaceChildren();
     if (scene) {
       scene.clear();
       const errorText = result.isError ? extractPlainText(result) : null;
@@ -419,6 +537,14 @@ app.ontoolresult = result => {
     }
     return;
   }
+  const nextScopeKey = payload.draftId ? `${payload.draftId}:${payload.revisionSeq ?? ''}` : '';
+  if (!payload.draftId || nextScopeKey !== currentScopeKey) {
+    studioCache.clear();
+    currentScopeKey = nextScopeKey;
+  }
+  currentPayload = payload;
+  activeStudioId = payload.activeStudioId ?? payload.studios?.[0]?.id ?? null;
+  renderStudioTabs(payload);
   renderMetadata(payload);
   if (result.isError || payload.ok === false) {
     scene?.clear();
@@ -427,9 +553,9 @@ app.ontoolresult = result => {
     return;
   }
   if (payload.preview) {
-    renderMeshes(payload, payload.preview);
+    renderMeshes({ ...payload, ...(activeStudioId && { activeStudioId }) }, payload.preview);
   } else if (payload.previewDeferred || payload.draftId || payload.sessionId) {
-    void fetchDeferredPreview(payload, seq);
+    void fetchDeferredPreview(payload, seq, activeStudioId ?? undefined);
   } else {
     scene?.clear();
     setViewportState('unavailable', '3D mesh preview was not included for this design.');

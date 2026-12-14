@@ -10,6 +10,7 @@ import {
   evaluateCadPart,
   faceSketchDocument,
   removeCadFeature,
+  serializeCamncProjectFile,
   withFaceSketchDocument,
   type CadDocument,
 } from '@wbcnc/cad';
@@ -326,15 +327,35 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
     if (!prepared) return session.document;
     return faceEdit ? withFaceSketchDocument(faceEdit.base, faceEdit.partId, faceEdit.sketchId, prepared) : prepared;
   };
-  const snapshotGetter = useRef(currentDesign);
-  snapshotGetter.current = currentDesign;
+  const currentProjectSnapshot = () => {
+    const activeDoc = currentDesign();
+    const studios = persisted.current.design?.studios ?? designState.studios;
+    if (studios.length <= 1) return activeDoc;
+    return serializeCamncProjectFile({
+      name: persisted.current.name || 'Untitled project',
+      studios: studios.map(studio => (studio.id === activeStudioId ? activeDoc : studio.draft)),
+      activeStudioId,
+    });
+  };
+  const snapshotGetter = useRef(currentProjectSnapshot);
+  snapshotGetter.current = currentProjectSnapshot;
   useEffect(() => {
     const doc = session.document;
+    const studioRevisions = Object.fromEntries(
+      designState.studios.map(studio => [studio.id, studio.id === activeStudioId ? doc.revision : studio.draft.revision])
+    );
+    const hasUnsavedChanges = !!faceEdit || session.past.length > 0 || JSON.stringify(doc) !== JSON.stringify(session.saved);
     setActiveBridgeDesign({
       jobId: initialJob.id,
       sessionId: initialJob.origin?.kind === 'agent' ? initialJob.origin.sessionId : undefined,
       isAgentOrigin: initialJob.origin?.kind === 'agent',
       document: doc,
+      projectName: persisted.current.name,
+      studioCount: designState.studios.length,
+      studioIds: designState.studios.map(studio => studio.id),
+      studioRevisions,
+      activeStudioId,
+      hasUnsavedChanges,
       isBlank:
         designState.studios.length === 1 &&
         !designState.studios.some(studio => !!studio.accepted) &&
@@ -342,7 +363,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
         isBlankDesign(doc),
       getSnapshot: () => snapshotGetter.current(),
     });
-  }, [initialJob.id, initialJob.origin, designState.studios, session, settings, editorEpoch, faceEdit, bridgeSeq]);
+  }, [initialJob.id, initialJob.origin, designState.studios, activeStudioId, session, settings, editorEpoch, faceEdit, bridgeSeq]);
   useEffect(() => () => setActiveBridgeDesign(null), []);
   const saveToFile = () => downloadProjectDesignFile(persisted.current, currentDesign());
   const mountStudio = (nextStudio: PartStudioV1, options?: { clearPartParam?: boolean }) => {
@@ -369,6 +390,24 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
       replace: true,
     });
   };
+  useEffect(() => {
+    if (initialJob === persisted.current || !initialJob.design) return;
+    const nextDraftId = initialJob.origin?.kind === 'agent' ? initialJob.origin.draftId : undefined;
+    const prevDraftId = persisted.current.origin?.kind === 'agent' ? persisted.current.origin.draftId : undefined;
+    if (nextDraftId === prevDraftId && initialJob.updatedAt === persisted.current.updatedAt) {
+      return;
+    }
+    const prevActiveId = activeStudioIdRef.current;
+    endCadSession(activeSession.current.document.id);
+    discardPendingDesignDraft(initialJob.id);
+    persisted.current = initialJob;
+    setProjectName(initialJob.name);
+    const targetStudio = activeStudioOf(initialJob.design);
+    const nextDesign: ProjectDesignV1 = { ...initialJob.design, activeStudioId: targetStudio.id };
+    setDesignState(nextDesign);
+    mountStudio(targetStudio, { clearPartParam: targetStudio.id !== prevActiveId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialJob]);
   const flushActiveDraft = async (): Promise<boolean> => {
     if (faceEdit) {
       setError('Finish or cancel this face sketch first.');

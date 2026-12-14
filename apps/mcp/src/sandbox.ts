@@ -1,4 +1,13 @@
-import { initializeCadSolver, parseCadDocument, type CadDocument, type EvaluatedCadPart } from '@wbcnc/cad';
+import {
+  createCadDocument,
+  createCadPart,
+  initializeCadSolver,
+  parseCadDocument,
+  parseCamncProjectFile,
+  type CadDocument,
+  type CamncProjectFileV1,
+  type EvaluatedCadPart,
+} from '@wbcnc/cad';
 import planegcsWasmModule from './generated/planegcs.wasm';
 import {
   finalizeBrowserCandidate,
@@ -10,7 +19,16 @@ import {
   type CadSandboxFinalizeOptions,
   type CadSandboxRenderViewsOptions,
 } from '@wbcnc/cad-assistant-core';
-import { inspectCadDocument, type CadDrawing, type CadEditResult, type CadReport, type CadReportIssue } from '@wbcnc/cad-script';
+import {
+  inspectCadDocument,
+  kMaxProjectStudios,
+  type CadDrawing,
+  type CadEditResult,
+  type CadProjectEditResult,
+  type CadProjectStudioEditResult,
+  type CadReport,
+  type CadReportIssue,
+} from '@wbcnc/cad-script';
 import type { Env, WorkerLoader } from './env';
 import planegcsWasmBytes from './generated/planegcs.bin';
 import sandboxWorkerCode from './generated/sandbox-worker.txt';
@@ -30,8 +48,18 @@ export class SandboxUnavailableError extends Error {
 }
 
 const kAllowedPatterns = ['cupboard', 'panelChair', 'frameStool', 'stepStool'] as const;
-const kAllowedImports = new Set<string>(['design', ...kAllowedPatterns]);
+const kAllowedImports = new Set<string>(['design', 'project', ...kAllowedPatterns]);
 const keepLines = (match: string) => '\n'.repeat(match.split('\n').length - 1);
+
+export type SandboxProjectCheckResult = { kind: 'single'; result: CadEditResult } | { kind: 'project'; result: CadProjectEditResult };
+
+export interface ProjectAwareCadSandbox extends CadSandbox {
+  checkScript?(
+    source: string,
+    base: CadDocument | CamncProjectFileV1,
+    options?: CadSandboxCheckOptions
+  ): Promise<SandboxProjectCheckResult>;
+}
 
 /**
  * Validates and wraps an untrusted design script into an isolated ES module for `env.LOADER`
@@ -44,7 +72,7 @@ export function prepareUntrustedScriptModule(source: string): string {
   const expression = source
     .replace(/^\s*import\s*\{([^}]+)\}\s*from\s*['"]@wbcnc\/cad-script['"];?\s*/, (_line, names: string) => {
       if (names.split(',').some(name => !kAllowedImports.has(name.trim()))) {
-        throw new Error(`Only design, ${kAllowedPatterns.join(', ')} may be imported in a design script.`);
+        throw new Error(`Only design, project, ${kAllowedPatterns.join(', ')} may be imported in a design script.`);
       }
       return keepLines(_line);
     })
@@ -54,9 +82,9 @@ export function prepareUntrustedScriptModule(source: string): string {
 
   // Reject any remaining import/export declarations outside the stripped @wbcnc/cad-script header.
   if (/(?:^|\n)\s*(?:import|export)\b/.test(expression)) {
-    throw new Error(`Scripts may only import design, ${kAllowedPatterns.join(', ')} from @wbcnc/cad-script.`);
+    throw new Error(`Scripts may only import design, project, ${kAllowedPatterns.join(', ')} from @wbcnc/cad-script.`);
   }
-  return `export default (design, ${kAllowedPatterns.join(', ')}) => (\n${expression}\n);\n`;
+  return `export default (design, project, ${kAllowedPatterns.join(', ')}) => (\n${expression}\n);\n`;
 }
 
 const kFixedWarningCodes = new Set(['fixed-thickness', 'fixed-offset', 'fixed-board-size', 'fixed-clearance', 'fixed-bit']);
@@ -80,6 +108,63 @@ function failedEditResult(document: CadDocument, message: string): CadEditResult
     scriptError: message,
     report: { ok: false, status: 'invalid', errors: [], warnings: [], parts: [] },
   };
+}
+
+function failedProjectResult(project: CamncProjectFileV1, message: string): CadProjectEditResult {
+  return {
+    ok: false,
+    project,
+    studios: [],
+    scriptError: message,
+  };
+}
+
+function sanitizeRetainedWarnings(rawWarnings: unknown): CadReportIssue[] {
+  if (!Array.isArray(rawWarnings)) return [];
+  const out: CadReportIssue[] = [];
+  for (const item of rawWarnings) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.code !== 'close-straight' || typeof rec.message !== 'string') continue;
+    out.push({
+      code: 'close-straight',
+      message: rec.message,
+      ...(typeof rec.part === 'string' && { part: rec.part }),
+      ...(Array.isArray(rec.entities) && {
+        entities: rec.entities.filter((entity): entity is string => typeof entity === 'string'),
+      }),
+    });
+  }
+  return out;
+}
+
+function sanitizeExpectationErrors(rawErrors: unknown): CadReportIssue[] {
+  if (!Array.isArray(rawErrors)) return [];
+  const out: CadReportIssue[] = [];
+  for (const item of rawErrors) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.code !== 'expectation-failed' || typeof rec.message !== 'string') continue;
+    out.push({
+      code: 'expectation-failed',
+      message: rec.message,
+      ...(typeof rec.part === 'string' && { part: rec.part }),
+    });
+  }
+  return out;
+}
+
+function blankStudioForWarningCheck(name: string, candidateDoc: CadDocument): CadDocument {
+  const doc = createCadDocument(name);
+  doc.id = candidateDoc.id;
+  const starter = candidateDoc.parts.find(part => part.name === 'Part 1');
+  const blankPart = createCadPart('Part 1');
+  if (starter) {
+    blankPart.id = starter.id;
+    blankPart.sketch.id = starter.sketch.id;
+  }
+  doc.parts.push(blankPart);
+  return doc;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -127,7 +212,7 @@ export interface DynamicWorkerSandboxConfig {
  * passed via `{ wasm: ArrayBuffer }`, 8s timeout), then runs trusted `parseCadDocument` and
  * `inspectCadDocument` reinspection outside the isolate.
  */
-export class DynamicWorkerSandbox implements CadSandbox {
+export class DynamicWorkerSandbox implements ProjectAwareCadSandbox {
   private readonly planegcsWasm: ArrayBuffer;
   private readonly workerCode: string;
   private readonly hostWasmModule: WebAssembly.Module;
@@ -143,12 +228,33 @@ export class DynamicWorkerSandbox implements CadSandbox {
   }
 
   async check(source: string, base: CadDocument, options: CadSandboxCheckOptions = {}): Promise<CadEditResult> {
+    const checked = await this.checkScript(source, base, options);
+    if (checked.kind === 'single') return checked.result;
+    if (!checked.result.ok) {
+      return failedEditResult(base, checked.result.scriptError ?? 'The project script check failed.');
+    }
+    if (checked.result.studios.length === 1) {
+      return checked.result.studios[0]!.result;
+    }
+    return failedEditResult(base, 'Multi-studio project(...) script returned multiple studios.');
+  }
+
+  async checkScript(
+    source: string,
+    base: CadDocument | CamncProjectFileV1,
+    options: CadSandboxCheckOptions = {}
+  ): Promise<SandboxProjectCheckResult> {
     throwIfAborted(options.signal);
+    const baseProject = parseCamncProjectFile(structuredClone(base));
+    const singleBase = baseProject.studios[0]!;
     let userScriptModule: string;
     try {
       userScriptModule = prepareUntrustedScriptModule(source);
     } catch (error) {
-      return failedEditResult(base, error instanceof Error ? error.message : 'Invalid script.');
+      return {
+        kind: 'single',
+        result: failedEditResult(singleBase, error instanceof Error ? error.message : 'Invalid script.'),
+      };
     }
 
     const worker = this.config.loader.get(`cad-check-${crypto.randomUUID()}`, async () => ({
@@ -163,7 +269,7 @@ export class DynamicWorkerSandbox implements CadSandbox {
     }));
     const stub = worker.getEntrypoint();
 
-    let raw: CadEditResult;
+    let raw: (CadEditResult | ({ kind: 'project' } & CadProjectEditResult)) & { kind?: string };
     try {
       const response = await fetchWithTimeout(
         stub,
@@ -176,40 +282,172 @@ export class DynamicWorkerSandbox implements CadSandbox {
         options.signal
       );
       if (!response.ok) {
-        return failedEditResult(base, await response.text());
+        return { kind: 'single', result: failedEditResult(singleBase, await response.text()) };
       }
-      raw = (await response.json()) as CadEditResult;
+      raw = (await response.json()) as typeof raw;
     } catch (error) {
-      return failedEditResult(base, error instanceof Error ? error.message : 'The dynamic sandbox script check failed.');
+      return {
+        kind: 'single',
+        result: failedEditResult(singleBase, error instanceof Error ? error.message : 'The dynamic sandbox script check failed.'),
+      };
     }
 
-    if (!raw || typeof raw !== 'object' || !raw.report || typeof raw.ok !== 'boolean') {
-      return failedEditResult(base, 'The sandbox returned an incomplete check result.');
+    if (!raw || typeof raw !== 'object' || typeof raw.ok !== 'boolean') {
+      return { kind: 'single', result: failedEditResult(singleBase, 'The sandbox returned an incomplete check result.') };
     }
-    if (!raw.ok) {
-      return { ...raw, document: base };
+
+    if (raw.kind === 'project') {
+      const rawProject = raw as { kind: 'project' } & Partial<CadProjectEditResult>;
+      const rawStudios = Array.isArray(rawProject.studios) ? rawProject.studios : [];
+      if (typeof rawProject.scriptError === 'string' && rawProject.scriptError) {
+        return { kind: 'project', result: failedProjectResult(baseProject, rawProject.scriptError) };
+      }
+      if (rawStudios.length === 0 || rawStudios.length > kMaxProjectStudios) {
+        return {
+          kind: 'project',
+          result: failedProjectResult(
+            baseProject,
+            rawProject.ok
+              ? `A project must contain between 1 and ${kMaxProjectStudios} Part Studios.`
+              : 'The dynamic sandbox project check failed.'
+          ),
+        };
+      }
+      try {
+        const candidateStudios: Array<{ id: string; name: string; doc: CadDocument; rawStudio: CadProjectStudioEditResult }> = [];
+        for (let i = 0; i < rawStudios.length; i++) {
+          const rawStudio = rawStudios[i];
+          if (!rawStudio || typeof rawStudio !== 'object' || !rawStudio.result || typeof rawStudio.result !== 'object') {
+            return {
+              kind: 'project',
+              result: failedProjectResult(baseProject, 'The sandbox returned an invalid Part Studio entry.'),
+            };
+          }
+          const parsedDoc = parseCadDocument(rawStudio.result.document);
+          candidateStudios.push({
+            id: parsedDoc.id,
+            name: typeof rawStudio.name === 'string' && rawStudio.name.trim() ? rawStudio.name.trim() : parsedDoc.name,
+            doc: parsedDoc,
+            rawStudio,
+          });
+        }
+
+        const candidateProject = rawProject.project
+          ? parseCamncProjectFile(rawProject.project)
+          : parseCamncProjectFile({
+              version: 1,
+              kind: 'camnc-project',
+              name: baseProject.name,
+              studios: candidateStudios.map(item => item.doc),
+              activeStudioId: candidateStudios[0]!.id,
+            });
+        if (candidateProject.studios.length === 0 || candidateProject.studios.length > kMaxProjectStudios) {
+          return {
+            kind: 'project',
+            result: failedProjectResult(baseProject, `A project must contain between 1 and ${kMaxProjectStudios} Part Studios.`),
+          };
+        }
+
+        await initializeCadSolver({ wasmModule: this.hostWasmModule });
+        const studioResults: CadProjectStudioEditResult[] = [];
+        const trustedDocs: CadDocument[] = [];
+        const usedBaseStudioIds = new Set<string>();
+        for (let i = 0; i < candidateProject.studios.length; i++) {
+          const candidate = candidateProject.studios[i]!;
+          const matchedRaw = candidateStudios.find(s => s.id === candidate.id)?.rawStudio ?? candidateStudios[i]?.rawStudio;
+          const baseStudio =
+            baseProject.studios.find(s => !usedBaseStudioIds.has(s.id) && s.id === candidate.id) ??
+            baseProject.studios.find(
+              s => !usedBaseStudioIds.has(s.id) && s.name.trim().toLowerCase() === candidate.name.trim().toLowerCase()
+            );
+          if (baseStudio) usedBaseStudioIds.add(baseStudio.id);
+          const compareBase = baseStudio ?? blankStudioForWarningCheck(candidate.name, candidate);
+
+          const trusted = await inspectCadDocument(candidate, new Map(), {
+            toolpaths: options.toolpaths,
+            bit: options.bit,
+          });
+          appendUniqueWarnings(trusted.report, [
+            ...sanitizeRetainedWarnings(matchedRaw?.result?.report?.warnings),
+            ...structuralWarnings(trusted.report, candidate, trusted.parts),
+            ...fixedSizeWarnings(compareBase, candidate),
+          ]);
+          const expectationErrors = !rawProject.ok ? sanitizeExpectationErrors(matchedRaw?.result?.report?.errors) : [];
+          for (const err of expectationErrors) {
+            trusted.report.errors.push(err);
+          }
+          const rawFailed = !rawProject.ok || matchedRaw?.result?.ok === false || expectationErrors.length > 0;
+          if (rawFailed) {
+            trusted.report.ok = false;
+            trusted.report.status = 'invalid';
+          }
+          const studioScriptError =
+            typeof matchedRaw?.result?.scriptError === 'string' && matchedRaw.result.scriptError
+              ? matchedRaw.result.scriptError
+              : undefined;
+          const studioResult: CadEditResult = {
+            ...trusted,
+            ok: trusted.report.ok && !rawFailed && !studioScriptError,
+            ...(studioScriptError && { scriptError: studioScriptError }),
+          };
+          studioResults.push({ id: candidate.id, name: candidate.name, result: studioResult });
+          trustedDocs.push(trusted.document);
+        }
+        return {
+          kind: 'project',
+          result: {
+            ok: Boolean(rawProject.ok) && studioResults.every(s => s.result.ok),
+            project: rawProject.ok
+              ? {
+                  ...candidateProject,
+                  studios: trustedDocs,
+                  activeStudioId: trustedDocs.some(d => d.id === candidateProject.activeStudioId)
+                    ? candidateProject.activeStudioId
+                    : trustedDocs[0]!.id,
+                }
+              : baseProject,
+            studios: studioResults,
+          },
+        };
+      } catch (error) {
+        return {
+          kind: 'project',
+          result: failedProjectResult(baseProject, error instanceof Error ? error.message : 'Invalid project result.'),
+        };
+      }
+    }
+
+    const rawSingle = raw as CadEditResult;
+    if (!rawSingle.report) {
+      return { kind: 'single', result: failedEditResult(singleBase, 'The sandbox returned an incomplete check result.') };
+    }
+    if (!rawSingle.ok) {
+      return { kind: 'single', result: { ...rawSingle, document: singleBase } };
     }
 
     try {
       // Untrusted JS could mutate prototypes or report data inside its isolate: reinspect outside it.
-      const candidate = parseCadDocument(raw.document);
-      if (candidate.id !== base.id) {
-        return failedEditResult(base, 'A script must edit the same design.');
+      const candidate = parseCadDocument(rawSingle.document);
+      if (candidate.id !== singleBase.id) {
+        return { kind: 'single', result: failedEditResult(singleBase, 'A script must edit the same design.') };
       }
       await initializeCadSolver({ wasmModule: this.hostWasmModule });
       const trusted = await inspectCadDocument(candidate, new Map(), {
         toolpaths: options.toolpaths,
         bit: options.bit,
       });
-      const retained = (raw.report.warnings ?? []).filter(warning => warning.code === 'close-straight');
+      const retained = sanitizeRetainedWarnings(rawSingle.report.warnings);
       appendUniqueWarnings(trusted.report, [
         ...retained,
         ...structuralWarnings(trusted.report, candidate, trusted.parts),
-        ...fixedSizeWarnings(base, candidate),
+        ...fixedSizeWarnings(singleBase, candidate),
       ]);
-      return { ...trusted, ok: trusted.report.ok };
+      return { kind: 'single', result: { ...trusted, ok: trusted.report.ok } };
     } catch (error) {
-      return failedEditResult(base, error instanceof Error ? error.message : 'Invalid design result.');
+      return {
+        kind: 'single',
+        result: failedEditResult(singleBase, error instanceof Error ? error.message : 'Invalid design result.'),
+      };
     }
   }
 

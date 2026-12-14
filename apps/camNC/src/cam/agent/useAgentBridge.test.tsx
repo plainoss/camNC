@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { createCadDocument, createCadPart, createPlateDocument, type CadDocument } from '@wbcnc/cad';
+import {
+  createCadDocument,
+  createCadPart,
+  createPlateDocument,
+  isCamncProjectFile,
+  serializeCamncProjectFile,
+  type CadDocument,
+} from '@wbcnc/cad';
 import { cadSession, commitCadSession, endCadSession } from '@wbcnc/cad-editor/session';
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -7,7 +14,7 @@ import { userEvent } from '@vitest/browser/context';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StudioProposals } from '@/cad/StudioProposals';
 import { useAssistantProposal } from '@/cad/assistant/useAssistantProposal';
-import { deleteJob, listJobs } from '../jobDb';
+import { deleteJob, importProjectJob, listJobs } from '../jobDb';
 import { BridgeUnavailableError, createAgentApiClient, type AgentApiClient, type AgentDraftDetail } from './agentApiClient';
 import { getAgentBridgeStatus, resetAgentBridgeStore, setActiveBridgeDesign } from './agentBridgeStore';
 import { resolveBridgeUrl, useAgentBridge, type WebSocketLike } from './useAgentBridge';
@@ -497,4 +504,154 @@ describe('useAgentBridge', () => {
     await waitFor(() => expect(reloadSettings).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('Settings were updated from Chat. Reload to sync.'));
   });
+
+  it('sends multi-studio project snapshots on snapshot_request and imports multi-studio draft_ready', async () => {
+    const navigate = vi.fn();
+    const { sockets } = mountBridge({ pathname: '/cam/', navigate });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const ws = sockets[0]!;
+    ws.open();
+
+    const doc1 = createPlateDocument({ name: 'Tree' });
+    const doc2 = createPlateDocument({ name: 'Snowflake' });
+    const projectSnapshot = serializeCamncProjectFile({
+      name: 'Ornaments',
+      studios: [doc1, doc2],
+      activeStudioId: doc1.id,
+    });
+
+    setActiveBridgeDesign({
+      jobId: 'job-multi-1',
+      sessionId: 'sess-multi-1',
+      isAgentOrigin: true,
+      document: doc1,
+      projectName: 'Ornaments',
+      studioCount: 2,
+      studioIds: [doc1.id, doc2.id],
+      activeStudioId: doc1.id,
+      isBlank: false,
+      getSnapshot: () => projectSnapshot,
+    });
+
+    await waitFor(() =>
+      expect(
+        ws.sentJson().some(m => m.t === 'tab_state' && m.studioCount === 2 && m.projectName === 'Ornaments' && m.chatLinkEnabled === true)
+      ).toBe(true)
+    );
+
+    ws.receive({ t: 'snapshot_request', requestId: 'req-multi' });
+    await waitFor(() =>
+      expect(
+        ws
+          .sentJson()
+          .some(m => m.t === 'snapshot_response' && m.requestId === 'req-multi' && m.ok === true && isCamncProjectFile(m.document))
+      ).toBe(true)
+    );
+
+    const updatedProject = serializeCamncProjectFile({
+      name: 'Ornaments Updated',
+      studios: [doc1, doc2],
+      activeStudioId: doc2.id,
+    });
+    ws.receive({
+      t: 'draft_ready',
+      draft: {
+        ...makeDraft(doc1, { sessionId: 'sess-multi-1', title: 'Ornaments Updated' }),
+        document: updatedProject,
+      },
+    });
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    const navCall = navigate.mock.calls[0]![0] as { params: { jobId: string } };
+    jobIdsToCleanup.push(navCall.params.jobId);
+  }, 30_000);
+
+  it('protects unsaved multi-studio edits on draft_ready, blocks stale proposal_ready, and updates linked non-agent jobs in place', async () => {
+    const navigate = vi.fn();
+    const { sockets } = mountBridge({ pathname: '/cam/job-manual/design', navigate });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const ws = sockets[0]!;
+    ws.open();
+
+    const doc1 = createPlateDocument({ name: 'Tree' });
+    doc1.revision = 4;
+    const doc2 = createPlateDocument({ name: 'Snowflake' });
+    doc2.revision = 2;
+    const createdJob = await importProjectJob(
+      serializeCamncProjectFile({ name: 'Manual Project', studios: [doc1, doc2], activeStudioId: doc1.id }),
+      'Manual Project'
+    );
+    jobIdsToCleanup.push(createdJob.id);
+
+    setActiveBridgeDesign({
+      jobId: createdJob.id,
+      sessionId: 'sess-dirty-multi',
+      isAgentOrigin: true,
+      document: doc1,
+      projectName: 'Manual Project',
+      studioCount: 2,
+      studioIds: [doc1.id, doc2.id],
+      studioRevisions: { [doc1.id]: 4, [doc2.id]: 2 },
+      activeStudioId: doc1.id,
+      hasUnsavedChanges: true,
+      isBlank: false,
+      getSnapshot: () => serializeCamncProjectFile({ name: 'Manual Project', studios: [doc1, doc2], activeStudioId: doc1.id }),
+    });
+
+    const updatedProject = serializeCamncProjectFile({ name: 'Chat Project v2', studios: [doc1, doc2], activeStudioId: doc1.id });
+    ws.receive({
+      t: 'draft_ready',
+      draft: {
+        ...makeDraft(doc1, { sessionId: 'sess-dirty-multi', title: 'Chat Project v2' }),
+        document: updatedProject,
+      },
+    });
+
+    // Unsaved edits are NOT overwritten silently; user gets an interactive toast with Open.
+    await waitFor(() =>
+      expect(
+        toastShow.mock.calls.some(call => call[0] === 'Chat Project v2 update ready from Chat' && call[1]?.action?.label === 'Open')
+      ).toBe(true)
+    );
+    expect(navigate).not.toHaveBeenCalled();
+
+    // Stale baseRevision proposal is rejected without overwriting open job.
+    ws.receive({
+      t: 'proposal_ready',
+      draft: {
+        ...makeDraft(doc1, { mode: 'proposal', targetDocId: doc1.id, baseRevision: 1, title: 'Stale Project' }),
+        document: updatedProject,
+      },
+    });
+    await waitFor(() => expect(toastError.mock.calls.some(call => String(call[0]).includes('out of date'))).toBe(true));
+
+    // Matching baseRevision proposal offers Apply and updates createdJob.id in place (no duplicate job).
+    ws.receive({
+      t: 'proposal_ready',
+      draft: {
+        ...makeDraft(doc1, {
+          mode: 'proposal',
+          sessionId: 'new-prop-sess',
+          targetDocId: doc1.id,
+          baseRevision: 4,
+          title: 'Fresh Proposal',
+        }),
+        document: updatedProject,
+      },
+    });
+    await waitFor(() =>
+      expect(
+        toastShow.mock.calls.some(call => call[0] === 'Fresh Proposal update ready from Chat' && call[1]?.action?.label === 'Apply')
+      ).toBe(true)
+    );
+    const applyCall = toastShow.mock.calls.find(
+      call => call[0] === 'Fresh Proposal update ready from Chat' && call[1]?.action?.label === 'Apply'
+    )!;
+    applyCall[1].action.onClick();
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    expect((navigate.mock.calls[0]![0] as { params: { jobId: string } }).params.jobId).toBe(createdJob.id);
+    const allJobs = await listJobs();
+    expect(allJobs.filter(j => j.id === createdJob.id)).toHaveLength(1);
+  }, 30_000);
 });
