@@ -198,12 +198,23 @@ describe('isGlueFreePreference', () => {
     expect(isGlueFreePreference(["Actually don't make it glue-free, use glue."])).toBe(false);
     expect(isGlueFreePreference(['Instead of glue-free, use glue.'])).toBe(false);
     expect(isGlueFreePreference(['Build a glue-free chair.', "Actually don't make it glue-free, use glue."])).toBe(false);
+    expect(isGlueFreePreference(['Tannenbaum steckbar, 3mm MDF'])).toBe(true);
+    expect(isGlueFreePreference(['Box ohne Leim, mit Klemmpassung'])).toBe(true);
+    expect(isGlueFreePreference(['Bitte nicht verleimen'])).toBe(true);
+    expect(isGlueFreePreference(['Ohne Verleimung stecken'])).toBe(true);
+    expect(isGlueFreePreference(['Box ohne Leim', 'Doch mit Holzleim verleimen'])).toBe(false);
+    expect(isGlueFreePreference(['Tannenbaum steckbar', 'Nicht mehr steckbar, lieber verleimen'])).toBe(false);
   });
 });
 
 describe('stability override preferences', () => {
   it('allows open edge notches only when explicitly requested and not negated', () => {
     expect(allowsOpenEdgeNotch(['Build a dollhouse.'])).toBe(false);
+    expect(allowsOpenEdgeNotch(['Tannenbaum steckbar, 3mm MDF'])).toBe(false);
+    expect(allowsOpenEdgeNotch(['Rahmen mit offenem Schlitz am Rand'])).toBe(true);
+    expect(allowsOpenEdgeNotch(['Bitte keine offenen Schlitze am Rand'])).toBe(false);
+    expect(allowsOpenEdgeNotch(['Ohne offene Nuten bauen'])).toBe(false);
+    expect(allowsOpenEdgeNotch(['Rahmen mit offenem Schlitz am Rand', 'Bitte keine offenen Schlitze'])).toBe(false);
     expect(allowsOpenEdgeNotch(['No open notches, make mortises enclosed.'])).toBe(false);
     expect(allowsOpenEdgeNotch(['No open slots please.'])).toBe(false);
     expect(allowsOpenEdgeNotch(['Avoid open dados.'])).toBe(false);

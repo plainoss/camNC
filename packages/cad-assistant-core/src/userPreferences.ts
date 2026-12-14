@@ -22,17 +22,17 @@ export interface ConversationMessageLike {
 }
 
 const kGlueFree =
-  /\b(?:glue[- ]?free|no[- ]?glue|without\s+(?:any\s+)?(?:wood\s+)?glue|snap[- ]?fit|press[- ]?fit|dry[- ]?fit|interlocking|friction[- ]?fit|no\s+fasteners?)\b/i;
+  /\b(?:glue[- ]?free|no[- ]?glue|without\s+(?:any\s+)?(?:wood\s+)?glue|snap[- ]?fit|press[- ]?fit|dry[- ]?fit|interlocking|friction[- ]?fit|no\s+fasteners?|steckbar\w*|steckverbindung\w*|ohne\s+(?:holz)?leim|ohne\s+kleb\w*|leimfrei\w*|klebefrei\w*|klemmpassung|presspassung)\b/i;
 
 const kExplicitNoGlue =
-  /\b(?:glue[- ]?free|no[- ]?glue|(?:no|not|without|avoid(?:ing)?)\s+(?:any\s+)?(?:using\s+)?(?:wood\s+)?glue(?!\s*[- ]?free)|(?:don't|do\s+not|never|won't|will\s+not|wouldn't|would\s+not|prefer\s+not\s+to|rather\s+not)\s+(?:(?:want|need|have|like|prefer)\s+to\s+){0,2}(?:use\s+)?(?:wood\s+)?glue(?:\s+(?:it|them|the\s+(?:joints?|chair|stool|parts?|pieces?|boards?|panels?|frame|box))(?:\s+together)?|\s+(?:[\w.-]+\s+){1,5}together)?|(?:(?:no|not|without|avoid(?:ing)?)\s+|(?:don't|do\s+not|never|won't|will\s+not|wouldn't|would\s+not)\s+(?:(?:want|need|have|like|prefer)(?:\s+to)?\s+){0,2}(?:use\s+|have\s+)?)(?:(?:it|them|this|that)\s+(?:to\s+be\s+)?)?(?:any\s+)?(?:(?:wood\s+)?glued(?:\s+(?:joints?|together|up|construction))?|glue[- ]?up))\b/gi;
+  /\b(?:glue[- ]?free|no[- ]?glue|leimfrei\w*|klebefrei\w*|ohne\s+(?:holz)?leim|ohne\s+kleb\w*|ohne\s+verleimung|(?:nicht(?:\s+(?:zu|zusammen))?|ohne)\s+verleim\w*|nicht\s+geleimt\w*|(?:no|not|without|avoid(?:ing)?)\s+(?:any\s+)?(?:using\s+)?(?:wood\s+)?glue(?!\s*[- ]?free)|(?:don't|do\s+not|never|won't|will\s+not|wouldn't|would\s+not|prefer\s+not\s+to|rather\s+not)\s+(?:(?:want|need|have|like|prefer)\s+to\s+){0,2}(?:use\s+)?(?:wood\s+)?glue(?:\s+(?:it|them|the\s+(?:joints?|chair|stool|parts?|pieces?|boards?|panels?|frame|box))(?:\s+together)?|\s+(?:[\w.-]+\s+){1,5}together)?|(?:(?:no|not|without|avoid(?:ing)?)\s+|(?:don't|do\s+not|never|won't|will\s+not|wouldn't|would\s+not)\s+(?:(?:want|need|have|like|prefer)(?:\s+to)?\s+){0,2}(?:use\s+|have\s+)?)(?:(?:it|them|this|that)\s+(?:to\s+be\s+)?)?(?:any\s+)?(?:(?:wood\s+)?glued(?:\s+(?:joints?|together|up|construction))?|glue[- ]?up))\b/gi;
 
 const kNegatedGlueFree =
-  /\b(?:not|no\s+longer|never\s+mind|forget|skip|instead\s+of|(?:don't|do\s+not)\s+(?:need|want|make)(?:\s+(?:it|them|this|that))?(?:\s+to\s+be)?)\s+(?:about\s+)?(?:being\s+|an?\s+)?(?:glue[- ]?free|no[- ]?glue|dry[- ]?fit|snap[- ]?fit|press[- ]?fit|friction[- ]?fit)\b/gi;
+  /\b(?:(?:not|no\s+longer|never\s+mind|forget|skip|instead\s+of|(?:don't|do\s+not)\s+(?:need|want|make)(?:\s+(?:it|them|this|that))?(?:\s+to\s+be)?)\s+(?:about\s+)?(?:being\s+|an?\s+)?(?:glue[- ]?free|no[- ]?glue|dry[- ]?fit|snap[- ]?fit|press[- ]?fit|friction[- ]?fit)|(?:nicht(?:\s+mehr)?\s+(?:als\s+)?(?:steckbar\w*|leimfrei\w*|klebefrei\w*)|statt\s+(?:steckbar\w*|leimfrei\w*)))\b/gi;
 
 /** Explicit glued construction (evaluated after stripping explicit no-glue phrases). */
 const kGluedConstruction =
-  /\b(?:glued(?:\s+together|\s+up|\s+joints?)?|glue[- ]?up|(?:with|using|use)\s+(?:wood\s+)?glue|glue\s+(?:it|them|the\s+(?:joints?|chair|stool|parts?|pieces?|boards?|panels?|frame|box))(?:\s+together)?|glue\s+(?:[\w.-]+\s+){1,5}together)\b/i;
+  /\b(?:glued(?:\s+together|\s+up|\s+joints?)?|glue[- ]?up|(?:with|using|use)\s+(?:wood\s+)?glue|glue\s+(?:it|them|the\s+(?:joints?|chair|stool|parts?|pieces?|boards?|panels?|frame|box))(?:\s+together)?|glue\s+(?:[\w.-]+\s+){1,5}together|mit\s+(?:holz)?leim|verleim\w*|geleimt\w*)\b/i;
 
 /**
  * Chronological, negation-aware glue-free preference detector.
@@ -140,7 +140,7 @@ const kAssistantPreferStandardSeatingQuestion =
   /\b(?:should\s+i|would\s+you\s+(?:prefer|like)(?:\s+me)?\s+to|do\s+you\s+want(?:\s+me)?\s+to)\s+(?:(?:use|stick\s+(?:with|to)|switch(?:\s+back)?\s+to|go\s+with)\s+(?:an?\s+|the\s+)?(?:standard|verified|built[- ]?in|panelChair|frameStool|stepStool)|(?:drop|remove|cancel|skip|revert(?:\s+from)?|switch\s+back\s+from)\s+(?:the\s+)?(?:custom|unverified)\s+(?:[a-z0-9-]+\s+){0,2}(?:chair|stool|seating|construction|design|joinery))\b/i;
 
 const kNegatedOpenNotch =
-  /\b(?:no|not|without|avoid(?:ing)?|fix|eliminate|prevent|don't\s+(?:leave|use|make|want|allow)|do\s+not\s+(?:leave|use|make|want|allow))\s+(?:any\s+)?(?:(?:open[- ]?(?:edge\s+|ended\s+)?)?(?:edge\s+)?(?:notches?|c-notches?|bridle\s+joints?)|(?:open[- ]?(?:edge|ended)|open|slide[- ]?in(?:\s+open)?(?:\s+edge)?)\s+(?:mortises?|slots?|dados?))\b/i;
+  /\b(?:(?:no|not|without|avoid(?:ing)?|fix|eliminate|prevent|don't\s+(?:leave|use|make|want|allow)|do\s+not\s+(?:leave|use|make|want|allow))\s+(?:any\s+)?(?:(?:open[- ]?(?:edge\s+|ended\s+)?)?(?:edge\s+)?(?:notches?|c-notches?|bridle\s+joints?)|(?:open[- ]?(?:edge|ended)|open|slide[- ]?in(?:\s+open)?(?:\s+edge)?)\s+(?:mortises?|slots?|dados?))|(?:keine(?:r|n|s|m)?|nicht|ohne|vermeide(?:n)?)\s+(?:offene(?:r|n|s|m)?\s+)?(?:(?:steck)?schlitz(?:e|en)?|nut(?:en)?|kerb(?:e|en)?|randkerb(?:e|en)?))\b/gi;
 const kFallOutComplaint = /\b(?:fall(?:s|ing)?\s+out|slide(?:s|ing)?\s+out|won't\s+hold|doesn't\s+hold|don't\s+hold)\b/i;
 const kExplicitOpenNotch = [
   /\b(?:open[- ]?edge|open[- ]?ended|open)\s+(?:notch(?:es)?|mortise(?:s)?|slot(?:s)?|dado(?:s|es)?)\b/i,
@@ -148,17 +148,21 @@ const kExplicitOpenNotch = [
   /\bbridle\s+joints?\b/i,
   /\bslide[- ]?in\s+(?:open\s+)?(?:edge\s+)?(?:slot(?:s)?|notch(?:es)?|mortise(?:s)?)\b/i,
   /\ballow\s+open[- ]?(?:edge\s+|joint\s+)?notch(?:es)?\b/i,
+  /\boffene(?:r|n|s|m)?\s+(?:steck)?(?:schlitz(?:e|en)?|nut(?:en)?|kerb(?:e|en)?)\b/i,
 ];
 
 /** True when the user explicitly requests open edge notches / bridle joints instead of enclosed mortises. */
 export function allowsOpenEdgeNotch(requests: readonly string[]): boolean {
   let allowed = false;
   for (const text of requests) {
-    if (kNegatedOpenNotch.test(text) || kFallOutComplaint.test(text)) {
+    const stripped = text.replace(kNegatedOpenNotch, '');
+    const hadNegation = stripped !== text;
+    const hasExplicit = kExplicitOpenNotch.some(re => re.test(stripped));
+    if (kFallOutComplaint.test(text) || (hadNegation && !hasExplicit)) {
       allowed = false;
       continue;
     }
-    if (kExplicitOpenNotch.some(re => re.test(text))) {
+    if (hasExplicit) {
       allowed = true;
     }
   }

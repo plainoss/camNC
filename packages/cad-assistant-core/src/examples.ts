@@ -115,11 +115,56 @@ export default design(d => {
   });
 });`;
 
+const crossSlottedExample = `import { design } from '@wbcnc/cad-script';
+
+// Two perpendicular 90-degree interlocking silhouettes centered on X=0 and Y=0 with an automatic half-lap cross slot.
+export default design(d => {
+  d.folder('Cross-slotted tree', f => {
+    f.variable('height', '110mm');
+    f.variable('width', '80mm');
+    f.variable('board', '4mm');
+    f.variable('cutter', '3.175mm');
+    f.variable('fit', '0.15mm');
+
+    // Keep flat top/bottom lands >= board wide across x=0 so style: 'half' sees straight edges in the overlap zone.
+    const drawTree = part => {
+      const p = part.profile.path([-10, 0]);
+      p.lineTo([10, 0]);
+      p.lineTo([10, 14]);
+      p.lineTo(['width / 2', 14]);
+      p.lineTo(['width * 0.22', 'height * 0.45']);
+      p.lineTo(['width * 0.38', 'height * 0.45']);
+      p.lineTo(['width * 0.14', 'height * 0.72']);
+      p.lineTo(['width * 0.26', 'height * 0.72']);
+      p.lineTo(['board', 'height']);
+      p.lineTo(['-board', 'height']);
+      p.lineTo(['-width * 0.26', 'height * 0.72']);
+      p.lineTo(['-width * 0.14', 'height * 0.72']);
+      p.lineTo(['-width * 0.38', 'height * 0.45']);
+      p.lineTo(['-width * 0.22', 'height * 0.45']);
+      p.lineTo(['-width / 2', 14]);
+      p.lineTo([-10, 14]);
+      p.close({ straight: true });
+    };
+
+    const frontTree = f.newPart('Tree A', { thickness: 'board' });
+    drawTree(frontTree);
+    frontTree.drawOn('front', { offset: 'board / 2', inward: true });
+
+    const sideTree = f.newPart('Tree B', { thickness: 'board' });
+    drawTree(sideTree);
+    sideTree.drawOn('right', { offset: '-board / 2' });
+
+    f.joint(frontTree, sideTree, { style: 'half', fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+  });
+});`;
+
 /** Worked examples served to cad_script_example in both the browser dock and live runner. */
 export const assistantExamples: Record<string, string> = {
   cupboard: `${cadScriptExamples.cupboard!.trim()}\n\n${cupboardConstructionNote}\n`,
   'slotted-box': slottedBoxExample,
   'interlocking-frame': interlockingFrameExample,
+  'cross-slotted': crossSlottedExample,
   plate: cadScriptExamples.plate!,
   tray: cadScriptExamples.tray!,
   'shelf-side': cadScriptExamples['shelf-side']!,

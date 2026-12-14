@@ -6,17 +6,57 @@ import type { AssistantRequirementCheck } from './requirements';
 export const kDefaultCheckBit = 3.175;
 
 /** Joints a square part fits into, where the cutter's radius decides whether the corners seat. */
-const kMortiseRequest = /\b(?:mortises?|tenons?|dados?|finger[- ]joints?|box joints?|housings?|slots?)\b/i;
-const kCutterWord = String.raw`(?:flat\s+|end\s*|router\s+|spiral\s+|upcut\s+|downcut\s+)*(?:mill|cutter|bit|tool)`;
-/** "6 mm end mill", "a 3.175mm bit", "cutter: 6 mm", "bit of 1/4 inch". */
+const kMortiseRequest =
+  /\b(?:mortises?|tenons?|dados?|finger[- ]joints?|box joints?|housings?|slots?|steckbar\w*|steckverbindung\w*|schlitz\w*|nut(?:en)?|zapfen\w*|fingerzinken|zinken\w*|verzapf\w*)\b/i;
+const kCutterWord = String.raw`(?:flat\s+|end\s*|router\s+|spiral\s+|upcut\s+|downcut\s+|schaft|nut|spiral|flach)*(?:mill|cutter|bit|tool|fräser|werkzeug)`;
+/** "6 mm end mill", "a 3.175mm bit", "3 mm Fräser", "cutter: 6 mm", "Fräser: 3 mm", "bit of 1/4 inch". */
 const kCutterPatterns: [RegExp, (match: RegExpExecArray) => number][] = [
   [new RegExp(String.raw`(\d+(?:[.,]\d+)?)\s*mm\s+${kCutterWord}`, 'gi'), m => Number(m[1]!.replace(',', '.'))],
   [
-    new RegExp(String.raw`\b${kCutterWord}\s*(?:(?:diameter\s*(?:of|is|:|=)?|of|is|:|=)\s*⌀?|⌀)\s*(\d+(?:[.,]\d+)?)\s*mm`, 'gi'),
+    new RegExp(
+      String.raw`\b${kCutterWord}\s*(?:(?:diameter\s*(?:of|is|:|=)?|durchmesser\s*(?:von|ist|:|=)?|of|is|von|:|=)\s*⌀?|⌀)\s*(\d+(?:[.,]\d+)?)\s*mm`,
+      'gi'
+    ),
+    m => Number(m[1]!.replace(',', '.')),
+  ],
+  [
+    new RegExp(
+      String.raw`\b(?:schaft|nut|spiral|flach)?(?:fräser|werkzeug)\s+(\d+(?:[.,]\d+)?)\s*mm(?!\s*(?:länger|breiter|höher|tiefer|dicker))`,
+      'gi'
+    ),
     m => Number(m[1]!.replace(',', '.')),
   ],
   [new RegExp(String.raw`(\d+)\s*/\s*(\d+)\s*(?:"|in(?:ch)?)\s+${kCutterWord}`, 'gi'), m => (Number(m[1]) / Number(m[2])) * 25.4],
 ];
+
+const kMaterialWord = String.raw`(?:\w*(?:sperrholz|holz|platte)|mdf|hdf|plywood|birch|birke|pappel|poplar|pine|kiefer|oak|eiche|beech|buche|balsa|acryl(?:ic)?|multiplex|board|stock|sheet)`;
+const kThinStockPatterns: [RegExp, (match: RegExpExecArray) => number][] = [
+  [
+    new RegExp(String.raw`(\d+(?:[.,]\d+)?)\s*mm(?:\s+(?:thick|stark(?:e[nrms]?)?|dick(?:e[nrms]?)?))?\s+${kMaterialWord}\b`, 'gi'),
+    m => Number(m[1]!.replace(',', '.')),
+  ],
+  [
+    new RegExp(
+      String.raw`\b(?:thickness|material|stärke|dicke|board|stock|platte)\s*(?:of|is|von|:|=)?\s*(\d+(?:[.,]\d+)?)\s*mm\b(?!\s*(?:x|×|\*|wide|breit|long|lang|tall|hoch|deep|tief))`,
+      'gi'
+    ),
+    m => Number(m[1]!.replace(',', '.')),
+  ],
+];
+
+/** Thin stock thickness (<= 3.5 mm) explicitly requested by the user, mm (latest mention wins). */
+export function requestedThinStock(requests: readonly string[]): number | undefined {
+  let found: { at: number; thickness: number } | undefined;
+  requests.forEach((text, index) => {
+    for (const [pattern, thickness] of kThinStockPatterns)
+      for (const match of text.matchAll(pattern)) {
+        const value = thickness(match as RegExpExecArray);
+        const at = index * 1e6 + match.index!;
+        if (value > 0 && value <= 50 && (!found || at > found.at)) found = { at, thickness: Math.round(value * 1000) / 1000 };
+      }
+  });
+  return found && found.thickness <= 3.5 ? found.thickness : undefined;
+}
 
 /** The cutter diameter the user named, mm: the last one they gave, as a later message can change it. */
 export function requestedCutter(requests: readonly string[]): number | undefined {

@@ -1553,4 +1553,54 @@ describe('evaluateDesignStability', () => {
       }).blockingChecks.some(c => c.requirement === 'stability:toolpath-missing')
     ).toBe(false);
   }, 30_000);
+
+  it('keeps cosmetic exterior contour corners non-blocking while suppressing bit-downgrade on explicit thin stock', async () => {
+    const tree = await editCad(
+      createCadDocument(),
+      d => {
+        d.folder('Tree', f => {
+          f.variable('height', '100mm');
+          f.variable('width', '76mm');
+          f.variable('board', '3mm');
+          f.variable('cutter', '3mm');
+          f.variable('fit', '0.1mm');
+          const draw = (part: ReturnType<typeof f.newPart>) => {
+            const p = part.profile.path([-8, 0]);
+            p.lineTo([8, 0]);
+            p.lineTo([8, 12]);
+            p.lineTo(['width / 2', 12]);
+            p.lineTo(['width * 0.16', 'height * 0.45']);
+            p.lineTo(['width * 0.36', 'height * 0.45']);
+            p.lineTo(['board', 'height']);
+            p.lineTo(['-board', 'height']);
+            p.lineTo(['-width * 0.36', 'height * 0.45']);
+            p.lineTo(['-width * 0.16', 'height * 0.45']);
+            p.lineTo(['-width / 2', 12]);
+            p.lineTo([-8, 12]);
+            p.close({ straight: true });
+          };
+          const a = f.newPart('Tree A', { thickness: 'board' });
+          draw(a);
+          a.drawOn('front', { offset: 'board / 2', inward: true });
+          const b = f.newPart('Tree B', { thickness: 'board' });
+          draw(b);
+          b.drawOn('right', { offset: '-board / 2' });
+          f.joint(a, b, { style: 'half', fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+        });
+      },
+      { toolpaths: false }
+    );
+    const cam = await inspectCadDocument(tree.document, new Map(), { toolpaths: true, bit: 3 });
+    expect(cam.report.warnings.some(w => w.code === 'toolpath-missing' && w.message.includes('sharp corner'))).toBe(true);
+    const stability = evaluateDesignStability({
+      document: cam.document,
+      report: cam.report,
+      parts: cam.parts,
+      requests: ['tannenbaum steckbar, ca 10 cm hoch, 3mm mdf'],
+      bit: 3,
+      stage: 'complete',
+    });
+    expect(stability.blockingChecks).toEqual([]);
+    expect(stability.warnings.some(w => w.code === 'bit-downgrade')).toBe(false);
+  }, 30_000);
 });
