@@ -30,8 +30,9 @@ import { createCadSandbox, type CadSandboxFactoryOptions, type SandboxDrawing } 
 import { registerSettingsTools } from './settingsTools';
 import {
   createAgentSession,
+  createInMemoryAgentSession,
   getAgentSession,
-  updateAgentSession,
+  saveAgentSession,
   type AgentSessionRow,
   type StoredScriptRecord,
   type StoredSessionState,
@@ -343,7 +344,8 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           }
           session = existing;
         } else {
-          session = await createAgentSession(env.DB, {
+          // Defer D1 insert until after validation + check so invalid inputs write 0 rows and Turn 1 persists in 1 batch.
+          session = createInMemoryAgentSession({
             userId,
             baseDoc: createBlankStudioDocument(),
             targetDocId: null,
@@ -453,13 +455,14 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           (args.finalize === true || !hasActionableGeometryWarnings(checked.report));
 
         const persistGeometrySession = () =>
-          updateAgentSession(env.DB, {
-            sessionId: session.id,
+          saveAgentSession(env.DB, {
+            session,
             userId,
             state: nextState,
             latestScriptId: record.scriptId,
             latestCandidate: candidateRecord,
             latestReport: storedReport,
+            isNewSession,
           });
 
         // Skip intermediate session write when auto-finalizing; finalizeAndPersistDraft persists the final session state.

@@ -26,9 +26,9 @@ import { previewStructuredFields } from './previewTools';
 import { appendUniqueWarnings } from './sandbox';
 import { preserveStableIdsByName } from './stableIds';
 import {
-  getLatestAgentDraftDocument,
-  updateAgentSession,
-  upsertAgentDraft,
+  getLatestAgentDraftMeta,
+  saveAgentSession,
+  saveSessionAndDraft,
   type AgentSessionRow,
   type StoredCandidate,
   type StoredScriptRecord,
@@ -275,13 +275,14 @@ export async function finalizeAndPersistDraft(params: {
 
   if (JSON.stringify(full.document) !== expectedSnapshot) {
     if (fallbackReportOnMismatch !== undefined) {
-      await updateAgentSession(env.DB, {
-        sessionId: session.id,
+      await saveAgentSession(env.DB, {
+        session,
         userId,
         state,
         latestScriptId,
         latestCandidate: null,
         latestReport: fallbackReportOnMismatch,
+        isNewSession,
       }).catch(() => {});
     }
     return {
@@ -322,13 +323,14 @@ export async function finalizeAndPersistDraft(params: {
   const compactFinalReport = full.report ? compactCadReport(full.document, full.report) : null;
 
   if (!passed) {
-    await updateAgentSession(env.DB, {
-      sessionId: session.id,
+    await saveAgentSession(env.DB, {
+      session,
       userId,
       state: nextSessionState,
       latestScriptId,
       latestCandidate: null,
       latestReport: compactFinalReport,
+      isNewSession,
     });
     const failPayload = {
       ok: false,
@@ -369,11 +371,11 @@ export async function finalizeAndPersistDraft(params: {
   if (isUntitledName(documentToSave.name)) {
     documentToSave.name = resolvedTitle;
   }
-  if (session.targetDocId === null && !isNewSession) {
-    const previousDoc = await getLatestAgentDraftDocument(env.DB, session.id, userId);
-    if (previousDoc) {
-      documentToSave = preserveStableIdsByName(previousDoc, documentToSave);
-    }
+  const existingDraft = isNewSession
+    ? null
+    : await getLatestAgentDraftMeta(env.DB, session.id, userId, { includeDocument: session.targetDocId === null });
+  if (session.targetDocId === null && existingDraft?.document) {
+    documentToSave = preserveStableIdsByName(existingDraft.document, documentToSave);
   }
 
   const resolvedSummary = summary?.trim() || autoSummary(documentToSave, full.report, effectiveBit);
@@ -387,28 +389,30 @@ export async function finalizeAndPersistDraft(params: {
     ...fitNotes.map(note => ({ code: 'cutter-fit', message: note })),
   ];
 
-  // Persist session + draft, notify open tabs, and build compact 3D preview meshes concurrently.
-  const sessionSavePromise = updateAgentSession(env.DB, {
-    sessionId: session.id,
-    userId,
-    state: nextSessionState,
-    latestScriptId,
-    latestCandidate: candidate,
-    latestReport: compactFinalReport,
-  });
-
-  const draftAndNotifyPromise = upsertAgentDraft(env.DB, {
-    userId,
-    sessionId: session.id,
-    mode,
-    targetDocId: session.targetDocId,
-    baseRevision: session.targetDocId ? session.baseRevision : null,
-    title: resolvedTitle,
-    summary: resolvedSummary,
-    document: documentToSave,
-    scriptSource: candidate.source,
-    warnings: allWarnings,
-    skipExistingCheck: isNewSession,
+  // Atomically persist session + draft in one D1 batch, then notify open tabs, concurrently with 3D preview meshing.
+  const draftAndNotifyPromise = saveSessionAndDraft(env.DB, {
+    session: {
+      session,
+      userId,
+      state: nextSessionState,
+      latestScriptId,
+      latestCandidate: candidate,
+      latestReport: compactFinalReport,
+      isNewSession,
+    },
+    draft: {
+      userId,
+      sessionId: session.id,
+      mode,
+      targetDocId: session.targetDocId,
+      baseRevision: session.targetDocId ? session.baseRevision : null,
+      title: resolvedTitle,
+      summary: resolvedSummary,
+      document: documentToSave,
+      scriptSource: candidate.source,
+      warnings: allWarnings,
+      existingDraft,
+    },
   }).then(async savedDraft => {
     const baseUrl = env.CAMNC_APP_URL.replace(/\/+$/, '');
     const openUrl = `${baseUrl}/cam/open/${savedDraft.id}`;
@@ -444,7 +448,7 @@ export async function finalizeAndPersistDraft(params: {
   // Attach compact 3D meshes in structuredContent only so model context tokens stay unchanged.
   const previewPromise = previewStructuredFields(documentToSave, resolvedTitle);
 
-  const [, { draft, openUrl }, previewFields] = await Promise.all([sessionSavePromise, draftAndNotifyPromise, previewPromise]);
+  const [{ draft, openUrl }, previewFields] = await Promise.all([draftAndNotifyPromise, previewPromise]);
 
   const compactReport = compactFinalReport ?? compactCadReport(full.document, full.report);
   const overallSize = overallAssemblySize(full.report);

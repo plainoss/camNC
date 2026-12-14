@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:test';
-import { createCadPart, initializeCadSolver, type CadDocument } from '@wbcnc/cad';
+import { createCadDocument, createCadPart, initializeCadSolver, type CadDocument } from '@wbcnc/cad';
 import { assistantExamples, assistantGuide, assistantInstructions, guideSections, type CadSandbox } from '@wbcnc/cad-assistant-core';
-import { editCad, type CadDrawing, type CadEditResult } from '@wbcnc/cad-script';
+import { editCad, inspectCadDocument, type CadDrawing, type CadEditResult } from '@wbcnc/cad-script';
 import { describe, expect, it } from 'vitest';
+import { BRIDGE_KEEPALIVE_PONG } from '../src/bridge';
 import planegcsWasmModule from '../src/generated/planegcs.wasm';
 import { createHandler } from '../src/index';
 import { buildRemoteMcpInstructions } from '../src/instructions';
@@ -54,9 +55,10 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
     expect(assistantInstructions.length).toBeGreaterThan(10_000);
     expect(assistantGuide.length).toBeGreaterThan(3_500);
 
-    // No in-app-only tools leaked into Remote MCP.
+    // No in-app-only tools leaked into Remote MCP, and no ambiguous "3/2" fraction notation for bit sizes.
     expect(text).not.toContain('ask_user');
     expect(text).not.toContain('check_svg');
+    expect(text).not.toContain('3/2');
 
     // Explicit ban on pre-flight round-trips before first check_design.
     expect(text).toContain(
@@ -73,7 +75,7 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
     expect(text).toContain('angled-stand');
     expect(text).toContain('pitched-dollhouse');
 
-    // Critical safety, joinery, CAM, seating, milling, and ergonomics rules retained.
+    // Critical safety, joinery, CAM, seating, milling, recipes, API, and ergonomics rules retained.
     for (const token of [
       'plain JavaScript',
       'Never generate G-code',
@@ -88,6 +90,11 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
       'stepStool',
       'frameStool',
       'panelChair',
+      "recipe: 'pebble-tray'",
+      'cupboard({',
+      'polygon([[x, y]',
+      "d.value('x')",
+      ".sketchOn('top') + .cut",
       'close({ straight: true })',
       'replaceWithLine',
       'd.extrude',
@@ -120,6 +127,7 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
     expect(byName.get('get_open_design')).toContain('Never call for brand-new design requests');
     expect(byName.get('get_app_settings')).toContain('never call before check_design');
     expect(byName.get('finalize_design')).toContain('Do not call if check_design already returned stage: "complete"');
+    expect(byName.get('preview_design')).toContain('Only call when re-opening a preview');
   });
 
   it('preserves stable IDs and increments revisionSeq across new-session auto-finalize followed by same-session auto-finalize', async () => {
@@ -307,5 +315,233 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
       arguments: { sessionId: throwSession!.id },
     });
     expect(firstText(readBackThrow)).toBe(throwSource);
+  });
+
+  it('writes zero orphaned session rows when Turn-1 check_design input validation fails', async () => {
+    const userId = `user-orphan-${crypto.randomUUID()}`;
+    const handler = createAuthedHandler();
+
+    const missingSource = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: { views: false },
+    });
+    expect(missingSource.result?.isError).toBe(true);
+    expect(firstText(missingSource)).toContain('Choose exactly one');
+
+    const badReqs = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: { source: 'export default d => {};', requirements: { notARealKey: 10 }, views: false },
+    });
+    expect(badReqs.result?.isError).toBe(true);
+
+    const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM agent_sessions WHERE user_id = ?')
+      .bind(userId)
+      .first<{ cnt: number }>();
+    expect(countRow?.cnt).toBe(0);
+  });
+
+  it('persists Turn-1 CAM failure state for follow-up exact patch repair and validates inline cross-slotted 3mm pattern', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `user-cam-repair-${crypto.randomUUID()}`;
+
+    const repairSandbox = (): CadSandbox => ({
+      async check(source, base, opts): Promise<CadEditResult> {
+        const useFixedFit = source.includes("fit = '0.15mm'");
+        return editCad(
+          structuredClone(base),
+          d => {
+            d.folder('Cross-slotted tree', f => {
+              f.variable('height', '100mm');
+              f.variable('width', '76mm');
+              f.variable('board', '3mm');
+              f.variable('cutter', '3mm');
+              f.variable('fit', useFixedFit ? '0.15mm' : '0.1mm');
+              const draw = (p: ReturnType<typeof f.newPart>) => {
+                const g = p.profile.path([-10, 0]);
+                g.lineTo([10, 0]);
+                g.lineTo([10, 12]);
+                g.lineTo(['width / 2', 12]);
+                g.lineTo(['width * 0.2', 'height * 0.48']);
+                g.lineTo(['width * 0.34', 'height * 0.48']);
+                g.lineTo(['board', 'height']);
+                g.lineTo(['-board', 'height']);
+                g.lineTo(['-width * 0.34', 'height * 0.48']);
+                g.lineTo(['-width * 0.2', 'height * 0.48']);
+                g.lineTo(['-width / 2', 12]);
+                g.lineTo([-10, 12]);
+                g.close({ straight: true });
+              };
+              const a = f.newPart('Part A', { thickness: 'board' });
+              draw(a);
+              a.drawOn('front', { offset: 'board / 2', inward: true });
+              const b = f.newPart('Part B', { thickness: 'board' });
+              draw(b);
+              b.drawOn('right', { offset: '-board / 2' });
+              f.joint(a, b, { style: 'half', fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+            });
+          },
+          { toolpaths: false, ...(opts?.bit !== undefined && { bit: opts.bit }) }
+        );
+      },
+      async finalize(checked, opts): Promise<CadEditResult> {
+        const fitVar = checked.document.variables?.find(v => v.name === 'fit');
+        if (fitVar?.expression === '0.1mm') {
+          return {
+            ...checked,
+            ok: false,
+            report: {
+              ...checked.report,
+              ok: false,
+              status: 'invalid',
+              errors: [{ code: 'cam-blocked', message: 'Simulated Turn-1 CAM failure.' }],
+            },
+          };
+        }
+        const inspected = await inspectCadDocument(structuredClone(checked.document), new Map(), {
+          toolpaths: true,
+          ...(opts?.bit !== undefined && { bit: opts.bit }),
+        });
+        return { ...inspected, ok: inspected.report.ok };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: repairSandbox });
+
+    // Turn 1: geometry passes, auto-finalize fails at complete stage -> session is persisted with scriptId/hash, candidate cleared.
+    const turn1 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: {
+            source: "const fit = '0.1mm';\nexport default d => {};",
+            bit: 3,
+            views: false,
+          },
+        })
+      )
+    ) as { ok: boolean; stage: string; sessionId: string; scriptId: string; hash: string };
+    expect(turn1).toMatchObject({ ok: false, stage: 'complete' });
+    expect(turn1.sessionId).toBeTruthy();
+    expect(turn1.scriptId).toBeTruthy();
+
+    // Turn 2: exact patch repair on the persisted session succeeds with 0 errors and auto-finalizes the 3mm cross-slotted tree.
+    const turn2 = JSON.parse(
+      firstText(
+        await rpc(handler, userId, 'tools/call', {
+          name: 'check_design',
+          arguments: {
+            sessionId: turn1.sessionId,
+            scriptId: turn1.scriptId,
+            expectedHash: turn1.hash,
+            patches: [{ oldText: "fit = '0.1mm'", newText: "fit = '0.15mm'" }],
+            bit: 3,
+            views: false,
+          },
+        })
+      )
+    ) as { ok: boolean; stage: string; draftId?: string; revisionSeq?: number };
+    expect(turn2).toMatchObject({ ok: true, stage: 'complete', revisionSeq: 1 });
+    expect(turn2.draftId).toBeTruthy();
+  });
+
+  it('preserves proposal mode and baseRevision across get_open_design -> check_design atomic batch saves', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `user-proposal-${crypto.randomUUID()}`;
+    const baseDoc = createCadDocument('Workshop Plate');
+    baseDoc.revision = 7;
+    baseDoc.parts.push(createCadPart('Plate', 18));
+
+    const proposalSandbox = (): CadSandbox => ({
+      async check(source, base): Promise<CadEditResult> {
+        const w = source.includes('// rev2') ? 220 : 180;
+        return editCad(
+          structuredClone(base),
+          d => {
+            const p = d.part('Plate');
+            p.profile.clear();
+            p.profile.rect({ at: [0, 0], w, h: 120 });
+          },
+          { toolpaths: false }
+        );
+      },
+      async finalize(checked): Promise<CadEditResult> {
+        return { ...checked, ok: true };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: proposalSandbox });
+
+    // Connect a mock browser tab so get_open_design returns baseDoc (revision 7).
+    const stub = env.DESIGN_BRIDGE.get(env.DESIGN_BRIDGE.idFromName(userId));
+    const ticketRes = await stub.fetch('https://bridge/internal/ticket', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    });
+    const { ticket } = (await ticketRes.json()) as { ticket: string };
+    const wsRes = await handler.fetch!(
+      new Request(`https://mcp.test/bridge?ticket=${encodeURIComponent(ticket)}`, {
+        headers: { Upgrade: 'websocket', Origin: 'https://run.camnc.app' },
+      }) as never,
+      env,
+      {} as ExecutionContext
+    );
+    expect(wsRes.status).toBe(101);
+    const ws = wsRes.webSocket!;
+    ws.addEventListener('message', ev => {
+      if (typeof ev.data !== 'string' || ev.data === BRIDGE_KEEPALIVE_PONG) return;
+      const msg = JSON.parse(ev.data) as { t?: string; requestId?: string };
+      if (msg.t === 'snapshot_request' && msg.requestId) {
+        ws.send(JSON.stringify({ t: 'snapshot_response', requestId: msg.requestId, ok: true, document: baseDoc }));
+      }
+    });
+    ws.accept();
+    ws.send(
+      JSON.stringify({ t: 'tab_state', tabId: 'tab-proposal', chatLinkEnabled: true, documentId: baseDoc.id, revision: baseDoc.revision })
+    );
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    try {
+      const opened = JSON.parse(firstText(await rpc(handler, userId, 'tools/call', { name: 'get_open_design', arguments: {} }))) as {
+        sessionId: string;
+        mode: string;
+        documentId: string;
+        revision: number;
+      };
+      expect(opened).toMatchObject({ mode: 'proposal', documentId: baseDoc.id, revision: 7 });
+
+      const prop1 = JSON.parse(
+        firstText(
+          await rpc(handler, userId, 'tools/call', {
+            name: 'check_design',
+            arguments: { sessionId: opened.sessionId, source: '// rev1\nexport default d => {};', views: false },
+          })
+        )
+      ) as { ok: boolean; stage: string; draftId: string; mode: string; revisionSeq: number };
+      expect(prop1).toMatchObject({ ok: true, stage: 'complete', mode: 'proposal', revisionSeq: 1 });
+
+      const row1 = await env.DB.prepare('SELECT target_doc_id, base_revision FROM agent_drafts WHERE id = ?')
+        .bind(prop1.draftId)
+        .first<{ target_doc_id: string | null; base_revision: number | null }>();
+      expect(row1).toEqual({ target_doc_id: baseDoc.id, base_revision: 7 });
+
+      const prop2 = JSON.parse(
+        firstText(
+          await rpc(handler, userId, 'tools/call', {
+            name: 'check_design',
+            arguments: { sessionId: opened.sessionId, source: '// rev2\nexport default d => {};', views: false },
+          })
+        )
+      ) as { ok: boolean; stage: string; draftId: string; mode: string; revisionSeq: number };
+      expect(prop2).toMatchObject({ ok: true, stage: 'complete', draftId: prop1.draftId, mode: 'proposal', revisionSeq: 2 });
+    } finally {
+      ws.close();
+    }
   });
 });
