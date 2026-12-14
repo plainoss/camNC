@@ -2,7 +2,7 @@ import { createPlateDocument } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
 import { newBoard, startOverBoard } from '../boards';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from '../cadDesign';
-import { createDesignJob, getJob, modelKey, saveJob } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, modelKey, saveJob } from '../jobDb';
 import type { ManufacturingSnapshot } from './manufacturingSnapshot';
 import { recordNativeRun } from './nativeRunHistory';
 import { prepareNativeRun, rollbackNativePreparation } from './nativeRunPreparation';
@@ -10,7 +10,7 @@ import { rebaseJob } from '../rebaseJob';
 
 async function fixture() {
   const empty = await createDesignJob('Native preparation rollback');
-  const document = { ...createPlateDocument({ width: 100, height: 60, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 60, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
   const partId = document.parts[0]!.id;
   const board = {

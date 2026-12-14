@@ -6,7 +6,7 @@ import { createPlateDocument, updateDimension } from '@wbcnc/cad';
 import { useStore } from '@/store/store';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from '@/cam/cadDesign';
 import { instancesOf, isCut, nestBoard, reconcileBoards, withLayout } from '@/cam/boards';
-import { createDesignJob, getJob, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob } from '@/cam/jobDb';
 import { nativeCadModel } from '@/cam/nativeCadModel';
 import { isManufacturingLocked, machineQueue, useCamMachine } from '@/cam/machine/camMachine';
 import type { JobBoard } from '@/cam/useJobBoards';
@@ -57,9 +57,9 @@ afterEach(async () => {
 
 async function nativeSetup() {
   const empty = await createDesignJob('Physical run provenance');
-  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const { model } = await nativeCadModel(accepted.design!.accepted!);
+  const { model } = await nativeCadModel(activeStudioOf(accepted.design!).accepted!);
   const instances = instancesOf(model.parts, () => true);
   const boards = reconcileBoards(undefined, instances, 'oak').map(b => withLayout({ ...b, taped: true }, nestBoard(b, instances, 3.175)));
   const job = await saveJob({ ...accepted, boards });

@@ -159,6 +159,6 @@ describe('/cam/open/$draftId', () => {
     createdIds.push(navCall.params.jobId);
     const saved = await getJob(navCall.params.jobId);
     expect(saved?.name).toBe('10cm Dollhouse');
-    expect(saved?.design?.draft.name).toBe('10cm Dollhouse');
+    expect(saved?.design && saved.design.studios[0]?.draft.name).toBe('10cm Dollhouse');
   }, 30_000);
 });

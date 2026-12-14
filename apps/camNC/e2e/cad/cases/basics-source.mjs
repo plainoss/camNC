@@ -25,8 +25,9 @@ export default async function run(page, { baseURL, outputDir }) {
           .filter(name => name.includes('/src/cam/jobDb.ts'))
           .at(-1);
         if (!moduleUrl) throw Error('No observed jobDb module');
-        const { getJob } = await import(moduleUrl);
-        return (await getJob(id))?.design?.draft;
+        const { activeStudioOf, getJob } = await import(moduleUrl);
+        const design = (await getJob(id))?.design;
+        return design ? activeStudioOf(design).draft : undefined;
       }, current.jobId);
     const settle = async () => {
       await page.waitForFunction(() => {

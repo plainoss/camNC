@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { releaseSvgAssets } from './svgAssets';
 
 interface SvgAssetSession {
@@ -37,4 +37,33 @@ function retainSvgAssetSession(documentId: string): () => void {
 
 export function useSvgAssetSession(documentId: string): void {
   useEffect(() => retainSvgAssetSession(documentId), [documentId]);
+}
+
+/** Retains imported SVG sources for all Part Studio tabs in a project without releasing other tabs on switch. */
+export function useProjectSvgAssetSessions(studioIds: readonly string[]): void {
+  const heldRef = useRef(new Map<string, () => void>());
+
+  useEffect(() => {
+    const held = heldRef.current;
+    const wanted = new Set(studioIds);
+    for (const [id, release] of held) {
+      if (!wanted.has(id)) {
+        held.delete(id);
+        release();
+      }
+    }
+    for (const id of studioIds) {
+      if (!held.has(id)) {
+        held.set(id, retainSvgAssetSession(id));
+      }
+    }
+  }, [studioIds]);
+
+  useEffect(() => {
+    const held = heldRef.current;
+    return () => {
+      for (const release of held.values()) release();
+      held.clear();
+    };
+  }, []);
 }

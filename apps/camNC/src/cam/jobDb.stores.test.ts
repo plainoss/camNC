@@ -122,8 +122,8 @@ describe.each(['saved', 'demo', 'rehearsal'] as const)('job functions over the %
       `${name} (4)`,
       'plate.json',
     ]);
-    expect(design.design!.draft.name).toBe(`${name} (3)`);
-    expect(imported.design!.draft.name).toBe(`${name} (5)`);
+    expect(design.design!.studios[0]!.draft.name).toBe(`${name} (3)`);
+    expect(imported.design!.studios[0]!.draft.name).toBe(`${name} (5)`);
     for (const job of [model, named, design, carving, imported]) {
       expect(job).toMatchObject({ v: 1, parts: [] });
       expect(job.updatedAt).toBe(job.createdAt);

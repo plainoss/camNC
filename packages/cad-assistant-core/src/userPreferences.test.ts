@@ -245,6 +245,21 @@ describe('stability override preferences', () => {
     expect(allowsUnjoinedParts(['Make a set of 4 coasters.'])).toBe(true);
     expect(allowsSeparateFloatingParts(['Make a set of 4 coasters.'])).toBe(true);
     expect(allowsSeparateFloatingParts(['Make two separate wall brackets.'])).toBe(true);
+    expect(
+      allowsSeparateFloatingParts([
+        'These are intentionally six independent loose flat cutout decorations, not an assembled object. They are separate CNC cutout parts nested side-by-side on a 3 mm MDF sheet, with no mechanical joints required.',
+      ])
+    ).toBe(true);
+    expect(
+      allowsUnjoinedParts([
+        'These are intentionally six independent loose flat cutout decorations, not an assembled object. They are separate CNC cutout parts nested side-by-side on a 3 mm MDF sheet, with no mechanical joints required.',
+      ])
+    ).toBe(true);
+    expect(allowsSeparateFloatingParts(["Don't make separate cutout decorations, join them."])).toBe(false);
+    expect(allowsSeparateFloatingParts(['Make the shelf depth independent of the side panels.'])).toBe(false);
+    expect(allowsUnjoinedParts(['Make the shelf depth independent of the side panels.'])).toBe(false);
+    expect(allowsSeparateFloatingParts(['Keep the divider separate from the outer parts.'])).toBe(false);
+    expect(allowsUnjoinedParts(['Keep the divider separate from the outer parts.'])).toBe(false);
     expect(allowsSeparateFloatingParts(['Build a floor bookshelf, not floating shelves.'])).toBe(false);
     expect(allowsSeparateFloatingParts(["Don't make separate parts, join them."])).toBe(false);
     expect(allowsUnjoinedParts(['No butt joints please.'])).toBe(false);

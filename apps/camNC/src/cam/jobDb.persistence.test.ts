@@ -82,18 +82,24 @@ describe.each([false, true])('committed CAM document storage (demo: %s)', demo =
   it('retains accepted source and a newer draft in browser storage independently', async () => {
     setDemoModeForTest(demo);
     const empty = await createDesignJob('Persistent native design');
-    const accepted = { ...createPlateDocument(), id: empty.design!.draft.id };
+    const studioId = empty.design!.studios[0]!.id;
+    const accepted = { ...createPlateDocument(), id: studioId };
     const job = await saveJob({
       ...empty,
-      design: { draft: accepted, accepted, acceptedRevision: 1, partGeometryKeys: { [accepted.parts[0]!.id]: 'sha256:plate' } },
+      design: {
+        studios: [{ id: studioId, name: accepted.name, draft: accepted, accepted, acceptedRevision: 1 }],
+        activeStudioId: studioId,
+        acceptedRevision: 1,
+        partGeometryKeys: { [accepted.parts[0]!.id]: 'sha256:plate' },
+      },
     });
     const draft = structuredClone(accepted);
     draft.parts[0]!.sketch = addCircle(draft.parts[0]!.sketch, { x: 40, y: 40, radius: 10 });
     draft.revision++;
     const saved = await saveDesignDraft(job, draft);
     const committed = (await readCommitted(demo, job.id)).job!;
-    expect(committed.design?.draft).toEqual(draft);
-    expect(committed.design?.accepted).toEqual(accepted);
+    expect(committed.design?.studios[0]?.draft).toEqual(draft);
+    expect(committed.design?.studios[0]?.accepted).toEqual(accepted);
     expect(committed.design?.acceptedRevision).toBe(1);
     expect(await getJob(job.id)).toEqual(saved);
     expect(await getModelBytes(job.id)).toBeNull();
@@ -106,7 +112,19 @@ it('imports a design as a new draft job and leaves the document untouched', asyn
   const second = await importDesignJob(document, 'plate.json');
   expect(second.name).toBe(`${first.name} (2)`);
   expect(first).toMatchObject({ origin: { kind: 'designFile', fileName: 'plate.json' }, fileName: 'plate.json', parts: [] });
-  expect(first.design).toEqual({ draft: { ...document, name: first.name }, acceptedRevision: 0, partGeometryKeys: {} });
+  expect(first.design).toEqual({
+    studios: [
+      {
+        id: document.id,
+        name: first.name,
+        draft: { ...document, name: first.name },
+        acceptedRevision: 0,
+      },
+    ],
+    activeStudioId: document.id,
+    acceptedRevision: 0,
+    partGeometryKeys: {},
+  });
   expect(await getJob(first.id)).toEqual(first);
   expect(document.name).toBe('Imported plate');
 });

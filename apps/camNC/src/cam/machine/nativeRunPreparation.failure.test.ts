@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { setDemoModeForTest } from '@/lib/demo/demo-mode';
 import { newBoard } from '../boards';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from '../cadDesign';
-import { createDesignJob, getJob, modelKey, saveJob } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, modelKey, saveJob } from '../jobDb';
 import type { ManufacturingSnapshot } from './manufacturingSnapshot';
 import { NativePreparationFailure, prepareNativeRun, rollbackNativePreparation } from './nativeRunPreparation';
 
@@ -32,7 +32,7 @@ afterEach(() => {
 async function fixture() {
   setDemoModeForTest(false);
   const empty = await createDesignJob('Uncertain native preparation');
-  const document = { ...createPlateDocument({ width: 60, height: 40, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 60, height: 40, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
   const board = { ...newBoard([], 18, 'oak', [`${document.parts[0]!.id}#0`]), physicalSheetId: crypto.randomUUID() };
   const job = await saveJob({ ...accepted, boards: [board] }, accepted);

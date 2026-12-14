@@ -6,7 +6,7 @@ import { acceptDesign, saveDesignDraft } from '../cadDesign';
 import { instancesOf, nestBoard, physicalSheetIdOf, reconcileBoards, startOverBoard, withLayout, type BoardV1 } from '../boards';
 import { camKeys } from '../camQueries';
 import type { ModelImport } from '../camTypes';
-import { createDesignJob, getJob, saveJob } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob } from '../jobDb';
 import { nativeCadModel } from '../nativeCadModel';
 import { useCamMachine } from './camMachine';
 import { useMachineQueue } from './useMachineQueue';
@@ -33,9 +33,9 @@ afterEach(() => {
 
 async function fixture(thickness = 12) {
   const empty = await createDesignJob('Direct machine reconciliation');
-  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const first = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const originalModel = (await nativeCadModel(first.design!.accepted!)).model;
+  const originalModel = (await nativeCadModel(activeStudioOf(first.design!).accepted!)).model;
   const instances = instancesOf(originalModel.parts, () => true);
   const originalBoards = reconcileBoards(undefined, instances, 'oak').map(board => {
     const held = { ...board, taped: true, retention: 'none' as const, measuredThickness: 18.5 };
@@ -47,7 +47,7 @@ async function fixture(thickness = 12) {
   const changed = { ...document, revision: document.revision + 1, parts: [...document.parts, added] };
   // Accept and enter Machine directly: the Boards route never persists the derived new stock.
   const job = await acceptDesign(await saveDesignDraft(saved, changed), changed);
-  const model = (await nativeCadModel(job.design!.accepted!)).model;
+  const model = (await nativeCadModel(activeStudioOf(job.design!).accepted!)).model;
   expect(job.boards).toHaveLength(1);
   const addedBoardId = `auto-${added.thickness}mm`;
   expect(job.boards!.flatMap(board => board.items)).not.toContain(`${added.id}#0`);
@@ -138,7 +138,7 @@ it('N2 refuses a delayed machine edit from a previous accepted CAD source', asyn
   const f = await fixture();
   render(f.view());
   const staleEdit = latest.setStockThickness;
-  const document = f.job.design!.accepted!;
+  const document = activeStudioOf(f.job.design!).accepted!;
   const width = document.parts[0].sketch.constraints.find(c => c.label === 'Width')!;
   const changed = updateDimension(document, width.id, 120);
   const accepted = await acceptDesign(await saveDesignDraft(f.job, changed), changed);
