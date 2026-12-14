@@ -613,6 +613,16 @@ describe('CncApi', () => {
     await until(() => api.jobReadTo.value?.file === '/sd/other.gcode');
     expect(api.jobReadTo.value?.percent).toBe(1);
   });
+
+  it('does not leak post-alarm context messages from an earlier alarm into a subsequent alarm', async () => {
+    const fake = new FakeFluidnc('v4');
+    const api = await connected(fake);
+    fake.emit(['ALARM:2', '[MSG:ERR: Soft limit on X target:705.000]']);
+    await until(() => api.lastAlarm.value?.code === 2 && api.lastAlarm.value.messages.length > 0);
+    fake.emit(['ALARM:1', '[MSG:ERR: Limit switch tripped for X]']);
+    await until(() => api.lastAlarm.value?.code === 1 && api.lastAlarm.value.messages.length > 0);
+    expect(api.lastAlarm.value?.messages).toEqual(['ERR: Limit switch tripped for X']);
+  });
 });
 
 describe('overrideSteps', () => {

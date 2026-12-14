@@ -97,10 +97,13 @@ function StartComponent() {
             <div className="m-auto flex w-full max-w-sm max-sm:mb-0 flex-col items-center gap-3 rounded-lg border bg-background/90 p-5 text-center backdrop-blur-sm">
               {fromCam ? (
                 <>
-                  <p role="status" className="text-sm">
-                    <span className="font-medium">Pick your bed first.</span> Then camNC shows your CAM program on it: connect your FluidNC,
-                    or choose a bed size.
-                  </p>
+                  <div className="space-y-1">
+                    <p role="status" className="text-sm">
+                      <span className="font-medium">Pick your bed first.</span> Then camNC shows your CAM program on it: connect your
+                      FluidNC, or choose a bed size.
+                    </p>
+                    <p className="text-xs text-muted-foreground">Confirm your CNC bed size once to open this CAM job at the machine.</p>
+                  </div>
                   <Button onClick={saveBedAndOpenWorkspace}>Show on this bed</Button>
                   {jobId ? (
                     <div className="w-full border-t pt-3">
@@ -155,6 +158,9 @@ function StartComponent() {
                     Try the demo
                   </a>
                 )}
+                <Link to="/cam" className="underline">
+                  Projects &amp; Design
+                </Link>
                 <Link to="/setup/url-entry" search={hasCamera ? { new: true } : {}} className="underline">
                   Add a camera
                 </Link>

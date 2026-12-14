@@ -410,6 +410,10 @@
   box-shadow: 0 3px 12px #24324712;
   pointer-events: none;
 }
+/* Clear the 45px canvas bar and top-aligned 3D view controls when a notice overlays the 3D view. */
+.cad-drawing:has(.cad-part-view-tools) > .cad-notice:not(.cad-studio-refusal) {
+  inset-block-start: 92px;
+}
 /* Refusal guidance takes its own row so wrapping text cannot collide with the workspace's floating controls. */
 .cad-studio-refusal {
   position: static;

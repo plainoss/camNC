@@ -29,7 +29,7 @@ const kButton =
 /** The tools for the selected board, in a row above the table, as in a drawing app: select, what to place, Suggest holds, Undo and Redo. */
 export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUndo?: () => void; onRedo?: () => void }) {
   const { tool, setTool, setEdit, canPlace, tabsOn, holdCount, suggest, nudgeHolds, setSelectedHold } = holds;
-  const size = 'size-8';
+  const size = 'size-8 xl:h-8 xl:w-auto xl:px-2 xl:gap-1.5';
   const pick = (next: HoldTool | null) => {
     setTool(next);
     setEdit(null);
@@ -45,7 +45,8 @@ export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUnd
         onClick={() => pick(tool === id ? null : id)}
         className={cn(kButton, size)}>
         {icon}
-        <kbd aria-hidden className="absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60">
+        <span className="hidden text-xs font-medium xl:inline">{label}</span>
+        <kbd aria-hidden className="absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60 xl:static xl:text-[10px]">
           {key}
         </kbd>
       </button>
@@ -56,7 +57,8 @@ export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUnd
       <Hint text="Select and move what's on the drawing." side="bottom" wrap>
         <button type="button" aria-label="Select" aria-pressed={!tool} onClick={() => pick(null)} className={cn(kButton, size)}>
           <MousePointer2 className="size-[18px]" />
-          <kbd aria-hidden className="absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60">
+          <span className="hidden text-xs font-medium xl:inline">Select</span>
+          <kbd aria-hidden className="absolute right-0.5 bottom-0 font-mono text-[8px] opacity-60 xl:static xl:text-[10px]">
             V
           </kbd>
         </button>
@@ -90,6 +92,7 @@ export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUnd
           <DropdownMenuTrigger asChild>
             <button type="button" aria-label="Suggest holds" disabled={!canPlace} className={cn(kButton, size)}>
               <WandSparkles className="size-[18px]" />
+              <span className="hidden text-xs font-medium xl:inline">Suggest</span>
             </button>
           </DropdownMenuTrigger>
         </Hint>
@@ -105,10 +108,10 @@ export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUnd
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <button type="button" aria-label="Undo" title="Undo (⌘Z)" disabled={!onUndo} onClick={onUndo} className={cn(kButton, size)}>
+      <button type="button" aria-label="Undo" title="Undo (⌘Z)" disabled={!onUndo} onClick={onUndo} className={cn(kButton, 'size-8')}>
         <Undo2 className="size-[18px]" />
       </button>
-      <button type="button" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!onRedo} onClick={onRedo} className={cn(kButton, size)}>
+      <button type="button" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!onRedo} onClick={onRedo} className={cn(kButton, 'size-8')}>
         <Redo2 className="size-[18px]" />
       </button>
     </div>

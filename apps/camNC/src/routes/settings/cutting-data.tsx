@@ -1,10 +1,11 @@
 import { PageHeader } from '@/components/page-header';
+import { SetupHubNav } from '@/setup/SetupHubNav';
 import { bitKey, kCuttingLabels, savedCuttingEntries, useCuttingData, type CuttingField } from '@/cam/cuttingData';
 import { CuttingDataEditor } from '@/cam/plan/CuttingDataEditor';
 import { ImportToolLibrary } from '@/cam/plan/ImportToolLibrary';
 import { kBuiltInBits, kDefaultBit, type MaterialKey } from '@/cam/planSettings';
 import { useToolLibrary } from '@/cam/toolLibrary';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import type { LibraryTool } from '@wbcnc/cam';
 import { MATERIALS } from '@wbcnc/cam/settings';
 import { Button } from '@wbcnc/ui/components/button';
@@ -34,7 +35,8 @@ function CuttingDataPage() {
   return (
     <div className="h-full w-full">
       <PageHeader title="Cutting data" />
-      <div className="flex flex-row justify-center p-1">
+      <SetupHubNav active="tools" toolsSub="cutting-data" />
+      <div className="flex flex-row justify-center px-1 py-3">
         <div className="flex max-w-xl flex-1 flex-col gap-4 pb-8">
           <Card>
             <CardHeader>
@@ -82,12 +84,12 @@ function CuttingDataPage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Saved</CardTitle>
-              <CardDescription>{entries.length ? 'Values you saved, by bit and material.' : 'Nothing saved yet.'}</CardDescription>
-            </CardHeader>
-            {entries.length > 0 && (
+          {entries.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Saved</CardTitle>
+                <CardDescription>Values you saved, by bit and material.</CardDescription>
+              </CardHeader>
               <CardContent>
                 <ul className="flex flex-col divide-y text-[13px]" aria-label="Saved cutting data">
                   {entries.map(e => (
@@ -115,8 +117,16 @@ function CuttingDataPage() {
                   ))}
                 </ul>
               </CardContent>
-            )}
-          </Card>
+            </Card>
+          )}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <Button variant="ghost" asChild>
+              <Link to="/setup/machine-bounds">Back to Work Area</Link>
+            </Button>
+            <Button asChild>
+              <Link to="/setup/cameras">Continue to Camera setup</Link>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

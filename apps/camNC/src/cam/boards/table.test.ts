@@ -43,6 +43,16 @@ describe('layoutTable', () => {
       expect(overlap(a, { ...t.boards.get('b')!, w: 460, h: 770 })).toBe(false);
     }
   });
+
+  it('keeps off-board overflow parts clear of a narrow board’s selection frame and handles', () => {
+    const off = ['p1', 'p2', 'p3', 'p4', 'p5'].map(id => ({ id, w: 200, h: 120 }));
+    const t = layoutTable([board('a', 100, 750, off), board('b', 394, 414)], 2);
+    const frame = { x: -kBoardPad, y: -kBoardPad, w: 100 + 2 * kBoardPad, h: 750 + 2 * kBoardPad };
+    for (const p of off) {
+      const r = { ...t.off.get(p.id)!, w: p.w, h: p.h };
+      expect(overlap(r, frame)).toBe(false);
+    }
+  });
 });
 
 describe('bestColumns', () => {

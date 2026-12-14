@@ -27,6 +27,74 @@ export interface AlarmHelp {
   fix: string;
 }
 
+export type AlarmPrimaryAction = 'reset' | 'home' | 'unlock';
+
+export interface AlarmRecoveryPlan {
+  primary: AlarmPrimaryAction;
+  positionLost: boolean;
+  steps: string[];
+}
+
+/**
+ * Derive an actionable, ordered recovery plan for the controller alarm.
+ * Distinguishes position-preserving alarms (soft limits while homed, probe failures) from
+ * position-losing alarms (hard limits, reset during motion, homing failures, unknown alarms).
+ */
+export function alarmRecoveryPlan(alarm: AlarmRecord | null, homed: boolean): AlarmRecoveryPlan {
+  if (!alarm) {
+    return {
+      primary: 'home',
+      positionLost: true,
+      steps: [
+        'Inspect the workspace and clear any obstruction or switch.',
+        'Click Home all to re-establish machine coordinates (re-zero Z afterward).',
+      ],
+    };
+  }
+  switch (alarm.code) {
+    case 2:
+      // FluidNC stops a planned out-of-travel move before executing it, so machine position stays valid.
+      // Only a controller that has never homed or had no known travel needs homing first.
+      return {
+        primary: 'reset',
+        positionLost: false,
+        steps: [
+          'Click Reset to clear the soft-limit lock-out (machine position stays valid).',
+          'Move the job or work zero back inside machine travel.',
+          homed ? 'Start the job again from the Run footer.' : 'Start the job again from the Run footer (re-home only if prompted).',
+        ],
+      };
+    case 4:
+    case 5:
+      return {
+        primary: 'unlock',
+        positionLost: false,
+        steps: [
+          alarm.code === 4
+            ? 'Check that the touch plate and probe clip are not shorted together.'
+            : 'Lower Z closer to the touch plate or check the clip and plate wiring.',
+          'Click Unlock to clear the probe alarm (machine position stays valid).',
+          'Run Probe Z again.',
+        ],
+      };
+    case 11:
+      return {
+        primary: 'reset',
+        positionLost: true,
+        steps: ['Move the axis off its limit switch by hand or clear the active input.', 'Click Reset, then Home all before cutting.'],
+      };
+    default:
+      return {
+        primary: 'home',
+        positionLost: true,
+        steps: [
+          'Check what triggered the alarm and clear the obstruction or switch.',
+          'Click Home all to re-establish machine coordinates (re-zero Z afterward).',
+        ],
+      };
+  }
+}
+
 const fmt = (n: number) => n.toFixed(2).replace(/\.?0+$/, '');
 
 /**
@@ -129,7 +197,10 @@ export function explainAlarm(alarm: AlarmRecord, travel: TravelBounds = {}): Ala
 }
 
 function limitSwitchHint(messages: string[]) {
-  const hit = messages.map(m => m.match(/Limit switch tripped for ([A-Z])|limit.*?\b([XYZ])\b/i)).find(m => m);
+  const hit = messages
+    .filter(m => !parseSoftLimitMessage(m))
+    .map(m => m.match(/Limit switch tripped for ([A-Z])|limit(?:\s+switch)?.*?\b([XYZ])\b/i))
+    .find(m => m);
   const axis = hit?.[1] ?? hit?.[2];
   return axis ? ` (${axis.toUpperCase()} axis)` : '';
 }

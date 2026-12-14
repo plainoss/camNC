@@ -3,10 +3,12 @@ import { Button } from '@wbcnc/ui/components/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
 import { AlertTriangle, ArrowDown, Check, ChevronDown, Circle, Crosshair } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { ProbeZDatum } from './ProbeZDialog';
 
 export interface ZStatusStripProps {
   tier: ZZeroTier;
   gcodeSetsZ: boolean;
+  datum?: ProbeZDatum;
   wcoZ: number | null;
   zZeroedAt: number | null;
   zZeroSource: ZZeroSource | null;
@@ -21,6 +23,15 @@ export interface ZStatusStripProps {
   onMarkNeeded: () => void;
 }
 
+function DatumChip({ datum }: { datum?: ProbeZDatum }) {
+  if (datum !== 'spoilboard') return null;
+  return (
+    <span className="shrink-0 rounded bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground border border-border/60">
+      Z0: spoilboard
+    </span>
+  );
+}
+
 /**
  * Contextual Z zero control above Run: collapses to one quiet line once Z is verified, offers 1-click confirmation
  * when the controller already holds a prior Z0, and surfaces both Probe Z and Zero Z here when Z is needed.
@@ -28,6 +39,7 @@ export interface ZStatusStripProps {
 export function ZStatusStrip({
   tier,
   gcodeSetsZ,
+  datum,
   wcoZ,
   zZeroedAt,
   zZeroSource,
@@ -72,6 +84,7 @@ export function ZStatusStrip({
                   · {zZeroSourceLabel(zZeroSource)} · {formatZZeroAge(zZeroedAt)}
                 </span>
               )}
+              <DatumChip datum={datum} />
             </>
           )}
         </div>
@@ -111,7 +124,10 @@ export function ZStatusStrip({
               Controller Z0 is <span className="font-mono tabular-nums">{wcoZ !== null ? `${formatWcoZ(wcoZ)} mm` : 'set'}</span>
             </span>
           </span>
-          <span className="opacity-80">prior</span>
+          <span className="flex items-center gap-1.5">
+            <DatumChip datum={datum} />
+            <span className="opacity-80">{homed ? 'prior' : 'prior · unhomed'}</span>
+          </span>
         </div>
         <div className="flex flex-row items-center gap-1.5">
           <Button
@@ -153,9 +169,12 @@ export function ZStatusStrip({
 
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/15 px-2.5 py-2 text-xs">
-      <div className="flex flex-row items-center gap-1.5 font-medium text-amber-900 dark:text-amber-200">
-        <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-        <span>{neededMessage}</span>
+      <div className="flex flex-row flex-wrap items-start justify-between gap-x-2 gap-y-1 font-medium text-amber-900 dark:text-amber-200">
+        <span className="flex min-w-0 flex-1 items-start gap-1.5">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span className="min-w-0 break-words leading-snug">{neededMessage}</span>
+        </span>
+        <DatumChip datum={datum} />
       </div>
       <div className="flex flex-row items-center gap-1.5">
         <Button

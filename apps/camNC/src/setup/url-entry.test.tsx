@@ -17,10 +17,16 @@ const store = vi.hoisted(() => ({
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => ({ options, useSearch: () => router.search }),
+  Link: ({ children, to, ...props }: { children: React.ReactNode; to: string }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
   useNavigate: () => router.navigate,
 }));
 
 vi.mock('@/components/page-header', () => ({ PageHeader: () => null }));
+vi.mock('@/setup/SetupHubNav', () => ({ SetupHubNav: () => null }));
 vi.mock('../store/store', () => ({
   useStore: Object.assign((selector: (state: typeof store) => unknown) => selector(store), { getState: () => store }),
   useCamSource: () => (store.activeCamId ? store.camSources[store.activeCamId] : null),

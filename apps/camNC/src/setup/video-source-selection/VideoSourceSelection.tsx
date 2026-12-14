@@ -98,7 +98,7 @@ export function VideoSourceSelection({ value = '', onChange }: { value?: string;
             href="https://makerworld.com/en/models/1461605-reolink-e1-zoom-ceiling-down-mount-looking-down#profileId-1524062"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-500 hover:underline mx-1">
+            className="text-blue-500 hover:underline ml-1">
             (mount)
           </a>
           {isDesktopApp() ? (

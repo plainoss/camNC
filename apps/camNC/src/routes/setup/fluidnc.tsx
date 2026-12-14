@@ -1,8 +1,9 @@
 import { MachineConnectionForm } from '@/components/machine/MachineConnectionForm';
 import { ProbeSettings, SpindleSetting } from '@/components/machine/controls';
 import { PageHeader } from '@/components/page-header';
+import { SetupHubNav } from '@/setup/SetupHubNav';
 import { ICamSource, isCameraReady, useCamSource, useMachineBoundsOrNull } from '@/store/store';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 
@@ -25,8 +26,9 @@ function RouteComponent() {
   const next = nextStep(useCamSource(), !!useMachineBoundsOrNull());
   return (
     <div className="w-full h-full">
-      <PageHeader title="Machine" />
-      <div className="flex justify-center p-1 flex-row">
+      <PageHeader title="Connection" />
+      <SetupHubNav active="connection" />
+      <div className="flex justify-center px-1 py-3 flex-row">
         <Card className="w-full max-w-xl">
           <CardHeader>
             <CardTitle>Connect to FluidNC</CardTitle>
@@ -36,13 +38,7 @@ function RouteComponent() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col gap-4">
-              <MachineConnectionForm />
-              <div className="flex flex-row gap-2 justify-end">
-                {/* Connecting a machine should not walk through steps that are already done. */}
-                <Button onClick={() => navigate({ to: next })}>{next === '/visualize/2DView' ? 'Continue to top view' : 'Continue'}</Button>
-              </div>
-            </div>
+            <MachineConnectionForm />
           </CardContent>
         </Card>
       </div>
@@ -65,13 +61,23 @@ function RouteComponent() {
           <CardHeader>
             <CardTitle>Z Probe</CardTitle>
             <CardDescription>
-              Measure your touch plate thickness once. Used by Probe Z (G38.2) to set Z zero on top of the stock.
+              Measure your touch plate thickness once. Used by Probe Z (G38.2) to set Z zero on the spoilboard (CAM jobs) or stock surface
+              (direct G-code).
             </CardDescription>
           </CardHeader>
           <CardContent>
             <ProbeSettings />
           </CardContent>
         </Card>
+      </div>
+      <div className="flex justify-center px-1 py-3 flex-row pb-8">
+        <div className="flex w-full max-w-xl items-center justify-between gap-2">
+          <Button variant="ghost" asChild>
+            <Link to="/cam">Back to Projects</Link>
+          </Button>
+          {/* Connecting a machine should not walk through steps that are already done. */}
+          <Button onClick={() => navigate({ to: next })}>{next === '/visualize/2DView' ? 'Continue to top view' : 'Continue'}</Button>
+        </div>
       </div>
     </div>
   );

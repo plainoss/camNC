@@ -92,19 +92,17 @@ export function RealtimeButtons({ compact = false }: { compact?: boolean }) {
   const size = compact ? 'icon' : 'sm';
   const canHome = state === 'Alarm' || state === 'Idle';
   return (
-    <div className={cn('flex flex-row gap-1 items-center', state === 'Alarm' ? 'flex-wrap' : 'flex-nowrap')}>
-      {holding ? (
-        <Button size={size} variant="outline" title="Resume (~)" onClick={() => report(api.resume(), 'Resume')}>
-          <Play /> {!compact && 'Resume'}
-        </Button>
-      ) : (
-        <Button size={size} variant="outline" title="Feed hold (!)" onClick={() => api.feedHold()}>
-          <Pause /> {!compact && 'Hold'}
-        </Button>
-      )}
-      <Button size={size} variant="destructive" title="Soft reset (Ctrl-X): stops everything immediately" onClick={() => api.softReset()}>
-        <OctagonX /> {!compact && 'Reset'}
-      </Button>
+    <div className="flex flex-row flex-nowrap gap-1 items-center">
+      {state !== 'Alarm' &&
+        (holding ? (
+          <Button size={size} variant="outline" title="Resume (~)" onClick={() => report(api.resume(), 'Resume')}>
+            <Play /> {!compact && 'Resume'}
+          </Button>
+        ) : (
+          <Button size={size} variant="outline" title="Feed hold (!)" onClick={() => api.feedHold()}>
+            <Pause /> {!compact && 'Hold'}
+          </Button>
+        ))}
       {state === 'Alarm' && (
         <Button size={size} variant="outline" title="Unlock ($X)" onClick={() => report(api.unlock(), 'Unlock')}>
           <LockOpen /> {!compact && 'Unlock'}
@@ -119,6 +117,10 @@ export function RealtimeButtons({ compact = false }: { compact?: boolean }) {
         title={notHomed ? 'Not homed since connecting. Home all axes ($H)' : 'Home all axes ($H)'}
         onClick={() => report(api.home(), 'Homing')}>
         <Home /> {!compact && 'Home'}
+      </Button>
+      <span aria-hidden className="mx-0.5 h-4 w-px bg-border shrink-0" />
+      <Button size={size} variant="destructive" title="Soft reset (Ctrl-X): stops everything immediately" onClick={() => api.softReset()}>
+        <OctagonX /> {!compact && 'Reset'}
       </Button>
     </div>
   );

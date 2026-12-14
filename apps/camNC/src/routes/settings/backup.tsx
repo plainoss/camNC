@@ -11,7 +11,7 @@ import {
   SettingsBackup,
 } from '@/store/settings-backup';
 import { ICamSource, useStore } from '@/store/store';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -203,6 +203,15 @@ function BackupComponent() {
             </CardContent>
           </Card>
           <RestoreCard />
+          <div className="flex items-center justify-between rounded-lg border px-4 py-3 text-sm">
+            <div>
+              <p className="font-medium">Advanced settings</p>
+              <p className="text-xs text-muted-foreground">Inspect or edit the raw JSON store for diagnostics.</p>
+            </div>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/setup/edit-settings">Open JSON editor</Link>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

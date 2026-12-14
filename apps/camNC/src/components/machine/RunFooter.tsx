@@ -13,6 +13,7 @@ import {
   zeroXYAtBit,
 } from '@/lib/machine/jobs';
 import { checkTravel, nextRunStep } from '@/lib/machine/workflow';
+import { alarmRecoveryPlan } from '@/lib/machine/alarms';
 import { formatWcoZ, resolveZZeroTier } from '@/lib/machine/zZero';
 import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
 import { useStore } from '@/store/store';
@@ -76,18 +77,83 @@ function DoneItem({ done, children, ...item }: { done?: boolean } & React.Compon
 
 type Dialog = 'probe' | 'run' | 'keep';
 
+/** Checklist warnings rendered in setup scroll flow (when docked) or directly above standalone RunFooter. */
+export function JobWarningsBanner() {
+  'use no memo';
+  const api = getCncApi();
+  const checklist = useJobChecklist();
+  const lockReason = useMachineLockReason();
+  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
+  const controllerAlarm = api.state.value === 'Alarm';
+  const idle = api.isConnected.value && api.state.value === 'Idle';
+  const warnings = checklist.filter(item => !item.ok && !kHandledHere.has(item.id));
+  if (controllerAlarm || warnings.length === 0) return null;
+  const isAlarm = (item: (typeof checklist)[number]) => item.blocking && !item.zeroFirst;
+  const outside = warnings.some(item => item.id === 'position');
+  const hasDetails = warnings.some(item => !!item.details?.length);
+
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 sm:px-3 sm:py-2">
+      <ul className="flex flex-col gap-0.5" data-testid="job-checklist">
+        {warnings.map(item => (
+          <li key={item.id} className="flex flex-row items-start gap-2 text-xs sm:text-sm">
+            <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', isAlarm(item) ? 'text-red-600' : 'text-amber-500')} />
+            <span className={cn('text-amber-700 dark:text-amber-400', isAlarm(item) && 'text-red-700 dark:text-red-400')}>
+              {item.label}
+              {item.details && (
+                <ul className={cn('list-disc pl-4 text-xs', !mobileDetailsOpen && 'hidden sm:block')}>
+                  {item.details.map((detail, i) => (
+                    <li key={i}>{detail}</li>
+                  ))}
+                </ul>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {hasDetails && (
+        <button
+          type="button"
+          className="self-start pl-6 text-[11px] text-amber-700/90 underline dark:text-amber-400/90 sm:hidden"
+          onClick={() => setMobileDetailsOpen(o => !o)}>
+          {mobileDetailsOpen ? 'Hide details' : 'Show details'}
+        </button>
+      )}
+      {outside && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!!lockReason || !idle}
+          title="Jog the axes outside the travel 0.5 mm into it"
+          onClick={() => report(api.moveIntoTravel(), 'Moving into the travel')}>
+          <MoveRight /> Move into the travel
+        </Button>
+      )}
+      {warnings.some(isAlarm) && (
+        <p className="text-xs text-red-700 dark:text-red-400">
+          {outside
+            ? 'Move the machine into its travel first: FluidNC 3.9 stops any move from outside it, even a Z lift.'
+            : 'Fix the travel problem above first: with soft limits on, the controller would stop this job with an alarm.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Pinned under the steps. The main button homes first if needed, then always keeps Run job accessible while the
  * contextual Z strip above it surfaces Probe Z / Zero Z here / Keep Z according to Z state.
  */
-export function RunFooter() {
+export function RunFooter({ docked = false }: { docked?: boolean } = {}) {
   'use no memo';
   const api = getCncApi();
   const checklist = useJobChecklist();
   const toolpath = useStore(s => s.toolpath);
   const offset = useStore(s => s.toolpathOffset);
   const toolDiameter = useStore(s => s.toolDiameter);
+  const hasCamJob = useCamMachine(s => !!s.jobId);
   const midBoard = useCamMachine(s => s.midBoard);
+  const zDatum = hasCamJob ? ('spoilboard' as const) : ('stock-top' as const);
   const { probe } = useProbeZ();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [locked, setLocked] = useState(false);
@@ -127,8 +193,6 @@ export function RunFooter() {
   const step = nextRunStep({ homed });
   const warnings = checklist.filter(item => !item.ok && !kHandledHere.has(item.id));
   const blocked = warnings.some(item => item.blocking);
-  const isAlarm = (item: (typeof checklist)[number]) => item.blocking && !item.zeroFirst;
-  const outside = warnings.some(item => item.id === 'position');
 
   const zero = api.currentZero.value;
   const movedBy = zero ? Math.hypot(offset.x - zero.x, offset.y - zero.y) : null;
@@ -198,224 +262,218 @@ export function RunFooter() {
     : `Keeps the XY zero, which is already where the job is drawn. Uploads the G-code to a unique execution file on the SD card and starts it.`;
 
   const buttonVariant = step === 'run' && zTier === 'needed' ? 'secondary' : 'default';
+  const controllerAlarm = api.state.value === 'Alarm';
+  const lastAlarm = api.lastAlarm?.value;
+  const knownAlarm = lastAlarm && !lastAlarm.cleared ? lastAlarm : null;
+  const alarmPlan = controllerAlarm ? alarmRecoveryPlan(knownAlarm, homed) : null;
 
   return (
-    <section
-      aria-label="Run"
-      className="sticky bottom-0 z-10 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background px-3 py-3 shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.25)]">
-      {warnings.length > 0 && (
-        <ul className="flex flex-col gap-0.5" data-testid="job-checklist">
-          {warnings.map(item => (
-            <li key={item.id} className="flex flex-row gap-2 items-start text-sm">
-              <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', isAlarm(item) ? 'text-red-600' : 'text-amber-500')} />
-              <span className={cn('text-amber-700 dark:text-amber-400', isAlarm(item) && 'text-red-700 dark:text-red-400')}>
-                {item.label}
-                {item.details && (
-                  <ul className="list-disc pl-4 text-xs">
-                    {item.details.map((detail, i) => (
-                      <li key={i}>{detail}</li>
-                    ))}
-                  </ul>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {outside && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!!lockReason || !idle}
-          title="Jog the axes outside the travel 0.5 mm into it"
-          onClick={() => report(api.moveIntoTravel(), 'Moving into the travel')}>
-          <MoveRight /> Move into the travel
-        </Button>
-      )}
-      {warnings.some(isAlarm) && (
-        <p className="text-xs text-red-700 dark:text-red-400">
-          {outside
-            ? 'Move the machine into its travel first: FluidNC 3.9 stops any move from outside it, even a Z lift.'
-            : 'Fix the travel problem above first: with soft limits on, the controller would stop this job with an alarm.'}
-        </p>
-      )}
-      <div className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-        <DoneMenu disabled={!!lockReason} done={homed} label="Home" onChange={done => (api.homed.value = done)}>
-          <DoneMark done={homed} label="Home" />
-        </DoneMenu>
-        {hasToolpath && <DoneMark done={false} label="XY when you run" />}
-      </div>
-      <ZStatusStrip
-        tier={zTier}
-        gcodeSetsZ={gcodeSetsZ}
-        wcoZ={workKnown && wco ? wco.z : null}
-        zZeroedAt={zZeroedAt}
-        zZeroSource={zZeroSource}
-        invalidatedReason={invalidatedReason}
-        toolDiameter={toolDiameter}
-        homed={homed}
-        disabled={!!lockReason || !idle || locked}
-        canConfirm={!lockReason}
-        onProbe={() => setDialog('probe')}
-        onZeroHere={zeroHere}
-        onConfirmPrior={confirmPriorZ}
-        onMarkNeeded={markZNeeded}
-      />
-      <div className="flex flex-row gap-0.5">
-        <Button
-          size="lg"
-          variant={buttonVariant}
-          className="flex-1 rounded-r-none"
-          disabled={!!lockReason || !idle || locked || (step === 'run' && (blocked || !hasToolpath))}
-          onClick={next}>
-          {step === 'run' && <CirclePlay />} {kStepLabels[step]}
-        </Button>
-        <DropdownMenu onOpenChange={onMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button size="lg" variant={buttonVariant} className="rounded-l-none px-3" aria-label="More actions">
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" side="top" className="w-64">
-            <DropdownMenuLabel className="text-xs text-muted-foreground">Setup</DropdownMenuLabel>
-            <DoneItem done={homed} disabled={!!lockReason || !idle} onClick={home}>
-              Home machine
-            </DoneItem>
-            <DoneItem done={zTier === 'verified'} disabled={!!lockReason || !idle} onClick={() => setDialog('probe')}>
-              Probe Z
-            </DoneItem>
-            <DropdownMenuItem disabled={!!lockReason || !idle || locked} onClick={zeroHere}>
-              Zero Z here
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-xs text-muted-foreground">XY zero</DropdownMenuLabel>
-            <DoneItem done={xyOk} disabled={!!lockReason || !idle || !hasToolpath} onClick={() => setXYZeroFromToolpath()}>
-              Set XY zero
-            </DoneItem>
-            <DropdownMenuItem
-              disabled={!!lockReason || !idle || !hasToolpath}
-              {...movePreview(offset)}
-              onClick={() => work(setXYZeroFromToolpath(true), 'Moving')}>
-              Set XY zero and move there
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!!lockReason || !idle} {...movePreview(zero)} onClick={() => work(api.goToXYZero(), 'Moving')}>
-              Move to XY zero
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!!lockReason || !idle} onClick={() => zeroXYAtBit()}>
-              Zero XY at the bit
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!!lockReason || !idle || !hasToolpath} {...zeroPreview} onClick={() => moveToolpathToMachineZero()}>
-              Move job to the machine&apos;s zero
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-xs text-muted-foreground">Run</DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={!!lockReason || !idle || !hasToolpath || !!keepZero?.blocking}
-              title={keepZero?.blocking ? keepZero.details?.join(' ') : undefined}
-              {...zeroPreview}
-              onClick={() => {
-                keepingZero.current = true;
-                machineZeroPreview.value = true;
-                setDialog('keep');
-              }}>
-              Run from the machine&apos;s zero
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      {lockReason && <p className="text-sm text-amber-700 dark:text-amber-400">{lockReason}</p>}
-      {runError && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-          {runError}
-        </p>
-      )}
-      <ProbeZDialog
-        open={dialog === 'probe'}
-        onOpenChange={open => !open && closeDialog()}
-        disabled={locked || !!lockReason || !idle}
-        onProbe={thickness => !isManufacturingLocked() && work(probe(thickness), 'Probing')}
-        onZeroHere={zeroHere}
-      />
-      <AlertDialog open={dialog === 'run' || dialog === 'keep'} onOpenChange={open => !open && closeDialog()}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Run job?</AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="flex flex-col gap-2">
-                <p>
-                  {dialog === 'keep'
-                    ? `Keeps the XY zero on the machine and cuts at the yellow outline, not where the job is drawn. Uploads the G-code to a unique execution file on the SD card and starts it.`
-                    : runDescription}
-                </p>
-                {dialog === 'run' && midBoard && zeroMoves && (
-                  <p className="text-amber-700 dark:text-amber-400">
-                    This board already has cuts from the old zero. Unless you moved the board, this one will be out of line with them.
-                  </p>
-                )}
-                {zTier === 'needed' && !gcodeSetsZ && (
-                  <p className="text-amber-700 dark:text-amber-400">
-                    {invalidatedReason === 'bit-swap'
-                      ? 'The bit changed since Z was last set. Re-zero Z before cutting so the bit does not plunge too deep or cut air.'
-                      : invalidatedReason === 'homed-after-z'
-                        ? 'The machine was homed after Z was zeroed. Re-zero Z before cutting.'
-                        : invalidatedReason === 'manual'
-                          ? 'Z zero was marked as not done. Re-zero Z before cutting unless the controller already holds the right Z0.'
-                          : 'Z zero has not been set yet. Re-zero Z before cutting unless the controller already holds the right Z0.'}
-                  </p>
-                )}
-                {zTier === 'prior' && (
-                  <p className="text-amber-700 dark:text-amber-400">
-                    Using the controller&apos;s existing Z0 ({wco ? `${formatWcoZ(wco.z)} mm` : 'from before'}) set before connecting.
-                  </p>
-                )}
-                {warnings.length > 0 && (
-                  <ul className="list-disc pl-5 text-amber-700 dark:text-amber-400">
-                    {warnings.map(w => (
-                      <li key={w.id}>{w.label}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="sm:items-center">
-            {zTier === 'needed' && !gcodeSetsZ && (
+    <>
+      {!docked && <JobWarningsBanner />}
+      <section
+        aria-label="Run"
+        className={
+          docked
+            ? 'shrink-0 flex flex-col gap-2 border-t bg-background px-3 py-2.5'
+            : 'sticky bottom-0 z-10 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background px-3 py-2.5 shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.25)]'
+        }>
+        {controllerAlarm && alarmPlan ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="status">
+            {alarmPlan.positionLost
+              ? 'Clear the alarm above (Home all recommended) before running a job.'
+              : 'Clear the alarm above before running a job (machine position stays valid).'}
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
+              <DoneMenu disabled={!!lockReason} done={homed} label="Home" onChange={done => (api.homed.value = done)}>
+                <DoneMark done={homed} label="Home" />
+              </DoneMenu>
+              {hasToolpath && <DoneMark done={false} label="XY when you run" />}
+            </div>
+            <ZStatusStrip
+              tier={zTier}
+              gcodeSetsZ={gcodeSetsZ}
+              datum={zDatum}
+              wcoZ={workKnown && wco ? wco.z : null}
+              zZeroedAt={zZeroedAt}
+              zZeroSource={zZeroSource}
+              invalidatedReason={invalidatedReason}
+              toolDiameter={toolDiameter}
+              homed={homed}
+              disabled={!!lockReason || !idle || locked}
+              canConfirm={!lockReason}
+              onProbe={() => setDialog('probe')}
+              onZeroHere={zeroHere}
+              onConfirmPrior={confirmPriorZ}
+              onMarkNeeded={markZNeeded}
+            />
+            <div className="flex flex-row gap-0.5">
               <Button
-                type="button"
-                variant="outline"
-                disabled={locked || !!lockReason || !idle}
-                className="sm:mr-auto"
-                onClick={switchToProbeDialog}>
-                Probe Z instead
+                size="lg"
+                variant={buttonVariant}
+                className="flex-1 rounded-r-none"
+                disabled={!!lockReason || !idle || locked || (step === 'run' && (blocked || !hasToolpath))}
+                onClick={next}>
+                {step === 'run' && <CirclePlay />} {kStepLabels[step]}
               </Button>
+              <DropdownMenu onOpenChange={onMenuOpen}>
+                <DropdownMenuTrigger asChild>
+                  <Button size="lg" variant={buttonVariant} className="rounded-l-none px-3" aria-label="More actions">
+                    <Ellipsis />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" side="top" className="w-64">
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Setup</DropdownMenuLabel>
+                  <DoneItem done={homed} disabled={!!lockReason || !idle} onClick={home}>
+                    Home machine
+                  </DoneItem>
+                  <DoneItem done={zTier === 'verified'} disabled={!!lockReason || !idle} onClick={() => setDialog('probe')}>
+                    Probe Z
+                  </DoneItem>
+                  <DropdownMenuItem disabled={!!lockReason || !idle || locked} onClick={zeroHere}>
+                    Zero Z here
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">XY zero</DropdownMenuLabel>
+                  <DoneItem done={xyOk} disabled={!!lockReason || !idle || !hasToolpath} onClick={() => setXYZeroFromToolpath()}>
+                    Set XY zero
+                  </DoneItem>
+                  <DropdownMenuItem
+                    disabled={!!lockReason || !idle || !hasToolpath}
+                    {...movePreview(offset)}
+                    onClick={() => work(setXYZeroFromToolpath(true), 'Moving')}>
+                    Set XY zero and move there
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!!lockReason || !idle}
+                    {...movePreview(zero)}
+                    onClick={() => work(api.goToXYZero(), 'Moving')}>
+                    Move to XY zero
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={!!lockReason || !idle} onClick={() => zeroXYAtBit()}>
+                    Zero XY at the bit
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!!lockReason || !idle || !hasToolpath}
+                    {...zeroPreview}
+                    onClick={() => moveToolpathToMachineZero()}>
+                    Move job to the machine&apos;s zero
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Run</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    disabled={!!lockReason || !idle || !hasToolpath || !!keepZero?.blocking}
+                    title={keepZero?.blocking ? keepZero.details?.join(' ') : undefined}
+                    {...zeroPreview}
+                    onClick={() => {
+                      keepingZero.current = true;
+                      machineZeroPreview.value = true;
+                      setDialog('keep');
+                    }}>
+                    Run from the machine&apos;s zero
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            {lockReason && <p className="text-sm text-amber-700 dark:text-amber-400">{lockReason}</p>}
+            {runError && (
+              <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+                {runError}
+              </p>
             )}
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={locked || !!lockReason}
-              onClick={() => {
-                if (isManufacturingLocked()) return;
-                setRunError(null);
-                const run = async () => {
-                  // On confirmation the drawing and frozen board placement follow the physical zero too.
-                  if (dialog === 'keep') {
-                    if (!(await moveToolpathToMachineZero())) return;
-                    await uploadAndRun();
-                  } else await zeroAndRun();
-                };
-                work(
-                  run().catch(err => {
-                    const message = errorText(err);
-                    setRunError(message);
-                    toast.error('Run failed', { description: message });
-                  }),
-                  'Run'
-                );
-              }}>
-              {warnings.length || (zTier === 'needed' && !gcodeSetsZ) ? 'Run anyway' : 'Run'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </section>
+          </>
+        )}
+        <ProbeZDialog
+          open={dialog === 'probe'}
+          onOpenChange={open => !open && closeDialog()}
+          disabled={locked || !!lockReason || !idle}
+          datum={zDatum}
+          datumLocked={hasCamJob}
+          onProbe={thickness => !isManufacturingLocked() && work(probe(thickness), 'Probing')}
+          onZeroHere={zeroHere}
+        />
+        <AlertDialog open={dialog === 'run' || dialog === 'keep'} onOpenChange={open => !open && closeDialog()}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Run job?</AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="flex flex-col gap-2">
+                  <p>
+                    {dialog === 'keep'
+                      ? `Keeps the XY zero on the machine and cuts at the yellow outline, not where the job is drawn. Uploads the G-code to a unique execution file on the SD card and starts it.`
+                      : runDescription}
+                  </p>
+                  {dialog === 'run' && midBoard && zeroMoves && (
+                    <p className="text-amber-700 dark:text-amber-400">
+                      This board already has cuts from the old zero. Unless you moved the board, this one will be out of line with them.
+                    </p>
+                  )}
+                  {zTier === 'needed' && !gcodeSetsZ && (
+                    <p className="text-amber-700 dark:text-amber-400">
+                      {invalidatedReason === 'bit-swap'
+                        ? 'The bit changed since Z was last set. Re-zero Z before cutting so the bit does not plunge too deep or cut air.'
+                        : invalidatedReason === 'homed-after-z'
+                          ? 'The machine was homed after Z was zeroed. Re-zero Z before cutting.'
+                          : invalidatedReason === 'manual'
+                            ? 'Z zero was marked as not done. Re-zero Z before cutting unless the controller already holds the right Z0.'
+                            : 'Z zero has not been set yet. Re-zero Z before cutting unless the controller already holds the right Z0.'}
+                    </p>
+                  )}
+                  {zTier === 'prior' && (
+                    <p className="text-amber-700 dark:text-amber-400">
+                      Using the controller&apos;s existing Z0 ({wco ? `${formatWcoZ(wco.z)} mm` : 'from before'}) set before connecting.
+                    </p>
+                  )}
+                  {warnings.length > 0 && (
+                    <ul className="list-disc pl-5 text-amber-700 dark:text-amber-400">
+                      {warnings.map(w => (
+                        <li key={w.id}>{w.label}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="sm:items-center">
+              {zTier === 'needed' && !gcodeSetsZ && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={locked || !!lockReason || !idle}
+                  className="sm:mr-auto"
+                  onClick={switchToProbeDialog}>
+                  Probe Z instead
+                </Button>
+              )}
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={locked || !!lockReason}
+                onClick={() => {
+                  if (isManufacturingLocked()) return;
+                  setRunError(null);
+                  const run = async () => {
+                    // On confirmation the drawing and frozen board placement follow the physical zero too.
+                    if (dialog === 'keep') {
+                      if (!(await moveToolpathToMachineZero())) return;
+                      await uploadAndRun();
+                    } else await zeroAndRun();
+                  };
+                  work(
+                    run().catch(err => {
+                      const message = errorText(err);
+                      setRunError(message);
+                      toast.error('Run failed', { description: message });
+                    }),
+                    'Run'
+                  );
+                }}>
+                {warnings.length || (zTier === 'needed' && !gcodeSetsZ) ? 'Run anyway' : 'Run'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </section>
+    </>
   );
 }

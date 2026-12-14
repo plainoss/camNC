@@ -1,6 +1,11 @@
 import { UnskewedVideoMesh } from '@/calibration/UnskewTsl';
+import { AddCameraSteps } from '@/components/AddCameraSteps';
+import { LoadingVideoOverlay } from '@/components/LoadingVideoOverlay';
 import { PageHeader } from '@/components/page-header';
 import { PresentCanvas } from '@/scene/PresentCanvas';
+import { SetupHubNav } from '@/setup/SetupHubNav';
+import { hasSetup } from '@/store/cam-import';
+import { useCamSource, useStore } from '@/store/store';
 import {
   formatReprojectionError,
   getValidMarkers,
@@ -9,10 +14,11 @@ import {
   useReprojectedMarkerPositions,
 } from '@/store/store-p3p';
 import { Line, Text } from '@react-three/drei';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { toast } from '@wbcnc/ui/components/sonner';
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
 import * as THREE from 'three';
 import { Vector2, Vector3 } from 'three';
 import { DetectArucosButton } from './DetectArucoButton';
@@ -121,11 +127,31 @@ const videoToMeshCoords = (point: Vector2): Vector3 => {
   return new Vector3(point.x, point.y, -0.2);
 };
 
+function ReportVideoState<T>({ value, onChange }: { value: T; onChange: (value: T | null) => void }) {
+  useEffect(() => {
+    onChange(value);
+    return () => onChange(null);
+  }, [value, onChange]);
+  return null;
+}
+
 // Component for aruco marker visualization
-function ArucoPointsScene({ markers }: { markers: IMarker[] }) {
+function ArucoPointsScene({
+  markers,
+  onVideoLoading,
+  onVideoError,
+}: {
+  markers: IMarker[];
+  onVideoLoading: (loading: true | null) => void;
+  onVideoError: (error: Error | null) => void;
+}) {
   return (
     <>
-      <UnskewedVideoMesh />
+      <ErrorBoundary fallbackRender={({ error }) => <ReportVideoState value={error as Error} onChange={onVideoError} />}>
+        <Suspense fallback={<ReportVideoState value={true} onChange={onVideoLoading} />}>
+          <UnskewedVideoMesh />
+        </Suspense>
+      </ErrorBoundary>
 
       {/* Render aruco markers */}
       {markers.map((marker, index) => {
@@ -140,6 +166,8 @@ function ArucoPointsScene({ markers }: { markers: IMarker[] }) {
 
 export function ThreePointSelectionStep() {
   const [markers, setMarkers] = useState<IMarker[]>([]);
+  const [videoLoading, setVideoLoading] = useState<true | null>(null);
+  const [videoError, setVideoError] = useState<Error | null>(null);
   const navigate = useNavigate();
 
   // Handle saving points
@@ -151,6 +179,7 @@ export function ThreePointSelectionStep() {
 
     const reprojectionError = setMarkersAndRecompute(markers);
     toast.success(`Updated camera extrinsics`, {
+      position: 'top-right',
       description: formatReprojectionError(reprojectionError),
       action: {
         label: 'Go to 2D view',
@@ -181,26 +210,59 @@ export function ThreePointSelectionStep() {
   };
 
   const canSave = markers.length >= 4;
+  const videoReady = !videoLoading && !videoError;
+  const camSource = useCamSource();
+  const showReuse = useStore(s => Object.values(s.camSources).filter(hasSetup).length > 1);
 
   return (
-    <div className="w-full h-app flex flex-col gap-1 overflow-hidden">
-      <PageHeader title="Markers in Camera" className="absolute" />
-
-      <div className="flex-1 overflow-hidden">
-        <PresentCanvas>
-          <ArucoPointsScene markers={markers} />
-        </PresentCanvas>
+    <div className="relative flex h-app w-full flex-col overflow-hidden">
+      <PageHeader title="Markers in Camera" />
+      <SetupHubNav active="camera" />
+      <div className="border-b bg-background px-3 py-1.5">
+        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2">
+          <AddCameraSteps current="markers" showReuse={showReuse} />
+          {camSource?.name && <span className="text-xs text-muted-foreground">{camSource.name}</span>}
+        </div>
       </div>
 
-      <div className="absolute bottom-4 right-4 flex items-center justify-end gap-2 p-2 bg-white/80 rounded-lg shadow-sm">
-        {/* Action buttons for reset and save */}
-        <DetectArucosButton onMarkersDetected={handleMarkersDetected} />
-        <Button variant="secondary" onClick={handleReset}>
-          Reset
-        </Button>
-        <Button onClick={handleSave} disabled={!canSave}>
-          Save
-        </Button>
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <PresentCanvas>
+          <ArucoPointsScene markers={markers} onVideoLoading={setVideoLoading} onVideoError={setVideoError} />
+        </PresentCanvas>
+
+        {videoLoading && !videoError && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+            <LoadingVideoOverlay />
+          </div>
+        )}
+
+        {videoError && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-destructive">
+            Error loading camera video: {videoError.message || 'unknown error'}
+          </div>
+        )}
+
+        <div className="pointer-events-none absolute top-3 left-3 z-20 max-w-sm rounded-md border bg-background/90 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
+          {videoError
+            ? 'Camera stream unavailable. Go back or check camera connection.'
+            : videoLoading
+              ? 'Wait for the live camera view, verify all 4 markers are visible, then click Detect Arucos.'
+              : 'Verify all 4 markers are detected on the corners, then click Save.'}
+        </div>
+
+        <div className="absolute bottom-4 right-4 z-20 flex items-center justify-end gap-2 p-2 bg-white/80 rounded-lg shadow-sm">
+          <Button variant="outline" asChild>
+            <Link to="/setup/marker-positions">Back</Link>
+          </Button>
+          {/* Action buttons for reset and save */}
+          <DetectArucosButton onMarkersDetected={handleMarkersDetected} disabled={!videoReady} />
+          <Button variant="secondary" onClick={handleReset} disabled={markers.length === 0}>
+            Reset
+          </Button>
+          <Button onClick={handleSave} disabled={!canSave}>
+            Save
+          </Button>
+        </div>
       </div>
     </div>
   );

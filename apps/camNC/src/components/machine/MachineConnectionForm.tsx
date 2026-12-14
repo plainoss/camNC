@@ -87,11 +87,21 @@ export function MachineConnectionForm() {
               autoComplete="off"
               spellCheck={false}
             />
-            <Button type="submit" disabled={!host.trim() || !!blocked}>
-              Connect
-            </Button>
+            {connection === 'connected' && host.trim() === machine?.host ? (
+              <Button type="button" variant="outline" onClick={() => cncApi.disconnect()}>
+                Disconnect
+              </Button>
+            ) : (
+              <Button type="submit" variant="default" disabled={!host.trim() || !!blocked}>
+                Connect
+              </Button>
+            )}
             {machine && (
-              <Button type="button" variant="outline" onClick={() => setMachine(null)}>
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => setMachine(null)}>
                 Forget
               </Button>
             )}
@@ -119,8 +129,7 @@ export function MachineConnectionForm() {
           )}
           {connection === 'connected' && (
             <span className="text-muted-foreground">
-              FluidNC {firmware?.version ?? 'unknown version'} ·{' '}
-              {variant === 'v4' ? 'WebSocket on the HTTP port' : 'WebSocket on HTTP port + 1 (3.9.x)'}
+              FluidNC {firmware?.version ?? 'unknown'} · {variant === 'v4' ? 'WS on HTTP port' : '3.9.x WS port + 1'}
             </span>
           )}
         </div>

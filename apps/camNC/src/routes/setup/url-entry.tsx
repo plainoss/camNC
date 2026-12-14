@@ -1,6 +1,6 @@
 import { PageHeader } from '@/components/page-header';
-import { TryDemoCard } from '@/lib/demo/TryDemoCard';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { SetupHubNav } from '@/setup/SetupHubNav';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { zodValidator } from '@tanstack/zod-adapter';
 import {
   AlertDialog,
@@ -111,12 +111,11 @@ function UrlEntryComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title={adding ? 'Add camera' : `Change source of "${currentCamSource.name}"`} />
-      <div className="flex justify-center p-1 flex-row">
+      <SetupHubNav active="camera" />
+      <div className="flex justify-center px-1 py-3 flex-row">
         <div className="max-w-xl gap-4 flex flex-1 flex-col">
           {adding && <AddCameraSteps current="source" showReuse={Object.values(camSources).some(hasSetup)} />}
-          {adding || !isCamCalibrated(currentCamSource) ? (
-            <TryDemoCard />
-          ) : (
+          {!adding && isCamCalibrated(currentCamSource) && (
             <Alert>
               <AlertDescription>
                 Switching this camera to another source, e.g. from an external go2rtc to a direct network camera, keeps its calibration and
@@ -130,6 +129,14 @@ function UrlEntryComponent() {
               <DeleteCameraButton />
             </div>
           )}
+          <div className="flex items-center justify-between gap-2 pb-6 pt-2">
+            <Button variant="ghost" asChild>
+              <Link to="/settings/bits">Back to Bits &amp; Feeds</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link to="/cam">Done · Back to Projects</Link>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

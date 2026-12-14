@@ -1,11 +1,15 @@
 import { useToolLibrary } from '@/cam/toolLibrary';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route } from './bits';
 
-vi.mock('@tanstack/react-router', () => ({ createFileRoute: () => (options: unknown) => ({ options }) }));
+vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: () => (options: unknown) => ({ options }),
+  Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+}));
 vi.mock('@/components/page-header', () => ({ PageHeader: () => null }));
+vi.mock('@/setup/SetupHubNav', () => ({ SetupHubNav: () => null }));
 
 const BitsPage = (Route as unknown as { options: { component: ComponentType } }).options.component;
 

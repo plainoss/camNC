@@ -1,7 +1,8 @@
 import { PageHeader } from '@/components/page-header';
 import { CamPage } from '@/cam/CamPage';
 import { camKeys, useCamJob, useCamModel, useSaveCamJob } from '@/cam/camQueries';
-import { replaceModel } from '@/cam/jobDb';
+import { createDesignJob, kModelFile, replaceModel } from '@/cam/jobDb';
+import { useOpenSample } from '@/cam/samples/useOpenSample';
 import { deleteJobWithUndo } from '@/cam/pendingJobDeletions';
 import { CamJobBar } from '@/cam/CamJobBar';
 import { Hint } from '@/cam/Hint';
@@ -11,7 +12,6 @@ import { useExplodedView } from '@/viewport/useExplodedView';
 import { PartInspector } from '@/viewport/PartInspector';
 import { PartList } from '@/viewport/PartList';
 import { pickModelFile, toastNotAModel } from '@/cam/openModelFile';
-import { kModelFile } from '@/cam/jobDb';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, Navigate, useNavigate, useParams } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
@@ -32,6 +32,7 @@ function ModelStep() {
   const save = useSaveCamJob(job);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const sample = useOpenSample();
   const [selected, setSelected] = useState<string | null>(null);
   const [chosenView, setView] = useState<ModelView | null>(null);
   const view = chosenView ?? (job?.origin?.kind === 'sample' && job.origin.id === 'standing-shelf' ? 'assembled' : 'flat');
@@ -93,20 +94,42 @@ function ModelStep() {
     />
   );
 
+  const startDesign = async () => {
+    try {
+      const next = await createDesignJob();
+      queryClient.setQueryData(camKeys.job(next.id), next);
+      void queryClient.invalidateQueries({ queryKey: camKeys.jobs });
+      await navigate({ to: '/cam/$jobId/design', params: { jobId: next.id } });
+    } catch (error) {
+      toast.error('Could not start a new design', { description: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   if (model.isError)
     return (
       <Shell bar={bar}>
-        <div role="alert" className="m-8 flex max-w-xl flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4">
+        <div role="alert" className="m-8 flex max-w-xl flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-5">
           <p className="font-medium">This model could not be read</p>
           <p className="text-sm text-muted-foreground">{model.error.message}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => void replace()}>
+          <p className="text-xs text-muted-foreground">
+            Supported model formats: <span className="font-mono">.step</span>, <span className="font-mono">.stp</span>,{' '}
+            <span className="font-mono">.stl</span> (open saved <span className="font-mono">.camnc.json</span> designs from Projects).
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button size="sm" onClick={() => void replace()}>
               Open another file…
             </Button>
-            <Button size="sm" variant="ghost" onClick={remove}>
+            <Button size="sm" variant="outline" disabled={sample.pending} onClick={() => void sample.open()}>
+              {sample.pending ? 'Opening sample…' : 'Try Standing shelf sample'}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void startDesign()}>
+              Start a new design
+            </Button>
+            <Button size="sm" variant="outline" className="border-destructive/40 text-destructive hover:bg-destructive/10" onClick={remove}>
               Delete job
             </Button>
           </div>
+          {sample.error && <p className="text-xs text-destructive">{sample.error}</p>}
         </div>
       </Shell>
     );

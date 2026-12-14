@@ -53,12 +53,15 @@ export function layoutTable(boards: TableBoard[], cols: number): TableLayout {
   let top = 0;
   let rightOfFirstRow = 0;
   const rects: TableRect[] = [];
+  const boardRects: TableRect[] = [];
   for (let i = 0; i < boards.length; i += cols) {
     const row = boards.slice(i, i + cols);
     let x = 0;
     for (const b of row) {
       out.boards.set(b.id, { x, y: top });
-      rects.push({ x, y: top, w: b.w, h: b.h });
+      const rect = { x, y: top, w: b.w, h: b.h };
+      rects.push(rect);
+      boardRects.push(rect);
       x += b.w + kTableGap;
     }
     if (i === 0) rightOfFirstRow = x;
@@ -68,7 +71,11 @@ export function layoutTable(boards: TableBoard[], cols: number): TableLayout {
   rects.push(out.newBoard);
 
   const taken: TableRect[] = [];
-  const isFree = (r: TableRect) => !rects.some(o => overlap(r, grown(o, 30))) && !taken.some(o => overlap(r, grown(o, 20)));
+  // Keep off-board overflow parts clear of each board's selection pad (`kBoardPad`), handles, and XY zero marker.
+  const isFree = (r: TableRect) =>
+    !boardRects.some(o => overlap(r, grown(o, kBoardPad + 12))) &&
+    !overlap(r, grown(out.newBoard, 30)) &&
+    !taken.some(o => overlap(r, grown(o, 20)));
   // Those dropped by hand first: the others go around them.
   for (const b of boards)
     for (const p of b.off) {
@@ -80,12 +87,14 @@ export function layoutTable(boards: TableBoard[], cols: number): TableLayout {
     }
   for (const b of boards) {
     const at = out.boards.get(b.id)!;
+    const minAutoY = at.y + b.h + kBoardPad + 16;
     for (const p of b.off) {
       if (out.off.has(p.id)) continue;
-      const from = p.at ?? { x: at.x + b.w / 2 - p.w / 2, y: at.y + b.h + 100 };
+      const from = p.at ?? { x: at.x + b.w / 2 - p.w / 2, y: Math.max(at.y + b.h + 100, minAutoY) };
       let spot: { x: number; y: number } | undefined;
       for (const [i, j] of kRings) {
         const q = { x: from.x + i * kStep, y: from.y + j * kStep };
+        if (!p.at && q.y < minAutoY) continue;
         if (isFree({ ...q, w: p.w, h: p.h })) {
           spot = q;
           break;

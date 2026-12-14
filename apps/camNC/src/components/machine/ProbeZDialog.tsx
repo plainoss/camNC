@@ -17,7 +17,9 @@ import { AlertTriangle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { kProbePlatePresets } from './probePresets';
 
-function ProbePlateDiagram({ thickness }: { thickness: number | null }) {
+export type ProbeZDatum = 'spoilboard' | 'stock-top';
+
+function ProbePlateDiagram({ thickness, datum }: { thickness: number | null; datum: ProbeZDatum }) {
   const stockTop = 70;
   let plateHeight = 14;
   if (thickness === 0) plateHeight = 0;
@@ -32,7 +34,7 @@ function ProbePlateDiagram({ thickness }: { thickness: number | null }) {
       <svg viewBox="0 0 132 92" className="h-22 w-32 overflow-visible" aria-label="Touch plate thickness diagram">
         <rect x="6" y="70" width="84" height="18" rx="2" className="fill-card stroke-border" strokeWidth="1.2" />
         <text x="48" y="83" textAnchor="middle" fontSize="11" className="fill-muted-foreground">
-          Stock
+          {datum === 'spoilboard' ? 'Spoilboard' : 'Stock'}
         </text>
         {plateHeight > 0 && (
           <rect x="18" y={plateTop} width="60" height={plateHeight} rx="1.5" className="fill-primary/20 stroke-primary" strokeWidth="1.5" />
@@ -62,11 +64,21 @@ export interface ProbeZDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;
+  datum?: ProbeZDatum;
+  datumLocked?: boolean;
   onProbe: (plateThickness: number) => void;
   onZeroHere: () => void;
 }
 
-export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere }: ProbeZDialogProps) {
+export function ProbeZDialog({
+  open,
+  onOpenChange,
+  disabled,
+  datum = 'stock-top',
+  datumLocked = false,
+  onProbe,
+  onZeroHere,
+}: ProbeZDialogProps) {
   const prefs = useStore(s => s.machinePrefs);
   const setPrefs = useStore(s => s.setMachinePrefs);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -74,12 +86,14 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
   const [travelDraft, setTravelDraft] = useState('');
   const [feedDraft, setFeedDraft] = useState('');
   const [editing, setEditing] = useState(false);
+  const [selectedDatum, setSelectedDatum] = useState<ProbeZDatum>(datum);
 
   const storedThickness = prefs.probePlateThickness ?? null;
 
   useEffect(() => {
     if (!open) return;
     setEditing(false);
+    setSelectedDatum(datum);
     const currentPrefs = useStore.getState().machinePrefs;
     setDraft(
       currentPrefs.probePlateThickness === null || currentPrefs.probePlateThickness === undefined
@@ -88,8 +102,9 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
     );
     setTravelDraft(String(currentPrefs.probeMaxTravel));
     setFeedDraft(String(currentPrefs.probeFeed));
-  }, [open]);
+  }, [open, datum]);
 
+  const activeDatum = datumLocked ? datum : selectedDatum;
   const unconfigured = storedThickness === null;
   const parsed = draft.trim() === '' ? null : Number(draft);
   const draftThickness = parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
@@ -97,11 +112,19 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
   const showSetup = unconfigured || editing;
 
   const title = unconfigured ? 'Set up Z probe plate' : 'Probe Z?';
-  const description = unconfigured
-    ? 'Measure your touch plate with calipers before your first probe so Z zero lands on top of the stock.'
-    : validThickness === 0
-      ? `Touch bit directly to conductive stock (0 mm plate). The bit moves down until it touches, up to ${prefs.probeMaxTravel} mm.`
-      : `Put the ${validThickness ?? storedThickness} mm probe plate under the bit. The bit moves down until it touches, up to ${prefs.probeMaxTravel} mm.`;
+  const activeThickness = validThickness ?? storedThickness;
+  const description =
+    activeDatum === 'spoilboard'
+      ? unconfigured
+        ? 'Measure your touch plate with calipers before your first probe so Z zero lands on the spoilboard (this CAM job uses Z0 = bottom of board).'
+        : activeThickness === 0
+          ? `Touch bit directly to the spoilboard (0 mm plate). The bit moves down until it touches, up to ${prefs.probeMaxTravel} mm.`
+          : `Place the ${activeThickness} mm touch plate directly on the spoilboard (not on top of the board). The bit moves down until it touches, up to ${prefs.probeMaxTravel} mm.`
+      : unconfigured
+        ? 'Measure your touch plate with calipers before your first probe so Z zero lands on top of the stock.'
+        : activeThickness === 0
+          ? `Touch bit directly to conductive stock (0 mm plate). The bit moves down until it touches, up to ${prefs.probeMaxTravel} mm.`
+          : `Put the ${activeThickness} mm probe plate under the bit. The bit moves down until it touches, up to ${prefs.probeMaxTravel} mm.`;
 
   const selectPreset = (value: number) => {
     setDraft(String(value));
@@ -153,11 +176,39 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
             )}
           </div>
           <AlertDialogDescription>{description}</AlertDialogDescription>
+          {datumLocked && datum === 'spoilboard' ? (
+            <div className="inline-flex w-fit items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground">
+              CAM job datum: Z0 = spoilboard (bottom of board)
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+              <span className="text-muted-foreground">Z0 surface:</span>
+              <div className="inline-flex rounded-md border bg-muted/40 p-0.5" role="group" aria-label="Z0 surface">
+                {(['stock-top', 'spoilboard'] as const).map(option => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={activeDatum === option}
+                    onClick={() => setSelectedDatum(option)}
+                    className={cn(
+                      'rounded px-2 py-0.5 text-xs transition-colors',
+                      activeDatum === option
+                        ? 'bg-background font-medium text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}>
+                    {option === 'stock-top' ? 'Top of stock' : 'Spoilboard'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </AlertDialogHeader>
+
+        {!showSetup && activeDatum === 'spoilboard' && <ProbePlateDiagram thickness={validThickness} datum={activeDatum} />}
 
         {showSetup && (
           <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[128px_1fr]">
-            <ProbePlateDiagram thickness={validThickness} />
+            <ProbePlateDiagram thickness={validThickness} datum={activeDatum} />
             <div className="min-w-0 space-y-2">
               <div className="space-y-1">
                 <Label htmlFor="probe-plate-thickness-input" className="text-xs font-medium">
@@ -243,7 +294,10 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
           <div className="flex items-start gap-2 rounded-lg border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span>
-              <strong>0 mm plate:</strong> Only use when probing directly onto conductive metal stock with no touch plate.
+              <strong>0 mm plate:</strong>{' '}
+              {activeDatum === 'spoilboard'
+                ? 'Only use when probing directly onto a conductive spoilboard reference with no touch plate.'
+                : 'Only use when probing directly onto conductive metal stock with no touch plate.'}
             </span>
           </div>
         )}

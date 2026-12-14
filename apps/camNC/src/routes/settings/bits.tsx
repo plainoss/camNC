@@ -1,8 +1,9 @@
 import { PageHeader } from '@/components/page-header';
+import { SetupHubNav } from '@/setup/SetupHubNav';
 import { ImportToolLibrary } from '@/cam/plan/ImportToolLibrary';
 import { isBallBit, kBuiltInBits } from '@/cam/planSettings';
 import { useToolLibrary, type StoredBit } from '@/cam/toolLibrary';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 import { Input } from '@wbcnc/ui/components/input';
@@ -105,7 +106,8 @@ function BitsPage() {
   return (
     <div className="h-full w-full">
       <PageHeader title="Bits" />
-      <div className="flex flex-row justify-center p-1">
+      <SetupHubNav active="tools" toolsSub="bits" />
+      <div className="flex flex-row justify-center px-1 py-3">
         <div className="flex max-w-xl flex-1 flex-col gap-4 pb-8">
           <Card>
             <CardHeader>
@@ -215,6 +217,14 @@ function BitsPage() {
                 </CardContent>
               </Card>
             ))}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <Button variant="ghost" asChild>
+              <Link to="/setup/machine-bounds">Back to Work Area</Link>
+            </Button>
+            <Button asChild>
+              <Link to="/setup/cameras">Continue to Camera setup</Link>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

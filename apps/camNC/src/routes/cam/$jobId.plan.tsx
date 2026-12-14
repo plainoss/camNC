@@ -254,8 +254,8 @@ function PlanStep() {
           <Hint
             text={`${queue.length} ${queue.length === 1 ? 'board' : 'boards'}, ${swaps} bit ${swaps === 1 ? 'swap' : 'swaps'}. Estimated automatic motion and dwell time using reference machine limits. Add setup, tool changes, and operator pauses; unknown initial and parking distances are excluded.`}>
             <span className="text-xs text-muted-foreground">
-              {/* Only the time on a narrower window, for the bar to stay one row; the rest is in its hint there too. */}
-              <span className="hidden min-[1680px]:inline">
+              {/* Show full job summary from 1360px up; omit redundant word "automatic" below 1680px so 1280px bar stays one row. */}
+              <span className="hidden min-[1360px]:inline">
                 Job: {queue.length} {queue.length === 1 ? 'board' : 'boards'} · {swaps} bit {swaps === 1 ? 'swap' : 'swaps'} ·{' '}
               </span>
               ≈ {formatDuration(totalMin * 60)} <span className="hidden min-[1680px]:inline">automatic</span>
@@ -569,9 +569,10 @@ function PlanWorkspace({
           {tab === 'settings' ? (
             settings
           ) : plan && playback ? (
-            <PlanOperations name={name} plan={plan} playback={playback} editFor={editFor} passes={passes}>
+            <>
               {checks}
-            </PlanOperations>
+              <PlanOperations name={name} plan={plan} playback={playback} editFor={editFor} passes={passes} />
+            </>
           ) : (
             checks
           )}

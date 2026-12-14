@@ -1,6 +1,6 @@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { AlertTriangle, Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 export type StepState = 'done' | 'todo' | 'warn';
@@ -42,9 +42,8 @@ export function DoneMenu({
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${label}: ${done ? 'done' : 'not done'}, options`}
-        className="-mx-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-muted disabled:pointer-events-none">
+        className="rounded-full hover:ring-2 hover:ring-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
         {children}
-        {!disabled && <ChevronDown className="size-3 text-muted-foreground" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuItem onClick={() => onChange(!done)}>{done ? 'Mark as not done' : 'Already done before'}</DropdownMenuItem>
@@ -108,16 +107,16 @@ export function SetupStep({
           disabled={!foldable}
           aria-expanded={foldable ? open : undefined}
           onClick={() => setOpen(o => !o)}
-          className="flex min-w-0 flex-1 flex-row items-center gap-2 text-left text-sm disabled:cursor-default">
+          className="flex min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-sm disabled:cursor-default">
           <span className="font-medium">{title}</span>
-          {summary && <span className="min-w-0 truncate text-xs text-muted-foreground">{summary}</span>}
+          {summary && <span className="text-xs text-muted-foreground">{summary}</span>}
           {foldable && (
             <ChevronRight className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
           )}
         </button>
         {action}
       </div>
-      {foldable && open && <div className="flex flex-col gap-2 pb-1 pl-7.5 text-[13px]">{children}</div>}
+      {foldable && open && <div className="flex min-w-0 flex-col gap-1.5 pb-0.5 pl-7.5 text-[13px] break-words">{children}</div>}
     </section>
   );
 }

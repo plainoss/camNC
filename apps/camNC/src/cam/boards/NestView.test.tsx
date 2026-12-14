@@ -61,4 +61,34 @@ describe('the middles of through holes on the drawing', () => {
     expect(onHole).not.toHaveBeenCalled();
     expect(onPlace).toHaveBeenCalledTimes(1);
   });
+
+  it('ignores orphan tab segments outside a shrunken or unplaced board', () => {
+    const orphanPlan = {
+      path: [
+        [
+          [500, 500, 1.5],
+          [510, 500, 1.5],
+        ],
+        [
+          [20, 20, 1.5],
+          [30, 20, 1.5],
+        ],
+      ],
+      holeMiddles: [],
+    } as unknown as PlanResult;
+    const { container, rerender } = view({ plan: orphanPlan, tabHeight: 1.5 });
+    expect(container.querySelectorAll('line[data-tab-segment]')).toHaveLength(1);
+    expect(container.querySelector('line[data-tab-segment]')?.getAttribute('x1')).toBe('20');
+
+    rerender(
+      <NestView
+        nest={{ board: { w: 120, h: 120 }, placements: [], holds: [] } as unknown as BoardNest}
+        instances={[instance]}
+        parts={[part]}
+        plan={orphanPlan}
+        tabHeight={1.5}
+      />
+    );
+    expect(container.querySelectorAll('line[data-tab-segment]')).toHaveLength(0);
+  });
 });

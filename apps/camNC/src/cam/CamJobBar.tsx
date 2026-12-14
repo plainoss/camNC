@@ -64,24 +64,26 @@ export function CamJobBar({
     <>
       <header
         className={cn(
-          'z-10 flex min-h-11 w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-black/5 bg-background/75 px-3 py-px shadow-sm backdrop-blur-md dark:border-white/10',
+          'z-10 flex min-h-11 w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-black/5 bg-background/75 px-3 py-2 sm:py-px shadow-sm backdrop-blur-md dark:border-white/10',
           className
         )}>
         <RailButtonSlot />
-        {/* A fixed width, for the tools to start at the same place whatever the name and board. */}
-        <div className="flex w-full min-w-0 flex-col leading-tight md:w-28 min-[1680px]:w-44" title={job?.fileName}>
+        {/* Give the title generous room on desktop while keeping mobile headers compact on one top row with view tools. */}
+        <div
+          className="flex min-w-0 max-w-full flex-1 basis-36 flex-col overflow-hidden leading-tight sm:w-full sm:flex-initial sm:basis-auto md:w-44 min-[1400px]:w-52 min-[1680px]:w-64"
+          title={job?.fileName}>
           <span className="flex min-w-0 gap-1 text-sm text-muted-foreground">
             {title ?? <span className="truncate">{job?.name ?? 'CAM job'}</span>}
             {board && <span className="shrink-0 whitespace-nowrap text-foreground">· Board {board}</span>}
           </span>
           {note && (
-            <span className="truncate text-[11px] text-muted-foreground" title={noteDetail}>
+            <span className="hidden truncate text-[11px] text-muted-foreground sm:block" title={noteDetail}>
               {note}
             </span>
           )}
         </div>
-        {tools}
-        <div className="flex min-w-0 grow flex-wrap items-center justify-end gap-2">
+        {tools && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">{tools}</div>}
+        <div className="flex min-w-0 grow flex-wrap items-center justify-end gap-2 max-sm:basis-full max-sm:justify-start">
           {actions ??
             (job?.id && onStageNavigate ? (
               <AtTheMachine jobId={job.id} onStageNavigate={onStageNavigate} navigationPending={navigationPending} />

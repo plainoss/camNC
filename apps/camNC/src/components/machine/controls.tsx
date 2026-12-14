@@ -48,18 +48,31 @@ export function PositionLine({ showFeed = false }: { showFeed?: boolean }) {
   const api = getCncApi();
   const status = api.status.value;
   const wcs = api.currentOffsetModal.value ?? 'G54';
+  const lastAlarm = api.lastAlarm?.value;
+  const knownAlarm = lastAlarm && !lastAlarm.cleared ? lastAlarm : null;
+  const untrusted =
+    api.state.value === 'Alarm' && (!knownAlarm || knownAlarm.code !== 2) && knownAlarm?.code !== 4 && knownAlarm?.code !== 5;
   const machine = status ? `Machine X ${fmt(status.mpos.x)} Y ${fmt(status.mpos.y)} Z ${fmt(status.mpos.z)}` : '';
   return (
     <div
-      className="flex flex-row flex-nowrap items-center gap-x-1.5 whitespace-nowrap text-xs font-mono tabular-nums text-muted-foreground"
+      className={cn(
+        'flex flex-row flex-nowrap items-center gap-x-1.5 whitespace-nowrap text-xs font-mono tabular-nums text-muted-foreground',
+        untrusted && 'opacity-70'
+      )}
       title={machine}
       data-testid="machine-dro">
       <span className="shrink-0">{wcs}</span>
       {(['x', 'y', 'z'] as const).map(axis => (
-        <span key={axis} className="inline-block min-w-[3.9rem]">
-          <span className="uppercase">{axis}</span> <span className="text-foreground">{fmt(status?.wpos[axis])}</span>
+        <span key={axis} className="inline-block min-w-[3.7rem]">
+          <span className="uppercase">{axis}</span>{' '}
+          <span className={cn(untrusted ? 'text-amber-600 dark:text-amber-400' : 'text-foreground')}>{fmt(status?.wpos[axis])}</span>
         </span>
       ))}
+      {untrusted && (
+        <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-700 dark:text-amber-300">
+          Untrusted
+        </span>
+      )}
       {showFeed && <span className="shrink-0">F {status?.feed ?? 0}</span>}
       {status?.pins && <span className="ml-auto shrink-0">Pn {status.pins}</span>}
     </div>
@@ -80,7 +93,7 @@ function StepPicker({ steps, value, onChange, label }: { steps: number[]; value:
       <span className="w-4 text-muted-foreground">{label}</span>
       <select
         aria-label={`${label} jog step`}
-        className="h-7 flex-1 rounded-md border bg-transparent px-1 text-xs"
+        className="h-7 max-sm:h-11 flex-1 rounded-md border bg-transparent px-1.5 text-xs"
         value={value}
         onChange={e => onChange(Number(e.target.value))}>
         {steps.map(step => (
@@ -355,9 +368,9 @@ export function JogPanel() {
   ];
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-row items-start gap-4">
-        <div className={cn('grid grid-cols-3 gap-1', !canJog && 'opacity-50')}>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-row items-start gap-3">
+        <div className={cn('grid grid-cols-3 gap-1 max-sm:gap-1.5', !canJog && 'opacity-50')}>
           {arrows.map(([sx, sy, icon], i) => {
             if (sx === 0 && sy === 0) {
               return (
@@ -365,7 +378,7 @@ export function JogPanel() {
                   key={i}
                   size="icon"
                   variant="outline"
-                  className="size-9 [&_svg]:size-3.5"
+                  className="size-8.5 max-sm:size-11 [&_svg]:size-3.5 max-sm:[&_svg]:size-4"
                   title="Cancel jog"
                   disabled={!api.isConnected.value}
                   onClick={() => api.jogCancel()}>
@@ -379,7 +392,7 @@ export function JogPanel() {
               <JogButton
                 key={i}
                 size="icon"
-                className="size-9 flex-col gap-0 [&_svg]:size-3.5"
+                className="size-8.5 max-sm:size-11 flex-col gap-0 max-sm:gap-0.5 [&_svg]:size-3.5 max-sm:[&_svg]:size-4"
                 disabled={!canJog}
                 name={label}
                 steps={kStepsXY}
@@ -396,11 +409,11 @@ export function JogPanel() {
             );
           })}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-row gap-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:gap-2">
+          <div className="flex flex-row gap-1 max-sm:gap-1.5">
             <JogButton
               size="sm"
-              className="flex-1"
+              className="flex-1 max-sm:h-11"
               disabled={!canJog}
               name="Z+"
               steps={kStepsZ}
@@ -413,7 +426,7 @@ export function JogPanel() {
             </JogButton>
             <JogButton
               size="sm"
-              className="flex-1"
+              className="flex-1 max-sm:h-11"
               disabled={!canJog}
               name="Z−"
               steps={kStepsZ}
@@ -544,7 +557,7 @@ export function ProbeSettings() {
             type="text"
             inputMode="decimal"
             placeholder="Not set"
-            className="h-7 w-20 font-mono tabular-nums"
+            className="h-7 w-24 font-mono tabular-nums"
             value={plateDraft}
             onChange={e => {
               const raw = e.target.value;
@@ -581,7 +594,7 @@ export function ProbeSettings() {
           />
         </Label>
         <Label className="text-xs flex flex-col items-start gap-1">
-          Feed
+          Feed (mm/min)
           <Input
             ref={feedRef}
             type="text"

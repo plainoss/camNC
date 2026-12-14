@@ -1,7 +1,10 @@
 import { PageHeader } from '@/components/page-header';
+import { SetupHubNav } from '@/setup/SetupHubNav';
 import { isCameraReady, useStore } from '@/store/store';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
+import { useRef } from 'react';
 import { MachineBoundsForm } from '../../setup/MachineBoundsForm';
 
 export const Route = createFileRoute('/setup/machine-bounds')({
@@ -11,6 +14,7 @@ export const Route = createFileRoute('/setup/machine-bounds')({
 
 function RouteComponent() {
   const navigate = useNavigate();
+  const saveAndRef = useRef<((next: () => void) => void) | null>(null);
   // A camera that is being set up continues with its markers, otherwise the bed is ready to use.
   const cameraInSetup = useStore(s => {
     const cam = s.activeCamId ? s.camSources[s.activeCamId] : null;
@@ -19,19 +23,31 @@ function RouteComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="Machine Bounds" />
-      <div className="flex justify-center p-1 flex-row">
+      <SetupHubNav active="bounds" />
+      <div className="flex justify-center px-1 py-3 flex-col items-center gap-3 pb-8">
         <Card className="w-full max-w-xl">
           <CardHeader>
             <CardTitle>Machine Bounds</CardTitle>
           </CardHeader>
           <CardContent>
             <MachineBoundsForm
+              onSaveRef={saveAndRef}
               onConfirmed={() => {
                 navigate({ to: cameraInSetup ? '/setup/marker-positions' : '/visualize/2DView' });
               }}
             />
           </CardContent>
         </Card>
+        <div className="flex w-full max-w-xl items-center justify-between gap-2">
+          <Button variant="ghost" asChild>
+            <Link to="/setup/fluidnc">Back to Connection</Link>
+          </Button>
+          {!cameraInSetup && (
+            <Button variant="outline" onClick={() => saveAndRef.current?.(() => navigate({ to: '/settings/bits' }))}>
+              Continue to Bits &amp; Feeds
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -14,7 +14,7 @@ import {
 } from '@wbcnc/ui/components/dropdown-menu';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { FileCog, HardDrive, MoreHorizontal, Pencil, Plug, SquareTerminal, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfigView } from './ConfigView';
 import { ConsolePanel } from './ConsolePanel';
 import { PositionLine } from './controls';
@@ -22,6 +22,7 @@ import { FileManager } from './FileManager';
 import { ConnectionBadge, JobProgressBadge, MachineStateBadge, RealtimeButtons } from './MachineStatusBar';
 import { MacroManager } from './macros';
 import { RunningView } from './RunningView';
+import { RunFooter } from './RunFooter';
 import { SetupView } from './SetupView';
 
 type DialogKind = 'files' | 'macros' | 'config' | null;
@@ -54,7 +55,26 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
   const [view, setView] = useMachineView();
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const connected = api.isConnected.value;
+
+  const updateScrollCue = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    updateScrollCue();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateScrollCue);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [updateScrollCue, view, connected]);
 
   return (
     <div className={cn('flex flex-col h-full min-h-0', className)} data-testid="machine-panel">
@@ -66,7 +86,7 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
           <div
             className="flex min-w-0 flex-row items-center gap-1.5 text-xs text-muted-foreground"
             title={api.firmware.value ? `FluidNC ${api.firmware.value.version}` : undefined}>
-            <ConnectionBadge dotWhenConnected />
+            {api.state.value !== 'Alarm' && <ConnectionBadge dotWhenConnected />}
             {machine?.host && <span className="truncate">{machine.host}</span>}
           </div>
           <div className="ml-auto flex shrink-0 flex-row items-center">
@@ -125,22 +145,32 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
         {connected && view === 'setup' && <PositionLine />}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-3">
-        {!support.supported && <p className="text-sm text-muted-foreground mb-4">{support.reason}</p>}
-        {support.supported && !machine?.host && (
-          <p className="text-sm mb-4">
-            No machine connected.{' '}
-            <Button asChild variant="link" className="p-0 h-auto">
-              <Link to="/setup/fluidnc">Connect one</Link>
-            </Button>
-          </p>
-        )}
-        {view === 'running' && connected ? (
-          <RunningView onShowConsole={() => setConsoleOpen(true)} />
-        ) : (
-          <SetupView onEditMacros={() => setDialog('macros')} onShowConsole={() => setConsoleOpen(true)} />
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <div ref={scrollRef} onScroll={updateScrollCue} className="flex-1 min-h-0 overflow-y-auto p-2.5 pb-4 sm:p-3 sm:pb-4 scroll-pb-3">
+          {!support.supported && <p className="text-sm text-muted-foreground mb-4">{support.reason}</p>}
+          {support.supported && !machine?.host && (
+            <p className="text-sm mb-4">
+              No machine connected.{' '}
+              <Button asChild variant="link" className="p-0 h-auto">
+                <Link to="/setup/fluidnc">Connect one</Link>
+              </Button>
+            </p>
+          )}
+          {view === 'running' && connected ? (
+            <RunningView onShowConsole={() => setConsoleOpen(true)} />
+          ) : (
+            <SetupView dockedFooter onEditMacros={() => setDialog('macros')} onShowConsole={() => setConsoleOpen(true)} />
+          )}
+        </div>
+        {moreBelow && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-background/95 via-background/55 to-transparent"
+          />
         )}
       </div>
+
+      {connected && view !== 'running' && <RunFooter docked />}
 
       {consoleOpen && (
         <div className="border-t p-2 flex flex-col gap-1">

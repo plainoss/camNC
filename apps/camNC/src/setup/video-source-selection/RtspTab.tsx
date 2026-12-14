@@ -228,6 +228,12 @@ export function RtspTab({ defaults, onConnect }: { defaults: RtspConnectionParam
           </Button>
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
+        {searching && (!cameras || cameras.length === 0) && (
+          <p className="text-sm text-muted-foreground">Searching your local network for cameras…</p>
+        )}
+        {!searching && !error && cameras === null && (
+          <p className="text-sm text-muted-foreground">Click Search again to look for cameras, or enter an RTSP URL below.</p>
+        )}
         {cameras && cameras.length === 0 && !searching && (
           <p className="text-sm text-muted-foreground">
             No cameras found. Make sure the camera is on the same network, or enter its RTSP URL below.

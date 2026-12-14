@@ -45,10 +45,12 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   // Then select which value to use
   const minZoom = worldScale === 'video' ? videoScale : machineScale;
   const zoomOutFactor = worldScale === 'video' ? 1 : 0.9;
+  const fitZoom = worldScale === 'machine' ? minZoom * 0.96 : minZoom;
 
   const camera = useThree(state => state.camera);
   const rotation = useDefaultCameraRotation(worldScale);
   const orbitRef = useRef<OrbitControlsImpl>(null);
+  const prevAutoZoomRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (worldScale === 'machine') {
@@ -65,14 +67,20 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   });
 
   useEffect(() => {
-    camera.zoom = minZoom;
-    THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-    camera.rotation.copy(rotation);
-    camera.updateProjectionMatrix();
-
-    // only set initial zoom once
+    if (!Number.isFinite(fitZoom) || fitZoom <= 0) return;
+    const prevAuto = prevAutoZoomRef.current;
+    const isInitial = prevAuto === null;
+    const stillAtAutoZoom = prevAuto !== null && Math.abs(camera.zoom - prevAuto) <= prevAuto * 0.02;
+    if (isInitial || stillAtAutoZoom) {
+      camera.zoom = fitZoom;
+      THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+      camera.rotation.copy(rotation);
+      camera.updateProjectionMatrix();
+      prevAutoZoomRef.current = fitZoom;
+    }
+    // Re-fit when container resizes unless user has manually zoomed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fitZoom]);
 
   useEffect(() => {
     if (!orbitRef.current) return;

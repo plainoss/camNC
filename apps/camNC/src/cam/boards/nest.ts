@@ -465,7 +465,8 @@ export function holdVerdict(
   const fixtures = board.fixtures ?? [];
   const names = fixtureCount(fixtures);
   if (board.taped) return { tone: 'ok', text: names ? `${names} and tape.` : 'Tape holds this board.' };
-  if (!fixtures.length) return { tone: 'none', text: 'Nothing fastens this board. If that’s the plan, you hold it down by hand.' };
+  if (!fixtures.length)
+    return { tone: 'none', text: 'Nothing fastens this board yet. Add clamps, screws, or double-sided tape before cutting.' };
   const around = holdsSurroundWork(fixtures, nest, hw, instances);
   return around
     ? {

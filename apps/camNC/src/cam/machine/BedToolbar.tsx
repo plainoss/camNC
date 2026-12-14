@@ -50,6 +50,7 @@ export function BedToolbar({ item, children }: { item?: string; children?: React
         <span
           className={cn(
             'max-w-full rounded bg-background/75 px-1.5 py-0.5 text-muted-foreground',
+            !tools.blocked && !adding && 'max-sm:hidden',
             tools.blocked ? 'text-amber-300' : adding && 'text-foreground'
           )}>
           {tools.note}

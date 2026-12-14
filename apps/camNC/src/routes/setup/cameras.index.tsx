@@ -1,5 +1,6 @@
 import { CameraStatusDot } from '@/components/CamSourceSelector';
 import { PageHeader } from '@/components/page-header';
+import { SetupHubNav } from '@/setup/SetupHubNav';
 import { cameraSourceLabel } from '@/lib/camera/source-label';
 import { setupStatus } from '@/store/cam-import';
 import { ICamSource, isCameraReady, useStore } from '@/store/store';
@@ -52,13 +53,14 @@ function CamerasComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="Cameras" />
-      <div className="flex justify-center p-1 flex-row">
+      <SetupHubNav active="camera" />
+      <div className="flex justify-center px-1 py-3 flex-row">
         <div className="max-w-xl gap-3 flex flex-1 flex-col pb-8">
           {cameras.length === 0 && <p className="text-sm px-1">No cameras yet.</p>}
           {cameras.map(([id, camera]) => (
             <CameraCard key={id} id={id} camera={camera} active={id === activeCamId} />
           ))}
-          <div className="flex flex-row gap-2">
+          <div className="flex flex-row flex-wrap gap-2">
             <Button asChild>
               <Link to="/setup/url-entry" search={{ new: true }}>
                 <Plus /> Add camera
@@ -66,6 +68,14 @@ function CamerasComponent() {
             </Button>
             <Button variant="outline" asChild>
               <Link to="/settings/backup">Restore from a backup</Link>
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <Button variant="ghost" asChild>
+              <Link to="/settings/bits">Back to Bits &amp; Feeds</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link to="/cam">Done · Back to Projects</Link>
             </Button>
           </div>
         </div>

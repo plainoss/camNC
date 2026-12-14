@@ -1,6 +1,7 @@
 import { zodValidator } from '@tanstack/zod-adapter';
 import { z } from 'zod';
 import { AgentInbox } from '@/cam/agent/AgentInbox';
+import { MachineReadinessStrip } from '@/cam/MachineReadinessStrip';
 import { SampleProjectCard } from '@/cam/samples/SampleProjectCard';
 import { PageHeader } from '@/components/page-header';
 import { CamPage } from '@/cam/CamPage';
@@ -9,11 +10,15 @@ import { createCarvingJob, createDesignJob } from '@/cam/jobDb';
 import { deleteJobWithUndo, useHiddenJobIds } from '@/cam/pendingJobDeletions';
 import { kDesignFile, kModelFile } from '@/cam/jobDb';
 import { createJobFromFile, firstStage, pickModelFile, toastNotAModel } from '@/cam/openModelFile';
+import { isManufacturingLocked, useCamMachine } from '@/cam/machine/camMachine';
+import { selectMachineBounds, useStore } from '@/store/store';
+import { kGcodeFile, pickFile, useOpenFile } from '@/visualize/useOpenFile';
+import { wrongFileMessage } from '@/visualize/dropMessages';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { Box, FileUp, PencilRuler, Trash2, TriangleAlert, Type } from 'lucide-react';
+import { Box, FileCode2, FileUp, PencilRuler, Trash2, TriangleAlert, Type } from 'lucide-react';
 
 export const Route = createFileRoute('/cam/')({
   component: CamIndex,
@@ -31,6 +36,25 @@ function CamIndex() {
   const queryClient = useQueryClient();
   const hidden = useHiddenJobIds();
   const jobs = useCamJobs().data?.filter(job => !hidden.has(job.id));
+  const openGcode = useOpenFile();
+  const hasBounds = useStore(s => !!selectMachineBounds(s));
+
+  const openDirectGcode = async () => {
+    if (isManufacturingLocked()) {
+      toast.info('Review or dismiss the original machine job before loading another file.');
+      return;
+    }
+    const file = await pickFile('.gcode,.nc,.ngc,.tap,.txt');
+    if (!file) return;
+    if (!kGcodeFile.test(file.name)) {
+      toast.error(wrongFileMessage('/cam'));
+      return;
+    }
+    if (useCamMachine.getState().jobId) useCamMachine.getState().leave();
+    const loaded = await openGcode(file);
+    if (!loaded) return;
+    await navigate({ to: hasBounds ? '/visualize/2DView' : '/start' });
+  };
 
   const open = async () => {
     const file = await pickModelFile();
@@ -71,36 +95,54 @@ function CamIndex() {
   return (
     <CamPage className="h-app">
       <PageHeader title="Projects" />
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 overflow-y-auto p-6">
-        <button onClick={() => void design()} className="flex items-center gap-4 rounded-xl border p-6 text-left hover:bg-muted/50">
-          <PencilRuler className="size-9 shrink-0 text-primary" />
-          <span className="flex flex-col gap-1">
-            <span className="text-lg font-medium">New design</span>
-            <span className="text-sm text-muted-foreground">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 overflow-y-auto p-6">
+        <MachineReadinessStrip />
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <button
+            onClick={() => void design()}
+            className="flex flex-col items-start gap-2 rounded-xl border p-5 text-left hover:bg-muted/50">
+            <PencilRuler className="size-7 shrink-0 text-primary" />
+            <span className="text-base font-medium">New design</span>
+            <span className="text-xs leading-relaxed text-muted-foreground">
               Sketch and dimension a flat part, then prepare its cuts and machining here.
             </span>
-          </span>
-        </button>
-        <button onClick={() => void carving()} className="flex items-center gap-4 rounded-xl border p-6 text-left hover:bg-muted/50">
-          <Type className="size-9 shrink-0 text-primary" />
-          <span className="flex flex-col gap-1">
-            <span className="text-lg font-medium">New carving</span>
-            <span className="text-sm text-muted-foreground">Type lettering or open an SVG, place it on a board, and V-carve it.</span>
-          </span>
-        </button>
-        <button
-          onClick={open}
-          className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-10 text-center hover:bg-muted/50">
-          <Box className="size-10 text-muted-foreground" />
-          <span className="text-lg font-medium">Drop a STEP or STL file of your project</span>
-          <span className="max-w-md text-sm text-muted-foreground">
-            Boards and panels are found and laid flat automatically. Pockets, holes and outlines become G-code for your machine. Everything
-            stays in this browser.
-          </span>
-          <span className="mt-2 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
-            <FileUp className="size-4" /> Open model…
-          </span>
-        </button>
+            <span className="mt-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-foreground">
+              Start design →
+            </span>
+          </button>
+          <button
+            onClick={() => void carving()}
+            className="flex flex-col items-start gap-2 rounded-xl border p-5 text-left hover:bg-muted/50">
+            <Type className="size-7 shrink-0 text-primary" />
+            <span className="text-base font-medium">New carving</span>
+            <span className="text-xs leading-relaxed text-muted-foreground">
+              Type lettering or open an SVG, place it on a board, and V-carve it.
+            </span>
+            <span className="mt-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-foreground">
+              Start carving →
+            </span>
+          </button>
+          <button
+            onClick={open}
+            className="flex flex-col items-start gap-2 rounded-xl border-2 border-dashed p-5 text-left hover:bg-muted/50">
+            <Box className="size-7 shrink-0 text-muted-foreground" />
+            <span className="text-base font-medium">Import STEP / STL</span>
+            <span className="text-xs leading-relaxed text-muted-foreground">
+              Drop a 3D model or saved design. Parts are laid flat automatically.
+            </span>
+            <span className="mt-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+              <FileUp className="size-3.5" /> Open model…
+            </span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>Already have a G-code file (.nc, .gcode)?</span>
+          <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => void openDirectGcode()}>
+            <FileCode2 className="size-3.5" /> Open G-code…
+          </Button>
+        </div>
 
         {notice && (
           <p role="alert" className="rounded-lg border p-3 text-sm">

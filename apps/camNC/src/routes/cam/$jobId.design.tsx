@@ -366,12 +366,32 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
               <StudioExportButton design={currentDesign} rolledTo={() => editor.current?.rolledTo() ?? null} />
             </>
           }
+          actions={
+            <>
+              <button
+                type="button"
+                disabled={navigationPending}
+                className="whitespace-nowrap rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted disabled:opacity-50"
+                onClick={event =>
+                  void navigateStage({
+                    stage: 'machine',
+                    board: context.board,
+                    newTab: event.ctrlKey || event.metaKey || event.shiftKey || event.altKey,
+                  })
+                }>
+                At the machine
+              </button>
+              <Button size="sm" disabled={navigationPending} onClick={() => void navigateStage({ stage: 'boards' })}>
+                Next: Boards
+              </Button>
+            </>
+          }
         />
         <div className="relative min-h-0 flex-1">
           {conflicted && (
             <div
               role="alert"
-              className="absolute left-4 right-4 top-12 z-50 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-background p-3 shadow-md">
+              className="absolute left-4 right-4 top-24 z-50 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-background p-3 shadow-md">
               <p className="flex-1 text-sm">{error ?? draftConflictMessage}</p>
               <Button size="sm" disabled={recovering} onClick={() => void recoverCopy()}>
                 Save sketch copy

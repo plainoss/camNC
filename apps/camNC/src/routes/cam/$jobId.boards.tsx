@@ -696,7 +696,7 @@ function BoardsEditor({
         'flex h-20 shrink-0 items-start gap-2 overflow-y-auto border-t bg-background px-4 py-1.5 pr-44 text-[13px]',
         issue && 'border-t-amber-500/70'
       )}>
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         {alerts}
         {note && (
           <p className="flex flex-wrap items-center gap-2 text-muted-foreground">

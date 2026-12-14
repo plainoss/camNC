@@ -126,9 +126,11 @@ export function NestView({
   const stroke = u / 600;
   const byInst = new Map(instances.map(i => [i.id, i]));
   const byPart = new Map(parts.map(p => [p.id, p]));
+  const tabTol = Math.max(15, u * 0.04);
+  const inBoard = (p: readonly number[]) => p[0] >= -tabTol && p[0] <= w + tabTol && p[1] >= -tabTol && p[1] <= h + tabTol;
   const tabSegments =
-    tabHeight !== undefined && plan
-      ? plan.path.filter(([a, b]) => Math.abs(a[2] - tabHeight) < 1e-3 && Math.abs(b[2] - tabHeight) < 1e-3)
+    tabHeight !== undefined && plan && nest.placements.length > 0
+      ? plan.path.filter(([a, b]) => Math.abs(a[2] - tabHeight) < 1e-3 && Math.abs(b[2] - tabHeight) < 1e-3 && inBoard(a) && inBoard(b))
       : [];
   const interactive = !!onPartPointerDown;
   const previewInst = preview && byInst.get(preview.item);
@@ -417,6 +419,7 @@ export function NestView({
         {tabSegments.map(([a, b], i) => (
           <line
             key={i}
+            data-tab-segment
             x1={a[0]}
             y1={a[1]}
             x2={b[0]}
@@ -426,21 +429,23 @@ export function NestView({
             strokeLinecap="square"
           />
         ))}
-        {/* Tabs that hold nothing (the stock beyond them is too narrow): a red ring on each. */}
-        {plan?.hold?.flatMap(h =>
-          h.tabs
-            .filter(t => !t.anchored)
-            .map((t, i) => (
-              <circle
-                key={`${h.id ?? h.part}-${i}`}
-                cx={t.at.x}
-                cy={t.at.y}
-                r={stroke * 9}
-                className="fill-none stroke-red-600 dark:stroke-red-500"
-                strokeWidth={stroke * 2.5}>
-                <title>{`${h.part}: this tab holds nothing`}</title>
-              </circle>
-            ))
+        {/* Tabs that hold nothing (the stock beyond them is too narrow): a red ring on each placed part. */}
+        {plan?.hold?.flatMap(hold =>
+          hold.id && !placedOf(hold.id)
+            ? []
+            : hold.tabs
+                .filter(t => !t.anchored && t.at.x >= -tabTol && t.at.x <= w + tabTol && t.at.y >= -tabTol && t.at.y <= h + tabTol)
+                .map((t, i) => (
+                  <circle
+                    key={`${hold.id ?? hold.part}-${i}`}
+                    cx={t.at.x}
+                    cy={t.at.y}
+                    r={stroke * 9}
+                    className="fill-none stroke-red-600 dark:stroke-red-500"
+                    strokeWidth={stroke * 2.5}>
+                    <title>{`${hold.part}: this tab holds nothing`}</title>
+                  </circle>
+                ))
         )}
         {tabTool && tabGhost && (
           <circle
@@ -770,7 +775,7 @@ export function NestView({
           </text>
         );
       })}
-      {fixtures?.offcut && (
+      {fixtures?.offcut && fixtures.offcut.w * (pxPerMm ?? 1) >= 56 && fixtures.offcut.h * (pxPerMm ?? 1) >= 24 && (
         <text
           x={fixtures.offcut.x + fixtures.offcut.w / 2}
           y={-(fixtures.offcut.y + fixtures.offcut.h / 2)}
@@ -791,7 +796,7 @@ export function NestView({
           ±{Math.round(fixtures.play.r)} mm
         </text>
       )}
-      {!quiet && (
+      {!quiet && w * (pxPerMm ?? 1) >= 120 && (
         <text
           x={0}
           y={padMm === undefined ? pad * 0.8 : u / 22}

@@ -6,6 +6,7 @@ import { Button } from '@wbcnc/ui/components/button';
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@wbcnc/ui/components/form';
 import { Input } from '@wbcnc/ui/components/input';
 import { toast } from '@wbcnc/ui/components/sonner';
+import { useEffect } from 'react';
 import { useForm, useFormContext } from 'react-hook-form';
 import z from 'zod';
 
@@ -55,11 +56,14 @@ export type MachineBoundsValues = z.infer<typeof schema>;
 
 export function MachineBoundsForm({
   onConfirmed,
+  onSaveRef,
   initial,
   submitLabel = 'Confirm',
   showReadButton = true,
 }: {
   onConfirmed: () => void;
+  /** Optional ref populated with a function that validates, saves bounds, and runs the given continuation. */
+  onSaveRef?: React.MutableRefObject<((next: () => void) => void) | null>;
   /** Values to start from instead of the saved bounds, e.g. read from the controller. */
   initial?: MachineBoundsValues;
   submitLabel?: string;
@@ -77,13 +81,22 @@ export function MachineBoundsForm({
     },
     resolver: zodResolver(schema),
   });
-  function onSubmit(data: z.infer<typeof schema>) {
-    setMachineBounds(data.xmin, data.ymin, data.xmax, data.ymax);
-    onConfirmed();
+  function saveAnd(next: () => void) {
+    return form.handleSubmit(data => {
+      setMachineBounds(data.xmin, data.ymin, data.xmax, data.ymax);
+      next();
+    });
   }
+  useEffect(() => {
+    if (!onSaveRef) return;
+    onSaveRef.current = next => void saveAnd(next)();
+    return () => {
+      onSaveRef.current = null;
+    };
+  });
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
+      <form onSubmit={saveAnd(onConfirmed)} className="space-y-8">
         <div className="grid grid-cols-1 @xs:grid-cols-2 gap-2">
           <FormField
             control={form.control}
@@ -94,7 +107,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Minimum usable x-coordinate</FormDescription>
+                <FormDescription>Minimum usable x-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -108,7 +121,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Maximum usable x-coordinate</FormDescription>
+                <FormDescription>Maximum usable x-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -122,7 +135,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Minimum usable y-coordinate</FormDescription>
+                <FormDescription>Minimum usable y-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -136,7 +149,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Maximum usable y-coordinate</FormDescription>
+                <FormDescription>Maximum usable y-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
