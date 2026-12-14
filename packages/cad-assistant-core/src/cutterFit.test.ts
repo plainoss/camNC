@@ -1,7 +1,7 @@
 import { addPartCut, addRectangle, createCadDocument, createCadPart, type CadDocument } from '@wbcnc/cad';
 import type { CadReport } from '@wbcnc/cad-script';
 import { describe, expect, it } from 'vitest';
-import { cutterCheck, cutterFitNotes, requestedCutter } from './cutterFit';
+import { cutterCheck, cutterFitNotes, requestedCutter, requestedThinStock } from './cutterFit';
 
 /** A seat and the tenon it is about to be mortised for; `mortised` adds the Subtract. */
 function seat() {
@@ -41,6 +41,26 @@ describe('cutter fit for mortise requests', () => {
     expect(requestedCutter(['The bit ⌀6 mm.', 'Use a bit of 4 mm.'])).toBe(4);
     expect(requestedCutter(['Bed length: 100 mm, Board thickness: 3 mm, Cutter diameter: 1.5 mm'])).toBe(1.5);
     expect(requestedCutter(['cutter diameter = 3 mm'])).toBe(3);
+    expect(requestedCutter(['tannenbaum steckbar, ca 10 cm hoch, 3mm mdf', '3mm Fräser'])).toBe(3);
+    expect(requestedCutter(['Fräser: 3 mm', 'Schaftfräser 2 mm'])).toBe(2);
+    expect(requestedCutter(['tannenbaum steckbar, ca 10 cm hoch, 3mm mdf'])).toBeUndefined();
+    expect(requestedThinStock(['tannenbaum steckbar, ca 10 cm hoch, 3mm mdf'])).toBe(3);
+    expect(requestedThinStock(['Aus 2,5 mm Sperrholz'])).toBe(2.5);
+    expect(requestedThinStock(['aus 3 mm starkem MDF'])).toBe(3);
+    expect(requestedThinStock(['mit 2,5 mm dickem Birkensperrholz'])).toBe(2.5);
+    expect(requestedThinStock(['3mm Multiplex'])).toBe(3);
+    expect(requestedThinStock(['3mm mdf', 'Actually make it 18mm birch plywood'])).toBeUndefined();
+    expect(requestedThinStock(['18mm birch plywood'])).toBeUndefined();
+  });
+
+  it('recognizes German joinery requests for cutterCheck', () => {
+    const { base, mortised } = seat();
+    expect(cutterCheck(['tannenbaum steckbar, 3mm Fräser'], base, mortised, undefined)).toMatchObject({
+      passed: false,
+      expected: 3,
+      actual: 3.175,
+    });
+    expect(cutterCheck(['tannenbaum steckbar, 3mm Fräser'], base, mortised, 3)).toBeUndefined();
   });
 
   it('counts a mortise check only when it was made with the named cutter', () => {

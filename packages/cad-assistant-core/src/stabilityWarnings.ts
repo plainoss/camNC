@@ -26,7 +26,7 @@ import {
   type EvaluatedCadPart,
 } from '@wbcnc/cad';
 import type { CadReport, CadReportIssue } from '@wbcnc/cad-script';
-import { kDefaultCheckBit, requestedCutter } from './cutterFit';
+import { kDefaultCheckBit, requestedCutter, requestedThinStock } from './cutterFit';
 import type { AssistantRequirementCheck } from './requirements';
 import {
   boxesTouch,
@@ -243,7 +243,7 @@ function cutHandleForReach(id: string, physical: CadDocument): string {
   return `${tool ? (index >= 0 ? cadCopyName(tool, index) : tool.name) : 'a part that is gone'}${piece}`;
 }
 
-function evaluatedCutterMm(doc: CadDocument): number | undefined {
+export function evaluatedCutterMm(doc: CadDocument): number | undefined {
   const cutterVar = (doc.variables ?? []).find(v => !v.suppressed && /^cutter$/i.test(v.name));
   if (!cutterVar) return undefined;
   const entry = cadVariableScope(doc)[cutterVar.name];
@@ -783,19 +783,31 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
     return scope.allInScope;
   };
   const isTouchedToolpathMissing = (w: CadReportIssue): boolean => {
-    if (scope.allInScope) return true;
-    if (!w.part) return false;
     const isDroppedCut = w.message.startsWith("A cut wouldn't be machined:");
     const isNarrowFingers = w.message.startsWith('The fingers of the finger joint with ');
     const isUncutOutline = w.message.startsWith("CAM can't cut all of it.");
+    const isSpanning = isUncutOutline && (w.message.includes('won’t be cut') || w.message.includes("won't be cut"));
+    // Non-spanning exterior contour corners (!spans && !inside) are cosmetic bit-radius fillets (e.g. branch tips);
+    // only escalate interior holes (inside: true), spanning slots/fingers, or dropped cuts to hard blocks.
+    const checkExteriorFilter = isUncutOutline && !isSpanning;
+    if (scope.allInScope && !checkExteriorFilter) return true;
+    if (!w.part) return scope.allInScope;
+    const mentionsHole = w.message.includes('hole');
+    const areaMatch = /\(([0-9.]+) mm² left\)/.exec(w.message);
+    const reportedArea = areaMatch ? Number.parseFloat(areaMatch[1]!) : undefined;
+    const countMatch = isSpanning
+      ? /(?:^|\. )(A notch|(\d+) notches) about/.exec(w.message)
+      : /Material is left in (a notch or sharp corner|(\d+) notches or sharp corners)/.exec(w.message);
+    const reportedCount = countMatch ? (countMatch[2] ? Number.parseInt(countMatch[2], 10) : 1) : undefined;
     let matchedAnyByIndex = false;
+    let sawExteriorOnlyUncut = false;
     for (let i = 0; i < reportParts.length; i++) {
       const rp = reportParts[i]!;
       if (rp.name !== w.part) continue;
       const docPart = docPartForReportIndex(i, rp.name);
       if (!docPart) continue;
       matchedAnyByIndex = true;
-      if (!scope.touchedPartIds.has(docPart.id)) continue;
+      if (!scope.allInScope && !scope.touchedPartIds.has(docPart.id)) continue;
       const tpWarnings = rp.toolpaths?.warnings ?? [];
       const uncut = rp.toolpaths?.uncut ?? [];
       if (isDroppedCut) {
@@ -813,16 +825,8 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
         if (hasFingerStep && uncut.some(n => n.spans && !n.inside && w.message.includes(`about ${+n.width.toFixed(1)} mm wide`)))
           return true;
       } else if (isUncutOutline) {
-        const isSpanning = w.message.includes('won’t be cut') || w.message.includes("won't be cut");
-        const mentionsHole = w.message.includes('hole');
         const hasReliefNote = tpWarnings.some(msg => msg.includes('relieved for'));
-        const areaMatch = /\(([0-9.]+) mm² left\)/.exec(w.message);
-        const reportedArea = areaMatch ? Number.parseFloat(areaMatch[1]!) : undefined;
-        const countMatch = isSpanning
-          ? /(?:^|\. )(A notch|(\d+) notches) about/.exec(w.message)
-          : /Material is left in (a notch or sharp corner|(\d+) notches or sharp corners)/.exec(w.message);
-        const reportedCount = countMatch ? (countMatch[2] ? Number.parseInt(countMatch[2], 10) : 1) : undefined;
-        const matchesUncut = uncut.some(n => {
+        const matchingEntries = uncut.filter(n => {
           if (Boolean(n.spans) !== isSpanning) return false;
           if (isSpanning) {
             // describeOutlineNotches only mentions 'the hole’s path' on spanning notches; non-spanning inside corners never say 'hole'.
@@ -841,12 +845,16 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
           }
           return true;
         });
-        if (matchesUncut) return true;
+        if (matchingEntries.length > 0) {
+          if (!checkExteriorFilter || matchingEntries.some(n => Boolean(n.inside))) return true;
+          sawExteriorOnlyUncut = true;
+        }
       } else if (tpWarnings.some(msg => msg.includes('no tool fits'))) {
         return true;
       }
     }
-    return !matchedAnyByIndex && isPartTouched(w.part);
+    if (checkExteriorFilter && sawExteriorOnlyUncut) return false;
+    return scope.allInScope || (!matchedAnyByIndex && isPartTouched(w.part));
   };
   const isStandaloneWorkplaneBody = (m: BodyMeta): boolean => {
     if ((byFolder.get(m.folderKey)?.length ?? 0) >= 2) return false;
@@ -921,13 +929,14 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
     }
   }
 
-  // 5. Non-blocking bit-downgrade notice when cutter < default 3.175mm without an explicit user bit request.
+  // 5. Non-blocking bit-downgrade notice when cutter < default 3.175mm without an explicit user bit or thin-stock request.
   const userRequestedBit = requestedCutter(requests);
+  const thinStockRequested = requestedThinStock(requests) !== undefined;
   const declaredCutter = evaluatedCutterMm(active);
   const baseCutter = scope.baseActive ? evaluatedCutterMm(scope.baseActive) : undefined;
   const cutterVarInScope =
     scope.allInScope || (declaredCutter !== undefined && (baseCutter === undefined || Math.abs(declaredCutter - baseCutter) > 1e-6));
-  if (userRequestedBit === undefined) {
+  if (userRequestedBit === undefined && !thinStockRequested) {
     if (bit !== undefined && bit < kDefaultCheckBit - 0.05) {
       addWarning({
         code: 'bit-downgrade',

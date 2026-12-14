@@ -43,7 +43,7 @@ d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width
 sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats curves; cutting seed region cuts all.
 Recipes: cupboard({name?,width?,height?,depth?,board?,shelves?,at?})(d); stepStool (160-350mm); frameStool (>=360mm); panelChair (sheet-stock, height-seatHeight>=330mm). Seating saves a construction plan; adjust options (editing d.part('Seat').profile.clear() to fillet corners keeps plan & pilot holes).
 p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }). Inspect report cuts, placements, diagnostics & lost-cut costs.
-Guide sections: ${Object.keys(guideSections).join(', ')}. Examples: interlocking-frame, slotted-box, pitched-dollhouse, angled-stand. Do not invent API methods.`;
+Guide sections: ${Object.keys(guideSections).join(', ')}. Examples: interlocking-frame, slotted-box, cross-slotted, pitched-dollhouse, angled-stand. Do not invent API methods.`;
 
 export function readAssistantGuide(section?: string): string {
   if (!section) return assistantGuide;
