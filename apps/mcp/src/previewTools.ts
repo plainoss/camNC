@@ -125,9 +125,9 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
     {
       title: 'Preview 3D Design',
       description:
-        'Display an interactive rotatable 3D preview of a finalized camNC draft or active session candidate. Omit both IDs to preview the most recent finalized draft. Do not search for or embed external reference/product images in your reply.',
+        'Re-open an interactive rotatable 3D preview of a finalized camNC draft or active session candidate (omit both IDs for the latest draft). Only call when re-opening a preview—check_design (when stage: "complete") and finalize_design already render the 3D widget. Do not search for or embed external reference/product images in your reply.',
       inputSchema: {
-        draftId: z.string().min(1).optional().describe('Finalized draft ID from finalize_design.'),
+        draftId: z.string().min(1).optional().describe('Finalized draft ID from check_design or finalize_design.'),
         sessionId: z.string().min(1).optional().describe('Session ID from check_design when previewing before finalizing.'),
       },
       annotations: {

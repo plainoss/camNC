@@ -144,7 +144,7 @@ export function registerSettingsTools(server: McpServer, env: Env, userId: strin
     'get_app_settings',
     {
       description:
-        'Read the user’s synced camNC app settings: built-in and custom bits, saved cutting data per bit and material, hold hardware (clamps/screws), machine bounds, controller connection, machine preferences, macros, and visualizer/depth settings.',
+        'Read the user’s synced camNC app settings (bits, cutting data, hold hardware, machine bounds, controller, prefs, macros, visualizer). Only call when the user asks to inspect or change settings—never call before check_design on design requests.',
       inputSchema: {
         section: z
           .enum(['all', 'bits', 'cuttingData', 'holdHardware', 'machine', 'macros', 'depth'])

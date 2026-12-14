@@ -86,6 +86,31 @@ function parseSessionState(raw: string): StoredSessionState {
   };
 }
 
+export function createInMemoryAgentSession(params: {
+  userId: string;
+  baseDoc: CadDocument;
+  targetDocId: string | null;
+  latestReport?: StoredDesignReport | null;
+}): AgentSessionRow {
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const expiresAt = expiresAtIso(nowMs);
+  return {
+    id: crypto.randomUUID(),
+    userId: params.userId,
+    targetDocId: params.targetDocId,
+    baseRevision: params.baseDoc.revision,
+    baseDoc: params.baseDoc,
+    state: { scripts: [] },
+    latestScriptId: null,
+    latestCandidate: null,
+    latestReport: params.latestReport ?? null,
+    createdAt: now,
+    updatedAt: now,
+    expiresAt,
+  };
+}
+
 export async function createAgentSession(
   db: D1Database,
   params: {
@@ -95,47 +120,17 @@ export async function createAgentSession(
     latestReport?: StoredDesignReport | null;
   }
 ): Promise<AgentSessionRow> {
-  const nowMs = Date.now();
-  const now = new Date(nowMs).toISOString();
-  const expiresAt = expiresAtIso(nowMs);
-  const id = crypto.randomUUID();
-  const state: StoredSessionState = { scripts: [] };
-
-  await db
-    .prepare(
-      `INSERT INTO agent_sessions (
-        id, user_id, target_doc_id, base_revision, base_doc_json, scripts_json,
-        latest_script_id, latest_candidate_json, latest_report_json, created_at, updated_at, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`
-    )
-    .bind(
-      id,
-      params.userId,
-      params.targetDocId,
-      params.baseDoc.revision,
-      JSON.stringify(params.baseDoc),
-      JSON.stringify(state),
-      params.latestReport ? JSON.stringify(params.latestReport) : null,
-      now,
-      now,
-      expiresAt
-    )
-    .run();
-
-  return {
-    id,
+  const session = createInMemoryAgentSession(params);
+  await buildSaveAgentSessionStatement(db, {
+    session,
     userId: params.userId,
-    targetDocId: params.targetDocId,
-    baseRevision: params.baseDoc.revision,
-    baseDoc: params.baseDoc,
-    state,
+    state: session.state,
     latestScriptId: null,
     latestCandidate: null,
-    latestReport: params.latestReport ?? null,
-    createdAt: now,
-    updatedAt: now,
-    expiresAt,
-  };
+    latestReport: session.latestReport,
+    isNewSession: true,
+  }).run();
+  return session;
 }
 
 export async function getAgentSession(db: D1Database, sessionId: string, userId: string): Promise<AgentSessionRow | null> {
@@ -180,6 +175,67 @@ export async function getAgentSession(db: D1Database, sessionId: string, userId:
   };
 }
 
+export interface SaveAgentSessionParams {
+  session: AgentSessionRow;
+  userId: string;
+  state: StoredSessionState;
+  latestScriptId: string | null;
+  latestCandidate: StoredCandidate | null;
+  latestReport: StoredDesignReport | null;
+  /** True when the session row has not been inserted into D1 yet. */
+  isNewSession?: boolean;
+}
+
+function buildSaveAgentSessionStatement(db: D1Database, params: SaveAgentSessionParams): D1PreparedStatement {
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const expiresAt = expiresAtIso(nowMs);
+  const stateJson = JSON.stringify(params.state);
+  const candidateJson = params.latestCandidate ? JSON.stringify(params.latestCandidate) : null;
+  const reportJson = params.latestReport ? JSON.stringify(params.latestReport) : null;
+
+  if (params.isNewSession) {
+    return db
+      .prepare(
+        `INSERT INTO agent_sessions (
+          id, user_id, target_doc_id, base_revision, base_doc_json, scripts_json,
+          latest_script_id, latest_candidate_json, latest_report_json, created_at, updated_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        params.session.id,
+        params.userId,
+        params.session.targetDocId,
+        params.session.baseRevision,
+        JSON.stringify(params.session.baseDoc),
+        stateJson,
+        params.latestScriptId,
+        candidateJson,
+        reportJson,
+        params.session.createdAt,
+        now,
+        expiresAt
+      );
+  }
+
+  return db
+    .prepare(
+      `UPDATE agent_sessions
+       SET scripts_json = ?,
+           latest_script_id = ?,
+           latest_candidate_json = ?,
+           latest_report_json = ?,
+           updated_at = ?,
+           expires_at = ?
+       WHERE id = ? AND user_id = ?`
+    )
+    .bind(stateJson, params.latestScriptId, candidateJson, reportJson, now, expiresAt, params.session.id, params.userId);
+}
+
+export async function saveAgentSession(db: D1Database, params: SaveAgentSessionParams): Promise<void> {
+  await buildSaveAgentSessionStatement(db, params).run();
+}
+
 export async function updateAgentSession(
   db: D1Database,
   params: {
@@ -218,24 +274,51 @@ export async function updateAgentSession(
     .run();
 }
 
-export async function getLatestAgentDraftDocument(db: D1Database, sessionId: string, userId: string): Promise<CadDocument | null> {
+export interface ExistingAgentDraftMeta {
+  id: string;
+  revisionSeq: number;
+  createdAt: string;
+  document?: CadDocument | null;
+}
+
+export async function getLatestAgentDraftMeta(
+  db: D1Database,
+  sessionId: string,
+  userId: string,
+  options: { includeDocument?: boolean } = {}
+): Promise<ExistingAgentDraftMeta | null> {
   const now = new Date().toISOString();
+  const columns = options.includeDocument ? 'id, revision_seq, created_at, document_json' : 'id, revision_seq, created_at';
   const row = await db
     .prepare(
-      `SELECT document_json
+      `SELECT ${columns}
        FROM agent_drafts
        WHERE session_id = ? AND user_id = ? AND expires_at > ?
        ORDER BY revision_seq DESC, updated_at DESC
        LIMIT 1`
     )
     .bind(sessionId, userId, now)
-    .first<{ document_json: string }>();
+    .first<{ id: string; revision_seq: number; created_at: string; document_json?: string }>();
   if (!row) return null;
-  try {
-    return JSON.parse(row.document_json) as CadDocument;
-  } catch {
-    return null;
+  let document: CadDocument | null | undefined;
+  if (options.includeDocument) {
+    try {
+      document = row.document_json ? (JSON.parse(row.document_json) as CadDocument) : null;
+    } catch {
+      document = null;
+    }
   }
+  return {
+    id: row.id,
+    revisionSeq: row.revision_seq,
+    createdAt: row.created_at,
+    ...(options.includeDocument && { document }),
+  };
+}
+
+export async function getLatestAgentDraftDocument(db: D1Database, sessionId: string, userId: string): Promise<CadDocument | null> {
+  const meta = await getLatestAgentDraftMeta(db, sessionId, userId, { includeDocument: true });
+  return meta?.document ?? null;
 }
 
 interface AgentDraftDbRow {
@@ -319,41 +402,35 @@ export async function getLatestAgentDraftForUser(db: D1Database, userId: string)
   return row ? rowToDraftRecord(row) : null;
 }
 
-export async function upsertAgentDraft(
+export interface UpsertAgentDraftParams {
+  userId: string;
+  sessionId: string;
+  mode: 'new' | 'proposal';
+  targetDocId: string | null;
+  baseRevision: number | null;
+  title: string;
+  summary: string;
+  document: CadDocument;
+  scriptSource: string;
+  warnings: Array<CadReportIssue | { code?: string; message: string }>;
+  /** Pre-fetched existing draft metadata (null means known absent; undefined queries D1). */
+  existingDraft?: ExistingAgentDraftMeta | null;
+}
+
+function buildUpsertAgentDraftStatement(
   db: D1Database,
-  params: {
-    userId: string;
-    sessionId: string;
-    mode: 'new' | 'proposal';
-    targetDocId: string | null;
-    baseRevision: number | null;
-    title: string;
-    summary: string;
-    document: CadDocument;
-    scriptSource: string;
-    warnings: Array<CadReportIssue | { code?: string; message: string }>;
-  }
-): Promise<AgentDraftRecord> {
+  params: Omit<UpsertAgentDraftParams, 'existingDraft'>,
+  existing: ExistingAgentDraftMeta | null
+): { stmt: D1PreparedStatement; record: AgentDraftRecord } {
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
   const expiresAt = expiresAtIso(nowMs);
   const documentJson = JSON.stringify(params.document);
   const warningsJson = JSON.stringify(params.warnings);
 
-  const existing = await db
-    .prepare(
-      `SELECT id, revision_seq, created_at
-       FROM agent_drafts
-       WHERE session_id = ? AND user_id = ? AND expires_at > ?
-       ORDER BY updated_at DESC
-       LIMIT 1`
-    )
-    .bind(params.sessionId, params.userId, now)
-    .first<{ id: string; revision_seq: number; created_at: string }>();
-
   if (existing) {
-    const revisionSeq = existing.revision_seq + 1;
-    await db
+    const revisionSeq = existing.revisionSeq + 1;
+    const stmt = db
       .prepare(
         `UPDATE agent_drafts
          SET mode = ?,
@@ -384,31 +461,33 @@ export async function upsertAgentDraft(
         expiresAt,
         existing.id,
         params.userId
-      )
-      .run();
+      );
 
     return {
-      id: existing.id,
-      userId: params.userId,
-      sessionId: params.sessionId,
-      mode: params.mode,
-      targetDocId: params.targetDocId,
-      baseRevision: params.baseRevision,
-      revisionSeq,
-      title: params.title,
-      summary: params.summary,
-      documentJson,
-      scriptSource: params.scriptSource,
-      warnings: params.warnings,
-      status: 'pending',
-      createdAt: existing.created_at,
-      updatedAt: now,
-      expiresAt,
+      stmt,
+      record: {
+        id: existing.id,
+        userId: params.userId,
+        sessionId: params.sessionId,
+        mode: params.mode,
+        targetDocId: params.targetDocId,
+        baseRevision: params.baseRevision,
+        revisionSeq,
+        title: params.title,
+        summary: params.summary,
+        documentJson,
+        scriptSource: params.scriptSource,
+        warnings: params.warnings,
+        status: 'pending',
+        createdAt: existing.createdAt,
+        updatedAt: now,
+        expiresAt,
+      },
     };
   }
 
   const id = crypto.randomUUID();
-  await db
+  const stmt = db
     .prepare(
       `INSERT INTO agent_drafts (
         id, user_id, session_id, mode, target_doc_id, base_revision, revision_seq,
@@ -431,25 +510,55 @@ export async function upsertAgentDraft(
       now,
       now,
       expiresAt
-    )
-    .run();
+    );
 
   return {
-    id,
-    userId: params.userId,
-    sessionId: params.sessionId,
-    mode: params.mode,
-    targetDocId: params.targetDocId,
-    baseRevision: params.baseRevision,
-    revisionSeq: 1,
-    title: params.title,
-    summary: params.summary,
-    documentJson,
-    scriptSource: params.scriptSource,
-    warnings: params.warnings,
-    status: 'pending',
-    createdAt: now,
-    updatedAt: now,
-    expiresAt,
+    stmt,
+    record: {
+      id,
+      userId: params.userId,
+      sessionId: params.sessionId,
+      mode: params.mode,
+      targetDocId: params.targetDocId,
+      baseRevision: params.baseRevision,
+      revisionSeq: 1,
+      title: params.title,
+      summary: params.summary,
+      documentJson,
+      scriptSource: params.scriptSource,
+      warnings: params.warnings,
+      status: 'pending',
+      createdAt: now,
+      updatedAt: now,
+      expiresAt,
+    },
   };
+}
+
+export async function upsertAgentDraft(db: D1Database, params: UpsertAgentDraftParams): Promise<AgentDraftRecord> {
+  const existing =
+    params.existingDraft !== undefined
+      ? params.existingDraft
+      : await getLatestAgentDraftMeta(db, params.sessionId, params.userId, { includeDocument: false });
+  const { stmt, record } = buildUpsertAgentDraftStatement(db, params, existing);
+  await stmt.run();
+  return record;
+}
+
+/** Atomically persists both session state and draft revision in a single D1 batch transaction. */
+export async function saveSessionAndDraft(
+  db: D1Database,
+  params: {
+    session: SaveAgentSessionParams;
+    draft: UpsertAgentDraftParams;
+  }
+): Promise<AgentDraftRecord> {
+  const existing =
+    params.draft.existingDraft !== undefined
+      ? params.draft.existingDraft
+      : await getLatestAgentDraftMeta(db, params.draft.sessionId, params.draft.userId, { includeDocument: false });
+  const sessionStmt = buildSaveAgentSessionStatement(db, params.session);
+  const { stmt: draftStmt, record } = buildUpsertAgentDraftStatement(db, params.draft, existing);
+  await db.batch([sessionStmt, draftStmt]);
+  return record;
 }
