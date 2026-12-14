@@ -235,13 +235,31 @@ export async function finalizeAndPersistDraft(params: {
   record?: StoredScriptRecord;
   compactGeometryReport?: unknown;
   extraImages?: Array<{ type: 'image'; data: string; mimeType: 'image/png' }>;
+  /** True when the session was freshly created during this same check_design call (no prior draft exists). */
+  isNewSession?: boolean;
+  /** Latest geometry report to persist (without candidate) if final geometry diverges during auto-finalize. */
+  fallbackReportOnMismatch?: AgentSessionRow['latestReport'];
 }): Promise<{
   content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: 'image/png' }>;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
 }> {
-  const { env, userId, session, state, latestScriptId, candidate, sandbox, title, summary, record, compactGeometryReport, extraImages } =
-    params;
+  const {
+    env,
+    userId,
+    session,
+    state,
+    latestScriptId,
+    candidate,
+    sandbox,
+    title,
+    summary,
+    record,
+    compactGeometryReport,
+    extraImages,
+    isNewSession = false,
+    fallbackReportOnMismatch,
+  } = params;
   const effectiveBit = candidate.bit ?? state.lastBit;
   const checkBit = effectiveBit ?? kDefaultCheckBit;
   const expectedSnapshot = JSON.stringify(candidate.document);
@@ -256,6 +274,16 @@ export async function finalizeAndPersistDraft(params: {
   );
 
   if (JSON.stringify(full.document) !== expectedSnapshot) {
+    if (fallbackReportOnMismatch !== undefined) {
+      await updateAgentSession(env.DB, {
+        sessionId: session.id,
+        userId,
+        state,
+        latestScriptId,
+        latestCandidate: null,
+        latestReport: fallbackReportOnMismatch,
+      }).catch(() => {});
+    }
     return {
       content: [{ type: 'text', text: 'Final verification changed the candidate geometry. Run check_design again.' }],
       isError: true,
@@ -329,15 +357,6 @@ export async function finalizeAndPersistDraft(params: {
     };
   }
 
-  await updateAgentSession(env.DB, {
-    sessionId: session.id,
-    userId,
-    state: nextSessionState,
-    latestScriptId,
-    latestCandidate: candidate,
-    latestReport: compactFinalReport,
-  });
-
   const mode: 'new' | 'proposal' = session.targetDocId ? 'proposal' : 'new';
   const resolvedTitle = title?.trim() || autoTitle(full.document);
   let documentToSave = structuredClone(full.document);
@@ -350,7 +369,7 @@ export async function finalizeAndPersistDraft(params: {
   if (isUntitledName(documentToSave.name)) {
     documentToSave.name = resolvedTitle;
   }
-  if (session.targetDocId === null) {
+  if (session.targetDocId === null && !isNewSession) {
     const previousDoc = await getLatestAgentDraftDocument(env.DB, session.id, userId);
     if (previousDoc) {
       documentToSave = preserveStableIdsByName(previousDoc, documentToSave);
@@ -368,7 +387,17 @@ export async function finalizeAndPersistDraft(params: {
     ...fitNotes.map(note => ({ code: 'cutter-fit', message: note })),
   ];
 
-  const draft = await upsertAgentDraft(env.DB, {
+  // Persist session + draft, notify open tabs, and build compact 3D preview meshes concurrently.
+  const sessionSavePromise = updateAgentSession(env.DB, {
+    sessionId: session.id,
+    userId,
+    state: nextSessionState,
+    latestScriptId,
+    latestCandidate: candidate,
+    latestReport: compactFinalReport,
+  });
+
+  const draftAndNotifyPromise = upsertAgentDraft(env.DB, {
     userId,
     sessionId: session.id,
     mode,
@@ -379,37 +408,43 @@ export async function finalizeAndPersistDraft(params: {
     document: documentToSave,
     scriptSource: candidate.source,
     warnings: allWarnings,
+    skipExistingCheck: isNewSession,
+  }).then(async savedDraft => {
+    const baseUrl = env.CAMNC_APP_URL.replace(/\/+$/, '');
+    const openUrl = `${baseUrl}/cam/open/${savedDraft.id}`;
+    // Notify any connected camNC browser tabs (best-effort; D1 draft remains available via URL/inbox).
+    const stub = env.DESIGN_BRIDGE.get(env.DESIGN_BRIDGE.idFromName(userId));
+    await stub
+      .fetch('https://bridge/internal/notify-draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          draft: {
+            id: savedDraft.id,
+            sessionId: savedDraft.sessionId,
+            mode: savedDraft.mode,
+            targetDocId: savedDraft.targetDocId,
+            baseRevision: savedDraft.baseRevision,
+            revisionSeq: savedDraft.revisionSeq,
+            title: savedDraft.title,
+            summary: savedDraft.summary,
+            warnings: savedDraft.warnings,
+            status: savedDraft.status,
+            createdAt: savedDraft.createdAt,
+            updatedAt: savedDraft.updatedAt,
+            expiresAt: savedDraft.expiresAt,
+            openUrl,
+          },
+        }),
+      })
+      .catch(() => {});
+    return { draft: savedDraft, openUrl };
   });
 
-  const baseUrl = env.CAMNC_APP_URL.replace(/\/+$/, '');
-  const openUrl = `${baseUrl}/cam/open/${draft.id}`;
+  // Attach compact 3D meshes in structuredContent only so model context tokens stay unchanged.
+  const previewPromise = previewStructuredFields(documentToSave, resolvedTitle);
 
-  // Notify any connected camNC browser tabs (best-effort; D1 draft remains available via URL/inbox).
-  const stub = env.DESIGN_BRIDGE.get(env.DESIGN_BRIDGE.idFromName(userId));
-  await stub
-    .fetch('https://bridge/internal/notify-draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        draft: {
-          id: draft.id,
-          sessionId: draft.sessionId,
-          mode: draft.mode,
-          targetDocId: draft.targetDocId,
-          baseRevision: draft.baseRevision,
-          revisionSeq: draft.revisionSeq,
-          title: draft.title,
-          summary: draft.summary,
-          warnings: draft.warnings,
-          status: draft.status,
-          createdAt: draft.createdAt,
-          updatedAt: draft.updatedAt,
-          expiresAt: draft.expiresAt,
-          openUrl,
-        },
-      }),
-    })
-    .catch(() => {});
+  const [, { draft, openUrl }, previewFields] = await Promise.all([sessionSavePromise, draftAndNotifyPromise, previewPromise]);
 
   const compactReport = compactFinalReport ?? compactCadReport(full.document, full.report);
   const overallSize = overallAssemblySize(full.report);
@@ -450,9 +485,6 @@ export async function finalizeAndPersistDraft(params: {
       requirements: acceptance.checks,
     })} ALREADY FINALIZED AND SAVED (draftId: ${draft.id}, openUrl: ${openUrl}). The interactive 3D preview widget is already rendered for the user. STOP calling tools and reply now with your proposal summary, verified dimensions, chosen defaults, warnings, and clickable Open in camNC link.`,
   };
-
-  // Attach compact 3D meshes in structuredContent only so model context tokens stay unchanged.
-  const previewFields = await previewStructuredFields(documentToSave, draft.title);
 
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(payload) }, ...(extraImages ?? [])],

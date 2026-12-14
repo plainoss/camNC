@@ -332,6 +332,8 @@ export async function upsertAgentDraft(
     document: CadDocument;
     scriptSource: string;
     warnings: Array<CadReportIssue | { code?: string; message: string }>;
+    /** True when the session was created in this same request, so no prior draft can exist yet. */
+    skipExistingCheck?: boolean;
   }
 ): Promise<AgentDraftRecord> {
   const nowMs = Date.now();
@@ -340,16 +342,18 @@ export async function upsertAgentDraft(
   const documentJson = JSON.stringify(params.document);
   const warningsJson = JSON.stringify(params.warnings);
 
-  const existing = await db
-    .prepare(
-      `SELECT id, revision_seq, created_at
-       FROM agent_drafts
-       WHERE session_id = ? AND user_id = ? AND expires_at > ?
-       ORDER BY updated_at DESC
-       LIMIT 1`
-    )
-    .bind(params.sessionId, params.userId, now)
-    .first<{ id: string; revision_seq: number; created_at: string }>();
+  const existing = params.skipExistingCheck
+    ? null
+    : await db
+        .prepare(
+          `SELECT id, revision_seq, created_at
+           FROM agent_drafts
+           WHERE session_id = ? AND user_id = ? AND expires_at > ?
+           ORDER BY updated_at DESC
+           LIMIT 1`
+        )
+        .bind(params.sessionId, params.userId, now)
+        .first<{ id: string; revision_seq: number; created_at: string }>();
 
   if (existing) {
     const revisionSeq = existing.revision_seq + 1;
