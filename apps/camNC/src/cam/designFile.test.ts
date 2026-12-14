@@ -1,7 +1,7 @@
 import { createPlateDocument, parseCadDocument } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
 import { designFileName, designFileText } from './designFile';
-import { kDesignFile } from './jobDb';
+import { activeStudioOf, kDesignFile } from './jobDb';
 import { createJobFromFile } from './openModelFile';
 
 describe('design files', () => {
@@ -11,7 +11,7 @@ describe('design files', () => {
     expect(parseCadDocument(JSON.parse(text))).toEqual(document);
     const job = await createJobFromFile(new File([text], designFileName(document)));
     expect(job.origin).toEqual({ kind: 'designFile', fileName: 'Shelf side.json' });
-    expect(job.design!.draft).toEqual({ ...document, name: job.name });
+    expect(activeStudioOf(job.design!).draft).toEqual({ ...document, name: job.name });
   });
 
   it('names the file after the design, without characters a file system refuses', () => {

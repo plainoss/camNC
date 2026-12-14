@@ -23,12 +23,32 @@ export function bodyNames(groupName: string, names: string[], renamed = false): 
   return names.map(n => (needsLetter(n) ? `${groupName}${sep}${suffix(k++)}` : n));
 }
 
-/** The model's parts under the job's names (renamed by the user), each body named as by `bodyNames`. */
+/** The model's parts under the job's names (renamed by the user), each body named as by `bodyNames`.
+ * When parts from different Part Studios share the same name (e.g. "Part 1"), qualifies each with its studio name. */
 export function withPartNames(parts: CamPartInfo[], jobParts: { id: string; name: string }[]): CamPartInfo[] {
-  const names = new Map(jobParts.map(p => [p.id, p.name.trim()]));
+  const customNames = new Map(jobParts.map(p => [p.id, p.name.trim()]));
+  const studioCountByBaseName = new Map<string, Set<string>>();
+  for (const p of parts) {
+    const modelName = p.modelName ?? p.name;
+    const baseName = customNames.get(p.id) || modelName;
+    if (!p.studioId) continue;
+    let studios = studioCountByBaseName.get(baseName);
+    if (!studios) {
+      studios = new Set<string>();
+      studioCountByBaseName.set(baseName, studios);
+    }
+    studios.add(p.studioId);
+  }
   return parts.map(p => {
     const modelName = p.modelName ?? p.name;
-    const name = names.get(p.id) || modelName;
-    return { ...p, name, modelName, names: bodyNames(name, p.names, name !== modelName) };
+    const baseName = customNames.get(p.id) || modelName;
+    const crossStudioCollision = (studioCountByBaseName.get(baseName)?.size ?? 0) > 1;
+    const displayName = crossStudioCollision && p.studioName && p.studioName.trim() ? `${p.studioName.trim()} · ${baseName}` : baseName;
+    return {
+      ...p,
+      name: displayName,
+      modelName,
+      names: bodyNames(displayName, p.names, displayName !== modelName),
+    };
   });
 }

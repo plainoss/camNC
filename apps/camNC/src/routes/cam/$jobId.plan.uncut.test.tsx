@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import fittedJoints from '../../../../../packages/cad-script/fixtures/designs/fitted-joints.json';
 import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
 import type { PlanResult } from '@/cam/camTypes';
-import { createDesignJob, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, saveJob } from '@/cam/jobDb';
 import { newBoard } from '@/cam/boards';
 import { kDefaultPlan } from '@/cam/planSettings';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
@@ -48,7 +48,7 @@ it('fingers narrower than the bit: Plan says the joint won’t be cut, before an
     expression: '60',
   });
   if ('error' in changed) throw new Error(changed.error);
-  const document = { ...changed.document, id: empty.design!.draft.id };
+  const document = { ...changed.document, id: activeStudioOf(empty.design!).draft.id };
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
   const [front, side, legA, legB] = ['Front', 'Side', 'Leg A', 'Leg B'].map(
     name => `${document.parts.find(part => part.name === name)!.id}#0`

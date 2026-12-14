@@ -1,7 +1,7 @@
 import { plannedReliefBit } from '@/cam/planSettings';
 import { ReliefBitContext } from '@/cad/reliefBit';
 import { DesignName, DesignSettings, type DesignSettingsValue } from '@/cam/DesignSettings';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   cadFaceSketches,
   evaluateCadFeatures,
@@ -21,7 +21,17 @@ import { Button } from '@wbcnc/ui/components/button';
 import { CamPage } from '@/cam/CamPage';
 import { CamJobBar, type CamStageDestination } from '@/cam/CamJobBar';
 import { camKeys, useCamJob } from '@/cam/camQueries';
-import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
+import {
+  acceptDesign,
+  addPartStudio,
+  deletePartStudio,
+  duplicatePartStudio,
+  importPartStudioTabs,
+  renamePartStudio,
+  renameProject,
+  saveDesignDraft,
+  setActivePartStudio,
+} from '@/cam/cadDesign';
 import { noteDocumentChange, trackPending } from '@/lib/settled';
 import {
   acknowledgePendingDesignDraft,
@@ -29,23 +39,40 @@ import {
   keepPendingDesignDraft,
   pendingDesignDraft,
 } from '@/cam/designDraftRecovery';
-import { createDesignJob, getJob, type CamJobV1 } from '@/cam/jobDb';
+import {
+  activeStudioOf,
+  createDesignJob,
+  findStudioContainingPart,
+  getJob,
+  type CamJobV1,
+  type PartStudioV1,
+  type ProjectDesignV1,
+} from '@/cam/jobDb';
 import type { FaceSketchScene } from '@/cad/faceSketchScene';
 import type { StudioCameraRef } from '@/cad/studioCamera';
 import { CadEditor, type CadEditorController } from '@/cad/CadEditor';
-import { acknowledgeCadSession, cadSession, endCadSession, replaceCadSession, syncCadSession } from '@wbcnc/cad-editor/session';
+import {
+  acknowledgeCadSession,
+  cadSession,
+  endCadSession,
+  replaceCadSession,
+  syncCadSession,
+  type CadSession,
+} from '@wbcnc/cad-editor/session';
 import { openAtMachine } from '@/cam/machine/openAtMachine';
-import { downloadDesignFile } from '@/cam/designFile';
+import { downloadProjectDesignFile } from '@/cam/designFile';
 import { StudioExportButton } from '@/cad/export/StudioExportButton';
+import { PartStudioTabs } from '@/cad/PartStudioTabs';
 import { isBlankDesign } from '@/cad/studioParts';
 import { setActiveBridgeDesign } from '@/cam/agent/agentBridgeStore';
 import { Download } from 'lucide-react';
-import { useSvgAssetSession } from '@/cad/svg/useSvgAssetSession';
+import { useProjectSvgAssetSessions } from '@/cad/svg/useSvgAssetSession';
 
 const designContextSchema = z.object({
   returnTo: z.enum(['boards', 'plan', 'machine']).optional(),
   board: z.string().min(1).optional(),
   part: z.string().min(1).optional(),
+  studio: z.string().min(1).optional(),
 });
 type DesignContext = z.infer<typeof designContextSchema>;
 const draftConflictMessage = 'This design changed in another view. Your local sketch is kept; save a copy or use the saved sketch.';
@@ -79,26 +106,54 @@ function DesignStep() {
   return <DesignSession key={job.id} initialJob={job} context={context} />;
 }
 
+function resolveInitialStudio(design: ProjectDesignV1, context: DesignContext): PartStudioV1 {
+  if (context.part) {
+    const byPart = findStudioContainingPart(design, context.part);
+    if (byPart) return byPart;
+  }
+  if (context.studio) {
+    const byStudio = design.studios.find(studio => studio.id === context.studio);
+    if (byStudio) return byStudio;
+  }
+  return activeStudioOf(design);
+}
+
+function openStudioSession(jobId: string, studio: PartStudioV1) {
+  const recovery = pendingDesignDraft(jobId, studio.draft);
+  const session = cadSession(studio.draft);
+  if (recovery) {
+    syncCadSession(session, recovery.document);
+    if (recovery.conflict) {
+      acknowledgeCadSession(session, recovery.checkpoint);
+      session.conflict = { incoming: studio.draft };
+    }
+  }
+  return { session, recovery };
+}
+
 /** Serialize draft writes and acceptance so a late autosave can never replace newer geometry. */
 function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context: DesignContext }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [recovery] = useState(() => pendingDesignDraft(initialJob.id, initialJob.design!.draft));
-  const [session, setSession] = useState(() => {
-    const session = cadSession(initialJob.design!.draft);
-    if (recovery) {
-      syncCadSession(session, recovery.document);
-      if (recovery.conflict) {
-        acknowledgeCadSession(session, recovery.checkpoint);
-        session.conflict = { incoming: initialJob.design!.draft };
-      }
-    }
-    return session;
+  const [initialOpened] = useState(() => {
+    const studio = resolveInitialStudio(initialJob.design!, context);
+    return { studio, ...openStudioSession(initialJob.id, studio) };
   });
-  // The Studio toolbar unmounts while editing a sketch; the document still owns its imported source.
-  useSvgAssetSession(session.document.id);
+  const initialStudio = initialOpened.studio;
+  const [projectName, setProjectName] = useState(initialJob.name);
+  const [designState, setDesignState] = useState<ProjectDesignV1>(() => ({
+    ...initialJob.design!,
+    activeStudioId: initialStudio.id,
+  }));
+  const [activeStudioId, setActiveStudioId] = useState(initialStudio.id);
+  const activeStudioIdRef = useRef(activeStudioId);
+  activeStudioIdRef.current = activeStudioId;
+  const [session, setSession] = useState(() => initialOpened.session);
+  // The Studio toolbar unmounts while editing a sketch; keep SVG sources retained across all tabs in the project.
+  const studioIds = useMemo(() => designState.studios.map(studio => studio.id), [designState.studios]);
+  useProjectSvgAssetSessions(studioIds);
   // The editor joins the recovered session using its durable checkpoint, so it does not acknowledge unsaved work.
-  const [editorDocument, setEditorDocument] = useState(initialJob.design!.draft);
+  const [editorDocument, setEditorDocument] = useState(initialStudio.draft);
   const [editorEpoch, setEditorEpoch] = useState(0);
   // Back from a face sketch, the editor opens where the sketch was opened: the Part Studio with its step selected, or
   // the part's own view, where its new regions are cut.
@@ -110,24 +165,35 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
     scene?: FaceSketchScene;
     fromStudio?: boolean;
   } | null>(null);
-  const partCameraState = useRef<StudioCameraRef['current']>(null);
-  const studioCameraState = useRef<StudioCameraRef['current']>(null);
-  const [conflicted, setConflicted] = useState(!!session.conflict);
+  const cameraStates = useRef(
+    new Map<string, { part: MutableRefObject<StudioCameraRef['current']>; studio: MutableRefObject<StudioCameraRef['current']> }>()
+  );
+  const camerasFor = (studioId: string) => {
+    let entry = cameraStates.current.get(studioId);
+    if (!entry) {
+      entry = { part: { current: null }, studio: { current: null } };
+      cameraStates.current.set(studioId, entry);
+    }
+    return entry;
+  };
+  const activeCameras = camerasFor(activeStudioId);
+  const [conflicted, setConflicted] = useState(!!initialOpened.session.conflict);
   const [recovering, setRecovering] = useState(false);
-  const activeSession = useRef(session);
+  const [tabBusy, setTabBusy] = useState(false);
+  const activeSession = useRef<CadSession>(session);
   const recoveryInProgress = useRef(false);
   const persisted = useRef(initialJob);
   const queue = useRef(Promise.resolve());
-  const failure = useRef<Error | null>(session.conflict ? new Error(draftConflictMessage) : null);
+  const failure = useRef<Error | null>(initialOpened.session.conflict ? new Error(draftConflictMessage) : null);
   const editor = useRef<CadEditorController>(null);
-  const [settings, setSettings] = useState<DesignSettingsValue>(session.document);
-  const unitPreference = useRef(session.document.lengthUnit);
+  const [settings, setSettings] = useState<DesignSettingsValue>(initialOpened.session.document);
+  const unitPreference = useRef(initialOpened.session.document.lengthUnit);
   const updateSettings = (value: DesignSettingsValue) => editor.current?.updateSettings(value) ?? false;
   const stageDestination = useRef<CamStageDestination | null>(null);
   const [navigationPending, setNavigationPending] = useState(false);
   const [status, setStatus] = useState('Draft saved');
   const [bridgeSeq, setBridgeSeq] = useState(0);
-  const [error, setError] = useState<string | null>(session.conflict ? draftConflictMessage : null);
+  const [error, setError] = useState<string | null>(initialOpened.session.conflict ? draftConflictMessage : null);
   const returnToContext = async (jobId: string, destination = context) => {
     if (destination.returnTo === 'machine') {
       const to = openAtMachine(jobId, destination.board);
@@ -142,16 +208,29 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
   };
   const show = (job: CamJobV1) => {
     persisted.current = job;
-    acknowledgeCadSession(session, job.design!.draft);
-    acknowledgePendingDesignDraft(job.id, job.design!.draft);
+    setProjectName(job.name);
+    if (job.design) {
+      setDesignState(job.design);
+      const currentActive = job.design.studios.find(s => s.id === activeStudioIdRef.current) ?? activeStudioOf(job.design);
+      if (currentActive.id === activeSession.current.document.id) {
+        acknowledgeCadSession(activeSession.current, currentActive.draft);
+        acknowledgePendingDesignDraft(job.id, currentActive.draft);
+      }
+    }
     queryClient.setQueryData(camKeys.job(job.id), job);
     void queryClient.invalidateQueries({ queryKey: camKeys.jobs });
   };
-  const draft = (document: CadDocument) => {
-    if (recoveryInProgress.current || activeSession.current !== session) return;
-    if (!keepPendingDesignDraft(initialJob.id, session.saved, document))
+  const queueDraft = (targetSession: CadSession, document: CadDocument) => {
+    if (recoveryInProgress.current || activeSession.current !== targetSession || activeStudioIdRef.current !== document.id) return;
+    if (!keepPendingDesignDraft(initialJob.id, targetSession.saved, document))
       setError('Reload recovery is unavailable. Wait for Draft saved before reloading.');
     setSettings({ name: document.name, lengthUnit: document.lengthUnit });
+    setDesignState(previous => ({
+      ...previous,
+      studios: previous.studios.map(studio =>
+        studio.id === document.id ? { ...studio, name: document.name.trim() || studio.name, draft: document } : studio
+      ),
+    }));
     setBridgeSeq(seq => seq + 1);
     if (unitPreference.current !== document.lengthUnit) {
       unitPreference.current = document.lengthUnit;
@@ -165,17 +244,18 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
       'save',
       queue.current
         .then(async () => {
-          if (activeSession.current !== session) return;
-          const source = JSON.stringify(persisted.current.design!.draft);
-          if (source !== JSON.stringify(document) || source !== JSON.stringify(session.saved))
-            show(await saveDesignDraft(persisted.current, document, session.saved));
+          if (activeSession.current !== targetSession || activeStudioIdRef.current !== document.id) return;
+          const savedStudio = persisted.current.design?.studios.find(studio => studio.id === document.id);
+          const source = savedStudio ? JSON.stringify(savedStudio.draft) : '';
+          if (source !== JSON.stringify(document) || source !== JSON.stringify(targetSession.saved))
+            show(await saveDesignDraft(persisted.current, document, targetSession.saved));
           else acknowledgePendingDesignDraft(initialJob.id, document);
           failure.current = null;
           setError(null);
           setStatus('Draft saved');
         })
         .catch((cause: unknown) => {
-          if (activeSession.current !== session) return;
+          if (activeSession.current !== targetSession || activeStudioIdRef.current !== document.id) return;
           const problem = cause instanceof Error ? cause : new Error(String(cause));
           if (problem.name === 'CadDraftConflict') setConflicted(true);
           failure.current = problem;
@@ -184,8 +264,9 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
         })
     );
   };
+  const draft = (document: CadDocument) => queueDraft(session, document);
   useEffect(() => {
-    if (recovery && !recovery.conflict) draft(recovery.document);
+    if (initialOpened.recovery && !initialOpened.recovery.conflict) queueDraft(initialOpened.session, initialOpened.recovery.document);
     // Resume the interrupted queue once on opening, using the durable source as the optimistic checkpoint.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -209,7 +290,8 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
     // CadEditor first restores its entry checkpoint through onDraftChange.
     await queue.current;
     if (failure.current) throw failure.current;
-    if (!context.returnTo && !persisted.current.design?.accepted) await navigate({ to: '/cam' });
+    const hasAccepted = persisted.current.design?.studios.some(studio => !!studio.accepted);
+    if (!context.returnTo && !hasAccepted) await navigate({ to: '/cam' });
     else await returnToContext(initialJob.id);
   };
   const recoverCopy = async () => {
@@ -225,7 +307,8 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
       await queue.current;
       const name = `${document.name} (recovered copy)`;
       const empty = await createDesignJob(name);
-      const copy = { ...structuredClone(document), id: empty.design!.draft.id, name };
+      const targetStudio = activeStudioOf(empty.design!);
+      const copy = { ...structuredClone(document), id: targetStudio.draft.id, name };
       const saved = await saveDesignDraft(empty, copy);
       queryClient.setQueryData(camKeys.job(saved.id), saved);
       void queryClient.invalidateQueries({ queryKey: camKeys.jobs });
@@ -237,7 +320,6 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
       setRecovering(false);
     }
   };
-  /** The design as it is on screen, open values included, so a file shows exactly what was being edited. */
   /** The whole design as edited so far. A face editor holds one sketch, so it needs the rest of the design around it. */
   const currentDesign = () => {
     const prepared = editor.current?.prepareDocument();
@@ -253,12 +335,171 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
       sessionId: initialJob.origin?.kind === 'agent' ? initialJob.origin.sessionId : undefined,
       isAgentOrigin: initialJob.origin?.kind === 'agent',
       document: doc,
-      isBlank: session.past.length === 0 && !initialJob.design?.accepted && isBlankDesign(doc),
+      isBlank:
+        designState.studios.length === 1 &&
+        !designState.studios.some(studio => !!studio.accepted) &&
+        session.past.length === 0 &&
+        isBlankDesign(doc),
       getSnapshot: () => snapshotGetter.current(),
     });
-  }, [initialJob.id, initialJob.origin, initialJob.design?.accepted, session, settings, editorEpoch, faceEdit, bridgeSeq]);
+  }, [initialJob.id, initialJob.origin, designState.studios, session, settings, editorEpoch, faceEdit, bridgeSeq]);
   useEffect(() => () => setActiveBridgeDesign(null), []);
-  const saveToFile = () => downloadDesignFile(currentDesign());
+  const saveToFile = () => downloadProjectDesignFile(persisted.current, currentDesign());
+  const mountStudio = (nextStudio: PartStudioV1, options?: { clearPartParam?: boolean }) => {
+    const { session: nextSession, recovery: nextRecovery } = openStudioSession(initialJob.id, nextStudio);
+    setFaceEdit(null);
+    activeStudioIdRef.current = nextStudio.id;
+    setActiveStudioId(nextStudio.id);
+    activeSession.current = nextSession;
+    setSession(nextSession);
+    setSettings(nextSession.document);
+    unitPreference.current = nextSession.document.lengthUnit;
+    setEditorDocument(nextStudio.draft);
+    setReturnTo(null);
+    setEditorEpoch(epoch => epoch + 1);
+    setConflicted(!!nextSession.conflict);
+    failure.current = nextSession.conflict ? new Error(draftConflictMessage) : null;
+    setError(nextSession.conflict ? draftConflictMessage : null);
+    setStatus('Draft saved');
+    if (nextRecovery && !nextRecovery.conflict) queueDraft(nextSession, nextRecovery.document);
+    void navigate({
+      to: '/cam/$jobId/design',
+      params: { jobId: initialJob.id },
+      search: prev => ({ ...prev, studio: nextStudio.id, ...(options?.clearPartParam && { part: undefined }) }),
+      replace: true,
+    });
+  };
+  const flushActiveDraft = async (): Promise<boolean> => {
+    if (faceEdit) {
+      setError('Finish or cancel this face sketch first.');
+      return false;
+    }
+    const prepared = editor.current?.prepareDocument();
+    if (prepared && activeSession.current === session && JSON.stringify(prepared) !== JSON.stringify(session.document)) {
+      queueDraft(session, prepared);
+    }
+    await queue.current;
+    if (failure.current) {
+      setError(failure.current.message);
+      return false;
+    }
+    return true;
+  };
+  const switchToStudio = async (studioId: string) => {
+    if (tabBusy || studioId === activeStudioIdRef.current) return;
+    setTabBusy(true);
+    try {
+      if (!(await flushActiveDraft())) return;
+      const saved = await setActivePartStudio(persisted.current, studioId);
+      show(saved);
+      const nextStudio = saved.design?.studios.find(s => s.id === studioId);
+      if (nextStudio) mountStudio(nextStudio, { clearPartParam: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTabBusy(false);
+    }
+  };
+  const handleAddStudio = async () => {
+    if (tabBusy) return;
+    setTabBusy(true);
+    try {
+      if (!(await flushActiveDraft())) return;
+      const { job, studio } = await addPartStudio(persisted.current);
+      show(job);
+      mountStudio(studio, { clearPartParam: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTabBusy(false);
+    }
+  };
+  const handleDuplicateStudio = async (studioId: string) => {
+    if (tabBusy) return;
+    setTabBusy(true);
+    try {
+      if (!(await flushActiveDraft())) return;
+      const { job, studio } = await duplicatePartStudio(persisted.current, studioId);
+      show(job);
+      mountStudio(studio, { clearPartParam: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTabBusy(false);
+    }
+  };
+  const handleRenameStudio = async (studioId: string, name: string) => {
+    if (tabBusy) return;
+    setTabBusy(true);
+    try {
+      if (!(await flushActiveDraft())) return;
+      const saved = await renamePartStudio(persisted.current, studioId, name);
+      if (studioId === activeStudioIdRef.current) {
+        const renamed = saved.design?.studios.find(s => s.id === studioId);
+        if (renamed) {
+          syncCadSession(activeSession.current, renamed.draft);
+          setSettings(renamed.draft);
+          setEditorDocument(renamed.draft);
+          setEditorEpoch(epoch => epoch + 1);
+        }
+      }
+      show(saved);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTabBusy(false);
+    }
+  };
+  const handleDeleteStudio = async (studioId: string) => {
+    if (tabBusy) return;
+    setTabBusy(true);
+    try {
+      if (!(await flushActiveDraft())) return;
+      const wasActive = studioId === activeStudioIdRef.current;
+      const saved = await deletePartStudio(persisted.current, studioId);
+      discardPendingDesignDraft(initialJob.id, studioId);
+      endCadSession(studioId);
+      cameraStates.current.delete(studioId);
+      show(saved);
+      if (wasActive && saved.design) mountStudio(activeStudioOf(saved.design), { clearPartParam: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTabBusy(false);
+    }
+  };
+  const handleImportStudioFile = async (file: File) => {
+    if (tabBusy) return;
+    setTabBusy(true);
+    try {
+      if (!(await flushActiveDraft())) return;
+      const parsed = JSON.parse(await file.text()) as unknown;
+      const { job, added } = await importPartStudioTabs(persisted.current, parsed);
+      show(job);
+      if (added[0]) mountStudio(added[0], { clearPartParam: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTabBusy(false);
+    }
+  };
+  const handleRenameProject = (name: string): boolean => {
+    if (designState.studios.length <= 1) return updateSettings({ ...settings, name });
+    if (tabBusy) return false;
+    setTabBusy(true);
+    void (async () => {
+      try {
+        if (!(await flushActiveDraft())) return;
+        const saved = await renameProject(persisted.current, name);
+        show(saved);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setTabBusy(false);
+      }
+    })();
+    return true;
+  };
   const restoreSaved = async () => {
     if (recoveryInProgress.current) return;
     recoveryInProgress.current = true;
@@ -267,18 +508,24 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
       await queue.current;
       const current = await getJob(initialJob.id);
       if (!current?.design) throw new Error('This design no longer exists. Save your local sketch as a copy.');
-      discardPendingDesignDraft(initialJob.id);
+      const targetId = activeStudioIdRef.current;
+      const restoredStudio = current.design.studios.find(studio => studio.id === targetId) ?? activeStudioOf(current.design);
+      discardPendingDesignDraft(initialJob.id, restoredStudio.id);
       endCadSession(session.document.id);
       if (faceEdit) endCadSession(faceSketchDocument(faceEdit.base, faceEdit.partId, faceEdit.sketchId).id);
       setFaceEdit(null);
-      const nextSession = cadSession(current.design.draft);
+      const nextSession = cadSession(restoredStudio.draft);
+      activeStudioIdRef.current = restoredStudio.id;
+      setActiveStudioId(restoredStudio.id);
       activeSession.current = nextSession;
       persisted.current = current;
+      setProjectName(current.name);
+      setDesignState(current.design);
       failure.current = null;
       setSession(nextSession);
       setSettings(nextSession.document);
       unitPreference.current = nextSession.document.lengthUnit;
-      setEditorDocument(current.design.draft);
+      setEditorDocument(restoredStudio.draft);
       setReturnTo(null);
       setEditorEpoch(epoch => epoch + 1);
       setConflicted(false);
@@ -295,6 +542,10 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
   const navigateStage = async (destination: CamStageDestination) => {
     if (destination.newTab) {
       setError('Finish the sketch before opening CAM in another tab.');
+      return;
+    }
+    if (tabBusy) {
+      setError('Finish updating Part Studios first.');
       return;
     }
     if (faceEdit) {
@@ -344,12 +595,13 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
       facePartSource && facePart && typeof faceOn === 'object'
         ? evaluateCadFeatures(facePartSource, facePart).part.cuts?.find(cut => cut.id === (faceOn as { floorOf: string }).floorOf)?.outline
         : undefined;
+  const projectTitle = designState.studios.length > 1 ? projectName : settings.name;
   return (
     <ReliefBitContext.Provider value={plannedReliefBit(initialJob.plan)}>
       <CamPage className="h-app">
         <CamJobBar
           job={initialJob}
-          title={<DesignName name={settings.name} onRename={name => updateSettings({ ...settings, name })} />}
+          title={<DesignName name={projectTitle} onRename={handleRenameProject} />}
           onStageNavigate={destination => void navigateStage(destination)}
           navigationPending={navigationPending}
           tools={
@@ -359,13 +611,28 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
                 size="sm"
                 variant="ghost"
                 className="text-muted-foreground"
-                title="Save the whole design, with its sketches and features, as a .json file. Open it again from Projects."
+                title={
+                  designState.studios.length > 1
+                    ? 'Save the project and all of its Part Studios as a .json file. Open it again from Projects.'
+                    : 'Save the whole design, with its sketches and features, as a .json file. Open it again from Projects.'
+                }
                 onClick={saveToFile}>
                 <Download /> Save to file
               </Button>
               <StudioExportButton design={currentDesign} rolledTo={() => editor.current?.rolledTo() ?? null} />
             </>
           }
+        />
+        <PartStudioTabs
+          studios={designState.studios}
+          activeStudioId={activeStudioId}
+          disabled={conflicted || recovering || tabBusy || !!faceEdit}
+          onSelect={id => void switchToStudio(id)}
+          onAdd={() => void handleAddStudio()}
+          onImportFile={file => void handleImportStudioFile(file)}
+          onRename={(id, name) => void handleRenameStudio(id, name)}
+          onDuplicate={id => void handleDuplicateStudio(id)}
+          onDelete={id => void handleDeleteStudio(id)}
         />
         <div className="relative min-h-0 flex-1">
           {conflicted && (
@@ -402,7 +669,10 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
                 const { base } = faceEdit;
                 // Cancel first saves the sketch as it was. Carrying on from that saved draft, rather than the copy taken on
                 // entry, keeps the next save's checkpoint in step with what's stored.
-                void queue.current.then(() => leaveFaceSketch(failure.current ? base : persisted.current.design!.draft));
+                void queue.current.then(() => {
+                  const savedStudio = persisted.current.design?.studios.find(studio => studio.id === base.id);
+                  return leaveFaceSketch(failure.current || !savedStudio ? base : savedStudio.draft);
+                });
               }}
               saveStatus={status}
               notice={conflicted ? null : error}
@@ -410,11 +680,11 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
             />
           ) : (
             <CadEditor
-              key={editorEpoch}
+              key={`${activeStudioId}:${editorEpoch}`}
               document={editorDocument}
               editSession={session}
-              partCameraState={partCameraState}
-              studioCameraState={studioCameraState}
+              partCameraState={activeCameras.part}
+              studioCameraState={activeCameras.studio}
               startIn3D={returnTo && !returnTo.studio ? 'part' : true}
               {...(returnTo?.studio && returnTo.stepId && { selectedStepId: returnTo.stepId })}
               onEditFaceSketch={(base, partId, sketchId, scene, fromStudio) => {

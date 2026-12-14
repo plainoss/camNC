@@ -8,7 +8,7 @@ import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ComponentType, MouseEventHandler, ReactNode } from 'react';
 import { camKeys } from '@/cam/camQueries';
-import { createDesignJob, getJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, getJob } from '@/cam/jobDb';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { Route } from './$jobId.design';
 
@@ -93,7 +93,7 @@ it.each(['toolbar', 'Boards stage'] as const)(
     h.save.mockImplementation(actualDesign.saveDesignDraft);
     h.accept.mockImplementation(actualDesign.acceptDesign);
     const empty = await createDesignJob('Acceptance ordering');
-    const source = { ...createPlateDocument(), id: empty.design!.draft.id };
+    const source = { ...createPlateDocument(), id: activeStudioOf(empty.design!).draft.id };
     const job = await actualDesign.acceptDesign(await actualDesign.saveDesignDraft(empty, source), source);
     h.jobId = job.id;
     sessionIds.push(source.id);
@@ -187,7 +187,7 @@ it.each(['toolbar', 'Boards stage'] as const)(
         await backgroundDelivered.promise;
         await nextFrame();
       });
-      const point = job.design!.draft.parts[0].sketch.entities.find(e => e.type === 'point' && e.x === 120)!;
+      const point = activeStudioOf(job.design!).draft.parts[0].sketch.entities.find(e => e.type === 'point' && e.x === 120)!;
       const painted = screen.getByTestId('cad-canvas').querySelector(`circle.cad-point[data-entity-id="${point.id}"]`)!;
       normalizedWasPublished = Math.abs(Number(painted.getAttribute('cx')) - 140) < 1e-6;
       trace.push(`background normalization published: ${normalizedWasPublished}`);
@@ -206,9 +206,10 @@ it.each(['toolbar', 'Boards stage'] as const)(
       search: undefined,
     });
     const saved = (await getJob(job.id))!;
-    expect(widthOf(saved.design!.accepted!)).toBe(140);
-    expect(maxX(saved.design!.accepted!)).toBeCloseTo(140, 7);
-    expect(saved.design!.draft).toEqual(saved.design!.accepted);
+    const savedStudio = activeStudioOf(saved.design!);
+    expect(widthOf(savedStudio.accepted!)).toBe(140);
+    expect(maxX(savedStudio.accepted!)).toBeCloseTo(140, 7);
+    expect(savedStudio.draft).toEqual(savedStudio.accepted);
     expect(screen.queryByRole('button', { name: 'Save sketch copy' })).toBeNull();
     // Finish/route reentry must acknowledge solved coordinates while keeping the real command's Undo.
     view.unmount();
@@ -221,8 +222,9 @@ it.each(['toolbar', 'Boards stage'] as const)(
     await userEvent.click(screen.getByRole('button', { name: 'Undo (Ctrl or Command Z)' }));
     await waitFor(async () => {
       const undone = (await getJob(job.id))!;
-      expect(widthOf(undone.design!.draft)).toBe(120);
-      expect(widthOf(undone.design!.accepted!)).toBe(140);
+      const undoneStudio = activeStudioOf(undone.design!);
+      expect(widthOf(undoneStudio.draft)).toBe(120);
+      expect(widthOf(undoneStudio.accepted!)).toBe(140);
     });
   },
   30_000

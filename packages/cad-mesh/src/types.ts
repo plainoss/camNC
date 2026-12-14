@@ -7,6 +7,10 @@ export type Outline2D = [number, number][][];
 export interface CamPartInfo {
   /** Permanent native loop identities, aligned with shape.holes and the CAM through-hole order. */
   holeIds?: string[];
+  /** Originating Part Studio document ID when built from a multi-studio project. */
+  studioId?: string;
+  /** Originating Part Studio name when built from a multi-studio project. */
+  studioName?: string;
   /** Original sketch bounding-box origin, before normalization for nesting (native CAD only). */
   sourceOrigin?: [number, number];
   /** Stable for the same model file: `part-<n>` in import order. */

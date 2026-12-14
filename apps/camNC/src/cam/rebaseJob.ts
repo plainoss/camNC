@@ -74,6 +74,22 @@ function rebaseCarving(base: CarvingV1, next: CarvingV1, current: CarvingV1): Ca
   return withItems(rebaseFields(base, next, current), items);
 }
 
+type Studios = NonNullable<CamJobV1['design']>['studios'];
+
+function rebaseDesignStudios(base: Studios, next: Studios, current: Studios): Studios {
+  const inBase = new Map(base.map(s => [s.id, s]));
+  const inNext = new Map(next.map(s => [s.id, s]));
+  const kept = current.flatMap(s => {
+    const [was, now] = [inBase.get(s.id), inNext.get(s.id)];
+    if (was && !now) return [];
+    if (!was || !now) return [s];
+    return [rebaseFields(was, now, s)];
+  });
+  const known = new Set(current.map(s => s.id));
+  const resolved = [...kept, ...next.filter(s => !inBase.has(s.id) && !known.has(s.id))];
+  return resolved.length > 0 ? resolved : current;
+}
+
 /**
  * A save is built from the job as last rendered (`base`), but another save may have come after that render (a drop, then
  * the blur of a size field, before React renders again). Saved as it is, `next` would undo that one. This applies only what
@@ -85,6 +101,18 @@ export function rebaseJob(base: CamJobV1, next: CamJobV1, current: CamJobV1): Ca
   const { boards: nextBoards, ...nextRest } = next;
   const { boards: currentBoards, ...currentRest } = current;
   const rest = rebaseFields<Omit<CamJobV1, 'boards'>>(baseRest, nextRest, currentRest);
+  if (base.design && next.design && current.design && !same(base.design, next.design)) {
+    const { studios: baseStudios, ...baseDesignRest } = base.design;
+    const { studios: nextStudios, ...nextDesignRest } = next.design;
+    const { studios: currentStudios, ...currentDesignRest } = current.design;
+    const designRest = rebaseFields(baseDesignRest, nextDesignRest, currentDesignRest);
+    const studios = same(baseStudios, nextStudios) ? currentStudios : rebaseDesignStudios(baseStudios, nextStudios, currentStudios);
+    rest.design = {
+      ...designRest,
+      studios,
+      activeStudioId: studios.some(s => s.id === designRest.activeStudioId) ? designRest.activeStudioId : studios[0]!.id,
+    };
+  }
   const boards = same(baseBoards, nextBoards)
     ? currentBoards
     : nextBoards && rebaseBoards(baseBoards ?? [], nextBoards, currentBoards ?? []);

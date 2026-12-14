@@ -3,7 +3,7 @@ import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
 import { wrapCamWorker, camWorker, modelKey } from '@/cam/camQueries';
 import type { BoardRequest, PlanResult, ReleaseProgram } from '@/cam/camTypes';
 import { withPartNames } from '@/cam/partNames';
-import { createDesignJob, createJob, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, createJob, saveJob } from '@/cam/jobDb';
 import { useCamMachine } from '@/cam/machine/camMachine';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
 import { twoSidedTestDocument } from '@/cam/twoSidedTestBoard';
@@ -70,7 +70,7 @@ afterEach(() => {
 /** A compact native CAD design with the first board changed, on the Plan step (avoids STEP/OCCT parsing where geometry complexity isn't under test). */
 async function openDesign(source: CadDocument, change: (b: BoardV1) => BoardV1) {
   const empty = await createDesignJob(source.name);
-  const document = { ...structuredClone(source), id: empty.design!.draft.id };
+  const document = { ...structuredClone(source), id: activeStudioOf(empty.design!).draft.id };
   const job = await acceptDesign(await saveDesignDraft(empty, document), document);
   const model = await camWorker().importDesign(document, modelKey(job));
   const instances = instancesOf(withPartNames(model.parts, []), () => true);

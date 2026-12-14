@@ -4,7 +4,7 @@ import { createPlateDocument } from '@wbcnc/cad';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
 import { boardRequest, instancesOf, nestBoard, reconcileBoards, withLayout } from '@/cam/boards';
-import { createDesignJob, getJob, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob } from '@/cam/jobDb';
 import { nativeCadModel } from '@/cam/nativeCadModel';
 import type { PlanResult } from '@/cam/camTypes';
 import { machineQueue, useCamMachine } from '@/cam/machine/camMachine';
@@ -72,9 +72,9 @@ afterEach(async () => {
 });
 async function nativeSetup() {
   const empty = await createDesignJob('Failed preparation stock');
-  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const model = (await nativeCadModel(accepted.design!.accepted!)).model;
+  const model = (await nativeCadModel(activeStudioOf(accepted.design!).accepted!)).model;
   const instances = instancesOf(model.parts, () => true);
   const initial = { ...reconcileBoards(undefined, instances, 'oak')[0], taped: true };
   const board = withLayout(initial, nestBoard(initial, instances, 3.175));

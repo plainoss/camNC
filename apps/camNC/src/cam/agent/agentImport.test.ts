@@ -1,6 +1,6 @@
 import { createPlateDocument } from '@wbcnc/cad';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deleteJob, getJob, listJobs } from '../jobDb';
+import { activeStudioOf, deleteJob, getJob, listJobs } from '../jobDb';
 import {
   AgentDraftNotFoundError,
   AgentUnauthorizedError,
@@ -75,7 +75,7 @@ describe('agentImport', () => {
 
     expect(imported.created).toBe(true);
     expect(imported.job.origin).toEqual({ kind: 'agent', sessionId: draft.sessionId, draftId: draft.id });
-    expect(imported.job.design?.draft.name).toBe('Shelf Plate');
+    expect(activeStudioOf(imported.job.design!).draft.name).toBe('Shelf Plate');
     expect((await getJob(imported.job.id))?.origin).toEqual({ kind: 'agent', sessionId: draft.sessionId, draftId: draft.id });
     expect(updateDraftStatus).toHaveBeenCalledWith(draft.id, 'opened');
   }, 30_000);
@@ -102,7 +102,7 @@ describe('agentImport', () => {
     expect(second.created).toBe(false);
     expect(second.job.id).toBe(first.job.id);
     expect(second.job.origin).toEqual({ kind: 'agent', sessionId, draftId: 'draft-2' });
-    expect(second.job.design?.draft.id).toBe(first.job.design?.draft.id);
+    expect(activeStudioOf(second.job.design!).draft.id).toBe(activeStudioOf(first.job.design!).draft.id);
     expect((await listJobs()).filter(job => job.origin?.kind === 'agent' && job.origin.sessionId === sessionId)).toHaveLength(1);
     expect(updateDraftStatus).toHaveBeenCalledWith('draft-2', 'opened');
   }, 30_000);
@@ -123,7 +123,7 @@ describe('agentImport', () => {
 
       expect(created.job.name).toBe('10cm Dollhouse');
       expect(created.job.fileName).toBe('10cm Dollhouse');
-      expect(created.job.design?.draft.name).toBe('10cm Dollhouse');
+      expect(activeStudioOf(created.job.design!).draft.name).toBe('10cm Dollhouse');
 
       const updatedDoc = createPlateDocument({ name: 'Untitled design', width: 120, height: 100 });
       const updated = await importAgentDraftJob(
@@ -132,13 +132,13 @@ describe('agentImport', () => {
       );
       expect(updated.job.id).toBe(created.job.id);
       expect(updated.job.name).toBe('12cm Dollhouse');
-      expect(updated.job.design?.draft.name).toBe('12cm Dollhouse');
+      expect(activeStudioOf(updated.job.design!).draft.name).toBe('12cm Dollhouse');
     }
 
     const namedDoc = createPlateDocument({ name: 'Explicit Part Name', width: 100, height: 100 });
     const preserved = await importAgentDraftJob(sampleDraft({ title: 'Fallback Draft Title', document: namedDoc }), { markOpened: false });
     createdJobIds.push(preserved.job.id);
     expect(preserved.job.name).toBe('Explicit Part Name');
-    expect(preserved.job.design?.draft.name).toBe('Explicit Part Name');
+    expect(activeStudioOf(preserved.job.design!).draft.name).toBe('Explicit Part Name');
   }, 30_000);
 });

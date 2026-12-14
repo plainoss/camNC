@@ -1,1 +1,1 @@
-export { nativeCadModel, nativePart, type NativeCadEntry } from '@/viewport/nativeCadModel';
+export { nativeCadModel, nativeCadProjectModel, nativePart, type NativeCadEntry } from '@/viewport/nativeCadModel';
