@@ -28,6 +28,7 @@ export function DoneMenu({
   label,
   onChange,
   disabled,
+  triggerClassName,
   children,
 }: {
   done: boolean;
@@ -35,6 +36,7 @@ export function DoneMenu({
   label: string;
   onChange: (done: boolean) => void;
   disabled?: boolean;
+  triggerClassName?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -42,9 +44,11 @@ export function DoneMenu({
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${label}: ${done ? 'done' : 'not done'}, options`}
-        className="-mx-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-muted disabled:pointer-events-none">
+        className={cn(
+          'inline-flex shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+          triggerClassName
+        )}>
         {children}
-        {!disabled && <ChevronDown className="size-3 text-muted-foreground" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuItem onClick={() => onChange(!done)}>{done ? 'Mark as not done' : 'Already done before'}</DropdownMenuItem>
@@ -97,8 +101,31 @@ export function SetupStep({
       className={cn('flex flex-col gap-2 rounded-lg border px-3 py-2', open && state !== 'done' && 'border-primary/30 bg-primary/[0.03]')}>
       <div className="flex min-h-7 flex-row items-center gap-2.5">
         {markable ? (
-          <DoneMenu done={marked} label={label ?? 'Step'} onChange={setMarked}>
-            <StepIcon state={state} n={n} />
+          <DoneMenu
+            done={marked}
+            label={label ?? 'Step'}
+            onChange={setMarked}
+            triggerClassName={cn(
+              'h-7 max-sm:h-9 gap-1 border px-1.5 shadow-2xs hover:bg-muted',
+              state === 'done'
+                ? 'border-green-500/40 bg-green-500/10 text-green-600 dark:text-green-400'
+                : 'border-border/80 bg-background text-foreground'
+            )}>
+            {state === 'done' ? (
+              <Check className="size-3.5" aria-label="Done" />
+            ) : state === 'warn' ? (
+              <AlertTriangle className="size-3.5 text-amber-500" aria-label="To do" />
+            ) : (
+              <span
+                aria-label="To do"
+                className={cn(
+                  'inline-flex items-center justify-center',
+                  n !== undefined ? 'text-[11px] font-semibold text-primary' : 'size-2 rounded-full bg-primary/80'
+                )}>
+                {n ?? ''}
+              </span>
+            )}
+            <ChevronDown className="size-3 opacity-60" aria-hidden />
           </DoneMenu>
         ) : (
           <StepIcon state={state} n={n} />
@@ -108,16 +135,16 @@ export function SetupStep({
           disabled={!foldable}
           aria-expanded={foldable ? open : undefined}
           onClick={() => setOpen(o => !o)}
-          className="flex min-w-0 flex-1 flex-row items-center gap-2 text-left text-sm disabled:cursor-default">
+          className="flex min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-sm disabled:cursor-default">
           <span className="font-medium">{title}</span>
-          {summary && <span className="min-w-0 truncate text-xs text-muted-foreground">{summary}</span>}
+          {summary && <span className="text-xs text-muted-foreground">{summary}</span>}
           {foldable && (
             <ChevronRight className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
           )}
         </button>
         {action}
       </div>
-      {foldable && open && <div className="flex flex-col gap-2 pb-1 pl-7.5 text-[13px]">{children}</div>}
+      {foldable && open && <div className="flex min-w-0 flex-col gap-1.5 pb-0.5 pl-7.5 text-[13px] break-words">{children}</div>}
     </section>
   );
 }

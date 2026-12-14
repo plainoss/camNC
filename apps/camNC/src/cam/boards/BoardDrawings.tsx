@@ -181,7 +181,11 @@ export function BoardDrawings({
   // Decided when boards come or go, or the area changes: a board resized doesn't send the others to another row.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const cols = useMemo(() => bestColumns(tableBoards, area), [boards.length, area.w, area.h]);
-  const table = layoutTable(tableBoards, cols);
+  const baseScale = boards.length > 1 ? fitScale(area, layoutTable(tableBoards, cols).bounds) : 1;
+  // Extra mm gaps when narrow/zoomed out so adjacent or stacked Board headers & XY-zero captions never overlap.
+  const rowGap = cols < tableBoards.length ? Math.max(kTableGap, Math.ceil(115 / Math.max(baseScale, 0.15))) : kTableGap;
+  const colGap = cols > 1 ? Math.max(kTableGap, Math.ceil(64 / Math.max(baseScale, 0.2))) : kTableGap;
+  const table = layoutTable(tableBoards, cols, { rowGap, colGap });
   const fitAll = fitScale(area, table.bounds);
 
   // How much is in view: scale, and scroll position. Left at "fitted", it stays so when the area changes; zoomed or panned, as it is.
@@ -206,7 +210,8 @@ export function BoardDrawings({
   const [, redraw] = useState(0);
   const show = (r: TableRect, what: 'all' | 'board') => {
     fitted.current = what;
-    aim.current = { x: r.x + r.w / 2, y: r.y + r.h / 2, vx: area.w / 2, vy: area.h / 2 };
+    // Shift slightly upward on short mobile panes so bottom XY-zero & grip stay clear; keep centered on desktop so framed boards stay inside scroller bounds.
+    aim.current = { x: r.x + r.w / 2, y: r.y + r.h / 2, vx: area.w / 2, vy: area.h / 2 + (area.h < 340 ? -4 : 0) };
     setScale(fitScale(area, r));
     redraw(n => n + 1);
   };
@@ -552,10 +557,17 @@ export function BoardDrawings({
                     nutHits={nutHits}
                     fetching={!!fetching[i]}
                     left={padPx}
-                    bottom={`calc(100% - ${padPx}px + 12px)`}
+                    bottom="calc(100% + 4px)"
                     maxWidth={(nest.board.w + 0.7 * kTableGap) * pxPerMm}>
                     <DropStatus dragging={!!dragging} fits={!!fits} target={target} from={dragging?.from === board.id} />
                   </BoardLabel>
+                  {here && nest.board.w * pxPerMm >= 85 && nest.board.w >= 150 && padPx < 22 && (
+                    <span
+                      style={{ top: 'calc(100% + 7px)', left: padPx }}
+                      className="pointer-events-none absolute whitespace-nowrap text-[11px] leading-none text-emerald-700 dark:text-emerald-400">
+                      XY zero · lower left
+                    </span>
+                  )}
                   <div className="relative shrink-0">
                     <NestView
                       nest={nest}

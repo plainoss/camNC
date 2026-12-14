@@ -74,7 +74,7 @@ export function MarkerBoundsButton({ bounds, arucoTagSize, onApply }: MarkerBoun
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="secondary" type="button">
+        <Button variant="outline" type="button">
           Use machine bounds + margin
         </Button>
       </DialogTrigger>

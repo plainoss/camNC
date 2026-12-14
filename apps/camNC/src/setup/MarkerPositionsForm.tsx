@@ -35,7 +35,7 @@ interface MarkerFieldsProps {
 }
 function MarkerFields({ control, index }: MarkerFieldsProps) {
   return (
-    <div className="flex space-x-4 items-end">
+    <div className="grid grid-cols-3 gap-2 items-end">
       <FormField
         control={control}
         name={`markers.${index}.x`}
@@ -43,7 +43,7 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
           <FormItem>
             <FormLabel>x</FormLabel>
             <FormControl>
-              <Input {...field} type="number" />
+              <Input {...field} type="text" inputMode="decimal" className="h-8 font-mono tabular-nums" />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -56,7 +56,7 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
           <FormItem>
             <FormLabel>y</FormLabel>
             <FormControl>
-              <Input {...field} type="number" />
+              <Input {...field} type="text" inputMode="decimal" className="h-8 font-mono tabular-nums" />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -69,7 +69,7 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
           <FormItem>
             <FormLabel>z</FormLabel>
             <FormControl>
-              <Input {...field} type="number" />
+              <Input {...field} type="text" inputMode="decimal" className="h-8 font-mono tabular-nums" />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -79,7 +79,7 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
   );
 }
 
-export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }) {
+export function MarkerPositionsForm({ onConfirmed, onBack }: { onConfirmed: () => void; onBack?: () => void }) {
   'use no memo';
   const camSource = useCamSource();
   const bounds = useMachineBoundsOrNull();
@@ -107,6 +107,15 @@ export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }
   // Expose reset to restore machine-bound defaults
   const { watch } = form;
   const watchArucoTagSize = parseInt(watch('arucoTagSize') + '');
+  const numericTagSize = Number.isFinite(watchArucoTagSize) ? watchArucoTagSize : 0;
+  const rawMarkers = watch('markers');
+  const markerParseResults = rawMarkers.map(m => markerSchema.safeParse(m));
+  const allMarkersValid = markerParseResults.every((r, idx) => {
+    if (!r.success) return false;
+    const raw = rawMarkers[idx] as Record<string, unknown> | undefined;
+    return raw != null && ['x', 'y', 'z'].every(axis => String(raw[axis] ?? '').trim() !== '');
+  });
+  const parsedMarkers = markerParseResults.map(r => (r.success ? r.data : { x: 0, y: 0, z: 0 }));
 
   function handleMarkerBoundsApply(markers: Array<{ x: number; y: number; z: number }>) {
     form.setValue('markers', markers as any);
@@ -130,16 +139,17 @@ export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }
           <ul className="list-disc list-inside space-y-1 ml-4">
             <li>
               Recommended: Add four small 40x40mm pockets to the wasteboard and place (3d) printed{' '}
-              <a href="/aruco.pdf" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
+              <a href="/aruco.pdf" target="_blank" rel="noopener noreferrer" className="text-blue-500 underline underline-offset-2">
                 ArUco markers <ExternalLink className="size-4 inline-block" />
               </a>{' '}
-              inside. They can be (re-)detected automatically (e.g. in case the camera or table moves). <br />
-              Pocketing gcode for 3.175mm (1/8in) endmill can be generated below for the positions entered.
+              inside. They can be (re-)detected automatically (e.g. in case the camera or table moves). Pocketing gcode for 3.175mm (1/8in)
+              endmill can be generated below for the positions entered.
             </li>
+            <li>Or affix printed markers directly onto the wasteboard surface at the measured coordinates below.</li>
           </ul>
         </Hint>
 
-        <div className="space-y-4 mb-6">
+        <div className="space-y-3">
           <FormField
             control={form.control}
             name="arucoTagSize"
@@ -147,7 +157,7 @@ export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }
               <FormItem>
                 <FormLabel>ArUco tag size (mm)</FormLabel>
                 <FormControl>
-                  <Input {...field} type="number" placeholder="30" />
+                  <Input {...field} type="number" placeholder="30" className="max-w-44 font-mono" />
                 </FormControl>
                 <p className="text-xs text-muted-foreground">Size of the black border in mm (excluding white border)</p>
                 <FormMessage />
@@ -157,21 +167,26 @@ export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }
         </div>
 
         <div>
-          <h3 className="font-medium mb-4">Marker Positions (Centers of ArUco tags)</h3>
+          <h3 className="font-medium">Marker Positions (Centers of ArUco tags)</h3>
         </div>
 
-        {markerIndices.map(i => (
-          <div key={i} className="space-y-2">
-            <p className="text-sm font-medium text-muted-foreground">Marker {i}</p>
-            <MarkerFields control={form.control} index={i} />
-          </div>
-        ))}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {markerIndices.map(i => (
+            <div key={i} className="space-y-1.5 rounded-md border p-2.5">
+              <p className="text-xs font-medium text-muted-foreground">Marker {i}</p>
+              <MarkerFields control={form.control} index={i} />
+            </div>
+          ))}
+        </div>
 
-        <div className="flex space-x-2 justify-end mt-8 flex-wrap">
-          <DownloadGcodeButton points={watch('markers').map(m => markerSchema.parse(m))} tagSize={watchArucoTagSize} />
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+          {onBack && (
+            <Button type="button" variant="outline" className="mr-auto" onClick={onBack}>
+              Back
+            </Button>
+          )}
+          <DownloadGcodeButton points={parsedMarkers} tagSize={numericTagSize} disabled={!allMarkersValid} />
           <MarkerBoundsButton bounds={bounds} arucoTagSize={watchArucoTagSize} onApply={handleMarkerBoundsApply} />
-        </div>
-        <div className="flex space-x-2 justify-end mt-2">
           <Button type="submit">Confirm</Button>
         </div>
       </form>

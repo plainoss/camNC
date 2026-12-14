@@ -1,7 +1,15 @@
 import { Button } from '@wbcnc/ui/components/button';
 import { getPocketsGcode } from './arucoPocketsGcode';
 
-export function DownloadGcodeButton({ points, tagSize }: { points: { x: number; y: number }[]; tagSize: number }) {
+export function DownloadGcodeButton({
+  points,
+  tagSize,
+  disabled: externalDisabled = false,
+}: {
+  points: { x: number; y: number }[];
+  tagSize: number;
+  disabled?: boolean;
+}) {
   function handleClick(e: React.MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
     e.stopPropagation();
@@ -14,10 +22,10 @@ export function DownloadGcodeButton({ points, tagSize }: { points: { x: number; 
     // Revoke after the download has been triggered.
     setTimeout(() => URL.revokeObjectURL(a.href));
   }
-  const disabled = tagSize !== 30;
+  const disabled = externalDisabled || tagSize !== 30;
   return (
-    <Button variant="secondary" onClick={handleClick} disabled={disabled}>
-      Generate pockets gcode {disabled ? '(30mm only)' : ''}
+    <Button variant="outline" onClick={handleClick} disabled={disabled}>
+      Generate pockets G-code {tagSize !== 30 ? '(30mm only)' : ''}
     </Button>
   );
 }

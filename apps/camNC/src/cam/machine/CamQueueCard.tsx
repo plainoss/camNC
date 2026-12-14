@@ -215,13 +215,13 @@ export function CamQueueCard() {
 
   return (
     <section aria-label="CAM job" className="flex flex-col gap-2">
-      <div className="flex items-center gap-1 rounded-lg border p-1">
+      <div className="flex items-center gap-0.5 rounded-lg border p-1">
         <Popover open={queueOpen} onOpenChange={setQueueOpen}>
           <PopoverTrigger asChild>
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
-              className="min-w-0 flex-1 justify-start gap-1 px-1.5 text-[13px] font-medium"
+              className="min-w-0 flex-1 justify-start gap-1 max-sm:h-9 px-2 text-[13px] font-medium"
               aria-label={`Board queue: ${stripTitle}`}>
               <span className="truncate">{stripTitle}</span>
               {at >= 0 && (
@@ -300,8 +300,8 @@ export function CamQueueCard() {
         </Popover>
         <Button
           size="icon"
-          variant="ghost"
-          className="size-7"
+          variant="outline"
+          className="size-7 max-sm:size-9 shrink-0"
           aria-label="Previous board"
           disabled={setupLocked || reviewing || at <= 0}
           onClick={() => load(queue[at - 1]!)}>
@@ -309,8 +309,8 @@ export function CamQueueCard() {
         </Button>
         <Button
           size="icon"
-          variant="ghost"
-          className="size-7"
+          variant="outline"
+          className="size-7 max-sm:size-9 shrink-0"
           aria-label="Next board"
           disabled={setupLocked || reviewing || at < 0 || at >= queue.length - 1}
           onClick={() => load(queue[at + 1]!)}>
@@ -321,7 +321,7 @@ export function CamQueueCard() {
             {/* Only for what could be loaded: a program not there yet, or blocked, wasn't cut. Not while one runs: what's loaded stays. */}
             <Button
               size="sm"
-              className="shrink-0"
+              className="h-7 max-sm:h-9 shrink-0 px-2.5"
               variant={current.kind === 'flip' ? 'default' : 'outline'}
               disabled={
                 busy ||
@@ -379,7 +379,7 @@ export function CamQueueCard() {
       )}
 
       {current && board && (
-        <fieldset disabled={setupLocked} className="flex flex-col gap-2 text-[13px]">
+        <fieldset disabled={setupLocked} className="flex min-w-0 flex-col gap-2 text-[13px]">
           {current.blocked && (
             <p
               role={current.kind === 'pending' ? 'status' : 'alert'}
@@ -400,12 +400,12 @@ export function CamQueueCard() {
               label="Board"
               title={<span className="whitespace-nowrap">{`Board ${board.name} on the bed`}</span>}
               summary={`${fmt(current.plan.size[0])} × ${fmt(current.plan.size[1])} × ${fmt(stockTopOf(board))} mm`}>
-              <div className="flex flex-col gap-1.5">
-                <p>
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <p className="min-w-0 break-words leading-snug">
                   <span className="font-medium">1. Measure its thickness</span>
                   {board.measuredThickness === undefined ? ' (assumed as thick as the parts):' : ':'}
                 </p>
-                <div className="flex w-40 flex-col gap-1">
+                <div className="w-24 shrink-0">
                   <NumberInput
                     id={`queue-stock-${board.id}`}
                     aria-label={`Stock thickness of board ${board.name}, mm`}
@@ -420,7 +420,7 @@ export function CamQueueCard() {
                 <span className="font-medium">2. Place it</span> on the bed.
               </p>
               <p>
-                <span className="font-medium">3. Line up the outline</span> with the board in the camera view.
+                <span className="font-medium">3. Line up the outline</span> in the camera view.
               </p>
               {!!current.board.request?.holdPoints?.length && (
                 <p>
@@ -469,7 +469,7 @@ export function CamQueueCard() {
               startFolded={current.firstOfBoard}
               label="Bit"
               title={<span className="whitespace-nowrap">{swapText}</span>}
-              summary={current.firstOfBoard ? 'Z0: board bottom' : undefined}>
+              summary={current.firstOfBoard ? 'Z0: spoilboard (board bottom)' : undefined}>
               <p>
                 {current.firstOfBoard
                   ? 'Then zero Z on the spoilboard below: Z0 is the bottom of the board.'

@@ -36,20 +36,27 @@ export function BoardLabel({
   /** Shown last: how a drop would go. */
   children?: ReactNode;
 }) {
+  const compact = maxWidth < 220;
   return (
     <div
       data-board-label
-      className="pointer-events-none absolute flex items-center gap-x-2 text-xs whitespace-nowrap *:shrink-0"
+      className={
+        compact
+          ? 'pointer-events-none absolute flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-tight'
+          : 'pointer-events-none absolute flex flex-nowrap items-center gap-x-2 whitespace-nowrap text-xs leading-tight'
+      }
       style={{ left, bottom, maxWidth }}>
-      <span className="font-medium">{boardLabel(board)}</span>
+      <span className="shrink-0 font-medium">{boardLabel(board)}</span>
       {isCut(board) && <CutBadge board={board} />}
-      <span className="!shrink min-w-0 truncate text-muted-foreground">
+      <span className={compact ? 'sr-only' : 'min-w-0 truncate text-muted-foreground'}>
         parts {fmt(board.thickness)} mm · <span className="font-mono text-[11px]">{boardSizeLabel(sized, nest)}</span>
       </span>
-      {nest.unplaced.length > 0 && <span className="font-medium text-amber-600 dark:text-amber-400">{nest.unplaced.length} off it</span>}
-      {unheld > 0 && <span className="font-medium text-destructive">{unheld} can’t hold</span>}
-      {nutHits && <span className="font-medium text-destructive">collet nut hits</span>}
-      {fetching && <LoadingSpinner className="size-3" />}
+      {nest.unplaced.length > 0 && (
+        <span className="shrink-0 font-medium text-amber-600 dark:text-amber-400">{nest.unplaced.length} off it</span>
+      )}
+      {unheld > 0 && <span className="shrink-0 font-medium text-destructive">{unheld} can’t hold</span>}
+      {nutHits && <span className="shrink-0 font-medium text-destructive">collet nut hits</span>}
+      {fetching && <LoadingSpinner className="size-3 shrink-0" />}
       {children}
     </div>
   );

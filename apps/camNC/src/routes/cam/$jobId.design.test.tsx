@@ -55,15 +55,18 @@ vi.mock('@/cam/CamJobBar', () => ({
     navigationPending,
     title,
     tools,
+    actions,
   }: {
     onStageNavigate: (destination: CamStageDestination) => void;
     navigationPending: boolean;
     title?: ReactNode;
     tools?: ReactNode;
+    actions?: ReactNode;
   }) => (
     <nav>
       {title}
       {tools}
+      {actions}
       {(['boards', 'plan', 'machine'] as const).map(stage => (
         <button key={stage} disabled={navigationPending} onClick={() => onStageNavigate({ stage, board: 'board-c' })}>
           Go {stage}
@@ -346,6 +349,18 @@ describe('returning from a design edit', () => {
         to: '/cam/$jobId/plan',
         params: { jobId: 'design-job' },
         search: { board: 'board-b' },
+      })
+    );
+  });
+
+  it('offers Next: Boards primary action in CamJobBar', async () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Boards' }));
+    await waitFor(() =>
+      expect(state.navigate).toHaveBeenCalledWith({
+        to: '/cam/$jobId/boards',
+        params: { jobId: 'design-job' },
+        search: undefined,
       })
     );
   });

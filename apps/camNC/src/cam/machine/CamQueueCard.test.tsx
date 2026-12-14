@@ -271,7 +271,7 @@ describe('the machine queue card', () => {
     };
     // The first board: nothing to compare with, it says which bit goes in, one zero step.
     // Folded with what matters for the zero in its title, as the first thing on a board.
-    expect(card().getByRole('region', { name: 'Bit' }).textContent).toMatch(/^Put in the ⌀2 mm bit.*Z0: board bottom/);
+    expect(card().getByRole('region', { name: 'Bit' }).textContent).toMatch(/^Put in the ⌀2 mm bit.*Z0: spoilboard \(board bottom\)/);
     fireEvent.click(card().getByRole('button', { name: /Put in the ⌀2 mm bit/ }));
     expect(card().getByRole('region', { name: 'Bit' }).textContent).toMatch(/Then zero Z on the spoilboard/);
     open('A:bit:1');

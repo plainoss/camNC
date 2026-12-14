@@ -66,9 +66,21 @@
   padding-top: 12px;
   margin-top: 8px;
 }
-.cad-search-trigger {
+.cad-editor .cad-search-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--cad-control-border, #c3cedb);
+  background: #fff;
   white-space: nowrap;
   margin-left: auto;
+}
+@container cad-editor (min-width: 720px) {
+  .cad-editor .cad-search-trigger::before {
+    content: '⌕';
+    font-size: 16px;
+    line-height: 1;
+  }
 }
 .cad-command-palette label {
   display: flex;

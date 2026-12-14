@@ -34,7 +34,7 @@ import { ThreeEvent, useThree } from '@react-three/fiber';
 import { createFileRoute, Navigate } from '@tanstack/react-router';
 import { zodValidator } from '@tanstack/zod-adapter';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { ComponentProps, RefObject, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ComponentProps, CSSProperties, RefObject, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { Vector2, Vector3 } from 'three';
@@ -167,6 +167,19 @@ function VisualizeComponent() {
     [snapEnabled]
   );
 
+  const machineOpen = useStore(s => s.machinePanelOpen);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const [mobileHeaderH, setMobileHeaderH] = useState(96);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setMobileHeaderH(Math.ceil(el.getBoundingClientRect().height));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   function onDbClick(event: ThreeEvent<MouseEvent>) {
     if (snapEnabled) return onClickSnap();
     console.log('onDbClick', event.unprojectedPoint);
@@ -217,12 +230,18 @@ function VisualizeComponent() {
     // The page is dark (its header, overlays and the machine panel carry the `dark` class), and so are their menus.
     <DarkScope>
       <div className="flex flex-row w-full h-app">
-        <div className="relative flex-1 min-w-0 h-full">
+        <div
+          className="relative flex-1 min-w-0 h-full"
+          style={{ background: kDepthSceneBackground, '--mobile-header-h': `${mobileHeaderH}px` } as CSSProperties}>
           {cameraReady && <DepthBlendWorker />}
 
-          {/* One canvas for all views: the camera video keeps running when switching between them. */}
-          {/* The canvas is transparent: all views share one dark backdrop around the camera image and the 3D scene. */}
-          <div className="w-full h-app absolute top-0 left-0" style={{ background: kDepthSceneBackground }}>
+          {/* One canvas for all views; on phones with MachineDock open, size canvas strictly between the measured header and the 57dvh sheet. */}
+          <div
+            className={cn(
+              'absolute inset-x-0 top-0 bottom-0',
+              machineOpen && 'max-sm:top-[var(--mobile-header-h,6rem)] max-sm:bottom-[57dvh]'
+            )}
+            style={{ background: kDepthSceneBackground }}>
             <PresentCanvas worldScale="machine" defaultControls={isTop}>
               {/* <group rotation={[0, 0, Math.PI / 2]}> */}
               {/*
@@ -282,16 +301,18 @@ function VisualizeComponent() {
           )}
 
           <div className="pointer-events-none absolute inset-0 flex h-app flex-col">
-            <CamMachineHeader
-              title={viewModeTitle(view)}
-              tools={
-                <div className="flex items-center gap-1">
-                  <ViewSwitcher view={view} hasToolpath={!!toolpath} onSelect={selectView} />
-                  {isTop && <CamTopViewShow />}
-                </div>
-              }
-              actions={<VisualizeToolbar />}
-            />
+            <div ref={headerRef}>
+              <CamMachineHeader
+                title={viewModeTitle(view)}
+                tools={
+                  <div className="flex items-center gap-1">
+                    <ViewSwitcher view={view} hasToolpath={!!toolpath} onSelect={selectView} />
+                    {isTop && <CamTopViewShow />}
+                  </div>
+                }
+                actions={<VisualizeToolbar />}
+              />
+            </div>
             {/* Its tools are drawn beside the board (`CamBedLayer`): nothing floats over the camera image. */}
             {isTop && <CamBedEditor />}
             {!isTop && toolpath && (

@@ -383,7 +383,7 @@ function stability(flat: PartCam, spec: BoardSpec, settings: Partial<CamSettings
         block,
         message: ev.holds
           ? `This board has only ${ev.holds} screw${ev.holds === 1 ? '' : 's'} or clamp${ev.holds === 1 ? '' : 's'} around its middle, so it can still turn. One on the other side of the middle stops that.`
-          : 'Nothing fastens this board. If that’s the plan, hold it down by hand or tape it.',
+          : 'Nothing fastens this board yet. Add clamps, screws, double-sided tape, or vacuum workholding before cutting.',
       };
     if (ev.kind === 'pocket')
       return {

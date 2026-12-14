@@ -16,6 +16,7 @@ import { Route } from './$jobId.model';
 
 const params = vi.hoisted(() => ({ jobId: '' }));
 const picked = vi.hoisted(() => ({ file: null as File | null }));
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@/cam/openModelFile', async importOriginal => ({
   ...(await importOriginal<typeof import('@/cam/openModelFile')>()),
   pickModelFile: async () => picked.file,
@@ -24,7 +25,7 @@ vi.mock('@/cam/openModelFile', async importOriginal => ({
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
   useParams: () => params,
-  useNavigate: () => () => undefined,
+  useNavigate: () => navigate,
   useSearch: () => ({}),
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
   Navigate: () => null,
@@ -41,6 +42,7 @@ const ModelStep = (Route as unknown as { options: { component: ComponentType } }
 
 afterEach(() => {
   cleanup();
+  navigate.mockReset();
   vi.restoreAllMocks();
 });
 
@@ -319,8 +321,15 @@ describe('CAM model step', () => {
       /broken\.step could not be read: the STEP file may be damaged.*Export it again from your CAD program as STEP/
     );
     expect(alert.textContent).not.toMatch(/occt/);
+    expect(alert.textContent).toContain('Supported model formats: .step, .stp, .stl (open saved .camnc.json designs from Projects).');
+    expect(within(alert).getByRole('button', { name: 'Try Standing shelf sample' })).toBeTruthy();
+    const startDesignBtn = within(alert).getByRole('button', { name: 'Start a new design' });
+    expect(startDesignBtn).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next: Boards' }).hasAttribute('disabled')).toBe(true);
     expect(within(alert).getByRole('button', { name: 'Delete job' })).toBeTruthy();
     await waitFor(async () => expect((await getJob(job.id))?.readError).toMatch(/could not be read/));
+
+    fireEvent.click(startDesignBtn);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/cam/$jobId/design', params: { jobId: expect.any(String) } }));
   }, 90_000);
 });

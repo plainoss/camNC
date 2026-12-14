@@ -185,7 +185,7 @@ export async function runSetupSmoke(
     await page.getByRole('button', { name: 'Confirm', exact: true }).click();
     await page.waitForURL('**/setup/point-selection');
     await page.evaluate(() => window.__camncSmokeCamera.setScene('markers'));
-    await page.getByRole('button', { name: 'Detect Arucos', exact: true }).click();
+    await page.getByRole('button', { name: 'Detect markers', exact: true }).click();
     await page.waitForFunction(() => {
       const button = [...document.querySelectorAll('button')].find(button => button.textContent === 'Save');
       return button && !button.disabled;

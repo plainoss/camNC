@@ -516,8 +516,23 @@
   align-items: center;
   gap: 8px;
 }
+.cad-editor .cad-assistant-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--cad-control-border, #c3cedb);
+  background: #fff;
+}
 .cad-editor .cad-assistant-toggle svg {
   display: none;
+}
+@container cad-editor (min-width: 720px) {
+  .cad-editor .cad-assistant-toggle svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
 }
 .cad-editor .cad-chat-link-toggle {
   display: inline-flex;
@@ -567,6 +582,9 @@
 .cad-insert-menu summary {
   min-height: 32px;
   padding: 5px 8px;
+  border: 1px solid var(--cad-control-border, #c3cedb);
+  border-radius: 4px;
+  background: #fff;
   cursor: pointer;
 }
 /* An open menu stays above the error banner, which can sit right under it. */

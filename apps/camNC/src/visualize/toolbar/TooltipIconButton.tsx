@@ -27,20 +27,28 @@ export function TooltipIconButton({
     { enabled: Boolean(shortcut && onClick), preventDefault: true }
   );
 
+  const coarsePointer = typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none), (pointer: coarse)').matches;
+  const button = (
+    <Button
+      type="button"
+      {...props}
+      onClick={onClick}
+      aria-label={label}
+      variant="outline"
+      size="sm"
+      className={cn(
+        'min-w-8 h-10 border-border/70 bg-background/70 hover:bg-muted/80 dark:border-white/15 dark:bg-white/5 dark:hover:bg-white/15 [&_svg:not([class*=size-])]:size-4',
+        className
+      )}>
+      {icon}
+    </Button>
+  );
+
+  if (coarsePointer) return button;
+
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          {...props}
-          onClick={onClick}
-          aria-label={label}
-          variant="ghost"
-          size="sm"
-          className={cn('min-w-8 h-10 [&_svg:not([class*=size-])]:size-4', className)}>
-          {icon}
-        </Button>
-      </TooltipTrigger>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
       <TooltipContent>
         <div className="flex items-center gap-2">
           {label} {resolvedShortcut && <Kbd shortcut={resolvedShortcut} />}

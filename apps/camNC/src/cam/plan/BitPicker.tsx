@@ -332,7 +332,12 @@ export function BitChip({
   onOpen?: () => void;
 }) {
   const chip = (
-    <Button size="sm" variant="outline" aria-label={`Bit: ⌀${value.bit.diameter} ${value.bit.name}. Change the bit`} onClick={onOpen}>
+    <Button
+      size="sm"
+      variant="outline"
+      className="max-sm:h-10"
+      aria-label={`Bit: ⌀${value.bit.diameter} ${value.bit.name}. Change the bit`}
+      onClick={onOpen}>
       <span className="text-muted-foreground">Bit:</span> ⌀{value.bit.diameter} · {value.bit.name}
       {value.smallBit && <span className="text-muted-foreground">+ ⌀{value.smallBit.diameter}</span>}
       {!onOpen && <ChevronDown />}

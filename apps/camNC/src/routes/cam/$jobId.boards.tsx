@@ -133,12 +133,12 @@ function BoardsStep() {
           />
           {model.data && !instances.length ? (
             <Hint text="No part is milled: tick parts in the Model step to plan their toolpaths." wrap>
-              <Button size="sm" disabled>
+              <Button size="sm" className="max-sm:h-10" disabled>
                 Next: Plan
               </Button>
             </Hint>
           ) : (
-            <Button size="sm" asChild>
+            <Button size="sm" className="max-sm:h-10" asChild>
               <Link to="/cam/$jobId/plan" params={{ jobId: job.id }}>
                 Next: Plan
               </Link>
@@ -692,11 +692,12 @@ function BoardsEditor({
     <div
       aria-label={`${boardLabel(sel)} status`}
       className={cn(
-        // Always this tall, empty or not: a message coming or going never rescales the drawing, and it covers none of it.
-        'flex h-20 shrink-0 items-start gap-2 overflow-y-auto border-t bg-background px-4 py-1.5 pr-44 text-[13px]',
+        // Always this tall on sm+, empty or not, so desktop messages don't rescale; collapse on phones when empty to keep board drawing legible.
+        'relative flex h-20 shrink-0 items-start gap-2 overflow-y-auto border-t bg-background px-4 py-1.5 pr-10 md:pr-44 text-[13px]',
+        !issue && !note && verdict.tone !== 'warn' && 'max-sm:hidden',
         issue && 'border-t-amber-500/70'
       )}>
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         {alerts}
         {note && (
           <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
@@ -725,7 +726,7 @@ function BoardsEditor({
         <button
           type="button"
           aria-label="Dismiss this message"
-          className="mt-0.5 text-muted-foreground hover:text-foreground"
+          className="absolute right-4 top-2 text-muted-foreground hover:text-foreground"
           onClick={() => setNote('')}>
           <X className="size-3.5" />
         </button>
@@ -816,7 +817,7 @@ function BoardsEditor({
           onApplyAll={applySetup}
         />
       </main>
-      <aside className="flex min-h-0 flex-col border-l">
+      <aside className="flex min-h-0 flex-col border-l max-sm:pb-16">
         <div className="flex min-h-0 flex-1 flex-col">
           {panel === 'board' ? (
             <BoardInspector

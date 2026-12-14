@@ -31,7 +31,7 @@ export function ConnectMachineButton({
         if (!next) onClosed();
       }}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" className="max-sm:h-10">
           <ConnectionBadge /> {connected ? 'Machine' : 'Connect'}
         </Button>
       </DialogTrigger>

@@ -1,13 +1,16 @@
+import { useCamMachine } from '@/cam/machine/camMachine';
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { useStore } from '@/store/store';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RunFooter } from './RunFooter';
 
+let stateSpy: ReturnType<typeof vi.spyOn>;
+
 beforeAll(() => {
   const api = getCncApi();
   vi.spyOn(api.isConnected, 'value', 'get').mockReturnValue(true);
-  vi.spyOn(api.state, 'value', 'get').mockReturnValue('Idle');
+  stateSpy = vi.spyOn(api.state, 'value', 'get').mockReturnValue('Idle');
 });
 
 afterEach(() => {
@@ -15,7 +18,10 @@ afterEach(() => {
   const api = getCncApi();
   api.homed.value = false;
   api.status.value = null;
+  api.lastAlarm.value = null;
   api.invalidateZZero(null);
+  stateSpy.mockReturnValue('Idle');
+  useCamMachine.setState(useCamMachine.getInitialState(), true);
   useStore.setState(useStore.getInitialState(), true);
   localStorage.clear();
 });
@@ -182,5 +188,20 @@ describe('the run footer', () => {
     expect(api.zZeroedAt.value).toBeNull();
     expect(screen.getByText(/Z0 marked not done \(controller has −85\.07\)/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Probe Z', hidden: true })).toBeTruthy();
+  });
+
+  it('shows Z0: spoilboard badge for CAM jobs and hides competing Home CTA during Alarm', () => {
+    const api = getCncApi();
+    api.homed.value = true;
+    useCamMachine.getState().start('job-1');
+    const { rerender } = render(view());
+    expect(screen.getByText('Z0: spoilboard')).toBeTruthy();
+
+    stateSpy.mockReturnValue('Alarm');
+    api.lastAlarm.value = { code: 2, at: Date.now(), messages: [], mpos: null, job: null };
+    rerender(view());
+    expect(screen.queryByRole('button', { name: 'Run job' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Home machine' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('machine position stays valid');
   });
 });

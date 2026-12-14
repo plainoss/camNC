@@ -14,7 +14,7 @@ import { ResumeJobCard } from './ResumeJobCard';
 import { CamQueueCard } from '@/cam/machine/CamQueueCard';
 import { useCamMachine } from '@/cam/machine/camMachine';
 import { useMachineLockReason } from '@/cam/machine/useMachineBusy';
-import { RunFooter } from './RunFooter';
+import { JobWarningsBanner, RunFooter } from './RunFooter';
 import { SetupStep } from './SetupStep';
 
 export function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
@@ -44,7 +44,7 @@ function JobStep() {
       title={<span className="truncate">{hasToolpath ? (name ?? 'Program loaded') : 'Open a G-code file'}</span>}
       summary={hasToolpath && stockHeight > 0 ? `stock ${stockHeight} mm` : undefined}
       action={
-        <Button size="sm" variant="outline" disabled={locked} onClick={openGcodeFile}>
+        <Button size="sm" variant="outline" className="max-sm:h-10" disabled={locked} onClick={openGcodeFile}>
           <FolderOpen /> Open…
         </Button>
       }>
@@ -90,7 +90,7 @@ function ToolsDrawer() {
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-3">
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="-ml-1 self-start px-1 text-muted-foreground">
+        <Button variant="outline" size="sm" className="max-sm:h-9 self-start px-2.5 text-muted-foreground hover:text-foreground">
           <ChevronRight className={cn('transition-transform', open && 'rotate-90')} /> <Wrench /> Tools: feeds, probe
         </Button>
       </CollapsibleTrigger>
@@ -114,20 +114,29 @@ function ToolsDrawer() {
  * Everything before a job, as steps: the job (a CAM job's queue and board, or a G-code file), jog with the macros, and
  * the footer pinned at the bottom with what's next. Rarely changed settings are folded away.
  */
-export function SetupView({ onEditMacros, onShowConsole }: { onEditMacros: () => void; onShowConsole?: () => void }) {
+export function SetupView({
+  onEditMacros,
+  onShowConsole,
+  dockedFooter = false,
+}: {
+  onEditMacros: () => void;
+  onShowConsole?: () => void;
+  dockedFooter?: boolean;
+}) {
   'use no memo';
   const connected = getCncApi().isConnected.value;
   const camJob = !!useCamMachine(s => s.jobId);
   return (
-    <div className="flex min-h-full flex-col gap-3">
+    <div className="flex min-h-full flex-col gap-2.5">
       <AlarmCard onShowConsole={onShowConsole} />
       <ResumeJobCard />
       {camJob ? <CamQueueCard /> : <JobStep />}
       {connected && (
         <>
+          {dockedFooter && <JobWarningsBanner />}
           <JogStep onEditMacros={onEditMacros} />
           <ToolsDrawer />
-          <RunFooter />
+          {!dockedFooter && <RunFooter />}
         </>
       )}
     </div>

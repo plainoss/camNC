@@ -43,6 +43,29 @@ describe('layoutTable', () => {
       expect(overlap(a, { ...t.boards.get('b')!, w: 460, h: 770 })).toBe(false);
     }
   });
+
+  it('respects a custom rowGap when stacking rows vertically', () => {
+    const t = layoutTable([board('a', 100, 300), board('b', 100, 200)], 1, { rowGap: 360 });
+    expect(t.boards.get('a')).toEqual({ x: 0, y: 0 });
+    expect(t.boards.get('b')).toEqual({ x: 0, y: 300 + 360 });
+  });
+
+  it('respects a custom colGap between side-by-side boards', () => {
+    const t = layoutTable([board('a', 100, 300), board('b', 150, 200)], 2, { colGap: 320 });
+    expect(t.boards.get('a')).toEqual({ x: 0, y: 0 });
+    expect(t.boards.get('b')).toEqual({ x: 100 + 320, y: 0 });
+    expect(t.bounds.w).toBe(100 + 320 + 150);
+  });
+
+  it('keeps off-board overflow parts clear of a narrow board’s selection frame and handles', () => {
+    const off = ['p1', 'p2', 'p3', 'p4', 'p5'].map(id => ({ id, w: 200, h: 120 }));
+    const t = layoutTable([board('a', 100, 750, off), board('b', 394, 414)], 2);
+    const frame = { x: -kBoardPad, y: -kBoardPad, w: 100 + 2 * kBoardPad, h: 750 + 2 * kBoardPad };
+    for (const p of off) {
+      const r = { ...t.off.get(p.id)!, w: p.w, h: p.h };
+      expect(overlap(r, frame)).toBe(false);
+    }
+  });
 });
 
 describe('bestColumns', () => {
@@ -56,7 +79,12 @@ describe('bestColumns', () => {
 describe('fitScale', () => {
   it('fills the area by whichever side is tighter, leaving room for labels', () => {
     expect(fitScale({ w: 572, h: 5000 }, { w: 1000, h: 100 })).toBeCloseTo(0.5, 5);
-    expect(fitScale({ w: 5000, h: 588 }, { w: 100, h: 1000 })).toBeCloseTo(0.5, 5);
+    expect(fitScale({ w: 5000, h: 632 }, { w: 100, h: 1000 })).toBeCloseTo(0.5, 5);
+  });
+
+  it('keeps boards legible inside short mobile panes instead of subtracting full desktop label padding', () => {
+    const s = fitScale({ w: 390, h: 165 }, { w: 574, h: 750 });
+    expect(s).toBeGreaterThan(0.12);
   });
 
   it('keeps a board’s selection frame, its pad beyond the board, in view: a small board in a big area too', () => {

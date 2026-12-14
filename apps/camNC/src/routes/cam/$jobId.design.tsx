@@ -357,8 +357,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
               <DesignSettings value={settings} onSave={updateSettings} />
               <Button
                 size="sm"
-                variant="ghost"
-                className="text-muted-foreground"
+                variant="outline"
                 title="Save the whole design, with its sketches and features, as a .json file. Open it again from Projects."
                 onClick={saveToFile}>
                 <Download /> Save to file
@@ -366,12 +365,32 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
               <StudioExportButton design={currentDesign} rolledTo={() => editor.current?.rolledTo() ?? null} />
             </>
           }
+          actions={
+            <>
+              <button
+                type="button"
+                disabled={navigationPending}
+                className="h-8 max-sm:h-9 whitespace-nowrap rounded-md border border-input bg-background px-3 py-1.5 text-sm font-medium text-foreground shadow-xs hover:bg-accent disabled:opacity-50"
+                onClick={event =>
+                  void navigateStage({
+                    stage: 'machine',
+                    board: context.board,
+                    newTab: event.ctrlKey || event.metaKey || event.shiftKey || event.altKey,
+                  })
+                }>
+                At the machine
+              </button>
+              <Button size="sm" disabled={navigationPending} onClick={() => void navigateStage({ stage: 'boards' })}>
+                Next: Boards
+              </Button>
+            </>
+          }
         />
         <div className="relative min-h-0 flex-1">
           {conflicted && (
             <div
               role="alert"
-              className="absolute left-4 right-4 top-12 z-50 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-background p-3 shadow-md">
+              className="absolute left-4 right-4 top-24 z-50 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-background p-3 shadow-md">
               <p className="flex-1 text-sm">{error ?? draftConflictMessage}</p>
               <Button size="sm" disabled={recovering} onClick={() => void recoverCopy()}>
                 Save sketch copy

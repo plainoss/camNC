@@ -148,7 +148,9 @@
   height: 32px;
   min-height: 32px;
   padding: 4px;
-  border-radius: 2px;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 4px;
+  background: #fff;
 }
 .cad-icon-button svg {
   pointer-events: none;
@@ -263,6 +265,14 @@
   justify-content: space-between;
   align-items: center;
   padding: 12px 12px 7px;
+}
+.cad-panel-heading button {
+  min-height: 26px;
+  min-width: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 4px;
+  background: #fff;
 }
 .cad-panel-heading h2 {
   font-size: 13px;
@@ -410,6 +420,10 @@
   box-shadow: 0 3px 12px #24324712;
   pointer-events: none;
 }
+/* Clear the 45px canvas bar and top-aligned 3D view controls when a notice overlays the 3D view. */
+.cad-drawing:has(.cad-part-view-tools) > .cad-notice:not(.cad-studio-refusal) {
+  inset-block-start: 92px;
+}
 /* Refusal guidance takes its own row so wrapping text cannot collide with the workspace's floating controls. */
 .cad-studio-refusal {
   position: static;
@@ -455,14 +469,19 @@
   top: 8px;
   left: 12px;
 }
-.cad-part-view-tools button {
+.cad-part-view-tools button,
+.cad-part-view-tools select {
   padding: 5px 10px;
+  min-height: 32px;
   border: 1px solid var(--cad-control-border);
   border-radius: 6px;
   background: #fff;
+  color: inherit;
   font-size: 12px;
+  cursor: pointer;
 }
-.cad-part-view-tools button:not(:disabled):hover {
+.cad-part-view-tools button:not(:disabled):hover,
+.cad-part-view-tools select:not(:disabled):hover {
   background: #f1f4f8;
 }
 .cad-part-view-tools button:disabled {

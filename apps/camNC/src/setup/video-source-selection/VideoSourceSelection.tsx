@@ -87,7 +87,7 @@ export function VideoSourceSelection({ value = '', onChange }: { value?: string;
             href="https://makerworld.com/en/models/1455114-ceiling-top-down-phone-mount-with-ball-joint#profileId-1516416"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-500 hover:underline mx-1">
+            className="text-blue-500 underline underline-offset-2 mx-1">
             this mount
           </a>
           for an easy setup.
@@ -98,7 +98,7 @@ export function VideoSourceSelection({ value = '', onChange }: { value?: string;
             href="https://makerworld.com/en/models/1461605-reolink-e1-zoom-ceiling-down-mount-looking-down#profileId-1524062"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-500 hover:underline mx-1">
+            className="text-blue-500 underline underline-offset-2 ml-1">
             (mount)
           </a>
           {isDesktopApp() ? (
@@ -110,11 +110,15 @@ export function VideoSourceSelection({ value = '', onChange }: { value?: string;
                 href="https://github.com/AlexxIT/go2rtc"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-blue-500 hover:underline mx-1">
+                className="text-blue-500 underline underline-offset-2 mx-1">
                 go2rtc
               </a>
               as a gateway, e.g. on a Raspberry&nbsp;Pi&nbsp;Zero. The
-              <a href={kDesktopDownloadUrl} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline mx-1">
+              <a
+                href={kDesktopDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-500 underline underline-offset-2 mx-1">
                 camNC desktop app
               </a>
               connects to it directly, without go2rtc.
@@ -130,29 +134,29 @@ export function VideoSourceSelection({ value = '', onChange }: { value?: string;
       </Hint>
 
       <Tabs className="w-full" value={sourceType} onValueChange={setSourceType}>
-        <TabsList className="w-full">
+        <TabsList className="w-full max-sm:h-auto max-sm:p-1">
           {isDesktopApp() && (
-            <TabsTrigger value="rtsp" className="flex-auto whitespace-normal">
+            <TabsTrigger value="rtsp" className="flex-auto whitespace-normal max-sm:min-h-10 max-sm:py-1.5">
               Network camera
             </TabsTrigger>
           )}
-          <TabsTrigger value="webcam" className="flex-auto whitespace-normal">
+          <TabsTrigger value="webcam" className="flex-auto whitespace-normal max-sm:min-h-10 max-sm:py-1.5">
             Webcam
           </TabsTrigger>
-          <TabsTrigger value="webrtc" className="flex-auto whitespace-normal">
+          <TabsTrigger value="webrtc" className="flex-auto whitespace-normal max-sm:min-h-10 max-sm:py-1.5">
             Phone
           </TabsTrigger>
           {showGo2rtc && (
-            <TabsTrigger value="go2rtc" className="flex-auto whitespace-normal">
+            <TabsTrigger value="go2rtc" className="flex-auto whitespace-normal max-sm:min-h-10 max-sm:py-1.5">
               go2rtc (local)
             </TabsTrigger>
           )}
           {showWebtorrent && (
-            <TabsTrigger value="webtorrent" className="flex-auto whitespace-normal">
+            <TabsTrigger value="webtorrent" className="flex-auto whitespace-normal max-sm:min-h-10 max-sm:py-1.5">
               go2rtc (webtorrent)
             </TabsTrigger>
           )}
-          <TabsTrigger value="url" className="flex-auto whitespace-normal">
+          <TabsTrigger value="url" className="flex-auto whitespace-normal max-sm:min-h-10 max-sm:py-1.5">
             URL
           </TabsTrigger>
         </TabsList>

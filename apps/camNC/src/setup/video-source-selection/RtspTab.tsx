@@ -223,11 +223,17 @@ export function RtspTab({ defaults, onConnect }: { defaults: RtspConnectionParam
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-row items-center justify-between">
           <Label>Cameras on your network</Label>
-          <Button variant="ghost" size="sm" onClick={search} disabled={searching}>
+          <Button variant="outline" size="sm" className="max-sm:h-10" onClick={search} disabled={searching}>
             {searching ? <Loader2 className="animate-spin" /> : <RefreshCw />} {searching ? 'Searching…' : 'Search again'}
           </Button>
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
+        {searching && (!cameras || cameras.length === 0) && (
+          <p className="text-sm text-muted-foreground">Searching your local network for cameras…</p>
+        )}
+        {!searching && !error && cameras === null && (
+          <p className="text-sm text-muted-foreground">Click Search again to look for cameras, or enter an RTSP URL below.</p>
+        )}
         {cameras && cameras.length === 0 && !searching && (
           <p className="text-sm text-muted-foreground">
             No cameras found. Make sure the camera is on the same network, or enter its RTSP URL below.
@@ -259,7 +265,7 @@ export function RtspTab({ defaults, onConnect }: { defaults: RtspConnectionParam
         )}
         <Collapsible open={manualOpen} onOpenChange={setManualOpen}>
           <CollapsibleTrigger asChild>
-            <Button variant="link" className="px-0">
+            <Button variant="outline" size="sm" className="max-sm:h-10">
               <ChevronDown className={manualOpen ? 'rotate-180' : ''} /> Enter an RTSP URL
             </Button>
           </CollapsibleTrigger>

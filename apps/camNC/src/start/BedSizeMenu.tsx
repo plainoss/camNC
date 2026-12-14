@@ -20,7 +20,11 @@ export function BedSizeMenu({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`Bed size: ${bounds.xmax - bounds.xmin} by ${bounds.ymax - bounds.ymin} mm`}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-sm:h-10"
+          aria-label={`Bed size: ${bounds.xmax - bounds.xmin} by ${bounds.ymax - bounds.ymin} mm`}>
           <Ruler aria-hidden /> {bounds.xmax - bounds.xmin} × {bounds.ymax - bounds.ymin} mm <ChevronDown aria-hidden />
         </Button>
       </PopoverTrigger>

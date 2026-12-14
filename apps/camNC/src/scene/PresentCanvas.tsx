@@ -42,13 +42,18 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   const videoSize = useCamResolution();
   const machineScale = useViewPortToMachineScale();
   const machineCenter = useMachineCenter();
+  const size = useThree(state => state.size);
+  // Short phone canvases above the docked sheet need a slightly wider fit margin so the top/bottom bed outline stays clear of headers.
+  const machineFitFactor = size.height < 240 ? 0.88 : 0.96;
   // Then select which value to use
   const minZoom = worldScale === 'video' ? videoScale : machineScale;
   const zoomOutFactor = worldScale === 'video' ? 1 : 0.9;
+  const fitZoom = worldScale === 'machine' ? minZoom * machineFitFactor : minZoom;
 
   const camera = useThree(state => state.camera);
   const rotation = useDefaultCameraRotation(worldScale);
   const orbitRef = useRef<OrbitControlsImpl>(null);
+  const prevAutoZoomRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (worldScale === 'machine') {
@@ -65,14 +70,21 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   });
 
   useEffect(() => {
-    camera.zoom = minZoom;
-    THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-    camera.rotation.copy(rotation);
-    camera.updateProjectionMatrix();
-
-    // only set initial zoom once
+    if (!Number.isFinite(fitZoom) || fitZoom <= 0) return;
+    const prevAuto = prevAutoZoomRef.current;
+    const isInitial = prevAuto === null;
+    const stillAtAutoZoom = prevAuto !== null && Math.abs(camera.zoom - prevAuto) <= prevAuto * 0.02;
+    if (isInitial || stillAtAutoZoom) {
+      camera.zoom = fitZoom;
+      THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+      camera.rotation.copy(rotation);
+      camera.updateProjectionMatrix();
+      orbitRef.current?.update();
+      prevAutoZoomRef.current = fitZoom;
+    }
+    // Re-fit when container resizes unless user has manually zoomed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fitZoom]);
 
   useEffect(() => {
     if (!orbitRef.current) return;

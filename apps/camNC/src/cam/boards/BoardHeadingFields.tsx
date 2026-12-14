@@ -8,7 +8,7 @@ import type { MaterialKey } from '../planSettings';
 
 const fmt = (v: number) => `${+v.toFixed(1)}`;
 const kInline =
-  'h-6 w-14 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-center text-xs shadow-none focus-visible:border-solid focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent';
+  'h-6 max-sm:h-10 w-14 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-center text-xs max-sm:text-sm shadow-none focus-visible:border-solid focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent';
 
 /** The board's material, thickness and size where they are read: on the drawing's heading. A size typed in makes the board fixed at it. */
 export function BoardHeadingFields({ board, nest, onChange }: { board: BoardV1; nest: BoardNest; onChange: (b: BoardV1) => void }) {
@@ -21,7 +21,7 @@ export function BoardHeadingFields({ board, nest, onChange }: { board: BoardV1; 
           id="board-material"
           aria-label="Material"
           size="sm"
-          className="h-6 gap-1 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-sm shadow-none dark:bg-transparent">
+          className="h-6 max-sm:h-10 gap-1 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-sm shadow-none dark:bg-transparent">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -91,7 +91,7 @@ export function BoardHeadingFields({ board, nest, onChange }: { board: BoardV1; 
           aria-label="Grow to fit"
           aria-describedby="board-fit-hint"
           className={cn(
-            'ml-1 h-6 rounded border px-1.5 text-xs',
+            'ml-1 h-6 max-sm:h-10 max-sm:px-3 rounded border px-1.5 text-xs',
             board.size.fit ? 'border-primary bg-primary/15 text-foreground' : 'border-muted-foreground/40 text-muted-foreground'
           )}
           onClick={() => onChange({ ...board, size: board.size.fit ? { fit: false, w: nest.board.w, h: nest.board.h } : { fit: true } })}>

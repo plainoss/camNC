@@ -142,6 +142,26 @@ describe('ProbeSettings', () => {
     fireEvent.change(input, { target: { value: '' } });
     expect(useStore.getState().machinePrefs.probePlateThickness).toBeNull();
   });
+
+  it('shows Spoilboard datum diagram and copy when locked to spoilboard for CAM jobs', () => {
+    useStore.getState().setMachinePrefs({ probePlateThickness: 19 });
+    render(<ProbeZDialog open datum="spoilboard" datumLocked onOpenChange={vi.fn()} onProbe={vi.fn()} onZeroHere={vi.fn()} />);
+    expect(screen.getByText(/CAM job datum: Z0 = spoilboard/)).toBeTruthy();
+    expect(screen.getByText(/Place the 19 mm touch plate directly on the spoilboard/)).toBeTruthy();
+    expect(screen.getByLabelText('Touch plate thickness diagram').textContent).toContain('Spoilboard');
+    expect(screen.getByLabelText('Touch plate thickness diagram').textContent).not.toContain('Stock');
+    expect(screen.queryByRole('group', { name: 'Z0 surface' })).toBeNull();
+  });
+
+  it('allows switching Z0 surface between Top of stock and Spoilboard for direct G-code', () => {
+    useStore.getState().setMachinePrefs({ probePlateThickness: 0.5 });
+    render(<ProbeZDialog open onOpenChange={vi.fn()} onProbe={vi.fn()} onZeroHere={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Top of stock' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Spoilboard' }));
+    expect(screen.getByRole('button', { name: 'Spoilboard' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText(/Place the 0.5 mm touch plate directly on the spoilboard/)).toBeTruthy();
+    expect(screen.getByLabelText('Touch plate thickness diagram').textContent).toContain('Spoilboard');
+  });
 });
 
 describe('useProbeZ', () => {

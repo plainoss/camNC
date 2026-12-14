@@ -1,12 +1,13 @@
 import { CameraStatusDot } from '@/components/CamSourceSelector';
 import { PageHeader } from '@/components/page-header';
+import { SetupFooter, SetupHubNav } from '@/setup/SetupHubNav';
 import { cameraSourceLabel } from '@/lib/camera/source-label';
 import { setupStatus } from '@/store/cam-import';
 import { ICamSource, isCameraReady, useStore } from '@/store/store';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent } from '@wbcnc/ui/components/card';
-import { Check, ChevronRight, Plus } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Plus } from 'lucide-react';
 
 export const Route = createFileRoute('/setup/cameras/')({
   component: CamerasComponent,
@@ -52,13 +53,14 @@ function CamerasComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="Cameras" />
-      <div className="flex justify-center p-1 flex-row">
-        <div className="max-w-xl gap-3 flex flex-1 flex-col pb-8">
+      <SetupHubNav active="camera" />
+      <div className="flex justify-center px-3 sm:px-1 py-3 flex-row">
+        <div className="max-w-xl min-w-0 w-full gap-3 flex flex-1 flex-col pb-8">
           {cameras.length === 0 && <p className="text-sm px-1">No cameras yet.</p>}
           {cameras.map(([id, camera]) => (
             <CameraCard key={id} id={id} camera={camera} active={id === activeCamId} />
           ))}
-          <div className="flex flex-row gap-2">
+          <div className="flex flex-row flex-wrap gap-2">
             <Button asChild>
               <Link to="/setup/url-entry" search={{ new: true }}>
                 <Plus /> Add camera
@@ -68,6 +70,17 @@ function CamerasComponent() {
               <Link to="/settings/backup">Restore from a backup</Link>
             </Button>
           </div>
+          <SetupFooter>
+            <Button variant="outline" asChild>
+              <Link to="/settings/bits">
+                <ArrowLeft className="size-4" aria-hidden />
+                Back to Bits &amp; Feeds
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link to="/cam">Done — Projects</Link>
+            </Button>
+          </SetupFooter>
         </div>
       </div>
     </div>

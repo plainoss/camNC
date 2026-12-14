@@ -15,7 +15,11 @@ export function DemoHeaderMark() {
       <span className="flex items-center gap-1 whitespace-nowrap">
         <FlaskConical className="size-3.5" /> {rehearsal ? 'Rehearsal · not saved' : 'Demo · local projects'}
       </span>
-      <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => (rehearsal ? void leaveRehearsal() : exitDemo('/'))}>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-7 max-sm:h-10 px-2.5"
+        onClick={() => (rehearsal ? void leaveRehearsal() : exitDemo('/'))}>
         {rehearsal ? 'Return to CAM' : 'Exit'}
       </Button>
     </div>

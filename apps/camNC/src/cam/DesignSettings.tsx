@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CadDocument, CadLengthUnit } from '@wbcnc/cad';
 import { Button } from '@wbcnc/ui/components/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@wbcnc/ui/components/dialog';
+import { Pencil, SlidersHorizontal } from 'lucide-react';
 
 export type DesignSettingsValue = Pick<CadDocument, 'name' | 'lengthUnit'>;
 
@@ -42,14 +43,15 @@ export function DesignName({ name, onRename }: { name: string; onRename: (name: 
   ) : (
     <button
       type="button"
-      className="truncate text-left hover:text-foreground"
+      className="inline-flex min-w-0 items-center gap-1.5 rounded px-1 -mx-1 py-0.5 text-left font-medium text-foreground/90 transition-colors hover:bg-muted/70 hover:text-foreground"
       aria-label={`Rename design: ${name}`}
       title="Rename design"
       onClick={() => {
         setText(name);
         setEditing(true);
       }}>
-      {name}
+      <span className="truncate border-b border-dashed border-muted-foreground pb-0.5">{name}</span>
+      <Pencil className="size-3 shrink-0 text-muted-foreground" aria-hidden />
     </button>
   );
 }
@@ -62,12 +64,13 @@ export function DesignSettings({ value, onSave }: { value: DesignSettingsValue; 
     <>
       <Button
         size="sm"
-        variant="ghost"
+        variant="outline"
         onClick={() => {
           setName(value.name);
           setUnit(value.lengthUnit ?? 'mm');
           setOpen(true);
         }}>
+        <SlidersHorizontal className="size-3.5" aria-hidden />
         Design settings
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

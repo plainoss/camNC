@@ -82,7 +82,7 @@ function StartComponent() {
           <DrawnBed bounds={bed} className="absolute inset-0 size-full p-3" />
           <div className="absolute inset-0 flex flex-col gap-2 overflow-auto p-5">
             <div className="flex flex-row flex-wrap justify-between gap-2">
-              <BedSizeMenu bounds={bed} onPick={setPicked} onCustomConfirmed={openWorkspace} />
+              {!fromCam ? <BedSizeMenu bounds={bed} onPick={setPicked} onCustomConfirmed={openWorkspace} /> : <span />}
               <ConnectMachineButton
                 openAtStart={!savedBed}
                 onBedRead={setReadBed}
@@ -97,11 +97,16 @@ function StartComponent() {
             <div className="m-auto flex w-full max-w-sm max-sm:mb-0 flex-col items-center gap-3 rounded-lg border bg-background/90 p-5 text-center backdrop-blur-sm">
               {fromCam ? (
                 <>
-                  <p role="status" className="text-sm">
-                    <span className="font-medium">Pick your bed first.</span> Then camNC shows your CAM program on it: connect your FluidNC,
-                    or choose a bed size.
-                  </p>
-                  <Button onClick={saveBedAndOpenWorkspace}>Show on this bed</Button>
+                  <div className="space-y-1">
+                    <p role="status" className="text-sm">
+                      <span className="font-medium">Pick your bed first.</span> Then camNC shows your CAM program on it: connect FluidNC or
+                      choose a bed size below.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <BedSizeMenu bounds={bed} onPick={setPicked} onCustomConfirmed={openWorkspace} />
+                    <Button onClick={saveBedAndOpenWorkspace}>Show on this bed</Button>
+                  </div>
                   {jobId ? (
                     <div className="w-full border-t pt-3">
                       <CamJobRehearsal jobId={jobId} boardId={boardId} />
@@ -124,13 +129,14 @@ function StartComponent() {
                   </div>
                   <div className="flex flex-row flex-wrap justify-center gap-2">
                     <Button
+                      className="max-sm:h-10"
                       onClick={async () => {
                         const file = await pickFile();
                         if (file) await openFile(file);
                       }}>
                       <FileUp aria-hidden /> Choose file
                     </Button>
-                    <Button variant="outline" disabled={sample.pending} onClick={() => void sample.open()}>
+                    <Button variant="outline" className="max-sm:h-10" disabled={sample.pending} onClick={() => void sample.open()}>
                       {sample.pending ? 'Opening sample…' : 'Use a sample'}
                     </Button>
                     {(picked || savedBed || readBed) && (
@@ -148,17 +154,29 @@ function StartComponent() {
               )}
             </div>
             {!fromCam && (
-              <div className="flex flex-row flex-wrap justify-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <div className="flex flex-row flex-wrap justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
                 {/* A full page load, so that demo mode is decided before the app starts. */}
                 {!isDemoMode() && !hasCamera && (
-                  <a href="/demo" className="underline">
+                  <a
+                    href="/demo"
+                    className="inline-flex items-center underline max-sm:min-h-10 max-sm:rounded-md max-sm:border max-sm:border-white/15 max-sm:bg-white/5 max-sm:px-3 max-sm:text-foreground max-sm:no-underline">
                     Try the demo
                   </a>
                 )}
-                <Link to="/setup/url-entry" search={hasCamera ? { new: true } : {}} className="underline">
+                <Link
+                  to="/cam"
+                  className="inline-flex items-center underline max-sm:min-h-10 max-sm:rounded-md max-sm:border max-sm:border-white/15 max-sm:bg-white/5 max-sm:px-3 max-sm:text-foreground max-sm:no-underline">
+                  Projects &amp; Design
+                </Link>
+                <Link
+                  to="/setup/url-entry"
+                  search={hasCamera ? { new: true } : {}}
+                  className="inline-flex items-center underline max-sm:min-h-10 max-sm:rounded-md max-sm:border max-sm:border-white/15 max-sm:bg-white/5 max-sm:px-3 max-sm:text-foreground max-sm:no-underline">
                   Add a camera
                 </Link>
-                <Link to="/settings/backup" className="underline">
+                <Link
+                  to="/settings/backup"
+                  className="inline-flex items-center underline max-sm:min-h-10 max-sm:rounded-md max-sm:border max-sm:border-white/15 max-sm:bg-white/5 max-sm:px-3 max-sm:text-foreground max-sm:no-underline">
                   Restore a backup
                 </Link>
               </div>
