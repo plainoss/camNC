@@ -17,7 +17,7 @@ import {
 } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
 import { acceptDesign, boardGeometryKey, hasDesignDraft, saveDesignDraft } from './cadDesign';
-import { createDesignJob, getJob, getModelBytes, modelKey, saveJob } from './jobDb';
+import { activeStudioOf, createDesignJob, getJob, getModelBytes, modelKey, saveJob } from './jobDb';
 import { newBoard } from './boards';
 import { camWorker } from './camQueries';
 import { designGeometryKey } from './designGeometry';
@@ -25,7 +25,7 @@ import { kDefaultPlan } from './planSettings';
 
 async function plateJob() {
   const job = await createDesignJob('Test plate');
-  const document = { ...createPlateDocument({ width: 100, height: 60, thickness: 12 }), id: job.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 60, thickness: 12 }), id: activeStudioOf(job.design!).draft.id };
   const drafted = await saveDesignDraft(job, document);
   return acceptDesign(drafted, document);
 }
@@ -33,14 +33,14 @@ async function plateJob() {
 describe('native design revisions', () => {
   it('counts copies in a part’s quantity and lists a mirrored copy as a part, and placing them changes nothing to cut', async () => {
     const first = await plateJob();
-    const partId = first.design!.accepted!.parts[0]!.id;
-    const copied = addPartCopy(addPartCopy(first.design!.draft, partId).document, partId, { mirrored: true });
+    const partId = activeStudioOf(first.design!).accepted!.parts[0]!.id;
+    const copied = addPartCopy(addPartCopy(activeStudioOf(first.design!).draft, partId).document, partId, { mirrored: true });
     const accepted = await acceptDesign(await saveDesignDraft(first, copied.document), copied.document);
     expect(accepted.parts.map(p => [p.id, p.quantity])).toEqual([
       [partId, 2],
       [mirroredPartId(partId), 1],
     ]);
-    const placed = setPartPlacements(accepted.design!.draft, [
+    const placed = setPartPlacements(activeStudioOf(accepted.design!).draft, [
       { partId, copyId: copied.id, placement: { position: [0, 0, 300], rotation: [0, 0, 0, 1] } },
     ]);
     const moved = await acceptDesign(await saveDesignDraft(accepted, placed), placed);
@@ -48,21 +48,24 @@ describe('native design revisions', () => {
   });
   it('treats a restored accepted source as clean despite its newer undo-session revision', async () => {
     const first = await plateJob();
-    const restored = { ...structuredClone(first.design!.accepted!), revision: first.design!.draft.revision + 100 };
+    const firstStudio = activeStudioOf(first.design!);
+    const restored = { ...structuredClone(firstStudio.accepted!), revision: firstStudio.draft.revision + 100 };
     const saved = await saveDesignDraft(first, restored);
-    expect(saved.design!.draft.revision).toBe(restored.revision);
+    expect(activeStudioOf(saved.design!).draft.revision).toBe(restored.revision);
     expect(hasDesignDraft(saved)).toBe(false);
     const accepted = await acceptDesign(saved, restored);
     expect(accepted.design!.acceptedRevision).toBe(first.design!.acceptedRevision);
-    const width = accepted.design!.draft.parts[0]!.sketch.constraints.find(c => c.type === 'distanceX')!;
-    const changed = updateDimension(accepted.design!.draft, width.id, 110);
+    const acceptedDraft = activeStudioOf(accepted.design!).draft;
+    const width = acceptedDraft.parts[0]!.sketch.constraints.find(c => c.type === 'distanceX')!;
+    const changed = updateDimension(acceptedDraft, width.id, 110);
     expect(hasDesignDraft(await saveDesignDraft(accepted, changed))).toBe(true);
     // Content equality for status must not weaken optimistic save guards against a stale editor.
     await expect(saveDesignDraft(first, changed)).rejects.toThrow(/changed/);
   });
   it('autosaves drafts without changing accepted geometry, settings, or generated-plan keys', async () => {
     const first = await plateJob();
-    const part = first.design!.accepted!.parts[0];
+    const firstStudio = activeStudioOf(first.design!);
+    const part = firstStudio.accepted!.parts[0];
     const width = part.sketch.constraints.find(c => c.type === 'distanceX')!;
     const board = {
       ...newBoard([], 12, 'plywood', [`${part.id}#0`]),
@@ -72,17 +75,17 @@ describe('native design revisions', () => {
       bed: { a: { x: 200, y: 300, deg: 2 } },
     };
     const configured = await saveJob({ ...first, boards: [board], plan: { ...kDefaultPlan, material: 'plywood', cutBelow: 0.6 } });
-    const document = updateDimension(configured.design!.draft, width.id, 130);
+    const document = updateDimension(activeStudioOf(configured.design!).draft, width.id, 130);
     const drafted = await saveDesignDraft(configured, document);
     expect(modelKey(drafted)).toBe(modelKey(configured));
     expect(boardGeometryKey(drafted, [part.id])).toBe(boardGeometryKey(configured, [part.id]));
-    expect(drafted.design!.accepted).toEqual(configured.design!.accepted);
-    expect((await getJob(drafted.id))!.design!.draft).toEqual(document);
+    expect(activeStudioOf(drafted.design!).accepted).toEqual(activeStudioOf(configured.design!).accepted);
+    expect(activeStudioOf((await getJob(drafted.id))!.design!).draft).toEqual(document);
 
     const accepted = await acceptDesign(drafted, document);
     expect(modelKey(accepted)).not.toBe(modelKey(configured));
     expect(boardGeometryKey(accepted, [part.id])).not.toBe(boardGeometryKey(configured, [part.id]));
-    expect(accepted.design!.accepted!.parts[0].id).toBe(part.id);
+    expect(activeStudioOf(accepted.design!).accepted!.parts[0].id).toBe(part.id);
     const { tabsAt, ...boardSettings } = board;
     expect(accepted.boards![0]).toMatchObject(boardSettings);
     expect(Object.keys(accepted.boards![0].tabsAt!)).toEqual(Object.keys(tabsAt));
@@ -96,11 +99,12 @@ describe('native design revisions', () => {
 
   it('keeps invalid sketches editable and prevents stale draft writes after acceptance', async () => {
     const first = await plateJob();
-    const width = first.design!.draft.parts[0].sketch.constraints.find(c => c.type === 'distanceX')!;
-    const invalid = updateDimension(first.design!.draft, width.id, 0);
+    const firstDraft = activeStudioOf(first.design!).draft;
+    const width = firstDraft.parts[0].sketch.constraints.find(c => c.type === 'distanceX')!;
+    const invalid = updateDimension(firstDraft, width.id, 0);
     const drafted = await saveDesignDraft(first, invalid);
     await expect(acceptDesign(drafted, invalid)).rejects.toThrow();
-    expect((await getJob(first.id))!.design!.accepted).toEqual(first.design!.accepted);
+    expect(activeStudioOf((await getJob(first.id))!.design!).accepted).toEqual(activeStudioOf(first.design!).accepted);
     const repaired = updateDimension(invalid, width.id, 120);
     const saved = await saveDesignDraft(drafted, repaired);
     const accepted = await acceptDesign(saved, repaired);
@@ -110,8 +114,9 @@ describe('native design revisions', () => {
 
   it('does not overwrite a concurrently saved CAM choice when accepting a sketch', async () => {
     const first = await plateJob();
-    const width = first.design!.draft.parts[0].sketch.constraints.find(c => c.type === 'distanceX')!;
-    const document = updateDimension(first.design!.draft, width.id, 110);
+    const firstDraft = activeStudioOf(first.design!).draft;
+    const width = firstDraft.parts[0].sketch.constraints.find(c => c.type === 'distanceX')!;
+    const document = updateDimension(firstDraft, width.id, 110);
     const drafted = await saveDesignDraft(first, document);
     await saveJob({ ...drafted, plan: { ...kDefaultPlan, material: 'mdf', cutBelow: 0.8 } });
     const accepted = await acceptDesign(drafted, document);
@@ -120,7 +125,7 @@ describe('native design revisions', () => {
 
   it('keeps geometry revisions for part renames and dimension label changes', async () => {
     const first = await plateJob();
-    const document = structuredClone(first.design!.draft);
+    const document = structuredClone(activeStudioOf(first.design!).draft);
     document.parts[0].name = 'Renamed plate';
     document.parts[0].sketch.constraints[0].label = 'A helpful label';
     document.revision++;
@@ -133,7 +138,7 @@ describe('native design revisions', () => {
 
   it('keeps the CAM placement authoritative when an explicitly positioned left boundary changes', async () => {
     const job = await createDesignJob();
-    const document = { ...createCadDocument(), id: job.design!.draft.id };
+    const document = { ...createCadDocument(), id: activeStudioOf(job.design!).draft.id };
     const part = createCadPart('Offset plate', 12);
     part.sketch = addRectangle(part.sketch, { x: 20, y: 10, width: 100, height: 60, dimensioned: true, positioned: true });
     part.sketch = addCircle(part.sketch, { x: 60, y: 40, radius: 4, dimensioned: true, positioned: true });
@@ -148,19 +153,20 @@ describe('native design revisions', () => {
     const configured = await saveJob({ ...first, boards: [board] });
     const x = part.sketch.constraints.find(c => c.label === 'X')!;
     const width = part.sketch.constraints.find(c => c.label === 'Width')!;
-    const changed = updateDimension(updateDimension(configured.design!.draft, x.id, 0), width.id, 120);
+    const changed = updateDimension(updateDimension(activeStudioOf(configured.design!).draft, x.id, 0), width.id, 120);
     const accepted = await acceptDesign(await saveDesignDraft(configured, changed), changed);
     expect(accepted.boards![0]).toEqual(board);
   });
 
   it('keeps a vanished tab boundary as an explicit repair while preserving the tab placement', async () => {
     const first = await plateJob();
-    const old = first.design!.draft.parts[0];
+    const firstDraft = activeStudioOf(first.design!).draft;
+    const old = firstDraft.parts[0];
     const instance = `${old.id}#0`;
     const board = { ...newBoard([], 12, 'plywood', [instance]), tabsAt: { [instance]: [{ x: 40, y: 0 }] } };
     const configured = await saveJob({ ...first, boards: [board] });
     const newGeometry = createPlateDocument({ width: 100, height: 60, thickness: 12 }).parts[0];
-    const document = { ...configured.design!.draft, revision: 1, parts: [{ ...newGeometry, id: old.id }] };
+    const document = { ...activeStudioOf(configured.design!).draft, revision: 1, parts: [{ ...newGeometry, id: old.id }] };
     const drafted = await saveDesignDraft(configured, document);
     const accepted = await acceptDesign(drafted, document);
     expect(accepted.boards![0].tabsAt).toEqual(board.tabsAt);
@@ -169,11 +175,11 @@ describe('native design revisions', () => {
 
   it('leaves references to removed parts repairable rather than assigning their settings to another part', async () => {
     const first = await plateJob();
-    const old = first.design!.draft.parts[0];
+    const old = activeStudioOf(first.design!).draft.parts[0];
     const replacement = createPlateDocument({ width: 100, height: 60, thickness: 12 }).parts[0];
     const board = newBoard([], 12, 'plywood', [`${old.id}#0`]);
     const configured = await saveJob({ ...first, boards: [board] });
-    const document = { ...configured.design!.draft, revision: 1, parts: [replacement] };
+    const document = { ...activeStudioOf(configured.design!).draft, revision: 1, parts: [replacement] };
     const drafted = await saveDesignDraft(configured, document);
     const accepted = await acceptDesign(drafted, document);
     expect(accepted.boards![0].items).toEqual([`${old.id}#0`]);
@@ -182,7 +188,7 @@ describe('native design revisions', () => {
     // A sheet cut with the part reads as cut from an earlier design, for as long as the part stays away.
     expect(accepted.design!.partGeometryKeys[old.id]).toBeUndefined();
     expect(boardGeometryKey(accepted, [old.id])).not.toBe(boardGeometryKey(configured, [old.id]));
-    const renamed = { ...accepted.design!.draft, revision: 2, name: 'Renamed' };
+    const renamed = { ...activeStudioOf(accepted.design!).draft, revision: 2, name: 'Renamed' };
     const again = await acceptDesign(await saveDesignDraft(accepted, renamed), renamed);
     expect(boardGeometryKey(again, [old.id])).toBe(boardGeometryKey(accepted, [old.id]));
   });
@@ -201,13 +207,14 @@ describe('native design revisions', () => {
 
     it('is keyed as it lies, turned over, while other parts keep their keys', async () => {
       const first = await plateJob();
-      const partId = first.design!.accepted!.parts[0]!.id;
-      const plainKey = await designGeometryKey(evaluateCadDocument(first.design!.accepted!).parts[0]!);
+      const firstAccepted = activeStudioOf(first.design!).accepted!;
+      const partId = firstAccepted.parts[0]!.id;
+      const plainKey = await designGeometryKey(evaluateCadDocument(firstAccepted).parts[0]!);
       expect(first.design!.partGeometryKeys[partId]).toBe(plainKey);
-      const document = rabbetBelow(first.design!.draft);
+      const document = rabbetBelow(activeStudioOf(first.design!).draft);
       const accepted = await acceptDesign(await saveDesignDraft(first, document), document);
       expect(accepted.design!.partGeometryKeys[partId]).not.toBe(await designGeometryKey(evaluateCadDocument(document).parts[0]!));
-      const model = await camWorker().importDesign(accepted.design!.accepted!, modelKey(accepted));
+      const model = await camWorker().importDesign(activeStudioOf(accepted.design!).accepted!, modelKey(accepted));
       expect(model.parts[0]!.summary.needsFlip).toBe(false);
     });
   });

@@ -5,7 +5,7 @@ import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import type { BoardRequest, ModelImport, PlanResult } from '../cam/camTypes';
 import type { CadDocument, CadSolveResult } from '@wbcnc/cad';
-import { nativeCadModel } from '../cam/nativeCadModel';
+import { nativeCadProjectModel } from '../cam/nativeCadModel';
 import { modelOfBodies, partSource, type ModelEntry } from '../cam/importedModel';
 
 export const MAX_MODELS = 16;
@@ -33,10 +33,16 @@ async function readBodies(bytes: Uint8Array, fileName: string): Promise<{ bodies
 }
 
 const api = {
-  /** Native design -> exact solved profiles, without STEP serialization or mesh feature extraction. */
-  async importDesign(document: CadDocument, key: string, preSolved?: CadSolveResult): Promise<ModelImport> {
+  /** Native design -> exact solved profiles across 1..N Part Studios, without STEP serialization or mesh extraction. */
+  async importDesign(
+    documents: CadDocument | readonly CadDocument[],
+    key: string,
+    preSolved?: CadSolveResult | readonly (CadSolveResult | undefined)[]
+  ): Promise<ModelImport> {
     await loadSolidKernel(manifoldWasm);
-    const { model, entries } = await nativeCadModel(document, preSolved);
+    const docs = Array.isArray(documents) ? documents : [documents];
+    const solvedList = preSolved === undefined ? undefined : Array.isArray(preSolved) ? preSolved : [preSolved];
+    const { model, entries } = await nativeCadProjectModel(docs, solvedList);
     cacheModel(key, entries);
     return Comlink.transfer(
       model,

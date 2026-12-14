@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from '@/cam/cadDesign';
 import { camKeys } from '@/cam/camQueries';
 import type { BoardRequest, PlanResult } from '@/cam/camTypes';
-import { createDesignJob, getJob, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob } from '@/cam/jobDb';
 import { newBoard } from '@/cam/boards';
 import { kDefaultPlan } from '@/cam/planSettings';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
@@ -47,7 +47,7 @@ const Boards = (BoardsRoute as unknown as { options: { component: ComponentType 
 
 async function open(onlyInvalid = false) {
   const empty = await createDesignJob('Native execution');
-  const document = { ...createCadDocument(), id: empty.design!.draft.id };
+  const document = { ...createCadDocument(), id: activeStudioOf(empty.design!).draft.id };
   for (const [name, width] of [
     ['Keep me', 80],
     ['Leave me', 500],
@@ -97,7 +97,7 @@ it('Leave out excludes invalid geometry from requests/G-code, survives repair ex
   expect((await getJob(job.id))!.boards![0]!.layout).toEqual(board.layout);
   const width = leavePart.sketch.constraints.find(c => c.label === 'Width')!;
   const current = (await getJob(job.id))!;
-  const repairedDocument = updateDimension(current.design!.draft, width.id, 50);
+  const repairedDocument = updateDimension(activeStudioOf(current.design!).draft, width.id, 50);
   const repaired = await acceptDesign(await saveDesignDraft(current, repairedDocument), repairedDocument);
   act(() => client.setQueryData(camKeys.job(job.id), repaired));
   expect(await screen.findByText(/Excluded from CAM:.*Leave me/, {}, { timeout: 30_000 })).toBeDefined();
@@ -106,7 +106,7 @@ it('Leave out excludes invalid geometry from requests/G-code, survives repair ex
   await waitFor(() => expect(state.requests[0]!.parts.some(part => part.id === leaveId)).toBe(true), { timeout: 30_000 });
   await waitFor(() => expect(state.plans[0]?.gcode).toContain('Leave me'), { timeout: 30_000 });
   const included = (await getJob(job.id))!;
-  const enlargedDocument = updateDimension(included.design!.draft, width.id, 550);
+  const enlargedDocument = updateDimension(activeStudioOf(included.design!).draft, width.id, 550);
   const enlarged = await acceptDesign(await saveDesignDraft(included, enlargedDocument), enlargedDocument);
   act(() => client.setQueryData(camKeys.job(job.id), enlarged));
   await screen.findByRole('button', { name: 'Leave it out' }, { timeout: 30_000 });
@@ -130,7 +130,7 @@ it('keeps repair and Include again reachable when every saved placement is inval
 
 it('adds a part to a partly-cut native sheet only after the real Boards Start over action', async () => {
   const empty = await createDesignJob('Partly-cut additions');
-  const source = { ...createPlateDocument({ width: 180, height: 100, thickness: 12 }), id: empty.design!.draft.id };
+  const source = { ...createPlateDocument({ width: 180, height: 100, thickness: 12 }), id: activeStudioOf(empty.design!).draft.id };
   const initial = await acceptDesign(await saveDesignDraft(empty, source), source);
   const partId = source.parts[0]!.id,
     instanceId = `${partId}#0`;
@@ -144,7 +144,7 @@ it('adds a part to a partly-cut native sheet only after the real Boards Start ov
     cut: { at: 1, keys: ['ran-first-program'], sourceKey: boardGeometryKey(initial, [partId]) },
   };
   const cut = await saveJob({ ...initial, boards: [board], plan: { ...kDefaultPlan } }, initial);
-  const document = structuredClone(cut.design!.draft),
+  const document = structuredClone(activeStudioOf(cut.design!).draft),
     added = createCadPart('Added panel', 12);
   added.sketch = addRectangle(added.sketch, { x: 0, y: 0, width: 80, height: 80 });
   document.parts.push(added);
@@ -172,7 +172,7 @@ it('adds a part to a partly-cut native sheet only after the real Boards Start ov
   const saved = (await getJob(changed.id))!;
   expect(saved.boards![0]!.layout!.at[instanceId]).toEqual(board.layout.at[instanceId]);
   expect(saved.plan).toEqual(cut.plan);
-  expect(saved.design!.accepted!.parts.map(part => part.id)).toEqual([partId, added.id]);
+  expect(activeStudioOf(saved.design!).accepted!.parts.map(part => part.id)).toEqual([partId, added.id]);
 }, 60_000);
 
 it('shows why oversized saved stock cannot run even though its actual part fits the machine', async () => {
@@ -180,7 +180,7 @@ it('shows why oversized saved stock cannot run even though its actual part fits 
   try {
     useStore.getState().setMachineBounds(0, 0, 600, 400);
     const empty = await createDesignJob('Oversized sheet');
-    const source = { ...createPlateDocument({ width: 180, height: 100, thickness: 12 }), id: empty.design!.draft.id };
+    const source = { ...createPlateDocument({ width: 180, height: 100, thickness: 12 }), id: activeStudioOf(empty.design!).draft.id };
     const accepted = await acceptDesign(await saveDesignDraft(empty, source), source),
       id = `${source.parts[0]!.id}#0`;
     const board = {

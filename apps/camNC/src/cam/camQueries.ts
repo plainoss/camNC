@@ -9,7 +9,7 @@ import { kDefaultPlan, roundBallFor, toCamSettings } from './planSettings';
 import { offeredBits, useToolLibrary } from './toolLibrary';
 import { rebaseJob } from './rebaseJob';
 import { useCuttingData } from './cuttingData';
-import { getJob, getModelBytes, listJobs, modelKey, saveJob, updateJobForModel, type CamJobV1 } from './jobDb';
+import { acceptedStudiosOf, getJob, getModelBytes, listJobs, modelKey, saveJob, updateJobForModel, type CamJobV1 } from './jobDb';
 import { modelReadError } from './openModelFile';
 import { carriedParts, matchReplacedParts, partPrint, remapBoards, replaceWarning } from './partMatch';
 import { withPartNames } from './partNames';
@@ -149,10 +149,10 @@ export function useCamModel(job: CamJobV1 | null | undefined) {
       // A carving has no parts: its board's request carries the artwork.
       if (job!.carving) return { parts: [], meshes: [], readMs: 0, analyzeMs: 0 };
       if (job!.design) {
-        const document = job!.design.accepted;
-        if (!document) return { parts: [], meshes: [], readMs: 0, analyzeMs: 0 };
-        const preSolved = await solveCadDocument(document);
-        return camWorker().importDesign(document, modelKey(job!), preSolved);
+        const docs = acceptedStudiosOf(job!.design).map(studio => studio.accepted!);
+        if (!docs.length) return { parts: [], meshes: [], readMs: 0, analyzeMs: 0 };
+        const preSolved = await Promise.all(docs.map(doc => solveCadDocument(doc)));
+        return camWorker().importDesign(docs, modelKey(job!), preSolved);
       }
       // Importing can outlive a replacement or deletion. The storage transaction checks model identity and existence;
       // the save counter and cache check also protect edits started while that transaction is running.

@@ -85,7 +85,7 @@ describe('draft recovery before IndexedDB finishes', () => {
       latest = { ...latest, name: `Edit ${n}`, revision: saved.revision + n };
       keepPendingDesignDraft('job', saved, latest);
     }
-    const stored = JSON.parse(sessionStorage.getItem('camnc-pending-design:normal:job')!) as { sources: string[] };
+    const stored = JSON.parse(sessionStorage.getItem(`camnc-pending-design:normal:job:${saved.id}`)!) as { sources: string[] };
     expect(stored.sources).toHaveLength(8);
     // A recent draft is still recognised as one this tab queued, so recovery resumes without a conflict.
     const recent = { ...saved, name: 'Edit 25', revision: saved.revision + 25 };

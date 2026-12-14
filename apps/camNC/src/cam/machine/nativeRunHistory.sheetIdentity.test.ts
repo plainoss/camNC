@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { useStore } from '@/store/store';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from '../cadDesign';
 import { boardRequest, instancesOf, nestBoard, reconcileBoards, startOverBoard, withLayout } from '../boards';
-import { createDesignJob, getJob, modelKey, saveJob } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, modelKey, saveJob } from '../jobDb';
 import { nativeCadModel } from '../nativeCadModel';
 import type { PlanResult } from '../camTypes';
 import { machineQueue, pinManufacturingRun, useCamMachine } from './camMachine';
@@ -17,9 +17,9 @@ afterEach(() => {
 
 async function twoSheetsWithSameProgram() {
   const empty = await createDesignJob('Two physical sheets');
-  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const { model } = await nativeCadModel(accepted.design!.accepted!);
+  const { model } = await nativeCadModel(activeStudioOf(accepted.design!).accepted!);
   const instances = instancesOf(model.parts, () => true);
   const board = reconcileBoards(undefined, instances, 'oak')[0];
   const held = { ...board, taped: true };

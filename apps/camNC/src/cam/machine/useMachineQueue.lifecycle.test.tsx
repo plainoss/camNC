@@ -12,7 +12,7 @@ import { acceptDesign, boardGeometryKey, saveDesignDraft } from '../cadDesign';
 import { instancesOf, nestBoard, reconcileBoards, withLayout } from '../boards';
 import { camKeys } from '../camQueries';
 import type { ModelImport, PlanResult } from '../camTypes';
-import { createDesignJob, getJob, saveJob } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob } from '../jobDb';
 import { nativeCadModel } from '../nativeCadModel';
 import { isManufacturingLocked, machineQueue, pinManufacturingRun, useCamMachine } from './camMachine';
 import { recordNativeRun } from './nativeRunHistory';
@@ -54,12 +54,12 @@ afterEach(() => {
 
 async function fixture(singleBoard = false) {
   const empty = await createDesignJob('Native queue lifecycle');
-  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const second = createCadPart('Second board part', 12);
   second.sketch = addRectangle(second.sketch, { x: 0, y: 0, width: 60, height: 40, dimensioned: true });
   if (!singleBoard) document.parts.push(second);
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const { model } = await nativeCadModel(accepted.design!.accepted!);
+  const { model } = await nativeCadModel(activeStudioOf(accepted.design!).accepted!);
   const instances = instancesOf(model.parts, () => true);
   const boards = reconcileBoards(undefined, instances, 'oak').map(board => {
     const held = { ...board, taped: true, retention: 'none' as const };
@@ -349,14 +349,15 @@ it('N5 Use current design really acknowledges a finished run and leaves the old 
   const changed = updateDimension(f.document, width.id, 110);
   const current = (await getJob(f.job.id))!;
   const revised = await acceptDesign(await saveDesignDraft(current, changed), changed);
-  hooks.model = { data: (await nativeCadModel(revised.design!.accepted!)).model, isError: false, error: null };
+  const revisedAccepted = activeStudioOf(revised.design!).accepted!;
+  hooks.model = { data: (await nativeCadModel(revisedAccepted)).model, isError: false, error: null };
   hooks.plans[0] = {
     ...hooks.plans[0],
     data: {
       ...hooks.plans[0].data!,
       sourceKey: boardGeometryKey(
         revised,
-        revised.design!.accepted!.parts.map(p => p.id)
+        revisedAccepted.parts.map(p => p.id)
       ),
       programs: [{ ...hooks.plans[0].data!.programs[0], gcode: '(revision2)\nG21\nG1 X15 F300' }],
     },

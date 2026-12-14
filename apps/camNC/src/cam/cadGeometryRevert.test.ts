@@ -4,7 +4,7 @@ import { layoutBlock } from './boardBlock';
 import { boardRequest, instancesOf, nestBoard, reconcileBoards, withLayout } from './boards';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from './cadDesign';
 import type { CamJobV1 } from './jobDb';
-import { createDesignJob, getJob, modelKey, saveJob } from './jobDb';
+import { activeStudioOf, createDesignJob, getJob, modelKey, saveJob } from './jobDb';
 import { nativeCadModel } from './nativeCadModel';
 import type { PlanResult } from './camTypes';
 import { doneEntries, machineQueue } from './machine/camMachine';
@@ -13,7 +13,7 @@ import { recordNativeRun } from './machine/nativeRunHistory';
 import { missingParts } from './useJobBoards';
 
 async function queueFor(job: CamJobV1) {
-  const { model } = await nativeCadModel(job.design!.accepted!);
+  const { model } = await nativeCadModel(activeStudioOf(job.design!).accepted!);
   const instances = instancesOf(model.parts, () => true);
   const source = job.boards![0]!;
   const nest = nestBoard(source, instances, 3.175, { preserveLayout: true });
@@ -50,9 +50,9 @@ it.each([
   'allows original programs after exact geometry reversion with monotonic cache revisions: %j',
   async ({ tabbed, firstFinished }) => {
     const empty = await createDesignJob('Partly cut geometry revert');
-    const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: empty.design!.draft.id };
+    const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
     const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
-    const { model } = await nativeCadModel(accepted.design!.accepted!);
+    const { model } = await nativeCadModel(activeStudioOf(accepted.design!).accepted!);
     const instances = instancesOf(model.parts, () => true);
     const board = reconcileBoards(undefined, instances, 'oak')[0]!;
     const laidOut = withLayout(board, nestBoard(board, instances, 3.175));
@@ -90,14 +90,18 @@ it.each([
     const cut = (await getJob(original.id))!;
     expect(cut.boards![0]!.cut!.keys).toEqual(firstFinished ? [first.doneId] : []);
     expect(cut.boards![0]!.cut!.startedKeys).toContain(first.doneId);
-    const width = cut.design!.draft.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
-    const changedDocument = updateDimension(cut.design!.draft, width.id, 140);
+    const cutDraft = activeStudioOf(cut.design!).draft;
+    const width = cutDraft.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
+    const changedDocument = updateDimension(cutDraft, width.id, 140);
     const changed = await acceptDesign(await saveDesignDraft(cut, changedDocument), changedDocument);
     const altered = await queueFor(changed);
     expect(
       layoutBlock(altered.ready, { bit: 3.175, missing: missingParts([altered.ready], altered.instances), sourceKey: altered.sourceKey })
     ).toMatch(/earlier design/);
-    const restoredDocument = { ...structuredClone(original.design!.accepted!), revision: changed.design!.draft.revision + 1 };
+    const restoredDocument = {
+      ...structuredClone(activeStudioOf(original.design!).accepted!),
+      revision: activeStudioOf(changed.design!).draft.revision + 1,
+    };
     const reverted = await acceptDesign(await saveDesignDraft(changed, restoredDocument), restoredDocument);
     const after = await queueFor((await getJob(reverted.id))!);
     expect(reverted.design!.acceptedRevision).toBeGreaterThan(changed.design!.acceptedRevision);

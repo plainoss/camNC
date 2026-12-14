@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { instancesOf, reconcileBoards } from '../boards';
 import { acceptDesign, saveDesignDraft } from '../cadDesign';
 import { camKeys, camWorker, modelKey, wrapCamWorker } from '../camQueries';
-import { createDesignJob, getJob, saveJob, type CamJobV1 } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob, type CamJobV1 } from '../jobDb';
 import { moveHold, useBedEdit } from './bedEdit';
 import { BedToolbar } from './BedToolbar';
 import { CamBedEditor } from './CamBedEditor';
@@ -36,7 +36,7 @@ afterEach(() => {
 async function takeJob(edit: (boards: CamJobV1['boards'] & object) => CamJobV1['boards'] = b => b) {
   const empty = await createDesignJob('Queue card test');
   const document = createPlateDocument({ width: 180, height: 100, thickness: 12 });
-  document.id = empty.design!.draft.id;
+  document.id = activeStudioOf(empty.design!).draft.id;
   const second = createCadPart('Part 2', 12);
   second.sketch = addRectangle(second.sketch, { x: 0, y: 0, width: 140, height: 90, positioned: true, dimensioned: true });
   document.parts.push(second);

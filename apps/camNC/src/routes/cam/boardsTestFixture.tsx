@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components -- Shared browser test harness. */
 
 import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
-import { createDesignJob, createJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, createJob } from '@/cam/jobDb';
 import type { CadDocument } from '@wbcnc/cad';
 import { wrapCamWorker } from '@/cam/camQueries';
 import { camWorkerCache } from '@/test/camWorkerCache';
@@ -125,7 +125,7 @@ export async function openKinderregal(client = new QueryClient()) {
 /** Open a compact native CAD design on the Boards step (avoids slow multi-part STEP replans when only board interaction is under test). */
 export async function openDesignBoards(source: CadDocument, client = new QueryClient()) {
   const empty = await createDesignJob(source.name);
-  const document = { ...structuredClone(source), id: empty.design!.draft.id };
+  const document = { ...structuredClone(source), id: activeStudioOf(empty.design!).draft.id };
   const job = await acceptDesign(await saveDesignDraft(empty, document), document);
   params.jobId = job.id;
   trackQueryClient(client);
