@@ -30,8 +30,9 @@ import { createCadSandbox, type CadSandboxFactoryOptions, type SandboxDrawing } 
 import { registerSettingsTools } from './settingsTools';
 import {
   createAgentSession,
+  createInMemoryAgentSession,
   getAgentSession,
-  updateAgentSession,
+  saveAgentSession,
   type AgentSessionRow,
   type StoredScriptRecord,
   type StoredSessionState,
@@ -154,7 +155,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'cad_script_guide',
     {
       description:
-        'Only if a specific API detail is missing from the core guide already in instructions: read one detailed section (geometry, editing, variables, folders, assembly, joints, reports). Do not call before your first check_design.',
+        'Fallback/repair only: read one detailed API section (geometry, editing, variables, folders, assembly, joints, reports) if a check_design attempt fails or needs an undocumented API detail. Do not call before your first check_design.',
       inputSchema: {
         section: z.string().optional().describe('Section name: geometry, editing, variables, folders, assembly, joints, reports'),
       },
@@ -179,7 +180,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'cad_script_example',
     {
       description:
-        'Read one worked CAD script example ONLY when a named example in the guide directly matches the piece. Call at most once; do not browse multiple examples.',
+        'Fallback/repair only: read a worked CAD script example if a check_design attempt fails or needs an unfamiliar topology. Do not call before your first check_design—common patterns (cross-slotted, slotted-box, interlocking-frame, angled-stand, pitched-dollhouse) are already in instructions.',
       inputSchema: {
         name: z.string().describe('Worked example name'),
       },
@@ -334,6 +335,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     },
     async args => {
       try {
+        const isNewSession = !args.sessionId;
         let session: AgentSessionRow;
         if (args.sessionId) {
           const existing = await getAgentSession(env.DB, args.sessionId, userId);
@@ -342,7 +344,8 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           }
           session = existing;
         } else {
-          session = await createAgentSession(env.DB, {
+          // Defer D1 insert until after validation + check so invalid inputs write 0 rows and Turn 1 persists in 1 batch.
+          session = createInMemoryAgentSession({
             userId,
             baseDoc: createBlankStudioDocument(),
             targetDocId: null,
@@ -445,61 +448,80 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
               ...(effectiveBit !== undefined && { bit: effectiveBit }),
             }
           : null;
-        await updateAgentSession(env.DB, {
-          sessionId: session.id,
-          userId,
-          state: nextState,
-          latestScriptId: record.scriptId,
-          latestCandidate: candidateRecord,
-          latestReport: storedReport,
-        });
-
-        const extraImages: Array<{ type: 'image'; data: string; mimeType: 'image/png' }> = [];
-        const viewsToRender = !explicitViews && passed ? normalizeAssistantViews(['iso']) : requestedViews;
-        if (viewsToRender.length > 0 && checked.parts?.length) {
-          const drawings: SandboxDrawing[] = await sandbox.renderViews(checked.document, checked.parts, {
-            views: viewsToRender,
-          });
-          for (const drawing of drawings) {
-            const png = drawing.pngBase64 ?? (await rasterize(drawing.svg));
-            extraImages.push({ type: 'image', data: png, mimeType: 'image/png' });
-          }
-        }
-        // Attach the 2D flat parts view whenever open edge notches occur (unless views:false) so notch locations are unmistakable.
-        if (acceptance.hasOpenNotches && args.views !== false && checked.parts?.length) {
-          const activeFlatParts = checked.parts.filter(part => part.outline.length > 0);
-          if (activeFlatParts.length > 0) {
-            const flatPng = await rasterize(renderCadSvg(activeFlatParts));
-            extraImages.push({ type: 'image', data: flatPng, mimeType: 'image/png' });
-          }
-        }
-
-        const baseInitialReport = session.latestReport ?? emptyReport();
-        const compact = checked.scriptError ? undefined : compactCheckReport(storedReport ?? checked.report, baseInitialReport);
-
         const shouldAutoFinalize =
           passed &&
           candidateRecord !== null &&
           args.finalize !== false &&
           (args.finalize === true || !hasActionableGeometryWarnings(checked.report));
 
-        if (shouldAutoFinalize) {
-          const refreshedSession = await getAgentSession(env.DB, session.id, userId);
-          return await finalizeAndPersistDraft({
-            env,
+        const persistGeometrySession = () =>
+          saveAgentSession(env.DB, {
+            session,
             userId,
-            session: refreshedSession ?? session,
             state: nextState,
             latestScriptId: record.scriptId,
-            candidate: candidateRecord,
-            sandbox,
-            title: args.title,
-            summary: args.summary,
-            record,
-            compactGeometryReport: compact,
-            extraImages,
+            latestCandidate: candidateRecord,
+            latestReport: storedReport,
+            isNewSession,
           });
+
+        // Skip intermediate session write when auto-finalizing; finalizeAndPersistDraft persists the final session state.
+        if (!shouldAutoFinalize) {
+          await persistGeometrySession();
         }
+
+        const renderExtraImages = async (): Promise<Array<{ type: 'image'; data: string; mimeType: 'image/png' }>> => {
+          const images: Array<{ type: 'image'; data: string; mimeType: 'image/png' }> = [];
+          const viewsToRender = !explicitViews && passed ? normalizeAssistantViews(['iso']) : requestedViews;
+          if (viewsToRender.length > 0 && checked.parts?.length) {
+            const drawings: SandboxDrawing[] = await sandbox.renderViews(checked.document, checked.parts, {
+              views: viewsToRender,
+            });
+            for (const drawing of drawings) {
+              const png = drawing.pngBase64 ?? (await rasterize(drawing.svg));
+              images.push({ type: 'image', data: png, mimeType: 'image/png' });
+            }
+          }
+          // Attach the 2D flat parts view whenever open edge notches occur (unless views:false) so notch locations are unmistakable.
+          if (acceptance.hasOpenNotches && args.views !== false && checked.parts?.length) {
+            const activeFlatParts = checked.parts.filter(part => part.outline.length > 0);
+            if (activeFlatParts.length > 0) {
+              const flatPng = await rasterize(renderCadSvg(activeFlatParts));
+              images.push({ type: 'image', data: flatPng, mimeType: 'image/png' });
+            }
+          }
+          return images;
+        };
+
+        const baseInitialReport = session.latestReport ?? emptyReport();
+        const compact = checked.scriptError ? undefined : compactCheckReport(storedReport ?? checked.report, baseInitialReport);
+
+        if (shouldAutoFinalize) {
+          try {
+            const extraImages = await renderExtraImages();
+            return await finalizeAndPersistDraft({
+              env,
+              userId,
+              session,
+              state: nextState,
+              latestScriptId: record.scriptId,
+              candidate: candidateRecord,
+              sandbox,
+              title: args.title,
+              summary: args.summary,
+              record,
+              compactGeometryReport: compact,
+              extraImages,
+              isNewSession,
+              fallbackReportOnMismatch: storedReport,
+            });
+          } catch (error) {
+            await persistGeometrySession().catch(() => {});
+            throw error;
+          }
+        }
+
+        const extraImages = await renderExtraImages();
 
         const payload = {
           ok: passed,
@@ -589,7 +611,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'finalize_design',
     {
       description:
-        'Run the mandatory complete check (including toolpath warnings and costs) on the latest passing candidate, save the draft in camNC, notify open camNC tabs, render the interactive 3D preview widget, and return a clickable Open in camNC URL. Do not search for or embed external reference/product images in your reply.',
+        'Only call if check_design returned stage: "geometry-only": run the complete CAM check on the latest passing candidate, save the draft in camNC, notify open tabs, render the interactive 3D preview widget, and return a clickable Open in camNC URL. Do not call if check_design already returned stage: "complete". Do not search for or embed external reference/product images in your reply.',
       inputSchema: {
         sessionId: z.string(),
         title: z.string().max(120).optional(),
