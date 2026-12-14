@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BRIDGE_KEEPALIVE_PONG } from '../src/bridge';
 import planegcsWasmModule from '../src/generated/planegcs.wasm';
 import { createHandler } from '../src/index';
+import { resolveEffectiveCheckBit } from '../src/finalizeDraft';
 import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI } from '../src/previewWidget';
 
 function validReport(doc: CadDocument, width = 400, height = 300, thickness = 18) {
@@ -423,12 +424,13 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
       expect.arrayContaining([expect.objectContaining({ requirement: 'seating construction', passed: false })])
     );
 
-    // Cutter-fit gate requires matching bit when user specifies one for mortises
+    // Cutter-fit gate catches conflicting bit (3.175 when user asked for 6 mm) and auto-infers 6 mm when bit is omitted.
     const cutterMiss = await rpc(handler, userId, 'tools/call', {
       name: 'check_design',
       arguments: {
         source: '// mortise-cut\nexport default d => {};',
         requestText: 'make a mortise and tenon box with a 6 mm end mill',
+        bit: 3.175,
       },
     });
     const cutterMissParsed = JSON.parse(firstText(cutterMiss)) as {
@@ -452,6 +454,15 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
       ok: boolean;
     };
     expect(cutterPassParsed.ok).toBe(true);
+
+    const cutterInferred = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// mortise-cut\nexport default d => {};',
+        requestText: 'make a mortise and tenon box with a 6 mm end mill',
+      },
+    });
+    expect(JSON.parse(firstText(cutterInferred)).ok).toBe(true);
 
     // Open-design proposal mode via get_open_design -> proposal_ready broadcast
     const wsClient = await connectWs(userId, handler);
@@ -728,7 +739,7 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     expect(parsed2.next).toContain('interlocking-frame');
     expect(seenCheckBits).toEqual([6, 6]);
 
-    // 3. Repair topology via patch (still omitting bit) -> passes with lastBit=6 preserved!
+    // 3. Repair topology via patch (still omitting bit) with finalize: false -> passes geometry-only with lastBit=6 preserved!
     const pass3 = await rpc(handler, userId, 'tools/call', {
       name: 'check_design',
       arguments: {
@@ -737,6 +748,7 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
         expectedHash: parsed2.hash,
         patches: [{ oldText: '// broken-2', newText: '// fixed' }],
         views: false,
+        finalize: false,
       },
     });
     expect(JSON.parse(firstText(pass3)).ok).toBe(true);
@@ -814,12 +826,12 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
 
     const handler = createAuthedHandler({ createSandbox: camSandboxFactory });
 
-    // Attempt 1: check_design passes geometry-only -> finalize_design fails CAM corner-unreachable (count -> 1).
+    // Attempt 1: check_design (finalize: false) passes geometry-only -> finalize_design fails CAM corner-unreachable (count -> 1).
     const c1 = JSON.parse(
       firstText(
         await rpc(handler, userId, 'tools/call', {
           name: 'check_design',
-          arguments: { source: '// cam-fail-1\nexport default d => {};', bit: 6, views: false },
+          arguments: { source: '// cam-fail-1\nexport default d => {};', bit: 6, views: false, finalize: false },
         })
       )
     ) as { ok: boolean; sessionId: string };
@@ -836,7 +848,7 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
       firstText(
         await rpc(handler, userId, 'tools/call', {
           name: 'check_design',
-          arguments: { sessionId: c1.sessionId, source: '// cam-fail-2\nexport default d => {};', bit: 6, views: false },
+          arguments: { sessionId: c1.sessionId, source: '// cam-fail-2\nexport default d => {};', bit: 6, views: false, finalize: false },
         })
       )
     ) as { ok: boolean };
@@ -849,7 +861,7 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
       firstText(
         await rpc(handler, userId, 'tools/call', {
           name: 'check_design',
-          arguments: { sessionId: c1.sessionId, source: '// cam-fail-3\nexport default d => {};', bit: 6, views: false },
+          arguments: { sessionId: c1.sessionId, source: '// cam-fail-3\nexport default d => {};', bit: 6, views: false, finalize: false },
         })
       )
     ) as { ok: boolean };
@@ -865,7 +877,13 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
       firstText(
         await rpc(handler, userId, 'tools/call', {
           name: 'check_design',
-          arguments: { sessionId: c1.sessionId, source: '// fixed-chiseled\nexport default d => {};', bit: 3.175, views: false },
+          arguments: {
+            sessionId: c1.sessionId,
+            source: '// fixed-chiseled\nexport default d => {};',
+            bit: 3.175,
+            views: false,
+            finalize: false,
+          },
         })
       )
     ) as { ok: boolean };
@@ -1008,5 +1026,264 @@ describe('MCP Server tools, D1 state, annotations, and preview widget', () => {
     ) as { ok: boolean; requirements?: { checks: Array<{ requirement: string }> } };
     expect(revertedSingleSided.ok).toBe(false);
     expect(revertedSingleSided.requirements?.checks.some(c => c.requirement === 'single-sided milling')).toBe(true);
+  });
+
+  it('auto-finalizes in one check_design call with thin-stock 3mm bit resolution and Turn-1 proposal instructions', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `user-turn1-${crypto.randomUUID()}`;
+    const seenFinalizeBits: Array<number | undefined> = [];
+
+    const treeSandboxFactory = (): CadSandbox => ({
+      async check(_source, base, opts): Promise<CadEditResult> {
+        return editCad(
+          structuredClone(base),
+          d => {
+            d.folder('Tannenbaum', f => {
+              f.variable('height', '100mm');
+              f.variable('width', '76mm');
+              f.variable('board', '3mm');
+              f.variable('cutter', '3mm');
+              f.variable('fit', '0.1mm');
+              const draw = (part: ReturnType<typeof f.newPart>) => {
+                const p = part.profile.path([-8, 0]);
+                p.lineTo([8, 0]);
+                p.lineTo([8, 12]);
+                p.lineTo(['width / 2', 12]);
+                p.lineTo(['width * 0.16', 'height * 0.45']);
+                p.lineTo(['width * 0.36', 'height * 0.45']);
+                p.lineTo(['board', 'height']);
+                p.lineTo(['-board', 'height']);
+                p.lineTo(['-width * 0.36', 'height * 0.45']);
+                p.lineTo(['-width * 0.16', 'height * 0.45']);
+                p.lineTo(['-width / 2', 12]);
+                p.lineTo([-8, 12]);
+                p.close({ straight: true });
+              };
+              const a = f.newPart('Tree A', { thickness: 'board' });
+              draw(a);
+              a.drawOn('front', { offset: 'board / 2', inward: true });
+              const b = f.newPart('Tree B', { thickness: 'board' });
+              draw(b);
+              b.drawOn('right', { offset: '-board / 2' });
+              f.joint(a, b, { style: 'half', fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+            });
+          },
+          { toolpaths: false, ...(opts?.bit !== undefined && { bit: opts.bit }) }
+        );
+      },
+      async finalize(checked, opts): Promise<CadEditResult> {
+        seenFinalizeBits.push(opts?.bit);
+        const { inspectCadDocument } = await import('@wbcnc/cad-script');
+        const inspected = await inspectCadDocument(structuredClone(checked.document), new Map(), {
+          toolpaths: true,
+          ...(opts?.bit !== undefined && { bit: opts.bit }),
+        });
+        return { ...inspected, ok: inspected.report.ok };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: treeSandboxFactory });
+    const init = await rpc(handler, userId, 'initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'test-client', version: '1.0.0' },
+    });
+    expect(String(init.result?.instructions)).not.toContain('ask_user');
+    expect(String(init.result?.instructions)).toContain('cross-slotted');
+
+    const res = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// tree\nexport default d => {};',
+        requestText: 'tannenbaum steckbar, ca 10 cm hoch, 3mm mdf',
+        views: false,
+      },
+    });
+    const payload = JSON.parse(firstText(res)) as {
+      ok: boolean;
+      stage: string;
+      draftId?: string;
+      openUrl?: string;
+      warnings: Array<{ code?: string }>;
+    };
+    expect(payload.ok).toBe(true);
+    expect(payload.stage).toBe('complete');
+    expect(payload.draftId).toBeTruthy();
+    expect(payload.openUrl).toContain(`/cam/open/${payload.draftId}`);
+    expect(seenFinalizeBits).toEqual([3]);
+    expect(payload.warnings.some(w => w.code === 'bit-downgrade')).toBe(false);
+    expect((res.result?.structuredContent as { preview?: unknown })?.preview).toBeDefined();
+  });
+
+  it('auto-finalizes narrow tall wall-mounted pieces despite advisory may-tip warning', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `user-maytip-${crypto.randomUUID()}`;
+
+    const rackSandboxFactory = (): CadSandbox => ({
+      async check(_source, base, opts): Promise<CadEditResult> {
+        return editCad(
+          structuredClone(base),
+          d => {
+            d.folder('SpiceRack', f => {
+              f.variable('board', '12mm');
+              const back = f.newPart('Backplate', { thickness: 'board' });
+              back.profile.rect({ at: [0, 0], w: 350, h: 360 });
+              back.drawOn('front', { offset: 0, inward: true });
+              const shelf = f.newPart('Shelf', { thickness: 'board' });
+              shelf.profile.rect({ at: [0, 'board'], w: 350, h: 68 });
+              shelf.drawOn('top', { offset: 40 });
+              f.joint(shelf, back, { style: 'tabs', count: 2, shoulder: 20, cornerRelief: { dogbone: 3.175 } });
+            });
+          },
+          { toolpaths: false, ...(opts?.bit !== undefined && { bit: opts.bit }) }
+        );
+      },
+      async finalize(checked, opts): Promise<CadEditResult> {
+        const { inspectCadDocument } = await import('@wbcnc/cad-script');
+        const inspected = await inspectCadDocument(structuredClone(checked.document), new Map(), {
+          toolpaths: true,
+          ...(opts?.bit !== undefined && { bit: opts.bit }),
+        });
+        return { ...inspected, ok: inspected.report.ok };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: rackSandboxFactory });
+    const res = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// rack\nexport default d => {};',
+        requestText: 'Minimalist wall spice rack, 350mm wide, 12mm pine',
+        views: false,
+      },
+    });
+    const payload = JSON.parse(firstText(res)) as {
+      ok: boolean;
+      stage: string;
+      draftId?: string;
+      warnings: Array<{ code?: string }>;
+    };
+    expect(payload.ok).toBe(true);
+    expect(payload.stage).toBe('complete');
+    expect(payload.draftId).toBeTruthy();
+    expect(payload.warnings.some(w => w.code === 'may-tip')).toBe(true);
+  });
+
+  it('prefers custom flat bit over ball bit for thin stock, ignores untouched thin base parts, and stops at geometry-only on actionable warnings', async () => {
+    await initializeCadSolver({ wasmModule: planegcsWasmModule });
+    const userId = `user-bitscope-${crypto.randomUUID()}`;
+    const seenBits: Array<number | undefined> = [];
+
+    const existingSpacer = createCadPart('Existing Spacer', 2);
+    existingSpacer.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    const existingDoc: CadDocument = { ...createCadDocument('MultiBase'), parts: [existingSpacer] };
+
+    const scopedFactory = (): CadSandbox => ({
+      async check(source, base, opts): Promise<CadEditResult> {
+        if (source.includes('open-edit-thick')) {
+          const added = await editCad(
+            structuredClone(existingDoc),
+            d => {
+              const shelf = d.newPart('Thick Shelf', { thickness: 18 });
+              shelf.profile.rect({ at: [0, 0], w: 200, h: 120 });
+              shelf.drawOn('top', { offset: 20 });
+            },
+            { toolpaths: false, ...(opts?.bit !== undefined && { bit: opts.bit }) }
+          );
+          return { ...added, ok: true };
+        }
+        return editCad(
+          structuredClone(base),
+          d => {
+            const thinPlate = d.newPart('Thin Tag', { thickness: 2.5 });
+            thinPlate.profile.rect({ at: [0, 0], w: 60, h: 40 });
+            thinPlate.drawOn('top', { offset: 0 });
+          },
+          { toolpaths: false, ...(opts?.bit !== undefined && { bit: opts.bit }) }
+        );
+      },
+      async finalize(checked, opts): Promise<CadEditResult> {
+        seenBits.push(opts?.bit);
+        return { ...checked, ok: true };
+      },
+      renderViews(): CadDrawing[] {
+        return [];
+      },
+    });
+
+    const handler = createAuthedHandler({ createSandbox: scopedFactory });
+
+    // Configure a 2.5mm ball bit (must be ignored) and a 2mm flat bit (must be chosen for 2.5mm stock).
+    await rpc(handler, userId, 'tools/call', {
+      name: 'update_app_settings',
+      arguments: {
+        bits: {
+          add: [
+            { diameter: 2.5, shape: 'ball', name: '2.5mm Ball' },
+            { diameter: 2, shape: 'flat', name: '2mm Flat' },
+          ],
+        },
+      },
+    });
+
+    // 1. Thin 2.5mm part picks 2mm flat bit instead of 2.5mm ball bit and suppresses bit-downgrade when thin stock was requested.
+    const thinRes = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// thin-tag\nexport default d => {};',
+        requestText: 'Keychain tag from 2.5mm plywood',
+        views: false,
+      },
+    });
+    const thinPayload = JSON.parse(firstText(thinRes)) as {
+      ok: boolean;
+      stage: string;
+      warnings: Array<{ code?: string }>;
+    };
+    expect(thinPayload.ok).toBe(true);
+    expect(thinPayload.stage).toBe('complete');
+    expect(seenBits).toEqual([2]);
+    expect(thinPayload.warnings.some(w => w.code === 'bit-downgrade')).toBe(false);
+
+    // 1b. Untouched 2mm spacer in baseDoc does not force a thin-stock bit downgrade when adding a new 18mm shelf.
+    const addedThick = await editCad(
+      structuredClone(existingDoc),
+      d => {
+        const shelf = d.newPart('Thick Shelf', { thickness: 18 });
+        shelf.profile.rect({ at: [0, 0], w: 200, h: 120 });
+        shelf.drawOn('top', { offset: 20 });
+      },
+      { toolpaths: false }
+    );
+    const evaluatedWithOutline = addedThick.parts.map(p => ({ ...p, outline: p.outline.length ? p.outline : [{ x: 0, y: 0 }] }));
+    const openEditBit = await resolveEffectiveCheckBit({
+      requests: ['Add an 18mm shelf'],
+      baseDoc: existingDoc,
+      candidateDoc: addedThick.document,
+      parts: evaluatedWithOutline,
+      db: env.DB,
+      userId,
+    });
+    expect(openEditBit).toBeUndefined();
+
+    // 2. Actionable warning (demo-warn from validReport in makeSandboxFactory) keeps stage at geometry-only instead of auto-finalizing.
+    const actionHandler = createAuthedHandler({ createSandbox: makeSandboxFactory() });
+    const actionRes = await rpc(actionHandler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        source: '// size: 200x150\nexport default d => {};',
+        views: false,
+      },
+    });
+    const actionPayload = JSON.parse(firstText(actionRes)) as { ok: boolean; stage: string; draftId?: string };
+    expect(actionPayload.ok).toBe(true);
+    expect(actionPayload.stage).toBe('geometry-only');
+    expect(actionPayload.draftId).toBeUndefined();
   });
 });

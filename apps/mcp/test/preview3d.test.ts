@@ -121,12 +121,13 @@ describe('Remote MCP 3D preview widget and tools', () => {
     });
     expect(emptyPreview.result?.isError).toBe(true);
 
-    // 2. Check a real multi-part design.
+    // 2. Check a real multi-part design (finalize: false to test previewing an unfinalized sessionId first).
     const checkRes = await rpc(handler, userId, 'tools/call', {
       name: 'check_design',
       arguments: {
         source: 'export default d => {};',
         views: false,
+        finalize: false,
       },
     });
     const checked = JSON.parse(firstText(checkRes)) as { ok: boolean; sessionId: string };
@@ -317,6 +318,22 @@ describe('Remote MCP 3D preview widget and tools', () => {
     const parsedFail = JSON.parse(firstText(failedCheck)) as { ok: boolean; sessionId: string };
     expect(parsedFail.ok).toBe(false);
     expect(parsedFail.sessionId).toBeTruthy();
+
+    // Clean check_design without finalize:false auto-finalizes and attaches inline 3D preview on the first call.
+    const autoHandler = createAuthedHandler();
+    const autoUserId = `user-3d-auto-${crypto.randomUUID()}`;
+    const autoCheck = await rpc(autoHandler, autoUserId, 'tools/call', {
+      name: 'check_design',
+      arguments: { source: 'export default d => {};', views: false, title: 'Auto Cupboard' },
+    });
+    const autoParsed = JSON.parse(firstText(autoCheck)) as { ok: boolean; stage: string; draftId?: string; openUrl?: string };
+    expect(autoParsed.ok).toBe(true);
+    expect(autoParsed.stage).toBe('complete');
+    expect(autoParsed.draftId).toBeTruthy();
+    expect(autoParsed.openUrl).toContain(`/cam/open/${autoParsed.draftId}`);
+    const autoStructured = autoCheck.result?.structuredContent as { draftId?: string; preview?: SerializedAssemblyPreview };
+    expect(autoStructured.draftId).toBe(autoParsed.draftId);
+    expect(deserializeAssemblyPreview(autoStructured.preview!).meshes.length).toBeGreaterThanOrEqual(4);
 
     const noCandidatePreview = await rpc(failingHandler, userId, 'tools/call', {
       name: 'preview_design',
