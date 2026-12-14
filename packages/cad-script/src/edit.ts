@@ -575,7 +575,7 @@ export interface CadEditResult extends CadInspection {
 export async function editCad(
   start: CadDocument | null,
   script: CadScript,
-  options: { name?: string; toolpaths?: boolean } = {}
+  options: { name?: string; toolpaths?: boolean; bit?: number } = {}
 ): Promise<CadEditResult> {
   const base = start ?? createCadDocument(options.name);
   await initializeCadSolver();
@@ -583,7 +583,10 @@ export async function editCad(
   const session = createDesignEdit(base, expectations);
   let scriptError: string | undefined;
   try {
-    script(checkedDesignApi(session.edit));
+    const returned = script(checkedDesignApi(session.edit)) as unknown;
+    if (returned && typeof returned === 'object' && 'then' in returned) {
+      fail('Design scripts must finish synchronously.');
+    }
   } catch (error) {
     if (!(error instanceof CadScriptError)) throw error;
     scriptError = error.message;
@@ -592,7 +595,10 @@ export async function editCad(
   // A script's plain numbers are mm. In a design measured in another unit they're saved saying so (`t + 1 mm`), so they
   // keep their size when edited in the app, where a plain number is in the design's unit.
   const edited = scriptError ? base : migrateDesignUnitNumbers({ ...session.document(), revision: base.revision + 1 });
-  const inspected = await inspectCadDocument(edited, expectations, { toolpaths: options.toolpaths });
+  const inspected = await inspectCadDocument(edited, expectations, {
+    toolpaths: options.toolpaths,
+    ...(options.bit !== undefined && { bit: options.bit }),
+  });
   if (!scriptError)
     for (const closure of session.closures) {
       const part = inspected.document.parts.find(part => part.id === closure.partId);

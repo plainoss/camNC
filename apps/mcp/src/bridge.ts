@@ -14,6 +14,8 @@ export interface BridgeTabAttachment {
   documentId?: string;
   documentName?: string;
   revision?: number;
+  projectName?: string;
+  studioCount?: number;
   joinedAt: number;
   updatedAt: number;
 }
@@ -37,6 +39,8 @@ export interface BridgeOpenDesignResponse {
     documentId?: string;
     documentName?: string;
     revision?: number;
+    projectName?: string;
+    studioCount?: number;
   };
   error?: string;
 }
@@ -277,6 +281,8 @@ export class DesignBridge extends DurableObject<Env> {
           ...(tab.documentId !== undefined && { documentId: tab.documentId }),
           ...(tab.documentName !== undefined && { documentName: tab.documentName }),
           ...(tab.revision !== undefined && { revision: tab.revision }),
+          ...(tab.projectName !== undefined && { projectName: tab.projectName }),
+          ...(tab.studioCount !== undefined && { studioCount: tab.studioCount }),
         },
       } satisfies BridgeOpenDesignResponse);
     }
@@ -309,6 +315,8 @@ export class DesignBridge extends DurableObject<Env> {
         ...(typeof msg.documentId === 'string' && { documentId: msg.documentId }),
         ...(typeof msg.documentName === 'string' && { documentName: msg.documentName }),
         ...(typeof msg.revision === 'number' && Number.isFinite(msg.revision) && { revision: msg.revision }),
+        ...(typeof msg.projectName === 'string' && { projectName: msg.projectName }),
+        ...(typeof msg.studioCount === 'number' && Number.isFinite(msg.studioCount) && { studioCount: msg.studioCount }),
         joinedAt: prev.joinedAt,
         updatedAt: Date.now(),
       } satisfies BridgeTabAttachment);

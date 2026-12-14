@@ -1,9 +1,15 @@
-import { initializeCadSolver, parseCadDocument } from '@wbcnc/cad';
+import { initializeCadSolver, parseCadDocument, parseCamncProjectFile } from '@wbcnc/cad';
 import { cupboard } from '../../../../../packages/cad-script/src/cupboard';
 import { frameStool } from '../../../../../packages/cad-script/src/frameStool';
 import { panelChair } from '../../../../../packages/cad-script/src/panelChair';
 import { stepStool } from '../../../../../packages/cad-script/src/stepStool';
 import { editCad, type CadScript } from '../../../../../packages/cad-script/src/edit';
+import {
+  editCadProject,
+  isCadProjectScript,
+  project,
+  type CadProjectScriptDescriptor,
+} from '../../../../../packages/cad-script/src/projectEdit';
 
 /** Whole-piece builders a script may import, in the order the module wrapper passes them. */
 const kPatterns = { cupboard, panelChair, frameStool, stepStool };
@@ -21,12 +27,12 @@ function located(error: unknown, source: string): string {
   return text ? ` (script line ${line}: ${text.length > 160 ? `${text.slice(0, 160)}…` : text})` : ` (script line ${line})`;
 }
 
-async function scriptFrom(source: string): Promise<CadScript> {
+async function scriptFrom(source: string): Promise<CadScript | CadProjectScriptDescriptor> {
   if (typeof source !== 'string' || source.length > 256_000) throw new Error('A script must be JavaScript text of at most 256 KB.');
   const expression = source
     .replace(/^\s*import\s*\{([^}]+)\}\s*from\s*['"]@wbcnc\/cad-script['"];?\s*/, (_line, names: string) => {
-      if (names.split(',').some(name => !['design', ...Object.keys(kPatterns)].includes(name.trim())))
-        throw new Error(`Only design, ${Object.keys(kPatterns).join(', ')} may be imported in a browser script.`);
+      if (names.split(',').some(name => !['design', 'project', ...Object.keys(kPatterns)].includes(name.trim())))
+        throw new Error(`Only design, project, ${Object.keys(kPatterns).join(', ')} may be imported in a browser script.`);
       return keepLines(_line);
     })
     .replace(/^\s*export\s*\{\s*(?:cupboard|panelChair|frameStool|stepStool)\s*\}\s*from\s*['"]@wbcnc\/cad-script['"];?\s*/m, keepLines)
@@ -35,13 +41,16 @@ async function scriptFrom(source: string): Promise<CadScript> {
   // Native module parsing keeps string evaluation disabled by CSP. This module still runs only inside the disposable
   // opaque worker; importing it never grants application storage, network access, provider keys or an Apply capability.
   const url = URL.createObjectURL(
-    new Blob([`export default (design, ${Object.keys(kPatterns).join(', ')}) => (\n${expression}\n);`], { type: 'text/javascript' })
+    new Blob([`export default (design, project, ${Object.keys(kPatterns).join(', ')}) => (\n${expression}\n);`], {
+      type: 'text/javascript',
+    })
   );
   scriptUrl = url;
   try {
     const loaded = await import(/* @vite-ignore */ url);
-    const script = loaded.default((fn: CadScript) => fn, ...Object.values(kPatterns)) as unknown;
-    if (typeof script !== 'function') throw new Error('Export default design(d => { ... }) or pass a JavaScript function.');
+    const script = loaded.default((fn: CadScript) => fn, project, ...Object.values(kPatterns)) as unknown;
+    if (isCadProjectScript(script)) return script;
+    if (typeof script !== 'function') throw new Error('Export default design(d => { ... }) or project(name, p => { ... }).');
     return script as CadScript;
   } finally {
     URL.revokeObjectURL(url);
@@ -55,7 +64,7 @@ self.addEventListener('message', async function run(event: MessageEvent) {
   // Capture the private sender before evaluating code which can change globals in its own disposable worker.
   const reply = port.postMessage.bind(port);
   try {
-    const start = parseCadDocument(event.data.document);
+    await initializeCadSolver();
     // Opaque origins lack the secure-context randomUUID helper; getRandomValues remains available locally.
     if (!crypto.randomUUID)
       Object.defineProperty(crypto, 'randomUUID', {
@@ -67,7 +76,6 @@ self.addEventListener('message', async function run(event: MessageEvent) {
           return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
         },
       });
-    await initializeCadSolver();
     // Defense in depth: CSP denies outbound requests and the opaque origin denies storage even through prototypes.
     for (const name of [
       'fetch',
@@ -90,6 +98,37 @@ self.addEventListener('message', async function run(event: MessageEvent) {
       });
     }
     const script = await scriptFrom(event.data.source);
+    if (isCadProjectScript(script)) {
+      if (!event.data.allowProject) {
+        reply({
+          failure:
+            'Multi-studio project(...) scripts are only supported when creating or editing a project; edit this Part Studio with design(d => { ... }).',
+        });
+        return;
+      }
+      const baseProject = parseCamncProjectFile(event.data.document);
+      let thrown: unknown;
+      const result = await editCadProject(
+        baseProject,
+        {
+          ...script,
+          run: p => {
+            try {
+              return script.run(p);
+            } catch (error) {
+              thrown = error;
+              throw error;
+            }
+          },
+        },
+        { toolpaths: event.data.toolpaths !== false }
+      );
+      if (result.scriptError && thrown) result.scriptError += located(thrown, event.data.source);
+      reply({ kind: 'project', ...result });
+      return;
+    }
+
+    const start = parseCadDocument(event.data.document);
     let thrown: unknown;
     const result = await editCad(
       start,
@@ -104,7 +143,7 @@ self.addEventListener('message', async function run(event: MessageEvent) {
       },
       { toolpaths: event.data.toolpaths !== false }
     );
-    if (result.scriptError) result.scriptError += located(thrown, event.data.source);
+    if (result.scriptError && thrown) result.scriptError += located(thrown, event.data.source);
     reply(result);
   } catch (error) {
     const name = error instanceof Error && error.name !== 'Error' && !error.message.startsWith(error.name) ? `${error.name}: ` : '';

@@ -1,7 +1,8 @@
 import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { initializeCadSolver, parseCadDocument, type CadDocument } from '@wbcnc/cad';
-import { buildAssemblyPreview, type SerializedAssemblyPreview } from '@wbcnc/cad-mesh';
+import { initializeCadSolver, parseCamncProjectFile, type CadDocument, type CamncProjectFileV1 } from '@wbcnc/cad';
+import { buildAssemblyPreview } from '@wbcnc/cad-mesh';
+import { deserializeAssemblyPreview, type DecodedAssemblyPreview, type SerializedAssemblyPreview } from '@wbcnc/cad-mesh/previewCodec';
 import { z } from 'zod';
 import type { Env } from './env';
 import planegcsWasmModule from './generated/planegcs.wasm';
@@ -22,6 +23,71 @@ export const REMOTE_PREVIEW_PANE_META = {
   },
 } as const;
 
+export interface PreviewStudioSummary {
+  id: string;
+  name: string;
+  partCount: number;
+  overallSize?: [number, number, number];
+}
+
+function activePartCount(doc: CadDocument): number {
+  const extruded = doc.parts.filter(part => part.extrude !== false).length;
+  return extruded > 0 ? extruded : doc.parts.length;
+}
+
+function selectProjectStudio(project: CamncProjectFileV1, studioId?: string): { studio: CadDocument; matched: boolean } {
+  if (studioId?.trim()) {
+    const query = studioId.trim();
+    const byId = project.studios.find(studio => studio.id === query);
+    if (byId) return { studio: byId, matched: true };
+    const lower = query.toLowerCase();
+    const byName = project.studios.find(studio => studio.name.trim().toLowerCase() === lower);
+    if (byName) return { studio: byName, matched: true };
+    return { studio: project.studios[0]!, matched: false };
+  }
+  const active = (project.activeStudioId && project.studios.find(studio => studio.id === project.activeStudioId)) || project.studios[0]!;
+  return { studio: active, matched: true };
+}
+
+function buildPreviewStudioSummaries(
+  project: CamncProjectFileV1,
+  studioSizes?: Record<string, [number, number, number]>
+): PreviewStudioSummary[] | undefined {
+  if (project.studios.length <= 1) return undefined;
+  return project.studios.map(studio => ({
+    id: studio.id,
+    name: studio.name,
+    partCount: activePartCount(studio),
+    ...(studioSizes?.[studio.id] && { overallSize: studioSizes[studio.id] }),
+  }));
+}
+
+function previewMetadataFromDecoded(decoded: DecodedAssemblyPreview): {
+  overallSize?: [number, number, number];
+  parts: Array<{ name: string; thickness: number; outline: [number, number] }>;
+} {
+  const mins = [Infinity, Infinity, Infinity];
+  const maxs = [-Infinity, -Infinity, -Infinity];
+  for (const mesh of decoded.meshes) {
+    for (let i = 0; i + 2 < mesh.positions.length; i += 3) {
+      for (let axis = 0; axis < 3; axis++) {
+        const v = mesh.positions[i + axis]!;
+        if (v < mins[axis]!) mins[axis] = v;
+        if (v > maxs[axis]!) maxs[axis] = v;
+      }
+    }
+  }
+  const overallSize = Number.isFinite(mins[0]!)
+    ? ([0, 1, 2].map(axis => Math.round((maxs[axis]! - mins[axis]!) * 100) / 100) as [number, number, number])
+    : undefined;
+  const parts = decoded.parts.map(part => ({
+    name: part.name,
+    thickness: Math.round(part.thickness * 10) / 10,
+    outline: [Math.round(part.size[0] * 10) / 10, Math.round(part.size[1] * 10) / 10] as [number, number],
+  }));
+  return { ...(overallSize && { overallSize }), parts };
+}
+
 /** Build serialized 3D preview meshes without ever failing a draft save if a part cannot be meshed in Workers. */
 export async function tryBuildRemotePreview(document: CadDocument, title: string): Promise<SerializedAssemblyPreview | undefined> {
   try {
@@ -32,31 +98,51 @@ export async function tryBuildRemotePreview(document: CadDocument, title: string
   }
 }
 
-/** Attach inline 3D preview meshes when compact, or mark as deferred so the iframe fetches via read_design_preview. */
-export async function previewStructuredFields(
-  document: CadDocument,
-  title: string,
-  maxInlineChars = kMaxInlinePreviewChars
-): Promise<{ preview?: SerializedAssemblyPreview; previewDeferred?: true }> {
-  const preview = await tryBuildRemotePreview(document, title);
-  if (!preview) return {};
-  if (JSON.stringify(preview).length <= maxInlineChars) {
-    return { preview };
-  }
-  return { previewDeferred: true };
+export interface PreviewStructuredOptions {
+  studioId?: string;
+  maxInlineChars?: number;
+  studioSizes?: Record<string, [number, number, number]>;
 }
 
-function resolveSessionTitle(document: CadDocument): string {
-  const trimmed = document.name?.trim() ?? '';
-  if (trimmed && !/^untitled(?:\s+design)?$/i.test(trimmed)) return trimmed;
-  const namedPart = document.parts.find(part => part.name.trim() && !/^part\s+1$/i.test(part.name.trim()));
+/** Attach inline 3D preview meshes when compact, or mark as deferred so the iframe fetches via read_design_preview. */
+export async function previewStructuredFields(
+  input: CadDocument | CamncProjectFileV1,
+  title: string,
+  optionsOrMaxChars: number | PreviewStructuredOptions = kMaxInlinePreviewChars
+): Promise<{
+  preview?: SerializedAssemblyPreview;
+  previewDeferred?: true;
+  studios?: PreviewStudioSummary[];
+  activeStudioId?: string;
+}> {
+  const options: PreviewStructuredOptions =
+    typeof optionsOrMaxChars === 'number' ? { maxInlineChars: optionsOrMaxChars } : optionsOrMaxChars;
+  const maxInlineChars = options.maxInlineChars ?? kMaxInlinePreviewChars;
+  const project = parseCamncProjectFile(input);
+  const { studio } = selectProjectStudio(project, options.studioId);
+  const studios = buildPreviewStudioSummaries(project, options.studioSizes);
+  const studioFields = studios ? { studios, activeStudioId: studio.id } : {};
+
+  const preview = await tryBuildRemotePreview(studio, studio.name || title);
+  if (!preview) return studioFields;
+  if (JSON.stringify(preview).length <= maxInlineChars) {
+    return { ...studioFields, preview };
+  }
+  return { ...studioFields, previewDeferred: true };
+}
+
+function resolveSessionTitle(project: CamncProjectFileV1): string {
+  const trimmed = project.name?.trim() ?? '';
+  if (trimmed && !/^untitled(?:\s+design|\s+project)?$/i.test(trimmed)) return trimmed;
+  const first = project.studios[0]!;
+  const namedPart = first.parts.find(part => part.name.trim() && !/^part\s+1$/i.test(part.name.trim()));
   return namedPart?.name.trim() || 'camNC Design';
 }
 
 async function resolvePreviewSource(
   env: Env,
   userId: string,
-  args: { draftId?: string; sessionId?: string }
+  args: { draftId?: string; sessionId?: string; studioId?: string }
 ): Promise<
   | {
       ok: true;
@@ -69,6 +155,8 @@ async function resolvePreviewSource(
       openUrl?: string;
       warnings?: Array<{ code?: string; message: string }>;
       document: CadDocument;
+      activeStudioId: string;
+      studios?: PreviewStudioSummary[];
     }
   | { ok: false; error: string }
 > {
@@ -76,6 +164,12 @@ async function resolvePreviewSource(
   if (args.draftId !== undefined) {
     const draft = await getAgentDraftById(env.DB, args.draftId, userId);
     if (!draft) return { ok: false, error: 'Unknown or expired draftId.' };
+    const project = parseCamncProjectFile(JSON.parse(draft.documentJson));
+    const { studio, matched } = selectProjectStudio(project, args.studioId);
+    if (args.studioId !== undefined && !matched) {
+      return { ok: false, error: `Unknown studioId "${args.studioId}" in this project.` };
+    }
+    const studios = buildPreviewStudioSummaries(project);
     return {
       ok: true,
       title: draft.title,
@@ -86,23 +180,38 @@ async function resolvePreviewSource(
       revisionSeq: draft.revisionSeq,
       openUrl: `${baseUrl}/cam/open/${draft.id}`,
       warnings: draft.warnings,
-      document: parseCadDocument(JSON.parse(draft.documentJson)),
+      document: studio,
+      activeStudioId: studio.id,
+      ...(studios && { studios }),
     };
   }
   if (args.sessionId !== undefined) {
     const session = await getAgentSession(env.DB, args.sessionId, userId);
     if (!session) return { ok: false, error: 'Unknown or expired sessionId.' };
     if (!session.latestCandidate) return { ok: false, error: 'No passing candidate has been checked in this session yet.' };
-    const document = parseCadDocument(session.latestCandidate.document);
+    const project = parseCamncProjectFile(session.latestCandidate.project ?? session.latestCandidate.document);
+    const { studio, matched } = selectProjectStudio(project, args.studioId);
+    if (args.studioId !== undefined && !matched) {
+      return { ok: false, error: `Unknown studioId "${args.studioId}" in this project.` };
+    }
+    const studios = buildPreviewStudioSummaries(project);
     return {
       ok: true,
-      title: resolveSessionTitle(document),
+      title: resolveSessionTitle(project),
       sessionId: session.id,
-      document,
+      document: studio,
+      activeStudioId: studio.id,
+      ...(studios && { studios }),
     };
   }
   const latest = await getLatestAgentDraftForUser(env.DB, userId);
   if (!latest) return { ok: false, error: 'No finalized camNC design draft found yet. Finalize a design first.' };
+  const project = parseCamncProjectFile(JSON.parse(latest.documentJson));
+  const { studio, matched } = selectProjectStudio(project, args.studioId);
+  if (args.studioId !== undefined && !matched) {
+    return { ok: false, error: `Unknown studioId "${args.studioId}" in this project.` };
+  }
+  const studios = buildPreviewStudioSummaries(project);
   return {
     ok: true,
     title: latest.title,
@@ -113,7 +222,9 @@ async function resolvePreviewSource(
     revisionSeq: latest.revisionSeq,
     openUrl: `${baseUrl}/cam/open/${latest.id}`,
     warnings: latest.warnings,
-    document: parseCadDocument(JSON.parse(latest.documentJson)),
+    document: studio,
+    activeStudioId: studio.id,
+    ...(studios && { studios }),
   };
 }
 
@@ -129,6 +240,7 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
       inputSchema: {
         draftId: z.string().min(1).optional().describe('Finalized draft ID from check_design or finalize_design.'),
         sessionId: z.string().min(1).optional().describe('Session ID from check_design when previewing before finalizing.'),
+        studioId: z.string().min(1).optional().describe('Optional Part Studio ID or name for multi-studio projects.'),
       },
       annotations: {
         title: 'Preview 3D design',
@@ -159,13 +271,16 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
           ...(resolved.revisionSeq !== undefined && { revisionSeq: resolved.revisionSeq }),
           ...(resolved.openUrl && { openUrl: resolved.openUrl }),
           ...(resolved.warnings && { warnings: resolved.warnings }),
+          ...(resolved.studios && { studios: resolved.studios, activeStudioId: resolved.activeStudioId }),
           displayNote:
             'Interactive 3D preview widget rendered with exact CAD geometry; do not search for or embed external web or product images.',
         };
         const previewFields = await previewStructuredFields(resolved.document, resolved.title);
+        const decoded = previewFields.preview ? deserializeAssemblyPreview(previewFields.preview) : undefined;
+        const summaryFields = decoded ? previewMetadataFromDecoded(decoded) : undefined;
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(meta) }],
-          structuredContent: { ...meta, ...previewFields },
+          structuredContent: { ...meta, ...summaryFields, ...previewFields },
           isError: false,
         };
       } catch (cause) {
@@ -188,6 +303,7 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
       inputSchema: {
         draftId: z.string().min(1).optional(),
         sessionId: z.string().min(1).optional(),
+        studioId: z.string().min(1).optional(),
       },
       annotations: {
         title: 'Read 3D preview meshes',
@@ -209,9 +325,16 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
           };
         }
         await initializeCadSolver({ wasmModule: planegcsWasmModule });
-        const preview = buildAssemblyPreview(resolved.document, resolved.title);
+        const preview = buildAssemblyPreview(resolved.document, resolved.document.name || resolved.title);
+        const decoded = deserializeAssemblyPreview(preview);
+        const { overallSize, parts } = previewMetadataFromDecoded(decoded);
         return {
-          content: [{ type: 'text' as const, text: `Loaded 3D preview for ${resolved.title} (${preview.meshes.length} bodies).` }],
+          content: [
+            {
+              type: 'text' as const,
+              text: `Loaded 3D preview for ${resolved.document.name || resolved.title} (${preview.meshes.length} bodies).`,
+            },
+          ],
           structuredContent: {
             ok: true,
             title: resolved.title,
@@ -222,6 +345,9 @@ export function registerRemotePreviewTools(server: McpServer, env: Env, userId: 
             ...(resolved.revisionSeq !== undefined && { revisionSeq: resolved.revisionSeq }),
             ...(resolved.openUrl && { openUrl: resolved.openUrl }),
             ...(resolved.warnings && { warnings: resolved.warnings }),
+            ...(resolved.studios && { studios: resolved.studios, activeStudioId: resolved.activeStudioId }),
+            ...(overallSize && { overallSize }),
+            parts,
             preview,
           },
           isError: false,

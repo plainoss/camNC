@@ -102,6 +102,8 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
       '25 mm',
       '156 mm',
       'NEVER search/generate/embed external images',
+      'project(',
+      'p.studio(',
     ]) {
       expect(text).toContain(token);
     }
