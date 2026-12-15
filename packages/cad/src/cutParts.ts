@@ -164,11 +164,12 @@ function halfLapBoxes(
 
   const clipped = clipWithin(tool.outline, lo, hi);
   if (clipped.length < 3 || Math.abs(polygonArea(clipped)) <= slack) return { boxes: [] };
-  const clippedHoles = tool.holes.map(hole => clipWithin(hole, lo, hi)).filter(loop => loop.length >= 3);
+  const netMaterial = areaWithin(tool.outline, lo, hi) - tool.holes.reduce((sum, hole) => sum + areaWithin(hole, lo, hi), 0);
+  if (netMaterial <= slack) return { boxes: [] };
   const coord = (p: CadPoint) => Math.round((axisInTool === 0 ? p.x : p.y) * 1e6) / 1e6;
   const loStop = Math.round(lo[axisInTool]! * 1e6) / 1e6;
   const hiStop = Math.round(hi[axisInTool]! * 1e6) / 1e6;
-  const stops = [...new Set([loStop, hiStop, ...[...clipped, ...clippedHoles.flat()].map(coord)])]
+  const stops = [...new Set([loStop, hiStop, ...clipped.map(coord)])]
     .filter(v => v >= loStop - kSquare && v <= hiStop + kSquare)
     .sort((a, b) => a - b);
 
@@ -182,9 +183,9 @@ function halfLapBoxes(
     stripLo[axisInTool] = from;
     stripHi[axisInTool] = to;
     const stripSlack = Math.max((stripHi[0] - stripLo[0]) * (stripHi[1] - stripLo[1]) * 1e-6, kSquare);
-    const material =
-      areaWithin(tool.outline, stripLo, stripHi) - tool.holes.reduce((sum, hole) => sum + areaWithin(hole, stripLo, stripHi), 0);
-    if (material <= stripSlack) continue;
+    // Use tool.outline (not holes) for spans so a centered hanging hole does not split a continuous half-lap seam
+    // into trapped interior slots.
+    if (areaWithin(tool.outline, stripLo, stripHi) <= stripSlack) continue;
     const prev = spans.at(-1);
     if (prev && from <= prev[1] + kSquare) prev[1] = to;
     else spans.push([from, to]);
@@ -453,6 +454,7 @@ export function applyPartCuts(
         const widen = (axis: 0 | 1, side: 'lo' | 'hi') => {
           const at = side === 'lo' ? lo[axis] : hi[axis];
           const inside = side === 'lo' ? at > ilo[axis] + kSquare : at < ihi[axis] - kSquare;
+          if (!inside && !meets(index, axis, at)) return side === 'lo' ? Math.min(at, ilo[axis]) : Math.max(at, ihi[axis]);
           return inside && !meets(index, axis, at) && !open(axis, side, at) ? (side === 'lo' ? at - c : at + c) : at;
         };
         const x0 = widen(0, 'lo'),

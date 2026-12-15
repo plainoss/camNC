@@ -181,4 +181,19 @@ describe('features from cuts', () => {
     expect(Math.min(...floors)).toBeCloseTo(12, 1);
     expect(floors.some(z => Math.abs(z - 15) < 0.1)).toBe(true);
   });
+
+  it('breaks cleanly through pointed triangular apexes without leaving a hairline hole bridge', () => {
+    const { features } = featuresFromCuts({
+      thickness: 4,
+      outline: [
+        { x: 0, y: 0 },
+        { x: 52, y: 0 },
+        { x: 26, y: 48 },
+      ],
+      holes: [],
+      cuts: [cut('half-slot', rect(23.85, 20, 4.3, 28), 4)],
+    });
+    expect(features.outlines.length).toBe(1);
+    expect(features.throughHoles).toEqual([]);
+  });
 });

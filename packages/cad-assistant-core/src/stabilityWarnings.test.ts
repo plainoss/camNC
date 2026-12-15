@@ -1668,4 +1668,77 @@ describe('evaluateDesignStability', () => {
     const jointBlock = stability.blockingChecks.find(c => c.requirement === 'stability:joint-unresolved');
     expect(jointBlock?.message).toContain('Center both solid profiles on x=0');
   });
+
+  it('passes complete-stage stability at bit=3 for cross-slotted 4 mm Tree, 8-point Star, and Bell with hanging hole', async () => {
+    const buildShape = async (label: string, pts: [number, number][], holeCenter?: [number, number]) => {
+      const doc = await editCad(
+        createCadDocument(),
+        d => {
+          d.variable('board', '4mm');
+          d.variable('fit', '0.15mm');
+          const draw = (part: ReturnType<typeof d.newPart>) => {
+            part.profile.polygon(pts);
+            if (holeCenter) part.profile.circle({ at: holeCenter, d: 5 });
+          };
+          const a = d.newPart(`${label} A`, { thickness: 'board' });
+          draw(a);
+          a.drawOn('front', { offset: 'board / 2', inward: true });
+          const b = d.newPart(`${label} B`, { thickness: 'board' });
+          draw(b);
+          b.drawOn('right', { offset: '-board / 2' });
+          d.joint(a, b, { style: 'half', fit: 'fit' });
+        },
+        { toolpaths: false }
+      );
+      const cam = await inspectCadDocument(doc.document, new Map(), { toolpaths: true, bit: 3 });
+      const stability = evaluateDesignStability({
+        document: cam.document,
+        report: cam.report,
+        parts: cam.parts,
+        bit: 3,
+        stage: 'complete',
+      });
+      expect(
+        cam.parts.every(p => (p.cuts?.length ?? 0) === 1),
+        label
+      ).toBe(true);
+      expect(stability.blockingChecks, label).toEqual([]);
+    };
+
+    const treePts: [number, number][] = [
+      [-10, 0],
+      [10, 0],
+      [10, 12],
+      [34, 12],
+      [18, 42],
+      [26, 42],
+      [0, 90],
+      [-26, 42],
+      [-18, 42],
+      [-34, 12],
+      [-10, 12],
+    ];
+    const starPts: [number, number][] = Array.from({ length: 16 }, (_, i) => {
+      const ang = (i * Math.PI) / 8;
+      const r = i % 2 === 0 ? 40 : 18;
+      return [+(Math.cos(ang) * r).toFixed(2), +(42 + Math.sin(ang) * r).toFixed(2)] as [number, number];
+    });
+    const bellPts: [number, number][] = [
+      [-28, 0],
+      [28, 0],
+      [22, 16],
+      [18, 48],
+      [12, 66],
+      [6, 76],
+      [0, 80],
+      [-6, 76],
+      [-12, 66],
+      [-18, 48],
+      [-22, 16],
+    ];
+
+    await buildShape('Tree', treePts);
+    await buildShape('Star', starPts);
+    await buildShape('Bell', bellPts, [0, 70]);
+  }, 30_000);
 });
