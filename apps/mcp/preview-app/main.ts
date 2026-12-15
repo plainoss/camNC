@@ -555,6 +555,9 @@ function formatDraftErrorMessage(payload: RemotePreviewPayload, result: { conten
     const sanitized = payload.next
       .replace(/^Not a valid candidate yet\.\s*/i, '')
       .replace(/Do not reply with Proposal:[^.]*\.\s*/gi, '')
+      .replace(/No draft or 3D preview was saved yet[^.]*\.\s*/gi, '')
+      .replace(/Fix this in CAD-Script[^.]*\.\s*/gi, '')
+      .replace(/To fix unreachable corners[\s\S]*?on joints\.\s*/gi, '')
       .replace(/STOP calling tools[^.]*\.\s*/gi, '')
       .replace(/Repeated stability failures[^.]*\.\s*/gi, '')
       .replace(/(?:^|\s)Next:\s*/i, ' ')
@@ -591,7 +594,7 @@ app.ontoolresult = result => {
     if (!payload.draftId) {
       studioTabsEl.hidden = true;
       studioTabsEl.replaceChildren();
-      renderMetadata({ ...payload, openUrl: undefined });
+      renderMetadata({ ...payload, title: payload.title?.trim() || 'camNC Check Failed', openUrl: undefined });
     } else {
       activeStudioId = payload.activeStudioId ?? payload.studios?.[0]?.id ?? null;
       renderStudioTabs(payload);

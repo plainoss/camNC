@@ -413,4 +413,36 @@ export default project('Updated Ornaments', p => {
       ws.close();
     }
   });
+
+  it('marks failed complete-stage auto-finalize as isError without PNGs and includes toolpath repair hints', async () => {
+    const handler = createAuthedHandler();
+    const userId = `user-complete-fail-${crypto.randomUUID()}`;
+    const res = await rpc(handler, userId, 'tools/call', {
+      name: 'check_design',
+      arguments: {
+        bit: 6,
+        source: `import { project } from '@wbcnc/cad-script';
+export default project('Blocked Complete Check', p => {
+  p.studio('Clean Plate', d => {
+    const base = d.newPart('Base', { thickness: 12 });
+    base.profile.rect({ at: [0, 0], w: 80, h: 80 });
+  });
+  p.studio('Sharp Cut', d => {
+    const plate = d.newPart('Plate', { thickness: 12 });
+    plate.profile.rect({ at: [0, 0], w: 120, h: 120 });
+    plate.profile.polygon([[30, 30], [90, 30], [60, 46]]);
+    plate.drawOn('top', { offset: 0 });
+  });
+});`,
+      },
+    });
+    expect(res.result?.isError).toBe(true);
+    const content = res.result?.content as Array<{ type: string; text?: string }>;
+    expect(content.some(block => block.type === 'image')).toBe(false);
+    const parsed = JSON.parse(firstText(res)) as { ok: boolean; stage: string; next: string };
+    expect(parsed.ok).toBe(false);
+    expect(parsed.stage).toBe('complete');
+    expect(parsed.next).toContain('No draft or 3D preview was saved yet');
+    expect(parsed.next).toContain('profile.fillet');
+  });
 });
