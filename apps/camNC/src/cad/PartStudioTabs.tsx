@@ -15,7 +15,7 @@ import { Button } from '@wbcnc/ui/components/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { MoreHorizontal, Plus, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface PartStudioTabsProps {
   studios: readonly PartStudioV1[];
@@ -51,6 +51,14 @@ export function PartStudioTabs({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const skipCloseFocusRef = useRef(false);
+  const restoreFocusIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (editingId !== null || !restoreFocusIdRef.current) return;
+    const id = restoreFocusIdRef.current;
+    restoreFocusIdRef.current = null;
+    tabRefs.current.get(id)?.focus();
+  }, [editingId]);
 
   const beginRename = (studio: PartStudioV1) => {
     if (disabled) return;
@@ -69,7 +77,9 @@ export function PartStudioTabs({
     const nextIndex = (fromIndex + delta + studios.length) % studios.length;
     const next = studios[nextIndex];
     if (!next) return;
-    tabRefs.current.get(next.id)?.focus();
+    const target = tabRefs.current.get(next.id);
+    target?.focus();
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (!disabled) onSelect(next.id);
   };
 
@@ -86,8 +96,13 @@ export function PartStudioTabs({
 
   return (
     <>
-      <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b bg-muted/30 px-3">
-        <div role="tablist" aria-label="Part Studios" className="flex items-center gap-1">
+      <div
+        data-slot="part-studio-tabs-bar"
+        className="flex h-10 shrink-0 items-center gap-1 border-b border-outline-variant/60 bg-surface-container-low px-3 text-on-surface">
+        <div
+          role="tablist"
+          aria-label="Part Studios"
+          className="flex h-full min-w-0 items-stretch overflow-x-auto [&::-webkit-scrollbar]:h-1">
           {studios.map((studio, index) => {
             const active = studio.id === activeStudioId;
             const dirty = hasVisibleChanges(studio);
@@ -96,7 +111,7 @@ export function PartStudioTabs({
               <input
                 key={studio.id}
                 aria-label={`Rename ${studio.name}`}
-                className="h-7 w-32 rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="my-auto mx-1.5 h-7 w-36 shrink-0 rounded-[8px] border border-primary bg-surface-container-lowest px-2 text-xs text-on-surface outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary dark:bg-surface-container-highest"
                 autoFocus
                 value={editingText}
                 onFocus={event => event.currentTarget.select()}
@@ -107,9 +122,11 @@ export function PartStudioTabs({
                   if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                   if (event.key === 'Enter') {
                     event.preventDefault();
+                    restoreFocusIdRef.current = studio.id;
                     commitRename(studio);
                   } else if (event.key === 'Escape') {
                     event.preventDefault();
+                    restoreFocusIdRef.current = studio.id;
                     setEditingId(null);
                   }
                 }}
@@ -142,31 +159,39 @@ export function PartStudioTabs({
                   }
                 }}
                 className={cn(
-                  'flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50',
+                  'relative flex h-full shrink-0 items-center gap-1.5 px-3.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-38',
                   active
-                    ? 'border-border bg-background text-foreground shadow-xs'
-                    : 'border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground'
+                    ? 'text-primary hover:bg-primary/8 focus-visible:bg-primary/10 active:bg-primary/12'
+                    : 'text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface focus-visible:bg-on-surface/10 active:bg-on-surface/12'
                 )}>
                 <span>{studio.name}</span>
                 {dirty && (
-                  <span className="size-1.5 rounded-full bg-amber-500" title="Unaccepted changes" aria-label="Unaccepted changes" />
+                  <span
+                    data-slot="tab-dirty-dot"
+                    className="size-1.5 shrink-0 rounded-full bg-tertiary"
+                    title="Unaccepted changes"
+                    aria-label="Unaccepted changes"
+                  />
                 )}
+                {active && <span aria-hidden data-slot="tab-indicator" className="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />}
               </button>
             );
           })}
         </div>
 
-        <div className="ml-1 flex items-center gap-1">
+        <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-outline-variant/60" />
+
+        <div className="flex shrink-0 items-center gap-1">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                size="sm"
+                size="icon"
                 variant="ghost"
                 disabled={disabled}
                 aria-label={`Actions for ${activeStudio.name}`}
                 title={`Actions for ${activeStudio.name}`}
-                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground">
+                className="size-7 text-on-surface-variant hover:text-on-surface">
                 <MoreHorizontal className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
@@ -186,10 +211,7 @@ export function PartStudioTabs({
                 Rename
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onDuplicate(activeStudio.id)}>Duplicate</DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={studios.length <= 1}
-                className="text-destructive focus:text-destructive"
-                onSelect={() => requestDelete(activeStudio)}>
+              <DropdownMenuItem disabled={studios.length <= 1} variant="destructive" onSelect={() => requestDelete(activeStudio)}>
                 Delete
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -198,7 +220,7 @@ export function PartStudioTabs({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="h-7 gap-1 px-2 has-[>svg]:px-2 text-xs text-on-surface-variant hover:text-on-surface"
             disabled={disabled}
             aria-label="New Part Studio"
             title="New Part Studio"
@@ -210,7 +232,7 @@ export function PartStudioTabs({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="h-7 gap-1 px-2 has-[>svg]:px-2 text-xs text-on-surface-variant hover:text-on-surface"
             disabled={disabled}
             aria-label="Import .json as tab"
             title="Import a .json design or project as Part Studio tab(s)"
