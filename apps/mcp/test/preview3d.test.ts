@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import planegcsWasmModule from '../src/generated/planegcs.wasm';
 import { createHandler } from '../src/index';
 import { previewStructuredFields } from '../src/previewTools';
-import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI } from '../src/previewWidget';
+import { MCP_PREVIEW_MIME_TYPE, MCP_PREVIEW_RESOURCE_URI, renderPreviewWidgetHtml } from '../src/previewWidget';
+import { overallAssemblySize } from '../src/projectSession';
 
 function createRealCadSandbox(): CadSandbox {
   return {
@@ -341,5 +342,31 @@ describe('Remote MCP 3D preview widget and tools', () => {
     });
     expect(noCandidatePreview.result?.isError).toBe(true);
     expect(firstText(noCandidatePreview)).toContain('No passing candidate');
+
+    // Single-part flat report without assembly metadata computes [W, H, thickness] fallback and rejects invalid dims.
+    expect(
+      overallAssemblySize({
+        ok: true,
+        status: 'valid',
+        errors: [],
+        warnings: [],
+        parts: [{ name: 'Hexagon Coaster', thickness: 6, outline: { size: [90, 77.94], area: 5000 } }],
+      } as unknown as Parameters<typeof overallAssemblySize>[0])
+    ).toEqual([90, 77.94, 6]);
+    expect(
+      overallAssemblySize({
+        ok: true,
+        status: 'valid',
+        errors: [],
+        warnings: [],
+        parts: [{ name: 'Broken Part', thickness: Number.NaN, outline: { size: [90, 77.94], area: 5000 } }],
+      } as unknown as Parameters<typeof overallAssemblySize>[0])
+    ).toBeUndefined();
+
+    // Compiled preview widget hides [hidden] elements regardless of button display rules and sanitizes internal LLM prompts.
+    const widgetHtml = renderPreviewWidgetHtml();
+    expect(widgetHtml).toContain('[hidden]{display:none!important}');
+    expect(widgetHtml).toContain('Design draft did not pass validation yet');
+    expect(widgetHtml).toContain('Do not reply with Proposal:');
   });
 });

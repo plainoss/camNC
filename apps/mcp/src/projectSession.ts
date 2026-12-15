@@ -46,12 +46,24 @@ export function hasActionableGeometryWarnings(report: CadReport | undefined): bo
 
 export function overallAssemblySize(report: CadReport): [number, number, number] | undefined {
   const bodies = report.assembly?.parts ?? [];
-  if (!bodies.length) return undefined;
-  return [0, 1, 2].map(axis => {
-    const min = Math.min(...bodies.map(body => body.at[axis]!));
-    const max = Math.max(...bodies.map(body => body.at[axis]! + body.size[axis]!));
-    return Math.round((max - min) * 100) / 100;
-  }) as [number, number, number];
+  if (bodies.length) {
+    return [0, 1, 2].map(axis => {
+      const min = Math.min(...bodies.map(body => body.at[axis]!));
+      const max = Math.max(...bodies.map(body => body.at[axis]! + body.size[axis]!));
+      return Math.round((max - min) * 100) / 100;
+    }) as [number, number, number];
+  }
+  const activeParts = (report.parts ?? []).filter(part => part.outline);
+  if (activeParts.length === 1) {
+    const single = activeParts[0]!;
+    if (Array.isArray(single.outline?.size) && single.outline.size.length >= 2) {
+      const dims = [single.outline.size[0], single.outline.size[1], single.thickness];
+      if (dims.every(v => typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+        return dims.map(v => Math.round(v * 100) / 100) as [number, number, number];
+      }
+    }
+  }
+  return undefined;
 }
 
 export function evaluateAcceptance(params: {

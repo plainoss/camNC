@@ -1,5 +1,5 @@
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps';
-import { deserializeAssemblyPreview, type SerializedAssemblyPreview } from '@wbcnc/cad-mesh/previewCodec';
+import { deserializeAssemblyPreview, type DecodedAssemblyPreview, type SerializedAssemblyPreview } from '@wbcnc/cad-mesh/previewCodec';
 import {
   PreviewScene,
   type PreviewCameraPreset,
@@ -26,6 +26,11 @@ interface PreviewStudioSummary {
   name: string;
   partCount: number;
   overallSize?: [number, number, number];
+  scriptError?: string;
+}
+
+function hasValidOverallSize(size: unknown): size is [number, number, number] {
+  return Array.isArray(size) && size.length === 3 && size.every(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
 }
 
 interface CachedStudioPreview {
@@ -194,7 +199,7 @@ function renderMetadata(data: RemotePreviewPayload, clashCount = 0): void {
   }
 
   const metrics = el('div', 'metrics');
-  if (Array.isArray(data.overallSize) && data.overallSize.length === 3) {
+  if (hasValidOverallSize(data.overallSize)) {
     const box = el('div');
     box.appendChild(el('span', 'metric-label', 'Overall dimensions (W × D × H)'));
     box.appendChild(el('strong', undefined, `${data.overallSize.join(' × ')} mm`));
@@ -327,6 +332,22 @@ function renderStudioTabs(data: RemotePreviewPayload): void {
   studioTabsEl.hidden = false;
 }
 
+function overallSizeFromDecoded(decoded: DecodedAssemblyPreview): [number, number, number] | undefined {
+  const mins = [Infinity, Infinity, Infinity];
+  const maxs = [-Infinity, -Infinity, -Infinity];
+  for (const mesh of decoded.meshes) {
+    for (let i = 0; i + 2 < mesh.positions.length; i += 3) {
+      for (let axis = 0; axis < 3; axis++) {
+        const v = mesh.positions[i + axis]!;
+        if (v < mins[axis]!) mins[axis] = v;
+        if (v > maxs[axis]!) maxs[axis] = v;
+      }
+    }
+  }
+  if (!mins.every(Number.isFinite) || !maxs.every(Number.isFinite)) return undefined;
+  return [0, 1, 2].map(axis => Math.round((maxs[axis]! - mins[axis]!) * 100) / 100) as [number, number, number];
+}
+
 function renderMeshes(data: RemotePreviewPayload, serialized: SerializedAssemblyPreview): void {
   if (!scene) {
     setViewportState('unavailable', `3D preview unavailable: ${sceneInitError ?? 'WebGL unavailable.'}`);
@@ -334,23 +355,26 @@ function renderMeshes(data: RemotePreviewPayload, serialized: SerializedAssembly
   }
   try {
     const decoded = deserializeAssemblyPreview(serialized);
-    const enriched: RemotePreviewPayload =
-      Array.isArray(data.parts) && data.parts.length > 0
-        ? data
-        : {
-            ...data,
-            parts: decoded.parts.map(part => ({
-              name: part.name,
-              thickness: Math.round(part.thickness * 10) / 10,
-              outline: [Math.round(part.size[0] * 10) / 10, Math.round(part.size[1] * 10) / 10],
-            })),
-          };
+    const hasSize = hasValidOverallSize(data.overallSize);
+    const computedSize = hasSize ? undefined : overallSizeFromDecoded(decoded);
+    const hasParts = Array.isArray(data.parts) && data.parts.length > 0;
+    const enriched: RemotePreviewPayload = {
+      ...data,
+      ...(!hasSize && computedSize && { overallSize: computedSize }),
+      ...(!hasParts && {
+        parts: decoded.parts.map(part => ({
+          name: part.name,
+          thickness: Math.round(part.thickness * 10) / 10,
+          outline: [Math.round(part.size[0] * 10) / 10, Math.round(part.size[1] * 10) / 10],
+        })),
+      }),
+    };
     renderMetadata(enriched, decoded.clashes.length);
     if (data.activeStudioId) {
       studioCache.set(data.activeStudioId, {
         preview: serialized,
         ...(Array.isArray(enriched.parts) && { parts: enriched.parts }),
-        ...(Array.isArray(enriched.overallSize) && enriched.overallSize.length === 3 && { overallSize: enriched.overallSize }),
+        ...(hasValidOverallSize(enriched.overallSize) && { overallSize: enriched.overallSize }),
       });
     }
     resetViewportHint();
@@ -522,6 +546,26 @@ app.ontoolinput = ({ arguments: args }) => {
   if (scene) setViewportState('loading', 'Preparing 3D preview…');
 };
 
+function formatDraftErrorMessage(payload: RemotePreviewPayload, result: { content?: Array<{ type: string; text?: string }> }): string {
+  if (typeof payload.error === 'string' && payload.error.trim()) return payload.error.trim();
+  if (typeof payload.scriptError === 'string' && payload.scriptError.trim()) return payload.scriptError.trim();
+  const studioScriptError = payload.studios?.find(s => typeof s.scriptError === 'string' && s.scriptError.trim())?.scriptError;
+  if (studioScriptError) return studioScriptError.trim();
+  if (typeof payload.next === 'string' && payload.next.trim()) {
+    const sanitized = payload.next
+      .replace(/^Not a valid candidate yet\.\s*/i, '')
+      .replace(/Do not reply with Proposal:[^.]*\.\s*/gi, '')
+      .replace(/STOP calling tools[^.]*\.\s*/gi, '')
+      .replace(/Repeated stability failures[^.]*\.\s*/gi, '')
+      .replace(/(?:^|\s)Next:\s*/i, ' ')
+      .trim();
+    if (sanitized && !/^Not a valid candidate yet/i.test(sanitized)) return sanitized;
+  }
+  const plain = extractPlainText(result);
+  if (plain && !plain.startsWith('{')) return plain;
+  return 'Design draft did not pass validation yet. Waiting for an updated revision.';
+}
+
 app.ontoolresult = result => {
   receivedToolEvent = true;
   cancelStandaloneFallback();
@@ -543,15 +587,23 @@ app.ontoolresult = result => {
     currentScopeKey = nextScopeKey;
   }
   currentPayload = payload;
+  if (result.isError || payload.ok === false) {
+    if (!payload.draftId) {
+      studioTabsEl.hidden = true;
+      studioTabsEl.replaceChildren();
+      renderMetadata({ ...payload, openUrl: undefined });
+    } else {
+      activeStudioId = payload.activeStudioId ?? payload.studios?.[0]?.id ?? null;
+      renderStudioTabs(payload);
+      renderMetadata(payload);
+    }
+    scene?.clear();
+    setViewportState('unavailable', formatDraftErrorMessage(payload, result));
+    return;
+  }
   activeStudioId = payload.activeStudioId ?? payload.studios?.[0]?.id ?? null;
   renderStudioTabs(payload);
   renderMetadata(payload);
-  if (result.isError || payload.ok === false) {
-    scene?.clear();
-    const message = payload.error ?? payload.scriptError ?? payload.next ?? extractPlainText(result) ?? 'Design could not be previewed.';
-    setViewportState('unavailable', message);
-    return;
-  }
   if (payload.preview) {
     renderMeshes({ ...payload, ...(activeStudioId && { activeStudioId }) }, payload.preview);
   } else if (payload.previewDeferred || payload.draftId || payload.sessionId) {

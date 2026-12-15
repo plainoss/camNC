@@ -4,6 +4,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 :root {
   color-scheme: light dark;
   --bg: var(--color-background-primary, #f8fafc);
@@ -159,10 +163,6 @@ body {
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: thin;
-}
-
-.studio-tabs[hidden] {
-  display: none;
 }
 
 .studio-tab {
