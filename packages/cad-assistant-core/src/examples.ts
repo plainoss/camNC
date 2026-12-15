@@ -159,6 +159,72 @@ export default design(d => {
   });
 });`;
 
+const multiStudioExample = `import { project } from '@wbcnc/cad-script';
+
+// Multi-studio project: separate independent assemblies in their own Part Studio tabs, nested onto one shared sheet in Boards.
+// Follow-up edits preserving untouched studios can use: p.existingStudio('Gift Tag', d => { ... }); p.studio('Bell', d => { ... });
+export default project('Holiday Ornaments', p => {
+  p.studio('Tree', d => {
+    d.folder('Christmas Tree', f => {
+      f.variable('board', '4mm');
+      f.variable('cutter', '3.175mm');
+      f.variable('fit', '0.12mm');
+
+      const drawTree = part => {
+        const g = part.profile.path([-10, 0]);
+        g.lineTo([10, 0]);
+        g.lineTo([10, 12]);
+        g.lineTo([34, 12]);
+        g.lineTo([34, 24]);
+        g.lineTo([20, 24]);
+        g.lineTo([28, 42]);
+        g.lineTo([15, 42]);
+        g.lineTo([22, 62]);
+        g.lineTo(['board', 84]);
+        g.lineTo(['-board', 84]);
+        g.lineTo([-22, 62]);
+        g.lineTo([-15, 42]);
+        g.lineTo([-28, 42]);
+        g.lineTo([-20, 24]);
+        g.lineTo([-34, 24]);
+        g.lineTo([-34, 12]);
+        g.lineTo([-10, 12]);
+        const closed = g.close({ straight: true });
+        part.profile.fillet([2, 5, 7, 12, 14, 17].map(i => closed.corners[i]), 2);
+      };
+
+      const front = f.newPart('Tree A', { thickness: 'board' });
+      drawTree(front);
+      front.drawOn('front', { offset: 'board / 2', inward: true });
+
+      const side = f.newPart('Tree B', { thickness: 'board' });
+      drawTree(side);
+      side.drawOn('right', { offset: '-board / 2' });
+
+      f.joint(front, side, { style: 'half', fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
+    });
+  });
+
+  p.studio('Gift Tag', d => {
+    d.folder('Gift Tag', f => {
+      f.variable('width', '64mm');
+      f.variable('height', '38mm');
+      f.variable('board', '4mm');
+      f.variable('pocket', '0.8mm');
+
+      const tag = f.newPart('Gift Tag', { thickness: 'board' });
+      const outline = tag.profile.rect({ at: [0, 0], w: 'width', h: 'height' });
+      tag.profile.fillet(outline.corners, 6);
+      tag.profile.circle({ at: [8, 'height / 2'], d: 5 });
+      tag.drawOn('top', { offset: 0 });
+
+      const top = tag.sketchOn('top');
+      top.rect({ at: [16, 9], w: 'width - 24', h: 'height - 18' });
+      tag.cut(top.regionAt(36, 19), { depth: 'pocket' });
+    });
+  });
+});`;
+
 /** Worked examples served to cad_script_example in both the browser dock and live runner. */
 export const assistantExamples: Record<string, string> = {
   cupboard: `${cadScriptExamples.cupboard!.trim()}\n\n${cupboardConstructionNote}\n`,
@@ -171,4 +237,5 @@ export const assistantExamples: Record<string, string> = {
   'pebble-tray': cadScriptExamples['pebble-tray']!,
   'pitched-dollhouse': cadScriptExamples['pitched-dollhouse']!,
   'angled-stand': cadScriptExamples['angled-stand']!,
+  'multi-studio': multiStudioExample,
 };

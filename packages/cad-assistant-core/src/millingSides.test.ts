@@ -5,10 +5,14 @@ import {
   cupboard,
   design,
   editCad,
+  editCadProject,
   frameStool,
   inspectCadDocument,
+  isCadProjectScript,
   panelChair,
+  project,
   stepStool,
+  type CadProjectScriptDescriptor,
   type CadReport,
   type CadScript,
 } from '@wbcnc/cad-script';
@@ -26,7 +30,7 @@ const squareLoop = [
   { x: 0, y: 100 },
 ];
 
-function compileExampleScript(source: string): CadScript {
+function compileExampleScript(source: string): CadScript | CadProjectScriptDescriptor {
   const cleaned = source
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
@@ -38,9 +42,9 @@ function compileExampleScript(source: string): CadScript {
     .replace(/\s+as\s+const\b/g, '')
     .trim()
     .replace(/;\s*$/, '');
-  const wrapped = `(function(design, cupboard, stepStool, frameStool, panelChair) {\nreturn (\n${cleaned}\n);\n})`;
+  const wrapped = `(function(design, project, cupboard, stepStool, frameStool, panelChair) {\nreturn (\n${cleaned}\n);\n})`;
   const fn = vm.runInNewContext(wrapped, { Math, Number, String, Array, Object, Boolean, JSON }, { timeout: 5000 });
-  return fn(design, cupboard, stepStool, frameStool, panelChair) as CadScript;
+  return fn(design, project, cupboard, stepStool, frameStool, panelChair) as CadScript | CadProjectScriptDescriptor;
 }
 
 const makeCut = (id: string, side: 'top' | 'underside', to: number, through = false) => ({
@@ -256,7 +260,20 @@ describe('evaluateMillingSides on real CAD designs', () => {
     expect(collisionCheck.check).toMatchObject({ requirement: 'single-sided milling', passed: false, actual: ['Leg core'] });
 
     for (const [name, source] of Object.entries(assistantExamples)) {
-      const built = await editCad(createCadDocument(), compileExampleScript(source), { toolpaths: false });
+      const compiled = compileExampleScript(source);
+      if (isCadProjectScript(compiled)) {
+        const built = await editCadProject(null, compiled, { toolpaths: false });
+        expect(built.ok, `assistantExample ${name}`).toBe(true);
+        expect(built.studios.length, `assistantExample ${name}`).toBeGreaterThan(0);
+        for (const studio of built.studios) {
+          expect(
+            singleSidedMillingCheck({ document: studio.result.document, parts: studio.result.parts, report: studio.result.report }),
+            `assistantExample ${name} (${studio.name})`
+          ).toBeUndefined();
+        }
+        continue;
+      }
+      const built = await editCad(createCadDocument(), compiled, { toolpaths: false });
       expect(
         singleSidedMillingCheck({ document: built.document, parts: built.parts, report: built.report }),
         `assistantExample ${name}`

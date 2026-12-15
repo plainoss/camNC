@@ -120,16 +120,44 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
   it('marks pre-flight-prone MCP tools as fallback/repair-only or conditional in tools/list descriptions', async () => {
     const handler = createAuthedHandler();
     const list = await rpc(handler, 'user-tool-desc', 'tools/list');
-    const tools = list.result?.tools as Array<{ name: string; description?: string }>;
+    const tools = list.result?.tools as Array<{
+      name: string;
+      description?: string;
+      inputSchema?: { properties?: Record<string, { description?: string }> };
+    }>;
     const byName = new Map(tools.map(t => [t.name, t.description ?? '']));
+    const checkTool = tools.find(t => t.name === 'check_design');
 
     expect(byName.get('cad_script_example')).toContain('Do not call before your first check_design');
     expect(byName.get('cad_script_example')).toContain('cross-slotted');
+    expect(byName.get('cad_script_example')).toContain('multi-studio');
     expect(byName.get('cad_script_guide')).toContain('Do not call before your first check_design');
+    expect(byName.get('cad_script_guide')).toContain('studios');
     expect(byName.get('get_open_design')).toContain('Never call for brand-new design requests');
     expect(byName.get('get_app_settings')).toContain('never call before check_design');
     expect(byName.get('finalize_design')).toContain('Do not call if check_design already returned stage: "complete"');
     expect(byName.get('preview_design')).toContain('Only call when re-opening a preview');
+    expect(byName.get('check_design')).toContain('project(');
+    expect(byName.get('check_design')).toContain('p.existingStudio');
+    expect(checkTool?.inputSchema?.properties?.source?.description).toContain('p.studio(');
+    expect(checkTool?.inputSchema?.properties?.source?.description).toContain('p.existingStudio(');
+
+    const studiosGuide = firstText(
+      await rpc(handler, 'user-tool-desc', 'tools/call', {
+        name: 'cad_script_guide',
+        arguments: { section: 'studios' },
+      })
+    );
+    expect(studiosGuide).toContain("project('Ornaments'");
+
+    const multiExample = firstText(
+      await rpc(handler, 'user-tool-desc', 'tools/call', {
+        name: 'cad_script_example',
+        arguments: { name: 'multi-studio' },
+      })
+    );
+    expect(multiExample).toContain("p.studio('Tree'");
+    expect(multiExample).toContain("p.studio('Gift Tag'");
   });
 
   it('preserves stable IDs and increments revisionSeq across new-session auto-finalize followed by same-session auto-finalize', async () => {
