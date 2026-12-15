@@ -44,7 +44,7 @@ export default async function run(page, { baseURL, outputDir }) {
     }
   }
   const licenseLinks = page.getByRole('link', { name: /^Download .* license$/ });
-  check('Application, five solver and four STEP reader license downloads are visible', (await licenseLinks.count()) === 10);
+  check('Application, five solver, four STEP reader and two font license downloads are visible', (await licenseLinks.count()) === 12);
   for (const link of await licenseLinks.all()) {
     const response = await page.request.get(new URL(await link.getAttribute('href'), baseURL).href);
     // The Open CASCADE exception is a short addendum (about 660 bytes), so it is checked by its heading instead of its length.
@@ -63,6 +63,11 @@ export default async function run(page, { baseURL, outputDir }) {
   check(
     'Shipped STEP reader notices give the Open CASCADE Technology notice',
     stepNotices.ok() && (await stepNotices.text()).includes('makes use of facilities provided by the Open CASCADE Technology software')
+  );
+  const fontNotices = await page.request.get(new URL('/licenses/fonts/THIRD_PARTY_NOTICES.md', baseURL).href);
+  check(
+    'Shipped font notices identify Roboto Flex and Roboto Mono under SIL OFL-1.1',
+    fontNotices.ok() && (await fontNotices.text()).includes('SIL Open Font License')
   );
   await page.screenshot({ path: path.join(outputDir, 'about-wide.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 520, height: 800 });

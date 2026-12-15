@@ -6,27 +6,36 @@ import { cn } from '@wbcnc/ui/lib/utils';
 import * as React from 'react';
 
 export interface NumberInputProps {
-  label?: string;
+  id?: string;
+  label?: React.ReactNode;
   value?: number;
+  onValueChange?: (value: number | undefined) => void;
   min?: number;
   max?: number;
   step?: number;
   unit?: string;
   formatOptions?: Intl.NumberFormatOptions;
-  onValueChange?: (value: number | undefined) => void;
   placeholder?: string;
   disabled?: boolean;
   isDisabled?: boolean;
-  id?: string;
   className?: string;
+  inputClassName?: string;
   'aria-label'?: string;
 }
 
-function clamp(n: number, min?: number, max?: number): number {
-  let result = n;
-  if (min !== undefined && result < min) result = min;
-  if (max !== undefined && result > max) result = max;
-  return result;
+function decimalPlaces(n: number): number {
+  const s = String(n);
+  const exp = s.indexOf('e-');
+  if (exp !== -1) return Number(s.slice(exp + 2));
+  const dot = s.indexOf('.');
+  return dot === -1 ? 0 : s.length - dot - 1;
+}
+
+function parseNumeric(raw: string): number {
+  const trimmed = raw.trim();
+  if (trimmed === '') return Number.NaN;
+  const normalized = trimmed.includes(',') && !trimmed.includes('.') ? trimmed.replace(',', '.') : trimmed;
+  return Number(normalized);
 }
 
 function resolveUnit(unit?: string, formatOptions?: Intl.NumberFormatOptions): string | undefined {
@@ -44,89 +53,127 @@ function resolveUnit(unit?: string, formatOptions?: Intl.NumberFormatOptions): s
 }
 
 function formatNumber(value: number | undefined, formatOptions?: Intl.NumberFormatOptions): string {
-  if (value === undefined || !Number.isFinite(value)) return '';
+  if (value === undefined) return '';
+  if (formatOptions?.minimumFractionDigits === undefined && formatOptions?.maximumFractionDigits === undefined) {
+    return String(value);
+  }
   const options: Intl.NumberFormatOptions = {
     useGrouping: false,
-    ...(formatOptions?.minimumFractionDigits !== undefined && {
+    ...(formatOptions.minimumFractionDigits !== undefined && {
       minimumFractionDigits: formatOptions.minimumFractionDigits,
     }),
-    ...(formatOptions?.maximumFractionDigits !== undefined && {
+    ...(formatOptions.maximumFractionDigits !== undefined && {
       maximumFractionDigits: formatOptions.maximumFractionDigits,
     }),
   };
   return new Intl.NumberFormat('en-US', options).format(value);
 }
 
-function parseNumberText(text: string): number | undefined {
-  const normalized = text.trim().replace(',', '.');
-  if (!normalized || normalized === '-' || normalized === '.' || normalized === '-.') return undefined;
-  const n = Number(normalized);
-  return Number.isFinite(n) ? n : undefined;
-}
-
-function stepDecimals(step: number, formatOptions?: Intl.NumberFormatOptions): number {
-  const stepStr = String(step);
-  const dot = stepStr.indexOf('.');
-  const fromStep = dot >= 0 ? stepStr.length - dot - 1 : 0;
-  return Math.max(fromStep, formatOptions?.maximumFractionDigits ?? 0);
-}
-
-function roundToPrecision(n: number, decimals: number): number {
-  const factor = 10 ** Math.min(decimals, 10);
-  return Math.round(n * factor) / factor;
-}
-
+/**
+ * Material Design 3 outlined numeric field with optional label and trailing unit suffix.
+ * Uses a text-backed ARIA spinbutton so arbitrary decimal precision (e.g. 3.175 mm) is
+ * never blocked by native HTML5 step validation while ArrowUp/ArrowDown still step cleanly.
+ */
 function NumberInput({
+  id,
   label,
   value,
+  onValueChange,
   min,
   max,
   step = 1,
   unit,
   formatOptions,
-  onValueChange,
   placeholder,
   disabled,
   isDisabled,
-  id,
   className,
+  inputClassName,
   'aria-label': ariaLabel,
 }: NumberInputProps) {
-  const generatedId = React.useId();
-  const inputId = id ?? generatedId;
+  const autoId = React.useId();
+  const inputId = id ?? autoId;
   const resolvedDisabled = Boolean(isDisabled ?? disabled);
   const resolvedUnit = React.useMemo(() => resolveUnit(unit, formatOptions), [unit, formatOptions]);
+  // Normalize non-finite values (NaN, ±Infinity) to undefined so synced comparison never loops on NaN !== NaN.
+  const normalizedValue = value !== undefined && Number.isFinite(value) ? value : undefined;
   const [draft, setDraft] = React.useState<string | null>(null);
+  const [synced, setSynced] = React.useState<{ prop: number | undefined; emitted: number | undefined }>({
+    prop: normalizedValue,
+    emitted: normalizedValue,
+  });
 
-  const commitText = (text: string) => {
-    const trimmed = text.trim();
-    if (trimmed === '') {
-      onValueChange?.(undefined);
-      return;
+  if (normalizedValue !== synced.prop) {
+    const isExternal = normalizedValue !== synced.emitted;
+    setSynced({ prop: normalizedValue, emitted: normalizedValue });
+    if (isExternal && draft !== null) {
+      setDraft(null);
     }
-    const parsed = parseNumberText(trimmed);
-    if (parsed === undefined) return;
-    let clamped = clamp(parsed, min, max);
-    if (formatOptions?.maximumFractionDigits !== undefined) {
-      clamped = roundToPrecision(clamped, formatOptions.maximumFractionDigits);
-    }
-    onValueChange?.(clamped);
+  }
+
+  const formattedValue = formatNumber(normalizedValue, formatOptions);
+  const displayed = draft ?? formattedValue;
+
+  const clamp = (n: number) => {
+    let next = n;
+    if (min !== undefined && next < min) next = min;
+    if (max !== undefined && next > max) next = max;
+    return next;
   };
 
-  const handleStep = (direction: 1 | -1) => {
-    const base = (draft !== null ? parseNumberText(draft) : undefined) ?? value ?? min ?? 0;
-    const decimals = stepDecimals(step, formatOptions);
-    const next = clamp(roundToPrecision(base + direction * step, decimals), min, max);
-    setDraft(null);
+  const roundForFormat = (n: number) => {
+    if (formatOptions?.maximumFractionDigits === undefined) return n;
+    const factor = 10 ** Math.min(10, formatOptions.maximumFractionDigits);
+    return Math.round(n * factor) / factor;
+  };
+
+  const inRange = (n: number) => (min === undefined || n >= min) && (max === undefined || n <= max);
+
+  const emit = (next: number | undefined) => {
+    setSynced({ prop: normalizedValue, emitted: next });
     onValueChange?.(next);
   };
 
-  const displayValue = draft ?? formatNumber(value, formatOptions);
+  const resetEmitted = () => {
+    if (synced.emitted !== normalizedValue) {
+      setSynced({ prop: normalizedValue, emitted: normalizedValue });
+    }
+  };
+
+  const commitDraft = () => {
+    if (draft === null) return;
+    const trimmed = draft.trim();
+    setDraft(null);
+    if (trimmed === '') {
+      if (normalizedValue !== undefined && synced.emitted !== undefined) emit(undefined);
+      else resetEmitted();
+      return;
+    }
+    const parsed = parseNumeric(trimmed);
+    if (Number.isFinite(parsed)) {
+      const clamped = roundForFormat(clamp(parsed));
+      if (clamped !== normalizedValue) emit(clamped);
+      else resetEmitted();
+    } else {
+      resetEmitted();
+    }
+  };
+
+  const stepBy = (delta: number) => {
+    const current = draft !== null ? parseNumeric(draft) : normalizedValue;
+    const base = current !== undefined && Number.isFinite(current) ? current : (min ?? 0);
+    const precision = Math.min(10, Math.max(decimalPlaces(base), decimalPlaces(step), formatOptions?.maximumFractionDigits ?? 0));
+    const factor = 10 ** precision;
+    const next = clamp(Math.round((base + delta) * factor) / factor);
+    setDraft(null);
+    if (next !== normalizedValue) emit(next);
+    else resetEmitted();
+  };
 
   return (
-    <div className={cn('grid w-full gap-1.5', className)}>
-      {label && (
-        <Label htmlFor={inputId} className={cn(resolvedDisabled && 'opacity-50')}>
+    <div data-slot="number-input" className={cn('flex flex-col gap-1.5', className)}>
+      {label !== undefined && (
+        <Label htmlFor={inputId} className={cn('text-xs font-medium text-on-surface-variant', resolvedDisabled && 'opacity-50')}>
           {label}
         </Label>
       )}
@@ -134,57 +181,60 @@ function NumberInput({
         <Input
           id={inputId}
           type="text"
-          role="spinbutton"
           inputMode="decimal"
           autoComplete="off"
-          aria-label={ariaLabel}
-          aria-valuenow={value}
+          role="spinbutton"
+          aria-valuenow={normalizedValue}
+          aria-valuetext={resolvedUnit && normalizedValue !== undefined ? `${formattedValue} ${resolvedUnit}` : undefined}
           aria-valuemin={min}
           aria-valuemax={max}
           disabled={resolvedDisabled}
           placeholder={placeholder}
-          value={displayValue}
-          className={cn('font-mono tabular-nums', resolvedUnit && 'pr-10')}
+          aria-label={ariaLabel}
+          value={displayed}
+          className={cn('font-mono tabular-nums', resolvedUnit && 'pr-10', inputClassName)}
           onChange={e => {
-            const nextText = e.target.value;
-            setDraft(nextText);
-            if (nextText.trim() === '') {
-              onValueChange?.(undefined);
+            const raw = e.target.value;
+            setDraft(raw);
+            if (raw.trim() === '') {
+              if (synced.emitted !== undefined) emit(undefined);
               return;
             }
-            const parsed = parseNumberText(nextText);
-            if (parsed !== undefined) {
-              const withinMin = min === undefined || parsed >= min;
-              const withinMax = max === undefined || parsed <= max;
-              if (withinMin && withinMax) {
-                onValueChange?.(parsed);
-              }
+            const parsed = parseNumeric(raw);
+            if (Number.isFinite(parsed) && inRange(parsed) && parsed !== synced.emitted) {
+              emit(parsed);
             }
-          }}
-          onBlur={() => {
-            if (draft === null) return;
-            commitText(draft);
-            setDraft(null);
           }}
           onKeyDown={e => {
             if (e.key === 'ArrowUp') {
               e.preventDefault();
-              handleStep(1);
+              stepBy(step);
             } else if (e.key === 'ArrowDown') {
               e.preventDefault();
-              handleStep(-1);
+              stepBy(-step);
+            } else if (e.key === 'Home' && min !== undefined) {
+              e.preventDefault();
+              setDraft(null);
+              if (min !== normalizedValue) emit(min);
+              else resetEmitted();
+            } else if (e.key === 'End' && max !== undefined) {
+              e.preventDefault();
+              setDraft(null);
+              if (max !== normalizedValue) emit(max);
+              else resetEmitted();
             } else if (e.key === 'Enter') {
-              if (draft !== null) {
-                commitText(draft);
-                setDraft(null);
-              }
+              commitDraft();
             } else if (e.key === 'Escape') {
               setDraft(null);
+              resetEmitted();
             }
           }}
+          onBlur={commitDraft}
         />
         {resolvedUnit && (
-          <span className="pointer-events-none absolute right-3 text-xs text-muted-foreground select-none">{resolvedUnit}</span>
+          <span aria-hidden="true" className="pointer-events-none absolute right-3 font-mono text-xs text-on-surface-variant select-none">
+            {resolvedUnit}
+          </span>
         )}
       </div>
     </div>

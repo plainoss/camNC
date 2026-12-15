@@ -8,13 +8,13 @@
   line-height: 1.4;
 }
 .cad-thickness-field .cad-thickness-hint {
-  color: #52647d;
+  color: var(--cad-muted);
 }
 .cad-thickness-field .cad-thickness-error {
-  color: #ac2929;
+  color: #ba1a1a;
 }
 .cad-thickness-field input[aria-invalid='true'] {
-  border-color: #ac2929;
+  border-color: #ba1a1a;
 }
 
 .cad-drawn-on-field {
@@ -35,10 +35,10 @@
   line-height: 1.4;
 }
 .cad-drawn-on-field .cad-thickness-hint {
-  color: #52647d;
+  color: var(--cad-muted);
 }
 .cad-drawn-on-field .cad-thickness-error {
-  color: #ac2929;
+  color: #ba1a1a;
 }
 
 .cad-relief-field,
@@ -62,11 +62,11 @@
   line-height: 1.4;
 }
 .cad-relief-field .cad-thickness-hint {
-  color: #52647d;
+  color: var(--cad-muted);
 }
 .cad-relief-field .cad-thickness-error,
 .cad-part-pattern-field .cad-thickness-error {
-  color: #ac2929;
+  color: #ba1a1a;
 }
 
 .cad-copy-names {
@@ -77,7 +77,7 @@
 }
 .cad-copy-names summary {
   cursor: pointer;
-  color: #52647d;
+  color: var(--cad-muted);
 }
 .cad-copy-names input {
   margin-top: 4px;

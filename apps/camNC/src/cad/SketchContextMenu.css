@@ -12,11 +12,11 @@
   min-width: 210px;
   max-width: calc(100vw - 16px);
   padding: 4px;
-  background: white;
-  color: #273444;
-  border: 1px solid #ccd5df;
-  border-radius: 5px;
-  box-shadow: 0 6px 22px #172b4d24;
+  background: #f4f1fa;
+  color: #1b1b21;
+  border: 1px solid #c8c5d0;
+  border-radius: 12px;
+  box-shadow: var(--md-sys-elevation-2);
 }
 .cad-context-menu .cad-context-item {
   min-height: 30px;
@@ -34,8 +34,8 @@
   padding-left: 36px;
 }
 .cad-context-menu [data-highlighted] {
-  background: #e8f1fb;
-  color: #143f70;
+  background: #e5dff9;
+  color: #1b192c;
 }
 .cad-context-menu [data-disabled] {
   color: var(--cad-disabled);

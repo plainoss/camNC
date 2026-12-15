@@ -35,8 +35,7 @@ function CamPageInner({ className, children }: { className?: string; children: R
 }
 
 /**
- * A CAM page: full height, in the system's color scheme, with the CAM contrast tweaks (`.cam-page` in style.css:
- * a darker violet under white text, darker grey meta text on light backgrounds).
+ * A CAM page: full height, in the system's color scheme, styled with Material 3 surface tokens (`.cam-page` in style.css).
  */
 export function CamPage({ className, children }: { className?: string; children: ReactNode }) {
   return (

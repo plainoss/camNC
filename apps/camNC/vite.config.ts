@@ -1,10 +1,13 @@
+import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { opencvStaticPlugin } from '@wbcnc/load-opencv/vite';
 import { cadSandboxPlugin } from './cadSandboxPlugin';
 import tailwindcss from '@tailwindcss/vite';
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, PluginOption } from 'vite';
+import { defineConfig, PluginOption, searchForWorkspaceRoot } from 'vite';
 import checker from 'vite-plugin-checker';
 // import { viteSingleFile } from 'vite-plugin-singlefile';
 import devtoolsJson from 'vite-plugin-devtools-json';
@@ -17,6 +20,12 @@ const ReactCompilerConfig = {
 
 // Colocated browser tests and their fixture are not routes; otherwise the router dumps their source as warnings.
 export const routeFileIgnorePattern = '(?:\\.(?:test|spec)|TestFixture)\\.[cm]?[jt]sx?$';
+
+// Self-hosted Fontsource font packages resolve through pnpm's global virtual store outside the workspace root.
+const uiRequire = createRequire(new URL('../../packages/ui/package.json', import.meta.url));
+const fontDirs = ['@fontsource-variable/roboto-flex/package.json', '@fontsource-variable/roboto-mono/package.json'].map(spec =>
+  path.dirname(realpathSync(uiRequire.resolve(spec)))
+);
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command }) => {
@@ -97,6 +106,8 @@ export default defineConfig(({ command }) => {
     },
     // Production headers are in public/_headers. Shared by dev and preview so SharedArrayBuffer/WASM workers run under `vite preview`.
     server: {
+      // Allow serving self-hosted Fontsource .woff2 files from pnpm's global virtual store in dev.
+      fs: { allow: [searchForWorkspaceRoot(process.cwd()), ...fontDirs] },
       // Settings API, run it with `pnpm dev:api`.
       proxy: { '/api': 'http://localhost:8787' },
       headers: {

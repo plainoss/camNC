@@ -15,8 +15,8 @@ export function RehearsalBanner() {
       role="region"
       aria-label="Machine rehearsal"
       className={cn(
-        'fixed bottom-3 max-md:bottom-17 left-3 md:left-[calc(var(--app-rail,0rem)+0.75rem)] z-50 flex max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-lg border bg-background p-3 text-sm shadow-lg',
-        machinePanelOpen && 'max-sm:bottom-[calc(60dvh+0.75rem)]'
+        'dark scheme-dark fixed bottom-4 max-md:bottom-18 left-4 md:left-[calc(var(--app-rail,0rem)+1rem)] z-50 flex max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-[20px] border border-outline-variant/60 bg-surface-container-high/95 p-3.5 text-sm text-on-surface shadow-elevation-3 backdrop-blur-md',
+        machinePanelOpen && 'max-sm:bottom-[calc(60dvh+4.5rem)]'
       )}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex items-center gap-1.5 font-medium">

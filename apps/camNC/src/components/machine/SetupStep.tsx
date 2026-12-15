@@ -42,7 +42,7 @@ export function DoneMenu({
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${label}: ${done ? 'done' : 'not done'}, options`}
-        className="-mx-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-muted disabled:pointer-events-none">
+        className="-mx-1 flex shrink-0 items-center gap-1 rounded-full px-1 py-0.5 hover:bg-on-surface/8 disabled:pointer-events-none">
         {children}
         {!disabled && <ChevronDown className="size-3 text-muted-foreground" />}
       </DropdownMenuTrigger>
@@ -94,7 +94,10 @@ export function SetupStep({
   return (
     <section
       aria-label={label ?? (typeof title === 'string' ? title : undefined)}
-      className={cn('flex flex-col gap-2 rounded-lg border px-3 py-2', open && state !== 'done' && 'border-primary/30 bg-primary/[0.03]')}>
+      className={cn(
+        'flex flex-col gap-2 rounded-[14px] border border-outline-variant/60 bg-surface-container-low px-3 py-2',
+        open && state !== 'done' && 'border-primary/40 bg-primary-container/20'
+      )}>
       <div className="flex min-h-7 flex-row items-center gap-2.5">
         {markable ? (
           <DoneMenu done={marked} label={label ?? 'Step'} onChange={setMarked}>

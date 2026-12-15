@@ -18,7 +18,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'flex min-h-11 shrink-0 items-center gap-2 z-10 w-full border-b border-black/5 bg-background/75 shadow-sm backdrop-blur-md dark:border-white/10',
+        'flex min-h-14 shrink-0 items-center gap-2 z-10 w-full border-b border-outline-variant/50 bg-surface/90 backdrop-blur-md',
         className
       )}>
       <RailButtonSlot className="ml-3" />
@@ -26,7 +26,7 @@ export function PageHeader({
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbPage>{title}</BreadcrumbPage>
+              <BreadcrumbPage className="text-[1.125rem] font-medium tracking-normal text-on-surface">{title}</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>

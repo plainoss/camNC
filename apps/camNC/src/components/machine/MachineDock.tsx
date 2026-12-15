@@ -11,7 +11,7 @@ export function MachineDock() {
   if (!open) return null;
   return (
     <aside
-      className="dark bg-background text-foreground shrink-0 w-[22rem] h-dvh border-l max-sm:fixed max-sm:inset-x-0 max-sm:bottom-14 max-sm:top-auto max-sm:h-[60dvh] max-sm:w-full max-sm:border-l-0 max-sm:border-t max-sm:z-30 max-sm:rounded-t-xl max-sm:shadow-lg"
+      className="dark scheme-dark bg-surface-container-low text-on-surface shrink-0 w-[22rem] h-dvh border-l border-outline-variant/60 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-14 max-sm:top-auto max-sm:h-[60dvh] max-sm:w-full max-sm:border-l-0 max-sm:border-t max-sm:z-30 max-sm:rounded-t-[24px] max-sm:shadow-elevation-3"
       aria-label="Machine panel">
       <MachinePanelContent onClose={() => setOpen(false)} />
     </aside>

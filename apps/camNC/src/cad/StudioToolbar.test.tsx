@@ -113,13 +113,13 @@ describe('studio toolbar overflow', () => {
     const glyphColor = (name: string) => getComputedStyle(item(name).querySelector('svg')!).color;
     // The item keeps aria-disabled rather than a disabled menu item, so hovering it still shows the reason.
     expect(item('Mirror')).toHaveAttribute('aria-disabled', 'true');
-    expect(style('Mirror').color).toBe('rgb(119, 133, 154)');
-    expect(glyphColor('Mirror')).toBe('rgb(119, 133, 154)');
-    expect(style('Plane').color).not.toBe('rgb(119, 133, 154)');
-    expect(style('Variable').backgroundColor).toBe('rgb(223, 234, 248)');
-    expect(style('Variable').color).toBe('rgb(23, 79, 143)');
-    expect(glyphColor('Variable')).toBe('rgb(23, 79, 143)');
-    expect(style('Plane').backgroundColor).not.toBe('rgb(223, 234, 248)');
+    expect(style('Mirror').color).toBe('rgb(119, 118, 128)');
+    expect(glyphColor('Mirror')).toBe('rgb(119, 118, 128)');
+    expect(style('Plane').color).not.toBe('rgb(119, 118, 128)');
+    expect(style('Variable').backgroundColor).toBe('rgb(229, 223, 249)');
+    expect(style('Variable').color).toBe('rgb(27, 25, 44)');
+    expect(glyphColor('Variable')).toBe('rgb(27, 25, 44)');
+    expect(style('Plane').backgroundColor).not.toBe('rgb(229, 223, 249)');
   });
 
   it('leaves focus where a command chosen from More put it, as a dialog focusing its first field does', async () => {

@@ -24,13 +24,18 @@ export function CarveItemsPanel({
       {items.length ? (
         <ul aria-label="Items" className="grid gap-1">
           {items.map(item => (
-            <li key={item.id} className={cn('flex items-center rounded-md', selectedId === item.id && 'bg-muted')}>
+            <li
+              key={item.id}
+              className={cn(
+                'flex items-center rounded-[12px] transition-colors',
+                selectedId === item.id ? 'bg-secondary-container text-on-secondary-container' : 'hover:bg-on-surface/8'
+              )}>
               <button
-                className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left"
+                className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
                 aria-pressed={selectedId === item.id}
                 onClick={() => onSelect(item.id)}>
                 {item.generated ? (
-                  <Sparkles className="size-4 shrink-0 text-violet-500" />
+                  <Sparkles className="size-4 shrink-0 text-primary" />
                 ) : item.art.kind === 'text' ? (
                   <Type className="size-4 shrink-0" />
                 ) : (

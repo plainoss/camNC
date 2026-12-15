@@ -94,7 +94,7 @@ function StartComponent() {
               />
             </div>
             {/* On a phone the landscape bed is short: below it, so that resizing it stays visible. */}
-            <div className="m-auto flex w-full max-w-sm max-sm:mb-0 flex-col items-center gap-3 rounded-lg border bg-background/90 p-5 text-center backdrop-blur-sm">
+            <div className="m-auto flex w-full max-w-sm max-sm:mb-0 flex-col items-center gap-4 rounded-[28px] border border-outline-variant/50 bg-surface-container-high/95 p-7 text-center shadow-elevation-3 backdrop-blur-md">
               {fromCam ? (
                 <>
                   <p role="status" className="text-sm">
@@ -130,7 +130,7 @@ function StartComponent() {
                       }}>
                       <FileUp aria-hidden /> Choose file
                     </Button>
-                    <Button variant="outline" disabled={sample.pending} onClick={() => void sample.open()}>
+                    <Button variant="secondary" disabled={sample.pending} onClick={() => void sample.open()}>
                       {sample.pending ? 'Opening sample…' : 'Use a sample'}
                     </Button>
                     {(picked || savedBed || readBed) && (

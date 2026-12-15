@@ -8,7 +8,7 @@ import { Image, Layers, SlidersHorizontal, Sparkles, Type, X } from 'lucide-reac
 export type CarvePanel = 'items' | 'settings' | 'assistant';
 
 const kTool =
-  'group relative flex size-10 items-center justify-center rounded-md text-foreground hover:bg-muted aria-pressed:bg-violet-500/15 aria-pressed:text-violet-700 dark:aria-pressed:text-violet-300';
+  'group relative flex size-10 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface aria-pressed:bg-secondary-container aria-pressed:text-on-secondary-container';
 
 function Tool({
   label,
@@ -57,21 +57,17 @@ export function CarveToolbar({
     <div
       role="group"
       aria-label="Carve tools"
-      className="absolute top-1/2 left-3 z-10 grid -translate-y-1/2 gap-1 rounded-xl border bg-background/95 p-1 shadow-md">
+      className="absolute top-1/2 left-3 z-10 grid -translate-y-1/2 gap-1 rounded-[16px] border border-outline-variant/60 bg-surface-container-low/95 p-1.5 shadow-elevation-2 backdrop-blur-md">
       <Tool label="Lettering" onClick={onText}>
         <Type className="size-[19px]" />
       </Tool>
       <Tool label="Open SVG" busy={choosing} onClick={onFile}>
         {choosing ? <LoadingSpinner className="size-4" aria-label="Opening file chooser" /> : <Image className="size-[19px]" />}
       </Tool>
-      <Tool
-        label="AI artwork"
-        pressed={panel === 'assistant'}
-        className="text-violet-600 dark:text-violet-300"
-        onClick={() => onPanel('assistant')}>
+      <Tool label="AI artwork" pressed={panel === 'assistant'} className="text-primary" onClick={() => onPanel('assistant')}>
         <Sparkles className="size-[19px]" />
       </Tool>
-      <hr className="mx-1" />
+      <hr className="mx-1 border-outline-variant/60" />
       <Tool label="Items" pressed={panel === 'items'} onClick={() => onPanel('items')}>
         <Layers className="size-[19px]" />
       </Tool>
@@ -89,8 +85,8 @@ export function CarveEmptyStart({ onText, onFile, onAssistant }: { onText: () =>
       <div
         role="group"
         aria-label="Start your carving"
-        className="pointer-events-auto grid justify-items-center gap-3 rounded-xl border bg-background p-4 shadow-lg">
-        <p className="text-sm text-muted-foreground">Start your carving</p>
+        className="pointer-events-auto grid justify-items-center gap-3 rounded-[20px] border border-outline-variant/50 bg-surface-container-low p-5 shadow-elevation-2">
+        <p className="text-sm font-medium text-on-surface-variant">Start your carving</p>
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="outline" size="sm" onClick={onText}>
             <Type /> Add lettering
@@ -98,7 +94,7 @@ export function CarveEmptyStart({ onText, onFile, onAssistant }: { onText: () =>
           <Button variant="outline" size="sm" onClick={onFile}>
             <Image /> Open an SVG file
           </Button>
-          <Button variant="outline" size="sm" className="border-violet-500 text-violet-700 dark:text-violet-300" onClick={onAssistant}>
+          <Button variant="secondary" size="sm" onClick={onAssistant}>
             <Sparkles /> Describe it to AI
           </Button>
         </div>

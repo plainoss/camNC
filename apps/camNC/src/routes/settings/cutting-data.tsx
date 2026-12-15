@@ -34,8 +34,8 @@ function CuttingDataPage() {
   return (
     <div className="h-full w-full">
       <PageHeader title="Cutting data" />
-      <div className="flex flex-row justify-center p-1">
-        <div className="flex max-w-xl flex-1 flex-col gap-4 pb-8">
+      <div className="flex flex-row justify-center px-4 py-6">
+        <div className="flex max-w-xl flex-1 flex-col gap-5 pb-8">
           <Card>
             <CardHeader>
               <CardTitle>Bit and material</CardTitle>

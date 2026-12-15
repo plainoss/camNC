@@ -33,7 +33,7 @@ it('keeps its title, tabs, labels and typed text readable on a dark page, as it 
     screen.getByRole('textbox', { name: 'Name' }),
     screen.getByRole('textbox', { name: 'Value' }),
   ])
-    expect(getComputedStyle(element).color).toBe('rgb(36, 50, 71)');
-  expect(getComputedStyle(screen.getByText('Description')).color).toBe('rgb(86, 103, 125)');
+    expect(getComputedStyle(element).color).toBe('rgb(27, 27, 33)');
+  expect(getComputedStyle(screen.getByText('Description')).color).toBe('rgb(71, 70, 79)');
   expect(getComputedStyle(screen.getByRole('textbox', { name: 'Name' })).backgroundColor).toBe('rgb(255, 255, 255)');
 });

@@ -6,11 +6,11 @@
   max-height: calc(100vh - 120px);
   overflow: auto;
   box-sizing: border-box;
-  border: 1px solid #c8d3e1;
-  border-radius: 4px;
-  background: #fff;
-  color: #243247;
-  box-shadow: 0 8px 30px #24324722;
+  border: 1px solid #c8c5d0;
+  border-radius: 16px;
+  background: #f4f1fa;
+  color: #1b1b21;
+  box-shadow: var(--md-sys-elevation-3);
   padding: 12px;
   font-size: 13px;
 }
@@ -58,11 +58,12 @@
   cursor: default;
 }
 .cad-command-results button[aria-selected='true'] {
-  background: #dfeaf8;
-  box-shadow: inset 3px 0 #2563eb;
+  background: #e5dff9;
+  color: #1b192c;
+  box-shadow: inset 3px 0 var(--cad-accent);
 }
 .cad-command-description {
-  border-top: 1px solid #c8d3e1;
+  border-top: 1px solid #e2dfea;
   padding-top: 12px;
   margin-top: 8px;
 }

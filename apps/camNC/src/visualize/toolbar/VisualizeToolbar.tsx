@@ -123,7 +123,7 @@ function StockHeightDialogButton() {
             label="Stock Height"
             value={stockHeight}
             step={0.1}
-            onValueChange={value => value !== undefined && setStockHeight(value)}
+            onValueChange={value => value !== undefined && value >= 0 && setStockHeight(value)}
           />
           <DialogFooter>
             <Button type="submit">OK</Button>
@@ -164,7 +164,7 @@ function ToolDiameterDialogButton() {
             label="Tool Diameter"
             value={toolDiameter}
             step={0.1}
-            onValueChange={value => value && setToolDiameter(value)}
+            onValueChange={value => value !== undefined && value > 0 && setToolDiameter(value)}
           />
           <DialogFooter>
             <Button type="submit">OK</Button>

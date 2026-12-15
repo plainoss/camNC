@@ -693,8 +693,8 @@ function BoardsEditor({
       aria-label={`${boardLabel(sel)} status`}
       className={cn(
         // Always this tall, empty or not: a message coming or going never rescales the drawing, and it covers none of it.
-        'flex h-20 shrink-0 items-start gap-2 overflow-y-auto border-t bg-background px-4 py-1.5 pr-44 text-[13px]',
-        issue && 'border-t-amber-500/70'
+        'flex h-20 shrink-0 items-start gap-2 overflow-y-auto border-t border-outline-variant/60 bg-surface-container-low px-4 py-1.5 pr-44 text-[13px]',
+        issue && 'border-t-tertiary'
       )}>
       <div className="flex min-w-0 flex-col gap-1">
         {alerts}
@@ -736,12 +736,12 @@ function BoardsEditor({
   return (
     <div className="grid flex-1 grid-cols-1 md:min-h-0 md:grid-cols-[1fr_300px]">
       {/* A height of its own when stacked: the drawing scales to it, so it can't follow the drawing's content. */}
-      <main className="flex h-[70dvh] min-h-[320px] min-w-0 flex-col bg-muted/30 md:h-auto">
+      <main className="flex h-[70dvh] min-h-[320px] min-w-0 flex-col bg-surface-container/50 md:h-auto">
         {isCut(sel) && (
           <div
             role="note"
             aria-label={`${boardLabel(sel)} is cut`}
-            className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+            className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-[14px] border border-tertiary/30 bg-tertiary-container/60 px-3.5 py-2 text-sm text-on-tertiary-container">
             <span className="font-medium">
               {boardLabel(sel)}: {cutLabel(sel).toLowerCase()}
             </span>
@@ -816,7 +816,7 @@ function BoardsEditor({
           onApplyAll={applySetup}
         />
       </main>
-      <aside className="flex min-h-0 flex-col border-l">
+      <aside className="flex min-h-0 flex-col border-l border-outline-variant/60 bg-surface-container-low">
         <div className="flex min-h-0 flex-1 flex-col">
           {panel === 'board' ? (
             <BoardInspector
