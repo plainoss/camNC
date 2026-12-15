@@ -680,7 +680,10 @@ export function evaluateDesignStability(options: StabilityCheckOptions): Stabili
       flaggedZeroCutJoint = true;
       const toolNames = step.tools.map(t => cadPartReferenceOwner(active, t)?.name ?? t).join(', ');
       const targetNames = step.targets.map(t => cadPartReferenceOwner(active, t)?.name ?? t).join(', ');
-      const message = `Joint (${step.joint.style}) of [${toolNames}] into [${targetNames}] produced 0 mortise cuts because the tenon end does not meet the mortise face (or was refused).`;
+      const message =
+        step.joint.style === 'half'
+          ? `Joint (half) of [${toolNames}] into [${targetNames}] produced 0 cuts because the two boards do not cross in 3D (or were refused). Center both solid profiles on x=0 and cross them with a.drawOn('front', { offset: 'board / 2', inward: true }) and b.drawOn('right', { offset: '-board / 2' }).`
+          : `Joint (${step.joint.style}) of [${toolNames}] into [${targetNames}] produced 0 mortise cuts because the tenon end does not meet the mortise face (or was refused).`;
       if (!reportHasJointUnresolved) addWarning({ code: 'joint-unresolved', part: targetNames, message });
       addBlock('joint-unresolved', message, targetNames, 'resolved joint meeting its mortise face');
     } else if (cutCount === 0 && solidHits.length === 0 && !step.joint && !step.consumeTools && hasDistinctPair) {
