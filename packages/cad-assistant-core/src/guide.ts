@@ -14,12 +14,14 @@ export const guideSections: Record<string, string> = {
   variables: between('## Variables', '## Folder scopes and cupboards'),
   folders: between('## Folder scopes and cupboards', '## Building a piece in the studio'),
   assembly: between('## Building a piece in the studio', '## Joint steps'),
-  joints: between('## Joint steps', '## The toolpath summary'),
+  joints: between('## Joint steps', '## Multiple Part Studios per project'),
+  studios: between('## Multiple Part Studios per project', '## The toolpath summary'),
   reports: between('## The full report', '## Golden reports'),
 };
 
 export const assistantGuide = `CAD script quick reference (plain JS; lengths in mm).
-Use d => { ... } or import { design, cupboard, stepStool, panelChair, frameStool } from '@wbcnc/cad-script'; export default design(d => { ... });
+Use d => { ... } or import { design, project, cupboard, stepStool, panelChair, frameStool } from '@wbcnc/cad-script'; export default design(d => { ... });
+Multi-studio sets (separate objects on one sheet): export default project('Name', p => { p.studio('A', d => { ... }); p.studio('B', d => { ... }); }); (follow-ups: p.existingStudio('A', d => ...), p.removeStudio('B')). Joined assemblies stay in design(...).
 Checks start from the open design; report handles apply only to that revision.
 Existing: d.part(nameOrHandle), d.sketch(nameOrHandle), d.existingCopy(nameOrHandle), d.step(handleOrLabel).set(settings).
 d.part never creates (also finds sketches by sketchName); d.newPart(name, { thickness: 'board' }) creates; d.removePart(name) removes.
@@ -43,7 +45,7 @@ d.joint(tenons, mortises, { style: 'tabs'|'tenon'|'flush'|'housed', count, width
 sketch.pattern(items, { count, step: [dx, dy], rows? }) repeats curves; cutting seed region cuts all.
 Recipes: cupboard({name?,width?,height?,depth?,board?,shelves?,at?})(d); stepStool (160-350mm); frameStool (>=360mm); panelChair (sheet-stock, height-seatHeight>=330mm). Seating saves a construction plan; adjust options (editing d.part('Seat').profile.clear() to fillet corners keeps plan & pilot holes).
 p.expect({ size: [400, 300], thickness: 18, holes: 1, pockets: 1, depths: [6], freedom: 0 }). Inspect report cuts, placements, diagnostics & lost-cut costs.
-Guide sections: ${Object.keys(guideSections).join(', ')}. Examples: interlocking-frame, slotted-box, cross-slotted, pitched-dollhouse, angled-stand. Do not invent API methods.`;
+Guide sections: ${Object.keys(guideSections).join(', ')}. Examples: interlocking-frame, slotted-box, cross-slotted, pitched-dollhouse, angled-stand, multi-studio. Do not invent API methods.`;
 
 export function readAssistantGuide(section?: string): string {
   if (!section) return assistantGuide;

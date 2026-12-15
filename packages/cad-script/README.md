@@ -559,6 +559,37 @@ for (const name of ['Left rail', 'Right rail']) {
 `sketch.clear()` removes everything drawn in a sketch with its dimensions, keeping where
 it's drawn. A Union or Intersect can't become a Joint.
 
+## Multiple Part Studios per project
+
+When a job has separate independent objects milled together on one sheet (such as ornaments,
+coasters, or a desk organizer kit), put each assembly in its own Part Studio tab using
+`project(name, p => ...)` instead of crowding them into folders inside one studio. A single
+physically joined assembly still stays in one `design(d => ...)`.
+
+```ts
+import { project } from '@wbcnc/cad-script';
+
+export default project('Ornaments', p => {
+  p.studio('Tree', d => {
+    /* independent 3D assembly */
+  });
+  p.studio('Gift Tag', d => {
+    /* separate 2D/3D object */
+  });
+});
+```
+
+Up to 12 studios are supported per project (`p.name(title)` sets the project title). In
+follow-up edits via `sessionId`, `baseDraftId`, or `get_open_design`, preserve untouched
+tabs with delta ops:
+
+- `p.existingStudio('Gift Tag', d => { ... })` edits an existing studio in place by ID or name while leaving other studios untouched.
+- `p.studio('Bell', d => { ... })` adds a new studio tab (or replaces that named tab when paired with `existingStudio`/`removeStudio`).
+- `p.removeStudio('Old Tab')` removes a studio tab.
+
+Each studio is solved and inspected independently in CAM, and `Boards` automatically nests
+all milled parts from every studio onto shared sheet stock as one job.
+
 ## The toolpath summary
 
 Each part is planned alone on a board the way the app plans it, with the default 3.175 mm
