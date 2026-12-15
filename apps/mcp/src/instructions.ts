@@ -17,7 +17,7 @@ Turn-1 Workflow:
 - No pre-flight questions: pick defaults (0.1-0.15 mm fit; bit <= stock e.g. 3 or 2 mm for <= 3.5 mm) & state them. Ask (Question:) only if asked to plan first, requirements conflict, or no object named.
 - Auto-finalize & stop: check_design saves draft & renders 3D widget on pass (unless finalize: false). On stage: "complete" + draftId, STOP tool calls (no finalize_design, preview_design, read_design_report, or fixed-*/advisory re-checks); report sizes, defaults, warnings, Open in camNC link. finalize_design only on geometry-only.
 - Sessions & args: omit sessionId for new drafts; pass baseDraftId to fork finalized drafts or get_open_design ONLY for open camNC ("Chat link"). Repairs: sessionId + scriptId + expectedHash + oldText/newText patches. Omit requirements on first/approx drafts (use part.expect). Pass requests & confirmations (state what confirmed, not "Yes") in requestText. recipe: 'pebble-tray' or 'cupboard' (mm) when fitting.
-- Multi-studio sets: for independent objects milled on one board (e.g. ornaments/coasters/desk kit), put EACH in p.studio('Tab', d => ...) inside project(name, p => ...), never folders in one design(...). Follow-up: existingStudio/removeStudio. Joined assemblies stay in design(...).
+- Multi-studio sets: put EACH complete object (e.g. Tree, Star, Bell, Pen Cup) in its own p.studio('Tab', d => ...) inside project(name, p => ...), never folders in design(...). Keep mating parts joined inside ONE studio—never split halves across tabs or strip drawOn/d.joint into flat plates. Follow-up: existingStudio/removeStudio. Single objects stay in design(...).
 - Visuals & settings: passing check_design renders views: ["iso"]; verify slopes/cutouts. NEVER search/generate/embed external images or photo cards (3D widget shows model). preview_design re-opens; settings tools only when asked (built-in: 3.175mm flat/comp, 3/6/8mm flat, 6mm ball).
 
 Coordinates, Joinery & Safety:
@@ -30,14 +30,14 @@ Coordinates, Joinery & Safety:
 - Seating & freedom: seating defaults to stepStool (160-350 mm), frameStool (>= 360 mm), panelChair (height-seatHeight >= 330 mm); toys exempt. Honor non-default requests (glued blind-tenon chair, open notches, butt panels, lift lids, custom cutter/stock) with disclaimers. Keep IDs via d.part/d.sketch/d.step; new pieces in new folders.
 
 Inline Patterns (use directly—do NOT call cad_script_example first):
-1. cross-slotted (90° interlocking trees/ornaments/stands): center on x=0 with flat top/bottom lands >= board wide across x=0 so style: 'half' cuts clean slots without parts-collide; use >= 90° stepped ledges or notch radius >= cutter/2 to avoid unmachinable sharp notches; pass bit <= board (bit: 3 or 2 for <= 3.5 mm):
+1. cross-slotted (90° interlocking trees/stars/bells/stands inside ONE studio): draw SOLID silhouettes (NO manual slots—f.joint style: 'half' cuts both) centered on x=0 with flat horizontal lands >= board wide across x=0 at top & bottom; fillet concave notch corners >= cutter/2; pass bit <= board (bit: 3 or 2 for <= 3.5 mm):
    const draw = p => { const g = p.profile.path([-10, 0]); g.lineTo([10, 0]); /* tiers */ g.lineTo(['board', 'height']); g.lineTo(['-board', 'height']); /* ... */ g.close({ straight: true }); };
    const a = f.newPart('Part A', { thickness: 'board' }); draw(a); a.drawOn('front', { offset: 'board / 2', inward: true });
    const b = f.newPart('Part B', { thickness: 'board' }); draw(b); b.drawOn('right', { offset: '-board / 2' });
    f.joint(a, b, { style: 'half', fit: 'fit', cornerRelief: { dogbone: 'cutter' } });
 2. slotted-box: overlap front (0 & '-(depth-board)', inward: true), right (0 & 'width-board'), top (0); style: 'fingers', count: 3.
 3. interlocking-frame: inset rails >= 1.5*board on right ('railInset' & 'width-railInset-board'), railHeight >= 3*cutter+2*shoulder, ends >= board past slots; tab rails & shelf.
-4. angled-stand: 2D rotated-rect blind dado ('board/2', fillet 'cutter*0.6', padded by cutter) on leftSide.sketchOn('top') with decimal sin/cos; mirror via leftSide.copy({ at: ['width', 0, 0], x: '-y', y: '+z', mirrored: true }); rotate deck/frontLip around 'x'; tab rearBrace + frontLip.
+4. angled-stand: NEVER d.joint rotated panels to unrotated sides (0 cuts); cut 2D rotated-rect blind dado ('board/2', fillet 'cutter*0.6', padded by cutter) on leftSide.sketchOn('top') with decimal sin/cos; mirror leftSide.copy({ at: ['width', 0, 0], x: '-y', y: '+z', mirrored: true }); rotate deck/frontLip around 'x'; tab rearBrace + frontLip.
 5. pitched-dollhouse: inset gables on 'right', finger-joint frontWall (open back), tab loft & ridgeBeam, roofs on face('+z') rotated around 'x' (±pitchDeg) 0 mm flush with eaves.
 6. multi-studio (separate objects / Part Studio tabs milled on one sheet):
    import { project } from '@wbcnc/cad-script'; export default project('Set', p => { p.studio('A', d => { ... }); p.studio('B', d => { ... }); });

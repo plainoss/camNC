@@ -366,7 +366,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           .string()
           .optional()
           .describe(
-            'Plain JS CAD script. Single joined assembly: import { design } from "@wbcnc/cad-script"; export default design(d => { ... }); Multi-studio project (separate objects / Part Studio tabs milled on one sheet): import { project } from "@wbcnc/cad-script"; export default project("Name", p => { p.studio("Tab A", d => { ... }); p.studio("Tab B", d => { ... }); }); Follow-up edits/additions keeping untouched tabs: use p.existingStudio("Tab", d => ...) and/or p.removeStudio("Old Tab") (pair p.studio("New Tab", d => ...) with either one to add/replace without dropping other tabs).'
+            'Plain JS CAD script. Single joined assembly: import { design } from "@wbcnc/cad-script"; export default design(d => { ... }); Multi-studio project (one complete 3D assembled object per Part Studio tab, nested onto one sheet in Boards): import { project } from "@wbcnc/cad-script"; export default project("Name", p => { p.studio("Tab A", d => { ... }); p.studio("Tab B", d => { ... }); }); Keep mating halves/walls joined with d.joint in the same studio—never split halves across tabs or strip drawOn/d.joint into flat unjoined plates. Follow-up edits/additions keeping untouched tabs: use p.existingStudio("Tab", d => ...) and/or p.removeStudio("Old Tab") (pair p.studio("New Tab", d => ...) with either one).'
           ),
         recipe: z.enum(['pebble-tray', 'cupboard']).optional(),
         parameters: z.record(z.unknown()).optional(),

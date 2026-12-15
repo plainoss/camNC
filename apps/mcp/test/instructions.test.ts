@@ -104,6 +104,8 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
       'NEVER search/generate/embed external images',
       'project(',
       'p.studio(',
+      'Keep mating parts joined inside ONE studio',
+      'NEVER d.joint rotated panels to unrotated sides',
     ]) {
       expect(text).toContain(token);
     }
