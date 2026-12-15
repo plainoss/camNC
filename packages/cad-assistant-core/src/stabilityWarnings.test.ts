@@ -3,14 +3,27 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { createCadDocument, createCadPart, parseCadDocument } from '@wbcnc/cad';
-import { cupboard, design, editCad, frameStool, inspectCadDocument, panelChair, stepStool, type CadScript } from '@wbcnc/cad-script';
+import {
+  cupboard,
+  design,
+  editCad,
+  editCadProject,
+  frameStool,
+  inspectCadDocument,
+  isCadProjectScript,
+  panelChair,
+  project,
+  stepStool,
+  type CadProjectScriptDescriptor,
+  type CadScript,
+} from '@wbcnc/cad-script';
 import { describe, expect, it } from 'vitest';
 import { checkNextStep } from './checkHints';
 import { assistantExamples } from './examples';
 import { evaluateDesignStability, stripUnusedStarterPart } from './stabilityWarnings';
 import { structuralWarnings } from './structuralWarnings';
 
-function compileExampleScript(source: string): CadScript {
+function compileExampleScript(source: string): CadScript | CadProjectScriptDescriptor {
   const cleaned = source
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
@@ -22,9 +35,9 @@ function compileExampleScript(source: string): CadScript {
     .replace(/\s+as\s+const\b/g, '')
     .trim()
     .replace(/;\s*$/, '');
-  const wrapped = `(function(design, cupboard, stepStool, frameStool, panelChair) {\nreturn (\n${cleaned}\n);\n})`;
+  const wrapped = `(function(design, project, cupboard, stepStool, frameStool, panelChair) {\nreturn (\n${cleaned}\n);\n})`;
   const fn = vm.runInNewContext(wrapped, { Math, Number, String, Array, Object, Boolean, JSON }, { timeout: 5000 });
-  return fn(design, cupboard, stepStool, frameStool, panelChair) as CadScript;
+  return fn(design, project, cupboard, stepStool, frameStool, panelChair) as CadScript | CadProjectScriptDescriptor;
 }
 
 const goldenDesignsDir = fileURLToPath(new URL('../../cad-script/fixtures/designs/', import.meta.url));
@@ -423,6 +436,34 @@ describe('evaluateDesignStability', () => {
     const failures: Array<{ name: string; errors: unknown[]; blocks: string[]; warnings: string[] }> = [];
     for (const [name, source] of Object.entries(assistantExamples)) {
       const script = compileExampleScript(source);
+      if (isCadProjectScript(script)) {
+        const edited = await editCadProject(null, script, { toolpaths: true, bit: 3.175 });
+        if (!edited.ok && edited.studios.length === 0) {
+          failures.push({
+            name,
+            errors: edited.scriptError ? [edited.scriptError] : [],
+            blocks: [],
+            warnings: [],
+          });
+        }
+        for (const studio of edited.studios) {
+          const res = evaluateDesignStability({
+            document: studio.result.document,
+            report: studio.result.report,
+            parts: studio.result.parts,
+            stage: 'complete',
+          });
+          if (!edited.ok || !studio.result.ok || res.blockingChecks.length > 0) {
+            failures.push({
+              name: `${name}:${studio.name}`,
+              errors: studio.result.report.errors,
+              blocks: res.blockingChecks.map(b => `${b.requirement}:${b.actual}`),
+              warnings: res.warnings.map(w => `${w.code}:${w.part ?? ''}`),
+            });
+          }
+        }
+        continue;
+      }
       const edited = await editCad(createCadDocument(), script, { toolpaths: false });
       const built = edited.ok ? await inspectCadDocument(edited.document, new Map(), { toolpaths: true, bit: 3.175 }) : undefined;
       const res = built
@@ -519,7 +560,7 @@ describe('evaluateDesignStability', () => {
   });
 
   it('does not set hasOpenNotches on valid perimeter finger-jointed boxes (slotted-box)', async () => {
-    const script = compileExampleScript(assistantExamples['slotted-box']!);
+    const script = compileExampleScript(assistantExamples['slotted-box']!) as CadScript;
     const built = await editCad(createCadDocument(), script, { toolpaths: false });
     const res = evaluateDesignStability({
       document: built.document,

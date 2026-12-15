@@ -1,5 +1,7 @@
-import { cadScriptReference } from '@wbcnc/cad-script';
+import { cadScriptReference, editCadProject, project } from '@wbcnc/cad-script';
 import { expect, it } from 'vitest';
+import { kInformationalWarningCodes } from './checkHints';
+import { assistantExamples } from './examples';
 import { assistantGuide, guideSections, readAssistantGuide } from './guide';
 
 it('keeps the default model guide small and retrieves API-specific detail from the canonical reference', () => {
@@ -48,5 +50,25 @@ it('keeps the default model guide small and retrieves API-specific detail from t
   expect(readAssistantGuide('editing')).toContain('sketch.replaceWithLine');
   expect(readAssistantGuide('editing')).toContain('part.extrude');
   expect(readAssistantGuide('editing')).toContain('d.extrude');
-  expect(readAssistantGuide('unknown')).toContain('Available: geometry, editing, variables, folders, assembly, joints, reports');
+  expect(readAssistantGuide('studios')).toContain("p.studio('Tree'");
+  expect(readAssistantGuide('studios')).toContain("p.existingStudio('Gift Tag'");
+  expect(assistantGuide).toContain("project('Name', p =>");
+  expect(assistantGuide).toContain('multi-studio');
+  expect(readAssistantGuide('unknown')).toContain('Available: geometry, editing, variables, folders, assembly, joints, studios, reports');
+});
+
+it('provides a runnable zero-error multi-studio example', async () => {
+  const body = assistantExamples['multi-studio']!.replace(/^\s*import\s+[^;]+;\s*/m, '').replace(/export\s+default\s+/, 'return ');
+  const descriptor = new Function('project', body)(project);
+  const result = await editCadProject(null, descriptor, { toolpaths: true, bit: 3.175 });
+
+  expect(result.ok).toBe(true);
+  expect(result.scriptError).toBeUndefined();
+  expect(result.studios.map(studio => studio.name)).toEqual(['Tree', 'Gift Tag']);
+  for (const studio of result.studios) {
+    expect(studio.result.ok).toBe(true);
+    expect(studio.result.report.errors).toEqual([]);
+    const blocking = studio.result.report.warnings.filter(warning => !kInformationalWarningCodes.has(warning.code));
+    expect(blocking).toEqual([]);
+  }
 });

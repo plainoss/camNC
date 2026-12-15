@@ -164,9 +164,9 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'cad_script_guide',
     {
       description:
-        'Fallback/repair only: read one detailed API section (geometry, editing, variables, folders, assembly, joints, reports) if a check_design attempt fails or needs an undocumented API detail. Do not call before your first check_design.',
+        'Fallback/repair only: read one detailed API section (geometry, editing, variables, folders, assembly, joints, studios, reports) if a check_design attempt fails or needs an undocumented API detail. Do not call before your first check_design.',
       inputSchema: {
-        section: z.string().optional().describe('Section name: geometry, editing, variables, folders, assembly, joints, reports'),
+        section: z.string().optional().describe('Section name: geometry, editing, variables, folders, assembly, joints, studios, reports'),
       },
       annotations: {
         title: 'CAD script guide',
@@ -189,7 +189,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'cad_script_example',
     {
       description:
-        'Fallback/repair only: read a worked CAD script example if a check_design attempt fails or needs an unfamiliar topology. Do not call before your first check_design—common patterns (cross-slotted, slotted-box, interlocking-frame, angled-stand, pitched-dollhouse) are already in instructions.',
+        'Fallback/repair only: read a worked CAD script example if a check_design attempt fails or needs an unfamiliar topology. Do not call before your first check_design—common patterns (cross-slotted, slotted-box, interlocking-frame, angled-stand, pitched-dollhouse, multi-studio) are already in instructions.',
       inputSchema: {
         name: z.string().describe('Worked example name'),
       },
@@ -354,7 +354,7 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
     'check_design',
     {
       description:
-        'Check a candidate against the session base design without modifying the open design. Auto-finalizes, saves the draft in camNC, and renders the interactive 3D preview widget when passing cleanly (unless finalize: false). Supply exactly one of source, recipe+parameters, or scriptId (+ expectedHash and patches for repairs).',
+        'Check a candidate against the session base design without modifying the open design. Supports both single joined assemblies (export default design(d => { ... })) and multi-studio sets milled on one sheet (export default project("Name", p => { p.studio("A", d => ...); p.studio("B", d => ...); }) with p.existingStudio / p.removeStudio for follow-ups). Auto-finalizes, saves the draft in camNC, and renders the interactive 3D preview widget when passing cleanly (unless finalize: false). Do not call get_app_settings, get_open_design, cad_script_guide, or cad_script_example before your first check_design. Supply exactly one of source, recipe+parameters, or scriptId (+ expectedHash and patches for repairs).',
       inputSchema: {
         sessionId: z.string().optional().describe('Session ID from an earlier check_design or get_open_design call.'),
         baseDraftId: z
@@ -362,7 +362,12 @@ export function createMcpServer(env: Env, userId: string, deps: McpServerDepende
           .min(1)
           .optional()
           .describe('Optional finalized draft ID to start a new editing session from (single or multi-studio).'),
-        source: z.string().optional(),
+        source: z
+          .string()
+          .optional()
+          .describe(
+            'Plain JS CAD script. Single joined assembly: import { design } from "@wbcnc/cad-script"; export default design(d => { ... }); Multi-studio project (separate objects / Part Studio tabs milled on one sheet): import { project } from "@wbcnc/cad-script"; export default project("Name", p => { p.studio("Tab A", d => { ... }); p.studio("Tab B", d => { ... }); }); Follow-up edits/additions keeping untouched tabs: use p.existingStudio("Tab", d => ...) and/or p.removeStudio("Old Tab") (pair p.studio("New Tab", d => ...) with either one to add/replace without dropping other tabs).'
+          ),
         recipe: z.enum(['pebble-tray', 'cupboard']).optional(),
         parameters: z.record(z.unknown()).optional(),
         scriptId: z.string().optional(),
