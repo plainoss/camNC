@@ -39,7 +39,7 @@ export function withoutSvgXmlDeclaration(source: string): string {
   if (source.startsWith('encoding', cursor)) {
     if (!separated) return invalid();
     const encoding = attribute('encoding');
-    if (!encoding.length || !letter(encoding[0])) return invalid();
+    if (!encoding.length || !letter(encoding[0]!)) return invalid();
     for (const char of encoding)
       if (!letter(char) && !(char >= '0' && char <= '9') && char !== '.' && char !== '_' && char !== '-') return invalid();
     separated = skipWhitespace();

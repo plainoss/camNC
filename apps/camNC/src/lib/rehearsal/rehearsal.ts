@@ -1,5 +1,6 @@
 import type { BoardV1 } from '@/cam/boards';
 import { useCuttingData } from '@/cam/cuttingData';
+import { kDefaultHardware, useHoldHardware } from '@/cam/holdHardware';
 import { createJob, getModelBytes, type CamJobV1 } from '@/cam/jobDb';
 import { useCamMachine } from '@/cam/machine/camMachine';
 import { openAtMachine } from '@/cam/machine/openAtMachine';
@@ -44,6 +45,7 @@ export async function launchRehearsal(job: CamJobV1, boards: BoardV1[], signal?:
   const snapshot = makeSnapshot(job, model, boards, {
     bits: useToolLibrary.getState().bits,
     cutting: useCuttingData.getState().saved,
+    holdHardware: useHoldHardware.getState().hardware,
     pauseEachTab: useCamMachine.getState().pauseEachTab,
     spindle: useStore.getState().machinePrefs.spindleSwitch ?? 'hand',
   });
@@ -83,6 +85,7 @@ export async function prepareRehearsal() {
   });
   useToolLibrary.setState({ bits: snapshot.bits, imports: [] });
   useCuttingData.setState({ saved: snapshot.cutting });
+  useHoldHardware.setState({ hardware: snapshot.holdHardware ?? kDefaultHardware });
   useCamMachine.getState().leave();
   useCamMachine.getState().setPauseEachTab(snapshot.pauseEachTab);
   const width = Math.max(618, ...snapshot.job.boards!.map(b => (b.size.fit ? 0 : b.size.w + 80)));

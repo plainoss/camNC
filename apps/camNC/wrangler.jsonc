@@ -21,6 +21,15 @@
       "migrations_dir": "migrations"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DESIGN_BRIDGE",
+        "class_name": "DesignBridge",
+        "script_name": "camnc-mcp"
+      }
+    ]
+  },
   "observability": { "enabled": true },
   // Secrets (wrangler secret put): CLERK_SECRET_KEY, CLERK_PUBLISHABLE_KEY, CLERK_JWT_KEY
   "env": {
@@ -36,7 +45,16 @@
           "database_id": "fcf09ced-d315-410d-bd63-f20383984482",
           "migrations_dir": "migrations"
         }
-      ]
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "DESIGN_BRIDGE",
+            "class_name": "DesignBridge",
+            "script_name": "camnc-mcp-preview"
+          }
+        ]
+      }
     }
   }
 }

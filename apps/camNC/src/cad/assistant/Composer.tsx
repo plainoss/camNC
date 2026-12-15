@@ -1,5 +1,5 @@
 import { useRef, type RefObject } from 'react';
-import type { AssistantImage } from './provider';
+import type { AssistantImage } from '@/lib/ai/provider';
 import { readAssistantImage } from './images';
 
 /** Message box with the context it is sent with, reference images and Send/Stop. */

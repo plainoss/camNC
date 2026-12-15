@@ -93,8 +93,8 @@ export function limitRemovalRate(passes: RatedPass[], tool: Tool, stock: StockMo
     const resolved = passes.map((pass, pi) => {
       if (!pass.pts.length || pass.pts.length !== pass.feeds.length)
         throw new Error('Material removal policy requires nonempty point/feed pairs');
-      const first = pass.pts[0];
-      let approachFeed = pass.feeds[0];
+      const first = pass.pts[0]!;
+      let approachFeed = pass.feeds[0]!;
       let link = pass.link,
         clearLink = false;
       if (pi > 0 && link === 'direct' && last) {
@@ -110,17 +110,19 @@ export function limitRemovalRate(passes: RatedPass[], tool: Tool, stock: StockMo
       } else if (last) approachFeed = resolve(last, first, approachFeed);
       const pts: Vec3[] = [[...first]],
         feeds = [approachFeed];
-      const roles = pass.roles ? [pi === 0 || link === 'retract' ? ('approach' as const) : pass.roles[0]] : undefined;
+      const roles: MotionRole[] | undefined = pass.roles
+        ? [pi === 0 || link === 'retract' ? ('approach' as const) : pass.roles[0]!]
+        : undefined;
       for (let i = 1; i < pass.pts.length; i++) {
-        const from = pass.pts[i - 1],
-          to = pass.pts[i];
+        const from = pass.pts[i - 1]!,
+          to = pass.pts[i]!;
         const count = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / step));
         if (count > 100000) throw new Error('Material removal policy exceeds the supported segment count');
         for (let k = 1; k <= count; k++) {
-          const next: Vec3 = k === count ? [...to] : (from.map((value, axis) => value + ((to[axis] - value) * k) / count) as Vec3);
-          feeds.push(resolve(pts[pts.length - 1], next, pass.feeds[i]));
+          const next: Vec3 = k === count ? [...to] : (from.map((value, axis) => value + ((to[axis]! - value) * k) / count) as Vec3);
+          feeds.push(resolve(pts[pts.length - 1]!, next, pass.feeds[i]!));
           pts.push(next);
-          roles?.push(pass.roles![i]);
+          roles?.push(pass.roles![i]!);
         }
       }
       last = pts[pts.length - 1];

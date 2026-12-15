@@ -90,7 +90,7 @@ describe('inline constraint layout and references', () => {
   it.each([0.1, 1, 10])('keeps a solitary marker offset in screen pixels at zoom %s', scale => {
     const sketch = source([{ id: 'h', type: 'horizontal', entityId: 'ab' }]);
     sketch.entities = sketch.entities.filter(e => ['a', 'b', 'ab'].includes(e.id));
-    const glyph = layoutInlineConstraints(sketch, scale)[0];
+    const glyph = layoutInlineConstraints(sketch, scale)[0]!;
     expect((glyph.position.x - glyph.anchor.x) * scale).toBeCloseTo(0);
     expect((glyph.position.y - glyph.anchor.y) * scale).toBeCloseTo(24);
   });

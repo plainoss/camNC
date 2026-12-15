@@ -229,8 +229,8 @@ describe('bounded pocket cutting transitions', () => {
     const prepared = stock.prepareCuttingTransition(opening);
     expect(prepared(from, to, 2).allowed).toBe(true);
     // Mutate the original points, not just the containing arrays: the prepared traversal owns its snapshot.
-    opening.retainedSolid[0][1].x = 20;
-    opening.retainedSolid[0][2].x = 20;
+    opening.retainedSolid[0]![1]!.x = 20;
+    opening.retainedSolid[0]![2]!.x = 20;
     expect(prepared(from, to, 2).allowed).toBe(true);
     expect(stock.certifyCuttingTransition(from, to, 2, opening).reason).toBe('outside-pocket');
     expect(stock.prepareCuttingTransition(opening)(from, to, 2).reason).toBe('outside-pocket');

@@ -4,7 +4,7 @@ import { cadSavedTask } from '../../../../../packages/cad-script/src/tasks/catal
 import startJson from '../../../../../packages/cad-script/fixtures/designs/task-start-bookshelf-with-pins.json?raw';
 import { benchmarkAssistantTask } from './taskBenchmark';
 import { checkScriptInBrowser } from './scriptCheck';
-import { defaultProvider } from './keyStore';
+import { defaultProvider } from '@/lib/ai/keyStore';
 
 // Independently authored from assistantGuide and its editing/variables help, without
 // recordings or assessor implementation. This deterministic adapter proves plumbing,

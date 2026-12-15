@@ -140,7 +140,7 @@ export function validatePostInput(cam: PartCam, settings: PostInputSettings): vo
       pass.pts.forEach((point, vertex) => {
         if (point.length !== 3) throw new Error(`${at}, point ${vertex + 1} must contain X, Y and Z`);
         point.forEach((value, axis) => coordinate(value, `${at}, point ${vertex + 1}, axis ${axis}`));
-        positive(pass.feeds[vertex], `${at}, point ${vertex + 1} feed`);
+        positive(pass.feeds[vertex]!, `${at}, point ${vertex + 1} feed`);
       });
     });
   });
@@ -170,7 +170,7 @@ export function quantizedArcIsSafe(start: ArcPoint, source: ArcPoint[], arc: Arc
     ![start.x, start.y, start.z, arc.c.x, arc.c.y, ...source.flatMap(p => [p.x, p.y, p.z])].every(Number.isFinite)
   )
     return false;
-  const end = source[source.length - 1];
+  const end = source[source.length - 1]!;
   const q = quantizePostNumber;
   const p = parsedPostNumber,
     f = Math.fround;
@@ -208,10 +208,10 @@ export function quantizedArcIsSafe(start: ArcPoint, source: ArcPoint[], arc: Arc
   const sweep = Math.abs(travel);
   if (sweep <= 1e-9 || sweep > 2 * Math.PI - 0.025) return false;
   let previousAngle = 0;
-  let previousError = Math.abs(source[0].z - sz);
-  let previousXYError = Math.hypot(source[0].x - sx, source[0].y - sy);
+  let previousError = Math.abs(source[0]!.z - sz);
+  let previousXYError = Math.hypot(source[0]!.x - sx, source[0]!.y - sy);
   for (let index = 0; index < source.length; index++) {
-    const point = source[index];
+    const point = source[index]!;
     const angle =
       index === 0 ? 0 : index === source.length - 1 ? sweep : directedAngle(begin, Math.atan2(point.y - cy, point.x - cx), arc.cw);
     if (angle < previousAngle - 1e-7 || angle > sweep + 1e-7) return false;
@@ -253,6 +253,7 @@ export function validateFluidNCOutput(program: string): void {
     const words = [...code.matchAll(/([A-Z])(-?(?:\d+(?:\.\d*)?|\.\d+))/g)];
     if (code.replace(/([A-Z])(-?(?:\d+(?:\.\d*)?|\.\d+))/g, '').trim()) throw new Error(`Invalid output on line ${index + 1}`);
     for (const [, word, number] of words) {
+      if (!word || !number) continue;
       const value = Number(number);
       if (!Number.isFinite(value) || (word === 'G' ? !gCodes.has(value) : word === 'M' ? !mCodes.has(value) : !'XYZIJKFSP'.includes(word)))
         throw new Error(`Unsupported output word ${word}${number} on line ${index + 1}`);

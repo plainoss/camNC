@@ -393,7 +393,7 @@ function stability(flat: PartCam, spec: BoardSpec, settings: Partial<CamSettings
       };
     const message =
       ev.kind === 'pivot'
-        ? `After cutting ${after(flat.operations[ev.step])}, a piece of the board ${
+        ? `After cutting ${after(flat.operations[ev.step]!)}, a piece of the board ${
             (ev.holds ?? 0) >= 3
               ? `has ${ev.holds} screws or clamps, but all to one side of it`
               : `is held by ${ev.holds === 0 ? 'no' : `only ${ev.holds}`} screw${ev.holds === 1 ? '' : 's'} or clamp${ev.holds === 1 ? '' : 's'}`

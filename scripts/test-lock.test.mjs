@@ -48,11 +48,18 @@ test('broad commands wait for the checkout lock while CI bypasses it', { timeout
   const done = path.join(cwd, 'done.mjs');
   writeFileSync(done, "console.log('acquired');");
   const wrapper = fileURLToPath(new URL('./test-lock.mjs', import.meta.url));
-  const run = (script, ci = '') => spawn(process.execPath, [wrapper, `"${process.execPath}" "${script}"`], {
-    cwd, env: { ...process.env, CI: ci }, stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  const run = (script, ci = '') =>
+    spawn(process.execPath, [wrapper, `"${process.execPath}" "${script}"`], {
+      cwd,
+      env: { ...process.env, CI: ci },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
   const owner = run(holding);
-  t.after(() => { owner.stdin.end(); owner.kill(); rmSync(cwd, { recursive: true, force: true }); });
+  t.after(() => {
+    owner.stdin.end();
+    owner.kill();
+    rmSync(cwd, { recursive: true, force: true });
+  });
   assert.match(String((await once(owner.stdout, 'data'))[0]), /holding/);
   const waiter = run(done);
   t.after(() => waiter.kill());

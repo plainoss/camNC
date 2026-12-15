@@ -12,13 +12,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
-import { defaultProvider, rememberAssistantCredentials } from './assistant/keyStore';
-import { requestAssistant } from './assistant/provider';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
+import { requestAssistant } from '@/lib/ai/provider';
+import type { ViewRequest } from '@/viewport/ModelViewport';
 import type { StudioCameraRef } from './studioCamera';
 import { settled } from '@/test/settled';
 
-vi.mock('./assistant/provider', { spy: true });
+vi.mock('@/lib/ai/provider', { spy: true });
 // The last props the 3D view received: what it was asked to frame, and the camera it would report.
 const workspace = vi.hoisted(() => ({ props: undefined as WorkspaceProps | undefined }));
 type WorkspaceProps = { document: CadDocument; viewRequest?: ViewRequest; cameraState?: StudioCameraRef };

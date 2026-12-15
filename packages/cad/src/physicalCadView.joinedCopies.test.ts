@@ -17,7 +17,7 @@ import {
   updatePartCut,
   type CadDocument,
 } from './index';
-import cabinet from '../../cad-script/fixtures/designs/cupboard.json';
+import cabinet from '../test/fixtures/cupboard.json';
 
 function fixture(mirrored = false) {
   let source = createPlateDocument({ width: 300, height: 200, thickness: 18 });

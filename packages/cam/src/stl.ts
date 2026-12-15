@@ -11,7 +11,7 @@ function readTriangles(data: Uint8Array): Float64Array {
     return out;
   }
   const text = new TextDecoder().decode(data);
-  const nums = [...text.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(m => [+m[1], +m[2], +m[3]]);
+  const nums = [...text.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(m => [+m[1]!, +m[2]!, +m[3]!]);
   if (!nums.length) throw new Error('Not an STL file');
   return Float64Array.from(nums);
 }
@@ -27,9 +27,9 @@ export function loadStl(data: Uint8Array, name = 'Body'): StepBody[] {
   const verts: number[] = [];
   const idx = new Uint32Array(nTri * 3);
   for (let i = 0; i < nTri * 3; i++) {
-    const x = tri[i * 3],
-      y = tri[i * 3 + 1],
-      z = tri[i * 3 + 2];
+    const x = tri[i * 3]!,
+      y = tri[i * 3 + 1]!,
+      z = tri[i * 3 + 2]!;
     const key = `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
     let v = index.get(key);
     if (v === undefined) {
@@ -42,17 +42,17 @@ export function loadStl(data: Uint8Array, name = 'Body'): StepBody[] {
   // Union-find over shared vertices.
   const parent = Int32Array.from({ length: verts.length / 3 }, (_, i) => i);
   const find = (a: number): number => {
-    while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+    while (parent[a] !== a) a = parent[a] = parent[parent[a]!]!;
     return a;
   };
   for (let t = 0; t < nTri; t++) {
-    const a = find(idx[t * 3]);
-    parent[find(idx[t * 3 + 1])] = a;
-    parent[find(idx[t * 3 + 2])] = a;
+    const a = find(idx[t * 3]!);
+    parent[find(idx[t * 3 + 1]!)] = a;
+    parent[find(idx[t * 3 + 2]!)] = a;
   }
   const groups = new Map<number, number[]>();
   for (let t = 0; t < nTri; t++) {
-    const r = find(idx[t * 3]);
+    const r = find(idx[t * 3]!);
     let g = groups.get(r);
     if (!g) groups.set(r, (g = []));
     g.push(t);
@@ -64,12 +64,12 @@ export function loadStl(data: Uint8Array, name = 'Body'): StepBody[] {
     const indices = new Uint32Array(tris.length * 3);
     tris.forEach((t, j) => {
       for (let k = 0; k < 3; k++) {
-        const v = idx[t * 3 + k];
+        const v = idx[t * 3 + k]!;
         let nv = remap.get(v);
         if (nv === undefined) {
           nv = positions.length / 3;
           remap.set(v, nv);
-          positions.push(verts[v * 3], verts[v * 3 + 1], verts[v * 3 + 2]);
+          positions.push(verts[v * 3]!, verts[v * 3 + 1]!, verts[v * 3 + 2]!);
         }
         indices[j * 3 + k] = nv;
       }

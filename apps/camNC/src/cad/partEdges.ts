@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BodyMesh } from '@/cam/camTypes';
+import type { BodyMesh } from '@/viewport/modelTypes';
 import { partEdgeSourceKey, partWorldEdges, type PartEdgeSource } from './partWorldEdges';
 
 type Vec3 = [number, number, number];

@@ -1,6 +1,17 @@
 {
   "name": "@wbcnc/webrtc-channel",
   "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./data-chunker": "./src/data-chunker.ts",
+    "./peer": "./src/peer.ts",
+    "./role-peering": "./src/role-peering.ts",
+    "./signal-protocol": "./src/signal-protocol.ts",
+    "./signaller": "./src/signaller.ts",
+    "./ws-signaller": "./src/ws-signaller.ts"
+  },
   "description": "",
   "scripts": {
     "test": "vitest",
@@ -13,13 +24,13 @@
   "dependencies": {
     "@wbcnc/public-config": "workspace:*",
     "loglevel": "catalog:",
-    "mitt": "catalog:",
-    "playwright": "catalog:"
+    "mitt": "catalog:"
   },
   "devDependencies": {
     "@mergifyio/vitest": "catalog:",
     "@vitest/browser": "catalog:",
     "@wbcnc/typescript-config": "workspace:*",
+    "playwright": "catalog:",
     "vitest": "catalog:"
   }
 }

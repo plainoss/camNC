@@ -1,50 +1,30 @@
-import { initialView, numeric, type NumericConstraint, type Point } from './cadEditorShared';
-import type { SketchEditorInput } from './sketchEditorInput';
-import { cadEditorKeyDown } from './cadEditorKeyDown';
-import { takeSketchEdges } from './sketchCommandActions';
-import { removeSketchSelection } from './sketchModifyActions';
-import { sketchEditorHandlers, studioNavigationHandlers } from './cadEditorHandlers';
+import { initialView } from './cadEditorShared';
 import { DesignUnitContext, useDesignUnits } from './designUnits';
 import { useSketchCommandPreviews } from './useSketchCommandPreviews';
-import { SketchCommandControls } from './SketchCommandControls';
-import { type CadDocument, type CadSketch, cadVariableProblems, drawnOnOutline, resolveExtrudeSteps } from '@wbcnc/cad';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { cadSession, commitCadSession, markCadSession, redoCadSession, undoCadSession } from '@wbcnc/cad-editor/session';
-import { SketchDrawing } from './SketchDrawing';
+import { type CadDocument, type CadSketch } from '@wbcnc/cad';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cadSession, markCadSession } from '@wbcnc/cad-editor/session';
+import { commitNormalizedDocument, initialStudioMode } from '@wbcnc/cad-editor/editorModel';
 import { SketchContextMenu } from './SketchContextMenu';
-import { type CadDrawingInference } from '@wbcnc/cad-editor/drawingInference';
-import { addDrawingRelations } from '@wbcnc/cad-editor/drawingCommit';
 import { cadViewState } from '@wbcnc/cad-editor/viewState';
 import { type HandleDrag } from './editorGestures';
 import { isEmptyDesign } from '@wbcnc/cad-editor/sketchFeedback';
 import { isDemoMode } from '@/lib/demo/demo-mode';
 import { useSvgPixelScale } from './sketchAppearance';
-import { closeStudioFeature, type StudioNavigationInput } from './studioNavigation';
-import { builtStudioParts, disabledStudioCommands, isBlankDesign, listedStudioParts, studioListSource } from './studioParts';
+import { isBlankDesign } from './studioParts';
 import { usePartCutSelection } from './usePartCutSelection';
-import { usePartIsolation } from './usePartIsolation';
-import { openSketchFinishReason, sketchPendingFinishReason } from './sketchPendingFinishReason';
 import { usePointPicker } from './pointPicker';
-import { hasOutline, isSingleLine, replacePart } from './editorHelpers';
+import { hasOutline, replacePart } from './editorHelpers';
 import { useFeaturePreview } from './useFeaturePreview';
 import { SketchProblems } from './SketchProblems';
 import { useAssistantProposal } from './assistant/useAssistantProposal';
 import type { CadEditorProps } from './CadEditor.types';
 export type { CadEditorController, CadEditorProps } from './CadEditor.types';
-import { useProfileSelection } from './useProfileSelection';
-import { studioKeyActions } from './studioKeyActions';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
-import { trimCadFolders } from '@wbcnc/cad';
+import type { ViewRequest } from '@/viewport/ModelViewport';
 import { straightOn, type SketchTurn } from './sketchOrbit';
 import { useEditorCameras } from './studioCamera';
-import { sketchBackdropView } from './sketchBackdropView';
 import { initialFaceSketchView } from './faceSketchScene';
-import { useFaceSketchCamera } from './useFaceSketchCamera';
-import { fitSketchView } from './fitSketchView';
-import { projectSketchPoint } from './sketchViewport';
-import { faceSketchHost } from './faceSketchHost';
 import { useExtrudeDepth } from './useExtrudeDepth';
-import { bindPartCorners } from './partCornerInference';
 import type { CadConnectorPick } from './PartFeatureDialogs';
 import { StudioDialogHost } from './StudioDialogHost';
 import { featureDialog, picksParts, previewOwner } from './studioDialog';
@@ -54,19 +34,14 @@ import { useStudioPreview } from './useStudioPreview';
 import { useEditorKeyboardFocus } from './useEditorKeyboardFocus';
 import { useSketchCanvasBox } from './useSketchCanvasViewport';
 import { useSketchCanvasSession } from './useSketchCanvasSession';
-import { useSketchValueInputFocus } from './useSketchValueInputFocus';
 import { useCancelledSketch } from './useCancelledSketch';
-import { useSketchCheck } from './useSketchCheck';
 import { useSketchCommandState } from './useSketchCommandState';
 import { useSketchEditorState } from './useSketchEditorState';
-import { sketchCheckDisplay } from './sketchCheckDisplay';
-import { useEditorAcceptance } from './useEditorAcceptance';
 import { editedStep, useEditorVariableFields } from './useEditorVariableFields';
-import { useFeatureShown, withMadeSketchHidden } from './useFeatureShown';
-import { CadSketchOverlays } from './CadSketchOverlays';
-import { CadCanvasBar, CadPartPane, CadSketchBackdropPane, CadWorkspacePane } from './CadDrawingPanes';
 import { CadEditorSidebar, CadPartsPanel, CadStatusFooter } from './CadEditorSidebar';
-import { CadEditorToolbar, CadOpenSketchDialog, CadSketchCanvas } from './CadEditorChrome';
+import { CadEditorToolbar } from './CadEditorChrome';
+import { CadDrawingArea } from './CadDrawingArea';
+import { useCadEditorControllers } from './useCadEditorControllers';
 import './cad.css';
 
 /** Native editable source stays in one document while CAM remains a derived consumer of accepted revisions. */
@@ -104,47 +79,26 @@ export function CadEditor({
     construction,
     selected,
     setSelected,
-    selectedConstraints,
     showConstraints,
     setShowConstraints,
     setHoveredConstraintEntities,
     pending,
-    setPending,
-    lineContinuation,
     constraintMode,
     fixMode,
-    shortcutsOpen,
-    setShortcutsOpen,
-    setHoveredPoint,
-    setSnapCue,
-    setDrawingCue,
-    hoveredReferences,
     cursor,
-    snap,
-    setSnap,
     view,
-    setView,
     dimension,
-    drawingGesture,
-    creationValues,
     dimensionMode,
     placingDimension,
-    dimensionDraft,
-    setSearchMode,
     toggleCommandSearch,
     searchHighlight,
     message,
-    setMessage,
     handleDrag,
     setRegionField,
     contextMenu,
     setContextMenu,
-    drag,
-    annotationDrag,
-    boxGesture,
   } = sketchState;
   const commandState = useSketchCommandState(lengthText, lengthUnit);
-  const { filletEditing, conicEditing, setConicEditing, setRho, splitFirst, modification } = commandState;
   const polygonInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (polygonTool && pending.length === 2) {
@@ -159,55 +113,43 @@ export function CadEditor({
     handleDrag.current = gesture;
     svg.current?.setPointerCapture(event.pointerId);
   };
-  const [show3D, setShow3D] = useState(startIn3D === 'part');
+  const [initialMode] = useState(() =>
+    initialStudioMode({
+      startIn3D,
+      faceSketch: !!faceSketch,
+      blankDesign: isBlankDesign(doc),
+      hasAnyOutline: doc.parts.some(candidate => hasOutline(doc, candidate.id)),
+    })
+  );
+  const [show3D, setShow3D] = useState(initialMode.show3D);
   // Opening a design shows every part where it sits, once there's a part to show.
   // A new design opens there too, picking the plane its first part is sketched on, as the reference starts.
-  const startsBlank = startIn3D === true && !faceSketch && isBlankDesign(doc);
-  const [showWorkspace, setShowWorkspace] = useState(
-    () => startIn3D === true && (startsBlank || doc.parts.some(candidate => hasOutline(doc, candidate.id)))
-  );
+  const [showWorkspace, setShowWorkspace] = useState(initialMode.showWorkspace);
   const sketchOnly = !!faceSketch;
   // Opened as a Part Studio: the studio is home, a sketch is opened from it and closed back to it, and steps are set
   // in dialogs over the view.
   const studioSession = startIn3D !== undefined && !faceSketch;
   const [viewRequest, setViewRequest] = useState<ViewRequest>();
+  const studioView = useStudioViewState({ doc, partId: part?.id, showWorkspace, tool, savedDocumentId: session.document.id });
   const {
     dialog,
-    openDialog,
     closeDialog,
     choosingFace,
-    setChoosingFace,
     selectedPlane,
-    setSelectedPlane,
-    directionPicker,
     setDirectionPicker,
     rolledTo,
     setRolledTo,
-    hoveredStepParts,
     setHoveredStepParts,
-    selectedFace,
     setSelectedFace,
-    partEdges,
-    setPartEdges,
-    pickedEdges,
-    setPickedEdges,
     useNotice,
-    setUseNotice,
-    usingEdges,
-    setUsingEdges,
     transparentParts,
     setTransparentParts,
     hiddenParts,
     setHiddenParts,
-    sketchRowPicked,
     setSketchRowPicked,
-    featureVisibility,
     setFeatureVisibility,
-    hoveredPart,
-    onHoverPart,
-    studioRefusal,
     setStudioRefusal,
-  } = useStudioViewState({ doc, partId: part?.id, showWorkspace, tool, savedDocumentId: session.document.id });
+  } = studioView;
   // A part's step open in its dialog, with the design as it was when it opened, to go back to on cancel.
   const feature = featureDialog(dialog);
   const cutSelection = usePartCutSelection(doc, part, setPartId);
@@ -243,6 +185,18 @@ export function CadEditor({
   const canvasBox = useSketchCanvasBox(svg, showWorkspace, show3D);
   const lastCheckedRevision = useRef('');
   const documentRef = useRef(doc);
+  const callbacks = useRef({ onDraftChange, onFinish, onCancel, onFinishBlocked });
+  callbacks.current = { onDraftChange, onFinish, onCancel, onFinishBlocked };
+  const publish = (next: CadDocument) => {
+    setCancelledSketch(null);
+    setFinishError(null);
+    documentRef.current = next;
+    setDocument(next);
+    callbacks.current.onDraftChange(next);
+  };
+  // What extrudes make of each other's sketches and parts follows each change straight away, as the solver keeps it.
+  const commit = (next: CadDocument) => publish(commitNormalizedDocument(session, next));
+  const changeSketch = (next: CadSketch) => part && commit(replacePart(documentRef.current, part.id, p => ({ ...p, sketch: next })));
   const { commit: variableCommit, normalized: normalizePatternVariableSource } = usePatternVariableCommit(dialog, documentRef, next =>
     commit(next)
   );
@@ -251,7 +205,7 @@ export function CadEditor({
   const extrusionDepth = useExtrudeDepth(doc, dialog?.kind === 'extrude' ? dialog.partId : undefined, next => commit(next));
   const studioPreview = useStudioPreview(doc, previewOwner(dialog));
   const [mateConnectors, setMateConnectors] = useState<{ from?: CadConnectorPick; to?: CadConnectorPick }>({});
-  const { rollbackStep, userRollback, rolledBack, shownDocument, pastRollback, solveFeedback, apartIds } = useFeaturePreview({
+  const featurePreview = useFeaturePreview({
     document:
       pointPicker.onPick && dialog?.kind === 'transform'
         ? doc
@@ -265,12 +219,11 @@ export function CadEditor({
     sketching: studioSession && !showWorkspace && part ? `${part.id}:sketch` : null,
     checks: { lastCheckedRevision, setCheckEpoch },
   });
+  const { rollbackStep, userRollback, shownDocument } = featurePreview;
   documentRef.current = doc;
-  const callbacks = useRef({ onDraftChange, onFinish, onCancel, onFinishBlocked });
   const finishing = useRef(false);
   const preparingDimension = useRef(false);
   const mounted = useRef(true);
-  callbacks.current = { onDraftChange, onFinish, onCancel, onFinishBlocked };
   const { viewWantsKeyboard, focusViewIfIdle, dialogFocus, restoreCanvasKeyboard } = useEditorKeyboardFocus({
     root,
     svg,
@@ -290,29 +243,7 @@ export function CadEditor({
       mounted.current = false;
     };
   }, []);
-  const {
-    filletSelection,
-    filletPreview,
-    chamferSelection,
-    chamferPreview,
-    cornerPreview,
-    parsedTransform,
-    transformPreview,
-    parsedCircular,
-    parsedLinear,
-    linearPreview,
-    patternAnchor,
-    slotPreview,
-    slotWidthCircle,
-    slotWidthCenter,
-    shownSketch,
-    annotationSketch,
-    offsetPreview,
-    extendPreview,
-    mirrorPreview,
-    modificationPreview,
-    curvePreview,
-  } = useSketchCommandPreviews({
+  const previews = useSketchCommandPreviews({
     ...commandState,
     sketch,
     tool,
@@ -326,391 +257,99 @@ export function CadEditor({
     cursor,
   });
   useSketchCanvasSession({ sketchState, sketch, doc, part, partId, setPartId, root, svg, drawingGroup });
-  const publish = (next: CadDocument) => {
-    setCancelledSketch(null);
-    setFinishError(null);
-    documentRef.current = next;
-    setDocument(next);
-    callbacks.current.onDraftChange(next);
-  };
-  // What extrudes make of each other's sketches and parts follows each change straight away, as the solver keeps it.
-  const commit = (next: CadDocument) => publish(commitCadSession(session, resolveExtrudeSteps(trimCadFolders(next))));
-  const changeSketch = (next: CadSketch) => part && commit(replacePart(documentRef.current, part.id, p => ({ ...p, sketch: next })));
 
   const {
-    solveDrag,
-    cancelDimensionEdit,
-    selectDimension,
-    editDimension,
-    startAnnotationDrag,
-    transformSelectionCenter,
-    chooseTool,
-    pointAt,
-    addShape,
-    applyDimensionValue,
-    applyCreationValue,
-    finishSpline,
-    editPattern,
-    acceptSlot,
-    acceptCircularPattern,
-    acceptLinearPattern,
-    acceptTransform,
-    acceptChamfer,
-    acceptFillet,
-    acceptOffset,
-    acceptCornerPreview,
-    applyConicRho,
-    openContext,
-    contextTarget,
-    keyboardContext,
-    contextAction,
-    placeDimension,
-    applyDimensionEvent,
-    beginDimension,
-    constrain,
-    toggleFix,
-    fixGeometry,
-    toggleConstruction,
-    pointerDown,
-    pointerMove,
-    pointerEnd,
-    doubleClick,
-  } = sketchEditorHandlers(() => sketchEditorInput());
-
-  const { conflictedConstraints, status, problems, sketchProblems, featureProblems, unbuiltParts, inProgress, solving, sketchStatuses } =
-    useSketchCheck({
-      doc,
-      session,
-      checkEpoch,
-      sketchOnly,
-      lastCheckedRevision,
-      finishing,
-      drag,
-      annotationDrag,
-      documentRef,
-      setDocument,
-      callbacks,
-      normalizePatternVariableSource,
-      solveFeedback,
-    });
-
-  const { dimensionInput, filletInput, rhoInput } = useSketchValueInputFocus(dimension, filletEditing, conicEditing);
-
-  const navigateHistory = (redo = false) => {
-    chooseTool('select');
-    setSelected([]);
-    publish(redo ? redoCadSession(session) : undoCadSession(session));
-  };
-  const fit = (entityIds?: readonly string[]) => {
-    if (!sketch) return;
-    setView(
-      fitSketchView(
-        sketch,
-        initialView,
-        entityIds,
-        faceSketch?.outline,
-        !faceSketch && !entityIds && part ? drawnOnOutline(documentRef.current, part) : null
-      )
-    );
-  };
-  useEffect(() => {
-    if (faceSketch && !faceSketch.scene) fit();
-    // Only on opening: afterwards the view is the user's.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const projectPoint = (point: Point) => projectSketchPoint(point, drawingGroup.current ?? svg.current);
-  const addSnapRelations = (source: CadSketch, hints: (CadDrawingInference | null)[], curvePointIndex: number | readonly number[] = -1) =>
-    sketch ? bindPartCorners(sketch, addDrawingRelations(sketch, source, hints, { tool, curvePointIndex }), hints) : source;
-  const currentDimension = dimensionDraft?.id === dimension ? dimensionDraft : sketch?.constraints.find(c => c.id === dimension);
-  const rejectValue = (reason: string, input?: HTMLInputElement | null) => {
-    setMessage(reason);
-    input?.focus();
-    return reason;
-  };
-  const removeSelected = (entityIds: readonly string[] = selected, constraintIds: readonly string[] = selectedConstraints) =>
-    removeSketchSelection(sketchEditorInput(), entityIds, constraintIds);
-  const keyDown = (event: KeyboardEvent<HTMLDivElement>) =>
-    cadEditorKeyDown(
-      {
-        ...sketchEditorInput(),
-        applyCreationValue,
-        beginDimension,
-        constrain,
-        finishSpline,
-        hoveredPart,
-        isolatePart,
-        keyboardContext,
-        navigateHistory,
-        partHasOutline,
-        pointerEnd,
-        polygonInput,
-        selectedFace,
-        selectedPlane,
-        setHiddenParts,
-        setSearchMode,
-        setShortcutsOpen,
-        setSketchCameraShift,
-        setTransparentParts,
-        setViewRequest,
-        shortcutsOpen,
-        showWorkspace,
-        studioCommand,
-        studioSession,
-        toggleCommandSearch,
-        toggleConstruction,
-        toggleFix,
-        ...studioKeyActions(documentRef, featureShown, setFeatureVisibility, setRolledTo),
-      },
-      event
-    );
-  // Built on each call, so the handlers below read this render's values, as they did when they were closures here.
-  const sketchEditorInput = (): SketchEditorInput => ({
-    ...commandState,
-    ...sketchState,
-    acceptCircularPattern,
-    acceptLinearPattern,
-    acceptOffset,
-    acceptSlot,
-    acceptTransform,
-    addShape,
-    addSnapRelations,
-    applyDimensionEvent,
-    busy,
-    cancelDimensionEdit,
-    chamferPreview,
-    chamferSelection,
-    changeSketch,
-    chooseTool,
-    commit,
-    contextTarget,
-    currentDimension,
-    dimensionInput,
-    doc,
-    documentRef,
-    drawingGroup,
-    editDimension,
-    editPattern,
-    faceSketch,
-    filletPreview,
-    filletSelection,
+    sketchHandlers,
+    sketchCheck,
+    inputFocus,
+    navigateHistory,
     fit,
-    fixGeometry,
-    lengthText,
-    lengthUnit,
-    markerScale,
-    mounted,
-    offsetPreview,
-    openContext,
-    parseCadValue,
-    parsedCircular,
-    parsedLinear,
-    part,
-    partEdges,
-    pickedEdges,
-    placeDimension,
-    pointAt,
-    preparingDimension,
-    projectPoint,
-    publish,
-    rejectValue,
-    removeSelected,
-    requestSketchCheck,
-    restoreCanvasKeyboard,
-    rhoInput,
-    selectDimension,
-    session,
-    setBusy,
-    setDocument,
-    setPickedEdges,
-    setSketchTurn,
-    setUseNotice,
-    setUsingEdges,
-    shownSketch,
-    sketch,
+    currentDimension,
+    keyDown,
+    acceptance,
+    studioNavHandlers,
+    closeFeature,
+    faceEditor,
+    profiles,
     sketchBackdrop,
-    sketchTurn,
-    slotPreview,
-    solveDrag,
-    solving,
-    svg,
-    takeEdges,
-    transformPreview,
-    transformSelectionCenter,
-    usingEdges,
-    variableScope,
-  });
-  const pendingFinishReason = sketchPendingFinishReason({
-    tool,
-    selected: selected.length,
-    splitting: !!splitFirst,
-    modification,
-    drawing: !!pending.length && !lineContinuation,
-    cornerReady: !!cornerPreview?.ok,
-  });
-  /** What's still being typed or previewed, such as a dimension or a fillet, is part of the sketch being kept. */
-  const applyPendingValues = () =>
-    acceptCornerPreview() ||
-    acceptOffset() ||
-    applyDimensionValue() ||
-    applyConicRho() ||
-    (tool === 'linearPattern' && selected.length ? acceptLinearPattern() : null) ||
-    (creationValues?.editing ? applyCreationValue({ advance: false }) : null);
-  const { prepareDocument, finish, cancel } = useEditorAcceptance({
-    controller,
+    offsetDimension,
+    variableProblems,
+    checkDisplay,
+    grid,
+    sketchFinishReason,
+    sketchCanFinish,
+    builtParts,
+    physicalPartCount,
+    turned,
+    studioDisabled,
+    featureShown,
+    setRho,
+    setConicEditing,
+  } = useCadEditorControllers({
     session,
-    docId: doc.id,
+    doc,
+    setDocument,
     documentRef,
-    callbacks,
+    part,
+    sketch,
+    setPartId,
+    partHasOutline,
+    sketchState,
+    commandState,
+    previews,
+    studioView,
+    feature,
+    cutSelection,
+    variableScope,
+    normalizePatternVariableSource,
+    featurePreview,
+    studioPreview,
+    sketchBefore,
+    setCancelledSketch,
+    publish,
+    commit,
+    changeSketch,
+    requestSketchCheck,
+    checkEpoch,
     busy,
     setBusy,
-    solving,
+    setFinishError,
+    thicknessValid,
+    studioSession,
+    sketchOnly,
+    showWorkspace,
+    setShowWorkspace,
+    show3D,
+    setShow3D,
+    faceSketch,
+    onEditFaceSketch,
+    controller,
+    callbacks,
+    studioCamera,
+    partCameraState,
+    sketchTurn,
+    setSketchTurn,
+    sketchCameraShift,
+    setSketchCameraShift,
+    setViewRequest,
+    svg,
+    drawingGroup,
+    root,
+    polygonInput,
+    canvasBox,
+    lastCheckedRevision,
     finishing,
     preparingDimension,
-    thicknessValid,
-    pendingFinishReason,
-    applyPendingValues,
-    lineContinuation,
-    setPending,
-    setFinishError,
-    setMessage,
-    requestSketchCheck,
-    restoreCanvasKeyboard,
-    publish,
-    commit,
-    userRollback,
-  });
-  // Built on each call, so the navigation below reads this render's values, as it did when it was closures here.
-  const studioNavigationInput = (): StudioNavigationInput => ({
-    apartIds,
-    applyPendingValues,
-    busy,
-    canvasBox,
-    chooseTool,
-    choosingFace,
-    closeDialog,
-    commit,
-    cutSelection,
-    directionPicker,
-    documentRef,
-    faceEditor,
-    feature,
-    onEditFaceSketch,
-    openDialog,
-    part,
-    profiles,
-    publish,
-    rolledTo,
-    root,
-    selectedFace,
-    selectedPlane,
-    session,
-    setCancelledSketch,
-    setChoosingFace,
-    setDirectionPicker,
-    setMessage,
-    setPartId,
-    setRolledTo,
-    setSelected,
-    setSelectedFace,
-    setSelectedPlane,
-    setShow3D,
-    setShowWorkspace,
-    setSketchCameraShift,
-    setSketchRowPicked,
-    setSketchTurn,
-    setStudioRefusal,
-    setView,
-    showWorkspace,
-    sketchBefore,
-    sketchCameraShift,
-    sketchRowPicked,
-    sketchTurn,
-    studioCamera,
-    studioSession,
-    svg,
-    userRollback,
-    variableScope,
-    view,
+    mounted,
     viewWantsKeyboard,
+    restoreCanvasKeyboard,
+    markerScale,
+    lengthText,
+    lengthUnit,
+    parseCadValue,
   });
-  const { openFeature, openSketch, closeSketch, featureAction, newPartOn, newSketchOn, pickPlane, studioCommand } =
-    studioNavigationHandlers(() => studioNavigationInput());
-  const closeFeature = (keep: boolean) => {
-    if (keep && feature?.kind === 'extrude') setFeatureVisibility(shown => withMadeSketchHidden(shown, doc, feature.partId));
-    closeStudioFeature(studioNavigationInput(), keep);
-  };
-  const faceEditor = faceSketchHost({
-    part,
-    copyId: cutSelection.selectedCopyId,
-    prepare: prepareDocument,
-    commit,
-    read: () => documentRef.current,
-    onEdit: onEditFaceSketch,
-    root,
-    partCamera: partCameraState,
-    studioCamera,
-    workspace: showWorkspace,
-    partView: show3D,
-  });
-  const offsetDimension = offsetPreview?.ok
-    ? (offsetPreview.sketch.constraints.find(c => c.id === offsetPreview.dimensionId && numeric(c)) as NumericConstraint | undefined)
-    : undefined;
-  const variableProblems = cadVariableProblems(doc);
-  const { activeSketchStatus, shownConflicts, openSketchProblems, displayStatus, colorNotice, entityStatus, stroke } = sketchCheckDisplay({
-    doc,
-    partId: part?.id,
-    sketch,
-    sketchStatuses,
-    conflictedConstraints,
-    variableConstraintIds: variableProblems.flatMap(problem => problem.constraintIds ?? []),
-    problems,
-    sketchProblems,
-    status,
-    inProgress,
-    solving,
-    lastCheckedRevision: lastCheckedRevision.current,
-    studioSketchOpen: studioSession && !showWorkspace,
-    previewing: !!drag.current || !!cornerPreview?.ok || !!transformPreview?.ok || !!linearPreview?.ok || !!slotPreview?.ok,
-  });
-  const grid = Math.max(1, 10 ** Math.floor(Math.log10(view.w / 20)));
+
   const acceptanceNotice = notice ?? useNotice ?? finishError;
-  // Read when a region is picked, after this render has worked out which features show.
-  const shownNow = useRef<(id: string) => boolean>(() => true);
-  const profiles = useProfileSelection(doc, feature, commit, setStudioRefusal, id => shownNow.current(id));
-  const faceBackdrop = useFaceSketchCamera(faceSketch?.scene, view, sketchTurn, sketchCameraShift, canvasBox);
-  const studioBackdrop = useMemo(() => {
-    if (!studioSession || showWorkspace || show3D || !part || !canvasBox?.width || !canvasBox.height) return null;
-    return sketchBackdropView(doc, part, view, sketchTurn, canvasBox, sketchCameraShift);
-  }, [studioSession, showWorkspace, show3D, part, canvasBox, doc, view, sketchTurn, sketchCameraShift]);
-  const sketchBackdrop = faceBackdrop ?? studioBackdrop;
-  /** `u`: the picked edges become the sketch's own, fixed where they are, to draw and constrain against. */
-  const takeEdges = (keys = pickedEdges) => takeSketchEdges(sketchEditorInput(), keys);
-  // One line drawn on a plane or face is a board drawn edge-on, as the reference's thin extrude: its sketch can close.
-  const edgeOnBoard = !!(studioSession && part?.drawnOn && !part.thin && isSingleLine(part));
-  const sketchFinishReason = openSketchFinishReason(sketch, openSketchProblems, {
-    checking: busy || solving,
-    pending: pendingFinishReason,
-    edgeOnBoard,
-    thickness: thicknessValid,
-    face: !!faceSketch,
-    studio: studioSession,
-  });
-  const sketchCanFinish = sketchFinishReason === null;
-  // The studio's Parts list shows each physical instance, with an eye to show or hide it in the view.
-  // The studio's parts: a sketch not yet extruded is a feature, not a part.
-  // A tool used up by its cut isn't a part of its own any more.
-  // A part whose extrude wasn't built isn't a part yet.
-  const listed = studioListSource(dialog?.kind, studioPreview.document, shownDocument, doc);
-  const builtParts = studioSession
-    ? listedStudioParts(listed, dialog, rolledBack).filter(p => !unbuiltParts?.includes(p.id))
-    : builtStudioParts(doc);
-  const isolatePart = usePartIsolation(builtParts, cutSelection.selectedKey, hiddenParts, setHiddenParts);
-  const physicalPartCount = builtParts.reduce((count, p) => count + 1 + (p.copies?.length ?? 0), 0);
-  // An open sketch turned with its parts behind it, about the middle of the view.
-  const turned = !!sketchBackdrop && sketchTurn !== straightOn;
-  const studioDisabled = disabledStudioCommands(part, partHasOutline, builtParts.length);
-  const featureShown = useFeatureShown(featureVisibility, shownDocument, pastRollback, unbuiltParts, featureProblems);
-  shownNow.current = featureShown;
   const partsPanel = (
     <CadPartsPanel
       {...{
@@ -721,7 +360,7 @@ export function CadEditor({
         commit,
         setPartId,
         setSelected,
-        chooseTool,
+        chooseTool: sketchHandlers.chooseTool,
         userRollback,
         onEditFaceSketch,
         faceEditor,
@@ -735,7 +374,7 @@ export function CadEditor({
         transparentParts,
         setTransparentParts,
         variableProblems,
-        sketchStatuses,
+        sketchStatuses: sketchCheck.sketchStatuses,
         setSelectedFace,
         partPicking,
         showWorkspace,
@@ -757,7 +396,7 @@ export function CadEditor({
       depthDragging={extrusionDepth.control(shownDocument)?.dragging}
       profilePicking={profiles.enabled}
       onPickProfile={() => profiles.setEnabled(!profiles.enabled)}
-      onEditSketch={openSketch}
+      onEditSketch={studioNavHandlers.openSketch}
       cutTool={cutSelection.selectedTool}
       onCutPicked={cutSelection.showCutPicked}
     />
@@ -785,13 +424,13 @@ export function CadEditor({
           studioDisabled,
           session,
           thicknessValid,
-          solving,
-          problems,
-          studioCommand,
+          solving: sketchCheck.solving,
+          problems: sketchCheck.problems,
+          studioCommand: studioNavHandlers.studioCommand,
           toggleCommandSearch,
           navigateHistory,
-          cancel,
-          finish,
+          cancel: acceptance.cancel,
+          finish: acceptance.finish,
           doc,
           assistantProposalState,
           part,
@@ -807,12 +446,12 @@ export function CadEditor({
           fixMode,
           constraintMode,
           sketchCanFinish,
-          beginDimension,
-          chooseTool,
-          toggleConstruction,
-          constrain,
-          toggleFix,
-          closeSketch,
+          beginDimension: sketchHandlers.beginDimension,
+          chooseTool: sketchHandlers.chooseTool,
+          toggleConstruction: sketchHandlers.toggleConstruction,
+          constrain: sketchHandlers.constrain,
+          toggleFix: sketchHandlers.toggleFix,
+          closeSketch: studioNavHandlers.closeSketch,
           restoreCanvasKeyboard,
         }}
       />
@@ -834,15 +473,15 @@ export function CadEditor({
             dialog,
             cutSelection,
             setSelected,
-            featureAction,
+            featureAction: studioNavHandlers.featureAction,
             rollbackStep,
             setRolledTo,
             setHoveredStepParts,
             selectedPlane,
-            pickPlane,
-            newSketchOn,
+            pickPlane: studioNavHandlers.pickPlane,
+            newSketchOn: studioNavHandlers.newSketchOn,
             featureShown,
-            featureProblems,
+            featureProblems: sketchCheck.featureProblems,
             choosingFace,
             userRollback,
             studioPreview,
@@ -854,7 +493,7 @@ export function CadEditor({
             setThicknessValid,
             setDirectionPicker,
             setPartId,
-            chooseTool,
+            chooseTool: sketchHandlers.chooseTool,
             onEditFaceSketch,
             faceEditor,
             showConstraints,
@@ -864,310 +503,127 @@ export function CadEditor({
             placingDimension,
             dimension,
             dimensionMode,
-            applyDimensionEvent,
+            applyDimensionEvent: sketchHandlers.applyDimensionEvent,
             selected,
             setRho,
             setConicEditing,
           }}
         />
-        <main className="cad-drawing">
-          {acceptanceNotice && (
-            <p className="cad-notice" role="alert">
-              {acceptanceNotice}
-            </p>
-          )}
-          {dialog?.kind !== 'partCut' && stepDialog}
-          {studioSession && !showWorkspace && part && (
-            <CadOpenSketchDialog
-              {...{
-                part,
-                doc,
-                root,
-                sketchCanFinish,
-                busy,
-                solving,
-                sketchFinishReason,
-                drag,
-                annotationDrag,
-                boxGesture,
-                drawingGesture,
-                closeSketch,
-                session,
-                setStudioRefusal,
-                commit,
-                openFeature,
-                showConstraints,
-                setShowConstraints,
-                setHoveredConstraintEntities,
-              }}
-            />
-          )}
-          <CadCanvasBar
-            {...{
-              showWorkspace,
-              physicalPartCount,
-              studioSession,
-              part,
-              doc,
-              faceSketch,
-              show3D,
-              svg,
-              setShow3D,
-              setShowWorkspace,
-              partHasOutline,
-              chooseTool,
-              fit,
-              snap,
-              setSnap,
-              setDrawingCue,
-              setSnapCue,
-              hoveredReferences,
-            }}
-          />
-          {studioSession && studioRefusal && (
-            <p className="cad-notice cad-studio-refusal" role="alert">
-              {studioRefusal}
-            </p>
-          )}
-          {showWorkspace && (
-            <CadWorkspacePane
-              {...{
-                studioCamera,
-                extrusionDepth,
-                shownDocument,
-                busy,
-                stepDialogOpen,
-                choosingFace,
-                directionPicker,
-                pointPicker,
-                focusViewIfIdle,
-                doc,
-                viewRequest,
-                setViewRequest,
-                studioSession,
-                transparentParts,
-                cutSelection,
-                part,
-                setSketchRowPicked,
-                partPicking,
-                setSelected,
-                dialog,
-                hiddenParts,
-                featureShown,
-                onHoverPart,
-                openSketch,
-                setPartId,
-                setShowWorkspace,
-                setShow3D,
-                documentRef,
-                setChoosingFace,
-                openDialog,
-                newPartOn,
-                selectedPlane,
-                selectedFace,
-                pickPlane,
-                hoveredStepParts,
-                userRollback,
-                profiles,
-                mateConnectors,
-                setDirectionPicker,
-                setSelectedFace,
-                setSelectedPlane,
-                stepDialog,
-              }}
-            />
-          )}
-          {!showWorkspace && show3D && partHasOutline && part && (
-            <CadPartPane
-              {...{
-                part,
-                doc,
-                variableScope,
-                commit,
-                documentRef,
-                onEditFaceSketch,
-                faceEditor,
-                partCameraState,
-                studioSession,
-                studioCamera,
-                newPartOn,
-              }}
-            />
-          )}
-          {sketchBackdrop && canvasBox && (
-            <CadSketchBackdropPane {...{ sketchBackdrop, canvasBox, faceSketch, doc, featureShown, hiddenParts, setPartEdges }} />
-          )}
-          <CadSketchCanvas
-            {...{
-              svg,
-              tool,
-              sketchBackdrop,
-              usingEdges,
-              showWorkspace,
-              show3D,
-              partHasOutline,
-              sketchTurn,
-              part,
-              view,
-              pointerDown,
-              pointerMove,
-              pointerEnd,
-              drag,
-              setHoveredPoint,
-              setSnapCue,
-              setDrawingCue,
-              keyboardContext,
-            }}
-            doubleClick={doubleClick}>
-            <SketchDrawing
-              {...commandState}
-              {...sketchState}
-              activeSketchStatus={activeSketchStatus}
-              annotationSketch={annotationSketch}
-              acceptLinearPattern={acceptLinearPattern}
-              chamferPreview={chamferPreview}
-              cornerPreview={cornerPreview}
-              curvePreview={curvePreview}
-              doc={doc}
-              drawingGroup={drawingGroup}
-              editDimension={editDimension}
-              editPattern={editPattern}
-              entityStatus={entityStatus}
-              extendPreview={extendPreview}
-              faceSketch={faceSketch}
-              grid={grid}
-              lastCheckedRevision={lastCheckedRevision}
-              linearPreview={linearPreview}
-              markerScale={markerScale}
-              mirrorPreview={mirrorPreview}
-              modificationPreview={modificationPreview}
-              offsetDimension={offsetDimension}
-              offsetPreview={offsetPreview}
-              parsedCircular={parsedCircular}
-              parsedLinear={parsedLinear}
-              parsedTransform={parsedTransform}
-              part={part}
-              partEdges={partEdges}
-              patternAnchor={patternAnchor}
-              pickedEdges={pickedEdges}
-              selectDimension={selectDimension}
-              shownConflicts={shownConflicts}
-              shownSketch={shownSketch}
-              sketch={sketch}
-              sketchBackdrop={sketchBackdrop}
-              sketchCameraShift={sketchCameraShift}
-              sketchTurn={sketchTurn}
-              slotPreview={slotPreview}
-              slotWidthCenter={slotWidthCenter}
-              slotWidthCircle={slotWidthCircle}
-              solving={solving}
-              startAnnotationDrag={startAnnotationDrag}
-              startHandleDrag={startHandleDrag}
-              stroke={stroke}
-              svg={svg}
-              transformPreview={transformPreview}
-              turned={turned}
-            />
-          </CadSketchCanvas>
-          <CadSketchOverlays
-            commandControls={
-              <SketchCommandControls
-                {...commandState}
-                tool={tool}
-                selected={selected}
-                lengthUnit={lengthUnit}
-                chooseTool={chooseTool}
-                setSelected={setSelected}
-                slotPreview={slotPreview}
-                linearPreview={linearPreview}
-                parsedCircular={parsedCircular}
-                parsedLinear={parsedLinear}
-                transformPreview={transformPreview}
-                chamferPreview={chamferPreview}
-                chamferSelection={chamferSelection}
-                filletPreview={filletPreview}
-                acceptSlot={acceptSlot}
-                acceptCircularPattern={acceptCircularPattern}
-                acceptLinearPattern={acceptLinearPattern}
-                acceptTransform={acceptTransform}
-                acceptChamfer={acceptChamfer}
-                filletInput={filletInput}
-                acceptFillet={acceptFillet}
-              />
-            }
-            {...{
-              ...commandState,
-              ...sketchState,
-              acceptOffset,
-              addShape,
-              applyConicRho,
-              applyCreationValue,
-              applyDimensionValue,
-              beginDimension,
-              cancelDimensionEdit,
-              chooseTool,
-              commit,
-              constrain,
-              currentDimension,
-              dimensionInput,
-              doc,
-              documentRef,
-              drawingGroup,
-              fit,
-              formatLength,
-              lengthText,
-              lengthUnit,
-              markerScale,
-              offsetDimension,
-              offsetPreview,
-              part,
-              polygonInput,
-              rhoInput,
-              root,
-              showWorkspace,
-              sketch,
-              sketchBackdrop,
-              studioCommand,
-              studioDisabled,
-              studioSession,
-              svg,
-              toggleConstruction,
-              toggleFix,
-              variableScope,
-            }}
-          />
-        </main>
+        <CadDrawingArea
+          {...{
+            busy,
+            canvasBox,
+            commit,
+            currentDimension,
+            cutSelection,
+            dimensionInput: inputFocus.dimensionInput,
+            doc,
+            documentRef,
+            drawingGroup,
+            faceEditor,
+            faceSketch,
+            fit,
+            lengthText,
+            lengthUnit,
+            markerScale,
+            onEditFaceSketch,
+            part,
+            profiles,
+            rhoInput: inputFocus.rhoInput,
+            root,
+            session,
+            setPartId,
+            setShow3D,
+            setShowWorkspace,
+            showWorkspace,
+            sketch,
+            sketchBackdrop,
+            sketchCameraShift,
+            sketchTurn,
+            solving: sketchCheck.solving,
+            studioCamera,
+            studioSession,
+            svg,
+            userRollback,
+            variableScope,
+            activeSketchStatus: checkDisplay.activeSketchStatus,
+            entityStatus: checkDisplay.entityStatus,
+            shownConflicts: checkDisplay.shownConflicts,
+            stroke: checkDisplay.stroke,
+            grid,
+            lastCheckedRevision,
+            turned,
+            startHandleDrag,
+            offsetDimension,
+            filletInput: inputFocus.filletInput,
+            formatLength,
+            polygonInput,
+            studioDisabled,
+            studioCommand: studioNavHandlers.studioCommand,
+            extrusionDepth,
+            focusViewIfIdle,
+            featureShown,
+            mateConnectors,
+            partPicking,
+            pointPicker,
+            setViewRequest,
+            viewRequest,
+            stepDialogOpen,
+            shownDocument,
+            newPartOn: studioNavHandlers.newPartOn,
+            pickPlane: studioNavHandlers.pickPlane,
+            openSketch: studioNavHandlers.openSketch,
+            partCameraState,
+            partHasOutline,
+            physicalPartCount,
+            show3D,
+            sketchCanFinish,
+            sketchFinishReason,
+            closeSketch: studioNavHandlers.closeSketch,
+            openFeature: studioNavHandlers.openFeature,
+            acceptanceNotice,
+            stepDialog,
+            sketchState,
+            commandState,
+            previews,
+            handlers: sketchHandlers,
+            studioView,
+          }}
+        />
       </div>
       {sketch && (
         <SketchContextMenu
           sketch={sketch}
           context={contextMenu}
-          busy={busy || solving}
+          busy={busy || sketchCheck.solving}
           onClose={() => setContextMenu(null)}
-          onAction={contextAction}
+          onAction={sketchHandlers.contextAction}
           onReturnToCanvas={() => svg.current?.focus()}
-          {...(studioSession && !showWorkspace && { confirm: { reason: sketchFinishReason, onConfirm: () => closeSketch(true) } })}
+          {...(studioSession &&
+            !showWorkspace && { confirm: { reason: sketchFinishReason, onConfirm: () => studioNavHandlers.closeSketch(true) } })}
         />
       )}
       <CadStatusFooter
         {...{
-          openSketchProblems,
-          inProgress,
+          openSketchProblems: checkDisplay.openSketchProblems,
+          inProgress: sketchCheck.inProgress,
           studioSession,
           showWorkspace,
-          solving,
-          displayStatus,
-          colorNotice,
+          solving: sketchCheck.solving,
+          displayStatus: checkDisplay.displayStatus,
+          colorNotice: checkDisplay.colorNotice,
           cancelledSketch,
           busy,
           commit,
-          openSketch,
+          openSketch: studioNavHandlers.openSketch,
           acceptanceNotice,
           message,
           saveStatus,
         }}
       />
-      {!acceptanceNotice && <SketchProblems problems={openSketchProblems} inProgress={inProgress} nothingDrawn={isEmptyDesign(doc)} />}
+      {!acceptanceNotice && (
+        <SketchProblems problems={checkDisplay.openSketchProblems} inProgress={sketchCheck.inProgress} nothingDrawn={isEmptyDesign(doc)} />
+      )}
     </div>
   );
   return <DesignUnitContext value={lengthUnit}>{content}</DesignUnitContext>;

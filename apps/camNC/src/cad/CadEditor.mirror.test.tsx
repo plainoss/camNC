@@ -6,10 +6,10 @@ import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 
 import { OrthographicCamera, Vector3 } from 'three';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { settled } from '@/test/settled';
 import { studioCommand } from './studioToolbarTesting';
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 
 const sessions: string[] = [];
 afterEach(() => {

@@ -5,10 +5,10 @@ import { cadSavedTask } from '../../../../../packages/cad-script/src/tasks/catal
 import { assessCadTask } from '../../../../../packages/cad-script/src/tasks/assess';
 import { benchmarkAssistantTask } from './taskBenchmark';
 import { checkScriptInBrowser } from './scriptCheck';
-import { defaultProvider } from './keyStore';
-import type { AssistantMessage } from './provider';
+import { defaultProvider } from '@/lib/ai/keyStore';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import { runDesignAssistant } from './loop';
-import { createAssistantUsage } from './runBudget';
+import { createAssistantUsage } from '@/lib/ai/runBudget';
 import type { CadTaskCandidate, CadSavedTask } from '../../../../../packages/cad-script/src/tasks/types';
 
 vi.mock('@wbcnc/cad-script', async importOriginal => {

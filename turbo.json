@@ -33,7 +33,7 @@
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/test-timings.mjs", "$TURBO_ROOT$/scripts/balanced-shards.mjs"],
       // JUnit reports are uploaded as the run's results, so a replay must not restore them.
       "outputs": ["test-results/**", "!test-results/junit/**"],
-      "env": ["CI", "FLUIDNC_SIM_HOST", "FLUIDNC_SIM_VARIANT"],
+      "env": ["CI"],
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH", "CAM_OUT_DIR"]
     },
     // Its own task, so a run without the slowest files can never replay as a passed "test".

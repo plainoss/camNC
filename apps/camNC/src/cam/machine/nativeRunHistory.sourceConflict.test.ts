@@ -2,7 +2,7 @@ import { createPlateDocument, updateDimension } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from '../cadDesign';
 import { boardRequest, instancesOf, nestBoard, physicalSheetIdOf, reconcileBoards, withLayout, type BoardV1 } from '../boards';
-import { createDesignJob, getJob, modelKey, saveJob, type CamJobV1 } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, modelKey, saveJob, type CamJobV1 } from '../jobDb';
 import { nativeCadModel } from '../nativeCadModel';
 import type { ModelImport, PlanResult } from '../camTypes';
 import { machineQueue } from './camMachine';
@@ -50,9 +50,9 @@ function snapshotFor(job: CamJobV1, model: ModelImport, cleanBoard: BoardV1): Ma
 
 it('rejects a cached clean revision-two program after another view commits revision-one cutting on the same physical sheet', async () => {
   const empty = await createDesignJob('Two native views, one sheet');
-  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 80, thickness: 18 }), id: activeStudioOf(empty.design!).draft.id };
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const modelA = (await nativeCadModel(accepted.design!.accepted!)).model;
+  const modelA = (await nativeCadModel(activeStudioOf(accepted.design!).accepted!)).model;
   const instances = instancesOf(modelA.parts, () => true);
   const unlaid = { ...reconcileBoards(undefined, instances, 'oak')[0], taped: true };
   const board = withLayout(unlaid, nestBoard(unlaid, instances, 3.175));
@@ -62,7 +62,7 @@ it('rejects a cached clean revision-two program after another view commits revis
   const width = document.parts[0].sketch.constraints.find(c => c.label === 'Width')!;
   const changed = updateDimension(document, width.id, 140);
   const jobB = await acceptDesign(await saveDesignDraft(jobA, changed), changed);
-  const modelB = (await nativeCadModel(jobB.design!.accepted!)).model;
+  const modelB = (await nativeCadModel(activeStudioOf(jobB.design!).accepted!)).model;
   const runB = snapshotFor(jobB, modelB, jobB.boards![0]);
   expect(runB.queue[0].board.board.cut).toBeUndefined();
   expect(runB.queue[0].sourceKey).not.toBe(runA.queue[0].sourceKey);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { BodyMesh } from '@/cam/camTypes';
+import type { BodyMesh } from '@/viewport/modelTypes';
 import { partEdgesOnPlane } from './partEdges';
 import { partVertices } from './partVertices';
 

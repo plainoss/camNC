@@ -6,12 +6,12 @@
   "compatibility_date": "2026-03-01",
   "routes": [
     { "pattern": "www.camnc.app", "custom_domain": true },
-    { "pattern": "camnc.app", "custom_domain": true }
+    { "pattern": "camnc.app", "custom_domain": true },
   ],
   // Static site only: `astro build` writes ./dist, served without a Worker script.
   "assets": {
     "directory": "./dist",
     "html_handling": "drop-trailing-slash",
-    "not_found_handling": "404-page"
-  }
+    "not_found_handling": "404-page",
+  },
 }

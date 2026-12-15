@@ -14,9 +14,11 @@ import { drawingMatrix, edgeOn, straightOn, turnedBy } from './sketchOrbit';
 import type { SketchEditorInput } from './sketchEditorInput';
 import { cancelHandleDrag, moveHandleDrag } from './sketchHandleDrags';
 import { sketchPointAtClient } from './sketchViewport';
+import { isSketchMultiTouchActive } from './useSketchCanvasViewport';
 
 // The sketch canvas pointer-move and pointer-up handlers, split out of CadEditor. They read the editor through SketchEditorInput.
 export function sketchPointerMove(editor: SketchEditorInput, event: PointerEvent<SVGSVGElement>) {
+  if (event.pointerType === 'touch' && isSketchMultiTouchActive(editor.svg.current)) return;
   const {
     annotationDrag,
     boxGesture,
@@ -235,6 +237,7 @@ export function sketchPointerMove(editor: SketchEditorInput, event: PointerEvent
 }
 
 export function sketchPointerEnd(editor: SketchEditorInput, cancel = false, event?: PointerEvent<SVGSVGElement>) {
+  if (event?.pointerType === 'touch' && isSketchMultiTouchActive(editor.svg.current)) return;
   const {
     addShape,
     annotationDrag,

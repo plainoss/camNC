@@ -27,7 +27,7 @@ function toOutline(region: PathsD, x: number, y: number): number {
   let d = Infinity;
   for (const loop of region)
     loop.forEach((a, i) => {
-      const b = loop[(i + 1) % loop.length];
+      const b = loop[(i + 1) % loop.length]!;
       d = Math.min(d, distPointSeg(x, y, a.x, a.y, b.x, b.y));
     });
   return d;
@@ -102,25 +102,25 @@ describe('carvingOperations', () => {
     const region = bar(4);
     const ops = carvingOperations(carving(region), 18);
     expect(ops.map(o => o.kind)).toEqual(['vcarve']);
-    const pts = ops[0].passes.flatMap(p => p.pts);
+    const pts = ops[0]!.passes.flatMap(p => p.pts);
     expect(Math.min(...pts.map(q => q[2]))).toBeCloseTo(18 - 2, 1);
     for (const [x, y, z] of pts) {
       // The cone is (18 - z) wide each side at the surface: it reaches the outline and no further.
       expect(toOutline(region, x, y) + 1e-3).toBeGreaterThanOrEqual((18 - z) / vSlope(V90));
       expect(z).toBeLessThan(18);
     }
-    expect(ops[0].warnings).toBeUndefined();
+    expect(ops[0]!.warnings).toBeUndefined();
   });
 
   it('cuts a straight wall with its deepest ring alone, deep grooves in steps', () => {
-    const passes = carvingOperations(carving(bar(6), { tool: V60, maxDepth: 6 }), 18)[0].passes;
+    const passes = carvingOperations(carving(bar(6), { tool: V60, maxDepth: 6 }), 18)[0]!.passes;
     // The bar's centre line, 3 × √3 = 5.2 deep, in four steps no deeper than 1.5 mm.
     const depths = new Set(passes.flatMap(p => p.pts.map(q => +(18 - q[2]).toFixed(1))));
     for (const step of [1.3, 2.6, 3.9, 5.2]) expect(depths).toContain(step);
     expect(Math.max(...depths)).toBe(5.2);
     // Shallower rings only where the bar's ends round off: the whole job is a few times the centre line's length.
     const length = passes.reduce(
-      (s, p) => s + p.pts.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - p.pts[i][0], q[1] - p.pts[i][1]), 0),
+      (s, p) => s + p.pts.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - p.pts[i]![0], q[1] - p.pts[i]![1]), 0),
       0
     );
     expect(length).toBeLessThan(5 * 2 * 60);
@@ -131,10 +131,10 @@ describe('carvingOperations', () => {
   it('leaves the hole of an "o" uncut', () => {
     const ring: PathsD = [rect(20, 20, 40, 40), rect(24, 24, 36, 36).reverse()];
     const [op] = carvingOperations(carving(ring), 18);
-    for (const [x, y] of op.passes.flatMap(p => p.pts)) expect(x > 24 && x < 36 && y > 24 && y < 36).toBe(false);
+    for (const [x, y] of op!.passes.flatMap(p => p.pts)) expect(x > 24 && x < 36 && y > 24 && y < 36).toBe(false);
     // The stroke is 4 wide along the sides; the corners, where the widest circle touches the hole's corner, go deepest.
     const corner = (20 + 24 * Math.SQRT2) / (1 + Math.SQRT2) - 20;
-    expect(Math.min(...op.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(18 - corner, 1);
+    expect(Math.min(...op!.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(18 - corner, 1);
   });
 
   it('gives wider strokes a flat bottom at the depth limit, cleared first by the flat bit', () => {
@@ -144,29 +144,29 @@ describe('carvingOperations', () => {
       ['vcarve', V90.name],
     ]);
     const [clear, v] = ops;
-    expect(Math.min(...clear.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(16);
-    expect(Math.min(...v.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(16);
-    expect(v.warnings?.[0]).toMatch(/flat bottom at 2\.0 mm/);
+    expect(Math.min(...clear!.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(16);
+    expect(Math.min(...v!.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(16);
+    expect(v!.warnings?.[0]).toMatch(/flat bottom at 2\.0 mm/);
     // The flat bit stays inside the flat bottom (2 in from the outline, at 2 deep with a 90° bit).
-    for (const [x, y] of clear.passes.flatMap(p => p.pts))
+    for (const [x, y] of clear!.passes.flatMap(p => p.pts))
       expect(toOutline(bar(12), x, y)).toBeGreaterThanOrEqual(2 + FLAT.diameter / 2 - 0.01);
   });
 
   it('stops at the top of the cone when the depth limit is deeper than the bit can cut', () => {
     const [v] = carvingOperations(carving(bar(12)), 18);
-    expect(Math.min(...v.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(15);
-    expect(v.warnings?.[0]).toMatch(/cone is only 3\.0 mm deep/);
+    expect(Math.min(...v!.passes.flatMap(p => p.pts.map(q => q[2])))).toBeCloseTo(15);
+    expect(v!.warnings?.[0]).toMatch(/cone is only 3\.0 mm deep/);
   });
 
   it('clears a flat bottom with the V-bit alone when there is no flat bit', () => {
     const ops = carvingOperations(carving(bar(12), { maxDepth: 2 }), 18);
     expect(ops.map(o => o.kind)).toEqual(['vcarve']);
-    const floor = ops[0].passes.flatMap(p => p.pts.filter(q => q[2] === 16));
-    const length = floor.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - floor[i][0], q[1] - floor[i][1]), 0);
+    const floor = ops[0]!.passes.flatMap(p => p.pts.filter(q => q[2] === 16));
+    const length = floor.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - floor[i]![0], q[1] - floor[i]![1]), 0);
     // Rings right across the 8 mm flat bottom, a tenth of a mm apart, joined at the floor without lifting.
     expect(length).toBeGreaterThan(40 * 2 * 52);
     // Without lifting between the rings at the floor.
-    expect(ops[0].passes.length).toBeLessThanOrEqual(4);
+    expect(ops[0]!.passes.length).toBeLessThanOrEqual(4);
   });
 
   it('uses the V-bit where the flat bottom is too narrow for the flat bit', () => {
@@ -180,16 +180,17 @@ function cutDepth(passes: { pts: number[][] }[], x: number, y: number, top: numb
   let best = 0;
   for (const { pts } of passes)
     for (let i = 0; i < pts.length; i++) {
-      const a = pts[i],
-        b = pts[Math.min(i + 1, pts.length - 1)];
+      const a = pts[i]!,
+        b = pts[Math.min(i + 1, pts.length - 1)]!;
       if (a[2] === b[2]) {
-        best = Math.max(best, top - a[2] - distPointSeg(x, y, a[0], a[1], b[0], b[1]) * slope);
+        best = Math.max(best, top - a[2]! - distPointSeg(x, y, a[0]!, a[1]!, b[0]!, b[1]!) * slope);
         continue;
       }
-      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.02));
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) / 0.02));
       for (let k = 0; k <= n; k++) {
         const t = k / n;
-        const d = top - (a[2] + (b[2] - a[2]) * t) - Math.hypot(x - a[0] - (b[0] - a[0]) * t, y - a[1] - (b[1] - a[1]) * t) * slope;
+        const d =
+          top - (a[2]! + (b[2]! - a[2]!) * t) - Math.hypot(x - a[0]! - (b[0]! - a[0]!) * t, y - a[1]! - (b[1]! - a[1]!) * t) * slope;
         if (d > best) best = d;
       }
     }
@@ -218,7 +219,7 @@ describe('the carved surface', () => {
       for (let x = 0.1; x < 16; x += 0.25)
         for (let y = 0.1; y < 20; y += 0.25) {
           const target = Math.min(3, toOutline(region, x, y) * vSlope(V90));
-          const cut = cutDepth(op.passes, x, y, 18, vSlope(V90));
+          const cut = cutDepth(op!.passes, x, y, 18, vSlope(V90));
           if (toOutline(region, x, y) < 0.05) continue;
           // Points outside the artwork are not cut at all.
           const isInside = name === 'an O' ? !(x > 4 && x < 12 && y > 4 && y < 12) && x < 16 && y < 16 : x < 5 || y < 4;
@@ -250,7 +251,7 @@ describe('carvings on a board', () => {
   it('make one program per bit: the flat bit, then the V-bit', () => {
     const cam = camBoard(board([carving(bar(12), { maxDepth: 2, clearTool: FLAT })]), {});
     const programs = splitByBit(cam);
-    expect(programs.map(p => p.operations[0].tool.name)).toEqual([FLAT.name, V90.name]);
+    expect(programs.map(p => p.operations[0]!.tool.name)).toEqual([FLAT.name, V90.name]);
     expect(cam.warnings[0]).toMatch(/^Sign: Strokes wider/);
   });
 

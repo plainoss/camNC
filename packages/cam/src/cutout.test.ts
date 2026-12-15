@@ -100,7 +100,7 @@ describe('cutoutSilhouette', () => {
   it('joins nearby pieces into one outline round the artwork, holes filled', () => {
     const [loop, ...rest] = cutoutSilhouette(letters, 'outline', 5);
     expect(rest).toEqual([]);
-    const xs = loop.map(p => p.x);
+    const xs = loop!.map(p => p.x);
     expect(Math.min(...xs)).toBeCloseTo(35, 0);
     expect(Math.max(...xs)).toBeCloseTo(113, 0);
   });
@@ -108,10 +108,10 @@ describe('cutoutSilhouette', () => {
   it('draws a rounded plaque round the artwork', () => {
     const [plaque, ...rest] = cutoutSilhouette(letters, 'plaque', 5);
     expect(rest).toEqual([]);
-    expect(Math.max(...plaque.map(p => p.x))).toBeCloseTo(113, 3);
+    expect(Math.max(...plaque!.map(p => p.x))).toBeCloseTo(113, 3);
     // The corners are rounded off.
-    expect(areaD(plaque)).toBeLessThan(78 * 50);
-    expect(areaD(plaque)).toBeGreaterThan(78 * 50 - 40);
+    expect(areaD(plaque!)).toBeLessThan(78 * 50);
+    expect(areaD(plaque!)).toBeGreaterThan(78 * 50 - 40);
   });
 
   it('keeps pieces too far apart to join as separate outlines', () => {
@@ -121,7 +121,7 @@ describe('cutoutSilhouette', () => {
   it('keeps a traced outline at least the margin from the artwork, and not much more', () => {
     const [loop, ...rest] = cutoutSilhouette(tracedWord, 'outline', 6);
     expect(rest).toEqual([]);
-    const gaps = tracedWord.flat().map(q => Math.min(...loop.map((a, i) => toSegment(q, a, loop[(i + 1) % loop.length]))));
+    const gaps = tracedWord.flat().map(q => Math.min(...loop!.map((a, i) => toSegment(q, a, loop![(i + 1) % loop!.length]!))));
     // Round corners are drawn as short chords, a few thousandths inside the arc.
     expect(Math.min(...gaps)).toBeGreaterThan(5.98);
     expect(Math.min(...gaps)).toBeLessThan(6.25);
@@ -133,7 +133,7 @@ describe('cutoutSilhouette', () => {
     expect(rest).toEqual([]);
     // What the margin must hold, less the chord error of round corners: nothing of it is left outside the cut.
     const kept = margin ? offset(piece, margin - 0.01) : piece;
-    const outside = difference(kept, [loop]).reduce((sum, p) => sum + Math.abs(areaD(p)), 0);
+    const outside = difference(kept, [loop!]).reduce((sum, p) => sum + Math.abs(areaD(p)), 0);
     expect(outside).toBeLessThan(1e-4);
   });
 
@@ -158,7 +158,7 @@ describe('cutoutSilhouette', () => {
       const w = timed(work);
       return w / timed(referenceWork);
     }).sort((a, b) => a - b);
-    console.info(`cutout silhouette: median ratio ${ratios[3].toFixed(2)} of reference work`);
+    console.info(`cutout silhouette: median ratio ${ratios[3]!.toFixed(2)} of reference work`);
     expect(ratios[3]).toBeLessThan(kSilhouetteRatio);
   });
 });
@@ -181,7 +181,7 @@ describe('cutoutPastBoard', () => {
 });
 
 describe('a carving cut out of its board', () => {
-  const outline = cutoutSilhouette(letters, 'outline', 6)[0];
+  const outline = cutoutSilhouette(letters, 'outline', 6)[0]!;
   const none = {
     part: () => {
       throw new Error('no parts');
@@ -194,7 +194,7 @@ describe('a carving cut out of its board', () => {
   it('is cut after the carving and held by tabs', () => {
     const plan = planBoard(board({ cutouts: [{ id: 'cut', name: 'Cutout', outline }] }), {}, none);
     expect(plan.holding).toEqual([expect.objectContaining({ name: 'Cutout', how: 'placed' })]);
-    expect(plan.holding![0].tabs).toBeGreaterThanOrEqual(3);
+    expect(plan.holding![0]!.tabs).toBeGreaterThanOrEqual(3);
     const names = plan.ops.map(o => o.name);
     expect(names.findIndex(n => n.startsWith('Cutout'))).toBeGreaterThan(names.findIndex(n => /sign/i.test(n)));
   });
@@ -222,7 +222,7 @@ describe('a carving cut out of its board', () => {
         holdDown,
         taped: holdDown === 'fixture-tape',
         carvings: [{ ...carving, region: near }],
-        cutouts: [{ id: 'cut', name: 'Cutout', outline: cutoutSilhouette(near, 'outline', margin)[0] }],
+        cutouts: [{ id: 'cut', name: 'Cutout', outline: cutoutSilhouette(near, 'outline', margin)[0]! }],
       }),
       {},
       none

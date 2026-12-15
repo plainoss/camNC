@@ -44,11 +44,11 @@ describe('do the tabs hold?', () => {
   it('a part with room around it: every tab reaches stock that is fixed to the board', () => {
     const board = spec([{ id: 'p', name: 'side', features: plain(), size: [200, 100, 8], x: 30, y: 30, rotated: false }], 260, 160);
     const [hold] = holdCheck(camBoard(board, {}), board);
-    expect(hold.part).toBe('side');
-    expect(hold.id).toBe('p');
-    expect(hold.tabs.length).toBeGreaterThanOrEqual(3);
-    expect(hold.anchored).toBe(hold.tabs.length);
-    expect(hold.ok).toBe(true);
+    expect(hold!.part).toBe('side');
+    expect(hold!.id).toBe('p');
+    expect(hold!.tabs.length).toBeGreaterThanOrEqual(3);
+    expect(hold!.anchored).toBe(hold!.tabs.length);
+    expect(hold!.ok).toBe(true);
   });
 
   it('tells two parts of the same name apart by their ids', () => {

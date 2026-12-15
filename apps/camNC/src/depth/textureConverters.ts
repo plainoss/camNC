@@ -137,10 +137,3 @@ async function _readTextureToPackedUint8ClampedArray(
 
   return packed;
 }
-
-export async function gpuTextureToImageBitmap(device: GPUDevice, texture: GPUTexture, width: number, height: number): Promise<ImageBitmap> {
-  const packed = await _readTextureToPackedUint8ClampedArray(device, texture, width, height, 4);
-  const imageData = new ImageData(packed, width, height);
-  const bitmap = await createImageBitmap(imageData);
-  return bitmap;
-}

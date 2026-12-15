@@ -41,7 +41,11 @@ const meanAt = (clamps: Clamp[]) => clamps.reduce((m, f) => m + f.at, 0) / clamp
 const kSides = ['left', 'right', 'bottom', 'top'] as const;
 
 const movedFar = (b: SettleBoard, from: Spots, to: Spots) =>
-  b.parts.some(q => from[q.id] && Math.hypot(to[q.id].x - from[q.id].x, to[q.id].y - from[q.id].y) > kSuggestMove);
+  b.parts.some(q => {
+    const f = from[q.id],
+      t = to[q.id];
+    return !!f && !!t && Math.hypot(t.x - f.x, t.y - f.y) > kSuggestMove;
+  });
 
 const offcutArea = (b: SettleBoard, spots: Spots, fixtures: Fixture[]) => {
   const o = largestOffcut(b, spots, fixtures);
@@ -56,14 +60,16 @@ const offcutFloor = (b: SettleBoard, spots: Spots, fixtures: Fixture[]) => {
 /** May parts move at all? `settle` keeps parts apart by rectangle, so one with interlocked or crowded parts would pull them apart. */
 const canSlide = (b: SettleBoard, spots: Spots) => {
   const placed = b.parts.filter(p => spots[p.id]);
-  return placed.every(
-    (p, i) =>
-      spots[p.id].x >= b.margin - 1e-6 &&
-      spots[p.id].y >= b.margin - 1e-6 &&
-      spots[p.id].x + p.w <= b.w - b.margin + 1e-6 &&
-      spots[p.id].y + p.h <= b.h - b.margin + 1e-6 &&
-      placed.slice(i + 1).every(q => apart(p, spots[p.id], q, spots[q.id], b.gap))
-  );
+  return placed.every((p, i) => {
+    const sp = spots[p.id]!;
+    return (
+      sp.x >= b.margin - 1e-6 &&
+      sp.y >= b.margin - 1e-6 &&
+      sp.x + p.w <= b.w - b.margin + 1e-6 &&
+      sp.y + p.h <= b.h - b.margin + 1e-6 &&
+      placed.slice(i + 1).every(q => apart(p, sp, q, spots[q.id]!, b.gap))
+    );
+  });
 };
 
 /** A part list that doesn't depend on the order it came in, nor on parts without a spot. */
@@ -133,9 +139,10 @@ function patternScore(b: SettleBoard, from: Spots, spots: Spots, fixtures: Fixtu
   let far = 0,
     moved = 0;
   for (const p of b.parts) {
-    const at = spots[p.id];
+    const at = spots[p.id]!,
+      orig = from[p.id]!;
     far = Math.max(far, Math.min(...pts.map(q => Math.hypot(q.x - at.x - p.w / 2, q.y - at.y - p.h / 2))));
-    moved = Math.max(moved, Math.hypot(at.x - from[p.id].x, at.y - from[p.id].y));
+    moved = Math.max(moved, Math.hypot(at.x - orig.x, at.y - orig.y));
   }
   // Clamps hold cutting forces, not empty stock.
   const away = pts.reduce((s, q) => s + ptRect(q.x, q.y, work), 0) / pts.length;
@@ -169,7 +176,7 @@ function hasLongGap(b: SettleBoard, work: Rect, fixtures: Fixture[]) {
   const [e, lo, len] = work.w >= work.h ? (['x', work.x, work.w] as const) : (['y', work.y, work.h] as const);
   const at = fixtures.map(f => Math.max(lo, Math.min(lo + len, centreOf(f, b)[e])));
   const v = [lo, ...at, lo + len].sort((m, n) => m - n);
-  return v.slice(1).some((x, i) => x - v[i] > 0.6 * len);
+  return v.slice(1).some((x, i) => x - v[i]! > 0.6 * len);
 }
 
 /**
@@ -206,14 +213,15 @@ function edgeTable(b: SettleBoard) {
     const n = count(side);
     const room = new Float64Array(n).fill(Infinity);
     for (const p of b.parts) {
+      const at = spots[p.id]!;
       // Too far in for any clamp on this edge to care, even at the most clearance that counts.
-      if (toEdge(p, spots[p.id], side) > b.sizes.clampReach + Math.max(kRoomCap, b.keep.clamp)) continue;
-      const r = partRoom(p, spots[p.id], side);
-      for (let i = 0; i < n; i++) room[i] = Math.min(room[i], r[i]);
+      if (toEdge(p, at, side) > b.sizes.clampReach + Math.max(kRoomCap, b.keep.clamp)) continue;
+      const r = partRoom(p, at, side);
+      for (let i = 0; i < n; i++) room[i] = Math.min(room[i]!, r[i]!);
     }
     for (let i = 0; i < n; i++) if (reserved({ kind: 'clamp', side, at: atOf(i) }, b)) room[i] = -1;
     const [lo, hi] = [new Float64Array(n), new Float64Array(n)];
-    const clear = (i: number) => room[i] >= b.keep.clamp - 1e-6;
+    const clear = (i: number) => room[i]! >= b.keep.clamp - 1e-6;
     for (let i = 0; i < n; i++) {
       let j = i;
       while (clear(i) && j + 1 < n && clear(j + 1)) j++;
@@ -266,8 +274,8 @@ function bestExtra(
     for (let i = 0; i < table.count(side); i++) {
       const f: Clamp = { kind: 'clamp', side, at: table.atOf(i) };
       const e = rooms[side];
-      if (e.room[i] < b.keep.clamp - 1e-6 || e.hi[i] - e.lo[i] < kSuggestPlay || !spacedOff(b, work, fixtures, f)) continue;
-      const room = Math.min(kRoomCap, e.room[i], ...added.map(g => rooms[g.side].room[table.indexOf(g.at)]));
+      if (e.room[i]! < b.keep.clamp - 1e-6 || e.hi[i]! - e.lo[i]! < kSuggestPlay || !spacedOff(b, work, fixtures, f)) continue;
+      const room = Math.min(kRoomCap, e.room[i]!, ...added.map(g => rooms[g.side].room[table.indexOf(g.at)]!));
       const next = [...fixtures, f];
       const score = patternScore(b, from, spots, next, room) + (!wasAround && fixturesAround(b, work, next) ? 10 : 0);
       if (score > bestScore) [best, bestScore] = [f, score];
@@ -290,10 +298,10 @@ function searchPatterns(b: SettleBoard, start: Spots, existing: Fixture[], count
   const added = (fixtures: Fixture[]) => fixtures.filter(isClamp).filter(f => !existing.includes(f));
   const clearOn = (spots: Spots, side: BoardSide, i: number) => {
     const e = table.rooms(spots)[side];
-    return e.room[i] >= b.keep.clamp - 1e-6 && e.hi[i] - e.lo[i] >= kSuggestPlay;
+    return e.room[i]! >= b.keep.clamp - 1e-6 && e.hi[i]! - e.lo[i]! >= kSuggestPlay;
   };
   const leastRoom = (spots: Spots, clamps: Clamp[]) =>
-    Math.min(kRoomCap, ...clamps.map(f => table.rooms(spots)[f.side].room[table.indexOf(f.at)]));
+    Math.min(kRoomCap, ...clamps.map(f => table.rooms(spots)[f.side].room[table.indexOf(f.at)]!));
   const spaced = (fixtures: Fixture[], f: Clamp) => spacedOff(b, startWork, fixtures, f);
 
   // Patterns share their first slots.
@@ -323,7 +331,7 @@ function searchPatterns(b: SettleBoard, start: Spots, existing: Fixture[], count
       const f: Clamp = { kind: 'clamp', side, at: table.atOf(i) };
       const off = Math.abs(f.at - target);
       if (off > kSlotReach * edgeLen(b, side) || !clearOn(spots, side, i) || !spaced(fixtures, f)) continue;
-      const score = Math.min(room[i] - b.keep.clamp, kComfort) - 0.25 * off;
+      const score = Math.min(room[i]! - b.keep.clamp, kComfort) - 0.25 * off;
       if (score > bestScore) [best, bestScore] = [f, score];
     }
     return best;
@@ -351,8 +359,8 @@ function searchPatterns(b: SettleBoard, start: Spots, existing: Fixture[], count
         const c = centreOf({ kind: 'clamp', side, at: slotAt(side, t) }, b);
         return Math.hypot(f.x - c.x, f.y - c.y);
       };
-      const i = open.reduce((m, s, j) => (off(s) < off(open[m]) ? j : m), 0);
-      if (open.length && off(open[i]) < Infinity) open.splice(i, 1);
+      const i = open.reduce((m, s, j) => (off(s) < off(open[m]!) ? j : m), 0);
+      if (open.length && off(open[i]!) < Infinity) open.splice(i, 1);
     }
     return open;
   };
@@ -364,7 +372,7 @@ function searchPatterns(b: SettleBoard, start: Spots, existing: Fixture[], count
     const here = open.filter(s => s[0] === side).length + existing.filter(isClamp).filter(f => f.side === side).length;
     if (here === 1 && opposite.length > 1) return meanAt(opposite);
     if (here !== opposite.length || !here) return plain;
-    return opposite.reduce((m, f) => (Math.abs(f.at - plain) < Math.abs(m - plain) ? f.at : m), opposite[0].at);
+    return opposite.reduce((m, f) => (Math.abs(f.at - plain) < Math.abs(m - plain) ? f.at : m), opposite[0]!.at);
   };
   const tryPattern = (open: Pattern) => {
     let spots = start;
@@ -387,7 +395,7 @@ function searchPatterns(b: SettleBoard, start: Spots, existing: Fixture[], count
     // A clamp may have left the spot that made a part move: moves come from where the clamps ended up.
     if (spots !== start) {
       const redo = moveFor(start, placed, 60);
-      const total = (s: Spots) => b.parts.reduce((m, q) => m + Math.hypot(s[q.id].x - start[q.id].x, s[q.id].y - start[q.id].y), 0);
+      const total = (s: Spots) => b.parts.reduce((m, q) => m + Math.hypot(s[q.id]!.x - start[q.id]!.x, s[q.id]!.y - start[q.id]!.y), 0);
       if (redo && total(redo) < total(spots)) spots = redo;
     }
     // Room to be a little off: 10 mm either way, where there is any.
@@ -395,8 +403,10 @@ function searchPatterns(b: SettleBoard, start: Spots, existing: Fixture[], count
       if (!isClamp(f) || existing.includes(f)) return f;
       const e = table.rooms(spots)[f.side];
       const i = table.indexOf(f.at);
-      const mid = table.atOf(table.indexOf((e.lo[i] + e.hi[i]) / 2));
-      return { ...f, at: e.hi[i] - e.lo[i] < 20 ? mid : Math.max(e.lo[i] + 10, Math.min(e.hi[i] - 10, f.at)) };
+      const lo = e.lo[i]!,
+        hi = e.hi[i]!;
+      const mid = table.atOf(table.indexOf((lo + hi) / 2));
+      return { ...f, at: hi - lo < 20 ? mid : Math.max(lo + 10, Math.min(hi - 10, f.at)) };
     });
     const work = workBox(b, spots);
     if (
@@ -453,7 +463,7 @@ function holdsOneByOne(b: SettleBoard, start: Spots, existing: Fixture[], want: 
         const p = centreOf(f, b);
         const d = pts.length ? Math.min(...pts.map(q => Math.hypot(p.x - q.x, p.y - q.y))) : Math.hypot(p.x - centre.x, p.y - centre.y);
         if (pts.length && d < kSuggestApart) continue;
-        const free = rooms[side].room[i] >= b.keep.clamp - 1e-6;
+        const free = rooms[side].room[i]! >= b.keep.clamp - 1e-6;
         if (!free && !slide) continue;
         options.push({ f, i, free, score: d * (free ? 1 : 0.7) });
       }
@@ -467,7 +477,7 @@ function holdsOneByOne(b: SettleBoard, start: Spots, existing: Fixture[], want: 
       if (!r || movedFar(b, spots, r)) continue;
       const e = table.rooms(r)[f.side];
       // As far as a clamp can slide from here, up to 60 mm each way.
-      const [lo, hi] = [Math.max(e.lo[i], f.at - 60), Math.min(e.hi[i], f.at + 60)];
+      const [lo, hi] = [Math.max(e.lo[i]!, f.at - 60), Math.min(e.hi[i]!, f.at + 60)];
       if (hi - lo < kSuggestPlay) continue;
       if (!free && offcutArea(b, r, fixtures) < floor) continue;
       chosen = { spots: r, fixtures: [...fixtures, { ...f, at: table.atOf(table.indexOf((lo + hi) / 2)) }] };
@@ -511,7 +521,7 @@ export function moreHolds(input: SettleBoard, spots: Spots, fixtures: Fixture[])
 /** Around the point with room to spare: no gap of more than 175°. Three clamps can surround a point by a hair and hold nothing. */
 function wellAround(points: P2[], c: P2) {
   const turns = points.map(q => Math.atan2(q.y - c.y, q.x - c.x)).sort((m, n) => m - n);
-  return turns.every((t, i) => (i + 1 < turns.length ? turns[i + 1] : turns[0] + 2 * Math.PI) - t <= (175 * Math.PI) / 180);
+  return turns.every((t, i) => (i + 1 < turns.length ? turns[i + 1]! : turns[0]! + 2 * Math.PI) - t <= (175 * Math.PI) / 180);
 }
 
 /**
@@ -529,7 +539,7 @@ export function fewerHolds(input: SettleBoard, spots: Spots, fixtures: Fixture[]
   for (const f of fixtures.filter(isClamp)) {
     const rest = fixtures.filter(g => g !== f);
     if (wasAround && !(surrounds(pointsOf(rest), middleOf(work)) && wellAround(pointsOf(rest), middleOf(work)))) continue;
-    const room = b.parts.flatMap(p => rest.filter(isClamp).map(g => partDist(fixtureBox(g, b), p, spots[p.id])));
+    const room = b.parts.flatMap(p => rest.filter(isClamp).map(g => partDist(fixtureBox(g, b), p, spots[p.id]!)));
     const score = patternScore(b, spots, spots, rest, Math.min(kRoomCap, ...room));
     if (score > bestScore) [best, bestScore] = [rest, score];
   }
@@ -560,7 +570,12 @@ export function suggestHoldsGrowing(
   const here = { ...suggestHolds(b, start, existing), w: b.w, h: b.h, grew: 0 };
   const placed = b.parts.filter(p => start[p.id]);
   if (!placed.length || fixturesAround(b, workBox(b, here.spots), here.fixtures)) return here;
-  const least = Math.min(...placed.flatMap(p => [start[p.id].x, start[p.id].y, b.w - start[p.id].x - p.w, b.h - start[p.id].y - p.h]));
+  const least = Math.min(
+    ...placed.flatMap(p => {
+      const at = start[p.id]!;
+      return [at.x, at.y, b.w - at.x - p.w, b.h - at.y - p.h];
+    })
+  );
   for (const comfort of kGrowComfort) {
     const grew = Math.ceil(b.sizes.clampReach + b.keep.clamp + comfort - least - 1e-6);
     if (grew <= 0) continue;

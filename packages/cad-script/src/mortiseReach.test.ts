@@ -1,7 +1,7 @@
 import { addPartCut, addRectangle, createCadDocument, createCadPart, solveCadDocument, type CadPartCut } from '@wbcnc/cad';
 import { DEFAULT_TOOL, planBoard, profileFeatures } from '@wbcnc/cam';
 import { expect, it } from 'vitest';
-import { postedFloorDistance } from '../../cam/test/postedFloorDistance';
+import { postedFloorDistance } from '@wbcnc/cam/testSetup';
 
 const kCutter = 6;
 const tenonCorners = [

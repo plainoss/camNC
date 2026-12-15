@@ -3,12 +3,12 @@ import { userEvent } from '@vitest/browser/context';
 import { createPlateDocument } from '@wbcnc/cad';
 import { cadSession, endCadSession } from '@wbcnc/cad-editor/session';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import { settled } from '@/test/settled';
 
-vi.mock('@/cam/model/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
+vi.mock('@/viewport/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

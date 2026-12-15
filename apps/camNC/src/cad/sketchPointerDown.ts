@@ -24,6 +24,16 @@ import { modificationSourceIds, transitionModification } from '@wbcnc/cad-editor
 import { edgeOn } from './sketchOrbit';
 import { pointsOf } from './fitSketchView';
 import type { SketchEditorInput } from './sketchEditorInput';
+import { sketchPointerEnd } from './sketchPointerMove';
+import { isSketchMultiTouchActive } from './useSketchCanvasViewport';
+
+function capturePointer(element: Element, pointerId: number) {
+  try {
+    element.setPointerCapture(pointerId);
+  } catch {
+    // Synthetic or already-released pointers have nothing active to capture.
+  }
+}
 
 // The sketch canvas pointer-down handler, split out of CadEditor. It reads the editor through SketchEditorInput.
 export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent<SVGSVGElement>) {
@@ -100,6 +110,10 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     view,
   } = editor;
   if (busy) return;
+  if (event.pointerType === 'touch' && isSketchMultiTouchActive(svg.current)) {
+    sketchPointerEnd(editor, true);
+    return;
+  }
   svg.current?.focus();
   if (event.button === 1 || event.button === 2) {
     event.preventDefault();
@@ -111,7 +125,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
         target: contextTarget(event.target as Element, { x: event.clientX, y: event.clientY }),
       }).state;
     pan.current = { x: event.clientX, y: event.clientY, view, turn: event.button === 2 && sketchBackdrop ? sketchTurn : undefined };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     return;
   }
   if (event.button !== 0 || !sketch) return;
@@ -454,7 +468,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
             moved: false,
           };
           event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
+          capturePointer(event.currentTarget, event.pointerId);
         }
       }
       if (!event.shiftKey) setSelected([]);
@@ -500,7 +514,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
         ended: false,
         snapPointId: entity.type === 'point' && next.length === 1 ? entity.id : undefined,
       };
-      event.currentTarget.setPointerCapture(event.pointerId);
+      capturePointer(event.currentTarget, event.pointerId);
     }
     return;
   }
@@ -526,7 +540,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     if (gesture.state.phase === 'pressed') {
       setCursor(p);
       event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
+      capturePointer(event.currentTarget, event.pointerId);
     }
     if (tool === 'arc') setMessage('Click the arc end, then move to shape the arc.');
   } else if (

@@ -22,7 +22,7 @@ const tool = { number: 1, diameter: 3.175, name: 'flat', stepdown: 4 };
 const settings = { ...DEFAULT_SETTINGS, tools: [tool] };
 const descent = (op: ReturnType<typeof pocketOperation>) =>
   op.passes.flatMap(p =>
-    p.pts.slice(1).map((q, i) => ({ dz: p.pts[i][2] - q[2], xy: Math.hypot(q[0] - p.pts[i][0], q[1] - p.pts[i][1]) }))
+    p.pts.slice(1).map((q, i) => ({ dz: p.pts[i]![2] - q[2], xy: Math.hypot(q[0] - p.pts[i]![0], q[1] - p.pts[i]![1]) }))
   );
 
 describe('pocket entry', () => {
@@ -35,13 +35,14 @@ describe('pocket entry', () => {
   it('plunges straight to depth and cuts the slot in one pass when asked', () => {
     const op = pocketOperation('slot', [slot(3.2, 10.2)], 3, -0.3, tool, { ...settings, pocketEntry: 'plunge' });
     expect(op.passes).toHaveLength(1);
-    expect(op.passes[0].entry).toBe('plunge');
+    const first = op.passes[0]!;
+    expect(first.entry).toBe('plunge');
     // Straight down from the top to the floor, then nothing descends along the slot.
-    const [start, bottom] = op.passes[0].pts;
-    expect([start[0], start[1], start[2]]).toEqual([bottom[0], bottom[1], 3]);
-    expect(bottom[2]).toBeCloseTo(-0.3);
-    expect(op.passes[0].pts.slice(1).every(p => Math.abs(p[2] + 0.3) < 1e-9)).toBe(true);
+    const [start, bottom] = first.pts;
+    expect([start![0], start![1], start![2]]).toEqual([bottom![0], bottom![1], 3]);
+    expect(bottom![2]).toBeCloseTo(-0.3);
+    expect(first.pts.slice(1).every(p => Math.abs(p[2] + 0.3) < 1e-9)).toBe(true);
     // Reached straight down, at the plunge feed.
-    expect(op.passes[0].link).toBe('retract');
+    expect(first.link).toBe('retract');
   });
 });

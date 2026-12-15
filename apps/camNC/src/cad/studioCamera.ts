@@ -3,22 +3,12 @@ import { useState } from 'react';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { CadViewport } from '@wbcnc/cad-editor/viewState';
 import type { SketchTurn } from './sketchOrbit';
-import { kViewDirections } from '@/cam/model/viewDirections';
+import { kViewDirections } from '@/viewport/viewDirections';
+import type { StudioCameraRef, StudioCameraState } from '@/viewport/modelTypes';
+
+export type { StudioCameraRef, StudioCameraState };
 
 type Vec = [number, number, number];
-export interface StudioCameraState {
-  center: Vec;
-  back: Vec;
-  up: Vec;
-  height: number;
-  /** Width over height of the view, so its width is known too. */
-  aspect?: number;
-  key?: string;
-  seq?: number;
-}
-export interface StudioCameraRef {
-  current: StudioCameraState | null;
-}
 interface Frame {
   origin: Vec;
   x: Vec;

@@ -8,14 +8,16 @@ import * as React from 'react';
 export interface NumberInputProps {
   id?: string;
   label?: React.ReactNode;
-  value: number | undefined;
-  onValueChange: (value: number | undefined) => void;
+  value?: number;
+  onValueChange?: (value: number | undefined) => void;
   min?: number;
   max?: number;
   step?: number;
   unit?: string;
+  formatOptions?: Intl.NumberFormatOptions;
   placeholder?: string;
   disabled?: boolean;
+  isDisabled?: boolean;
   className?: string;
   inputClassName?: string;
   'aria-label'?: string;
@@ -36,6 +38,37 @@ function parseNumeric(raw: string): number {
   return Number(normalized);
 }
 
+function resolveUnit(unit?: string, formatOptions?: Intl.NumberFormatOptions): string | undefined {
+  if (unit !== undefined) return unit;
+  if (formatOptions?.style === 'unit' && formatOptions.unit) {
+    try {
+      const part = new Intl.NumberFormat('en-US', formatOptions).formatToParts(0).find(p => p.type === 'unit');
+      if (part?.value) return part.value;
+    } catch {
+      return formatOptions.unit;
+    }
+    return formatOptions.unit;
+  }
+  return undefined;
+}
+
+function formatNumber(value: number | undefined, formatOptions?: Intl.NumberFormatOptions): string {
+  if (value === undefined) return '';
+  if (formatOptions?.minimumFractionDigits === undefined && formatOptions?.maximumFractionDigits === undefined) {
+    return String(value);
+  }
+  const options: Intl.NumberFormatOptions = {
+    useGrouping: false,
+    ...(formatOptions.minimumFractionDigits !== undefined && {
+      minimumFractionDigits: formatOptions.minimumFractionDigits,
+    }),
+    ...(formatOptions.maximumFractionDigits !== undefined && {
+      maximumFractionDigits: formatOptions.maximumFractionDigits,
+    }),
+  };
+  return new Intl.NumberFormat('en-US', options).format(value);
+}
+
 /**
  * Material Design 3 outlined numeric field with optional label and trailing unit suffix.
  * Uses a text-backed ARIA spinbutton so arbitrary decimal precision (e.g. 3.175 mm) is
@@ -50,14 +83,18 @@ function NumberInput({
   max,
   step = 1,
   unit,
+  formatOptions,
   placeholder,
   disabled,
+  isDisabled,
   className,
   inputClassName,
   'aria-label': ariaLabel,
 }: NumberInputProps) {
   const autoId = React.useId();
   const inputId = id ?? autoId;
+  const resolvedDisabled = Boolean(isDisabled ?? disabled);
+  const resolvedUnit = React.useMemo(() => resolveUnit(unit, formatOptions), [unit, formatOptions]);
   // Normalize non-finite values (NaN, ±Infinity) to undefined so synced comparison never loops on NaN !== NaN.
   const normalizedValue = value !== undefined && Number.isFinite(value) ? value : undefined;
   const [draft, setDraft] = React.useState<string | null>(null);
@@ -74,7 +111,8 @@ function NumberInput({
     }
   }
 
-  const displayed = draft ?? (normalizedValue === undefined ? '' : String(normalizedValue));
+  const formattedValue = formatNumber(normalizedValue, formatOptions);
+  const displayed = draft ?? formattedValue;
 
   const clamp = (n: number) => {
     let next = n;
@@ -83,11 +121,17 @@ function NumberInput({
     return next;
   };
 
+  const roundForFormat = (n: number) => {
+    if (formatOptions?.maximumFractionDigits === undefined) return n;
+    const factor = 10 ** Math.min(10, formatOptions.maximumFractionDigits);
+    return Math.round(n * factor) / factor;
+  };
+
   const inRange = (n: number) => (min === undefined || n >= min) && (max === undefined || n <= max);
 
   const emit = (next: number | undefined) => {
     setSynced({ prop: normalizedValue, emitted: next });
-    onValueChange(next);
+    onValueChange?.(next);
   };
 
   const resetEmitted = () => {
@@ -107,7 +151,7 @@ function NumberInput({
     }
     const parsed = parseNumeric(trimmed);
     if (Number.isFinite(parsed)) {
-      const clamped = clamp(parsed);
+      const clamped = roundForFormat(clamp(parsed));
       if (clamped !== normalizedValue) emit(clamped);
       else resetEmitted();
     } else {
@@ -118,7 +162,7 @@ function NumberInput({
   const stepBy = (delta: number) => {
     const current = draft !== null ? parseNumeric(draft) : normalizedValue;
     const base = current !== undefined && Number.isFinite(current) ? current : (min ?? 0);
-    const precision = Math.min(10, Math.max(decimalPlaces(base), decimalPlaces(step)));
+    const precision = Math.min(10, Math.max(decimalPlaces(base), decimalPlaces(step), formatOptions?.maximumFractionDigits ?? 0));
     const factor = 10 ** precision;
     const next = clamp(Math.round((base + delta) * factor) / factor);
     setDraft(null);
@@ -129,7 +173,7 @@ function NumberInput({
   return (
     <div data-slot="number-input" className={cn('flex flex-col gap-1.5', className)}>
       {label !== undefined && (
-        <Label htmlFor={inputId} className="text-xs font-medium text-on-surface-variant">
+        <Label htmlFor={inputId} className={cn('text-xs font-medium text-on-surface-variant', resolvedDisabled && 'opacity-50')}>
           {label}
         </Label>
       )}
@@ -138,16 +182,17 @@ function NumberInput({
           id={inputId}
           type="text"
           inputMode="decimal"
+          autoComplete="off"
           role="spinbutton"
           aria-valuenow={normalizedValue}
-          aria-valuetext={unit && normalizedValue !== undefined ? `${normalizedValue} ${unit}` : undefined}
+          aria-valuetext={resolvedUnit && normalizedValue !== undefined ? `${formattedValue} ${resolvedUnit}` : undefined}
           aria-valuemin={min}
           aria-valuemax={max}
-          disabled={disabled}
+          disabled={resolvedDisabled}
           placeholder={placeholder}
           aria-label={ariaLabel}
           value={displayed}
-          className={cn('font-mono tabular-nums', unit && 'pr-10', inputClassName)}
+          className={cn('font-mono tabular-nums', resolvedUnit && 'pr-10', inputClassName)}
           onChange={e => {
             const raw = e.target.value;
             setDraft(raw);
@@ -179,13 +224,16 @@ function NumberInput({
               else resetEmitted();
             } else if (e.key === 'Enter') {
               commitDraft();
+            } else if (e.key === 'Escape') {
+              setDraft(null);
+              resetEmitted();
             }
           }}
           onBlur={commitDraft}
         />
-        {unit && (
+        {resolvedUnit && (
           <span aria-hidden="true" className="pointer-events-none absolute right-3 font-mono text-xs text-on-surface-variant select-none">
-            {unit}
+            {resolvedUnit}
           </span>
         )}
       </div>

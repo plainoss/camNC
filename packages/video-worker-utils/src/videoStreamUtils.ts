@@ -1,5 +1,11 @@
 import * as Comlink from 'comlink';
-import './media-stream-processor-polyfil';
+
+async function ensureDomMediaStreamTrackProcessorPolyfill() {
+  // Only load the DOM-based polyfill on main-thread environments with document/rAF.
+  if (typeof document !== 'undefined' && typeof requestAnimationFrame !== 'undefined' && !isMediaStreamTrackProcessorSupported()) {
+    await import('./media-stream-processor-polyfil');
+  }
+}
 
 export async function urlToMediaStream(url: string, resolution?: { width: number; height: number }): Promise<MediaStream> {
   const video = document.createElement('video');
@@ -60,8 +66,10 @@ export async function createVideoStreamProcessor(source: MediaStream | string): 
     throw new Error('No video track found in MediaStream');
   }
 
+  await ensureDomMediaStreamTrackProcessorPolyfill();
+
   if (isMediaStreamTrackProcessorSupported()) {
-    const processor = new (window as any).MediaStreamTrackProcessor({ track: videoTrack });
+    const processor = new (globalThis as any).MediaStreamTrackProcessor({ track: videoTrack });
     return processor.readable;
   } else {
     return videoTrack.clone();
@@ -88,12 +96,14 @@ export function attachMediaStreamTrackReplacer(mediaStream: MediaStream, workerP
     if (track === currentTrack) return;
     currentTrack = track;
     try {
+      await ensureDomMediaStreamTrackProcessorPolyfill();
       let readable: ReadableStream<VideoFrame> | MediaStreamTrack;
       if (isMediaStreamTrackProcessorSupported()) {
-        const processor = new (window as any).MediaStreamTrackProcessor({ track });
+        const processor = new (globalThis as any).MediaStreamTrackProcessor({ track });
         readable = processor.readable as ReadableStream<VideoFrame>;
       } else {
-        readable = track;
+        // Always clone before transferring so the live <video> track is not neutered on Safari.
+        readable = track.clone();
       }
       await workerProxy.replaceStream(Comlink.transfer(readable, [readable]) as any);
       track.addEventListener('ended', handleEnded, { once: true });
@@ -131,5 +141,5 @@ export function attachMediaStreamTrackReplacer(mediaStream: MediaStream, workerP
 }
 
 export function isMediaStreamTrackProcessorSupported(): boolean {
-  return typeof (window as any).MediaStreamTrackProcessor !== 'undefined';
+  return typeof (globalThis as any).MediaStreamTrackProcessor !== 'undefined';
 }

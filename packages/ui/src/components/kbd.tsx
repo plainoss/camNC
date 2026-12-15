@@ -1,6 +1,6 @@
 import { cn } from '../lib/utils.js';
 
-export function shouldUseMacShortcuts() {
+function shouldUseMacShortcuts() {
   return !!navigator.userAgent.includes('Mac');
 }
 

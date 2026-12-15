@@ -4,13 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { page, userEvent } from '@vitest/browser/context';
 import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
-import { nativeCadModel } from '@/cam/nativeCadModel';
+import { ModelViewport } from '@/viewport/ModelViewport';
+import { nativeCadModel } from '@/viewport/nativeCadModel';
 import { boundaryVolume, orderedCopyFixture } from '@/test/orderedCopyFixture';
 import { settled } from '@/test/settled';
 import { CadEditor, type CadEditorController } from './CadEditor';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 const sessions = new Set<string>();
 afterEach(async () => {
   cleanup();

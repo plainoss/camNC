@@ -3,11 +3,11 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { settled } from '@/test/settled';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 const viewportCamera = () => vi.mocked(ModelViewport).mock.calls.findLast(([props]) => props.cameraState)?.[0].cameraState;
 /**
  * The workspace view is loaded lazily, and the settled signal can't see its module loading before its canvas is

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createJob, getJob, getModelBytes } from '@/cam/jobDb';
 import { useCamMachine } from '@/cam/machine/camMachine';
 import { useCuttingData } from '@/cam/cuttingData';
+import { kDefaultHardware, useHoldHardware } from '@/cam/holdHardware';
 import { useToolLibrary } from '@/cam/toolLibrary';
 import { useStore } from '@/store/store';
 import { setDemoModeForTest } from '../demo/demo-mode';
@@ -57,14 +58,27 @@ describe('rehearsal isolation', () => {
           bed: { a: { x: 100, y: 200 } },
         },
       ],
-      { bits: [], cutting: { test: { feed: 123 } }, pauseEachTab: true, spindle: 'hand' }
+      {
+        bits: [],
+        cutting: { test: { feed: 123 } },
+        holdHardware: { ...kDefaultHardware, clamp: { ...kDefaultHardware.clamp, d: 9 } },
+        pauseEachTab: true,
+        spindle: 'hand',
+      }
     );
     snapshot.job.boards!.push({ ...snapshot.job.boards![0], id: 'b', name: 'B' });
     snapshot.boardId = 'b';
     await saveSnapshot(snapshot);
     const saved = await getJob(source.id);
     // Real persisted data must survive both bootstrapping and editing the rehearsal.
-    const keys = ['camnc-tool-library', 'camnc-cutting-data', 'camnc-cam-machine', 'camnc-plan-layout', 'camnc-plan-3d-view'];
+    const keys = [
+      'camnc-tool-library',
+      'camnc-cutting-data',
+      'cam-hold-hardware',
+      'camnc-cam-machine',
+      'camnc-plan-layout',
+      'camnc-plan-3d-view',
+    ];
     for (const key of keys) localStorage.setItem(key, JSON.stringify({ state: { marker: 'real:' + key }, version: 2 }));
     setDemoModeForTest(true);
     context.id = snapshot.id;
@@ -81,9 +95,11 @@ describe('rehearsal isolation', () => {
     expect(new TextDecoder().decode((await getModelBytes(firstId))!)).toBe('model bytes');
     expect(useStore.getState().camSources).toEqual({});
     expect(useCuttingData.getState().saved).toEqual(snapshot.cutting);
+    expect(useHoldHardware.getState().hardware).toEqual(snapshot.holdHardware);
     useCamMachine.getState().markDone('simulated-cut');
     useToolLibrary.getState().addCustom({ diameter: 9, name: 'Demo bit' });
     useCuttingData.getState().save('test', { feed: 999 });
+    useHoldHardware.getState().setHardware({ ...kDefaultHardware, clamp: { ...kDefaultHardware.clamp, d: 99 } });
     for (const key of keys) expect(localStorage.getItem(key)).toContain('real:' + key);
     // Reload/restart restores only the original snapshot; simulated setup and completion never survive.
     await prepareRehearsal();

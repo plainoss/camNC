@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AssistantMessage, ProviderRequest } from '@/cad/assistant/provider';
-import { createAssistantUsage } from '@/cad/assistant/runBudget';
+import type { AssistantMessage, ProviderRequest } from '@/lib/ai/provider';
+import { createAssistantUsage } from '@/lib/ai/runBudget';
 import { generateCarvingAsset, type CarvingGenerationOptions } from './generation';
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M10 10H90V90H10Z"/></svg>';

@@ -9,7 +9,7 @@ import {
   type CadDocument,
   type CadPart,
 } from '@wbcnc/cad';
-import type { ViewRegion } from '@/cam/model/ModelViewport';
+import type { ViewRegion } from '@/viewport/ModelViewport';
 import { enclosedUsedRegions } from './enclosedRegions';
 
 /**

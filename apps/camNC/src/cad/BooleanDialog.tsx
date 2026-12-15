@@ -14,6 +14,7 @@ import {
   type CadValueScope,
 } from '@wbcnc/cad';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { demoStorage } from '@/lib/demo/demo-storage';
 import { FeatureDialog } from './FeatureDialog';
 import { nextBooleanLabel } from './drawnOnName';
 import { booleanStepChange } from './booleanChange';
@@ -40,14 +41,14 @@ const kNoChange = 'Boolean resulted in no geometry change. The parts either do n
 const kKeepToolsKey = 'camnc.boolean.keepTools';
 function rememberedKeepTools(): boolean {
   try {
-    return localStorage.getItem(kKeepToolsKey) === '1';
+    return demoStorage.getItem(kKeepToolsKey) === '1';
   } catch {
     return false;
   }
 }
 function rememberKeepTools(keep: boolean) {
   try {
-    localStorage.setItem(kKeepToolsKey, keep ? '1' : '0');
+    demoStorage.setItem(kKeepToolsKey, keep ? '1' : '0');
   } catch {
     // Not remembered where storage isn't available.
   }

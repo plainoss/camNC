@@ -102,7 +102,8 @@ export function checkChecklist(checklist, { specIds, fileExists }) {
       if (!statuses.includes(row.status)) errors.push(`${where} has status ${row.status}, not one of ${statuses.join(', ')}.`);
       const evidence = row.evidence ?? [];
       if (row.status !== 'gap' && evidence.length === 0) errors.push(`${where} needs evidence: a spec ID or a test file.`);
-      if (row.status === 'gap' && evidence.length === 0 && !row.note) errors.push(`${where} is a gap with no evidence, so it needs a note.`);
+      if (row.status === 'gap' && evidence.length === 0 && !row.note)
+        errors.push(`${where} is a gap with no evidence, so it needs a note.`);
       for (const item of evidence) {
         if (specIds.has(item)) continue;
         if (item.includes('..') || item.startsWith('/') || !fileExists(item))
@@ -164,7 +165,11 @@ export function gatesInFile(text, namePattern) {
     const constant = /^\d/.test(limit) ? null : new RegExp(`const ${limit}\\s*=\\s*([\\d.]+)`).exec(text);
     if (!/^\d/.test(limit) && !constant) throw new Error(`Budget ${limit} of "${title}" is not a numeric constant`);
     const unit = /ratio/i.test(measure) ? '× reference work' : 'ms';
-    gates.push({ title: title.replace(namePattern, '').trim(), cases: cases ?? null, budget: `< ${constant ? constant[1] : limit} ${unit}` });
+    gates.push({
+      title: title.replace(namePattern, '').trim(),
+      cases: cases ?? null,
+      budget: `< ${constant ? constant[1] : limit} ${unit}`,
+    });
   }
   return gates;
 }
@@ -254,7 +259,12 @@ export function render({ counts, floors, checklist, scenarios, gates }) {
   lines.push('');
 
   lines.push('## Checklist', '');
-  lines.push(Object.entries(checklist.statuses).map(([status, meaning]) => `**${status}**: ${meaning}.`).join(' '), '');
+  lines.push(
+    Object.entries(checklist.statuses)
+      .map(([status, meaning]) => `**${status}**: ${meaning}.`)
+      .join(' '),
+    ''
+  );
   for (const area of checklist.areas) {
     const tally = Object.keys(checklist.statuses)
       .map(status => [status, area.rows.filter(row => row.status === status).length])

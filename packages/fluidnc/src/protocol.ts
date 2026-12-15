@@ -69,6 +69,8 @@ export interface MachineStatus extends ParsedStatus {
   wco: Position;
   /** The controller has reported WCO or WPos since connecting. Until then `wco` is zero and `wpos` is just `mpos`. */
   workKnown?: boolean;
+  /** This very report carried a `WCO:` field, so `wco` reflects the controller's live offset at report time. */
+  wcoReported?: boolean;
   /**
    * The controller's spindle state (A:S or A:C), from the last report with overrides: FluidNC sends the A field only
    * with those, every few reports and right after a change. `undefined` until such a report.
@@ -370,6 +372,7 @@ export class FluidncProtocol {
       wpos,
       wco,
       workKnown: !!(parsed.wco || parsed.wpos || prev?.workKnown),
+      wcoReported: !!parsed.wco,
       // Told by the decimals only as FluidNC prints them: unknown for other firmware, or before `$I` says it is FluidNC.
       positionUnits: this.buildInfo ? (parsed.positionUnits ?? prev?.positionUnits) : undefined,
       overrides: parsed.overrides ?? prev?.overrides,

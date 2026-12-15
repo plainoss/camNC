@@ -39,7 +39,7 @@ export function readGcode(src: string, options: ReadGcodeOptions = {}): Move[] {
       .replace(/\([^()\n]*\)/g, '')
       .replace(/;.*/, '')
       .toUpperCase();
-    const words = [...line.matchAll(/([A-Z])[ \t]*(-?(?:\d+(?:\.\d*)?|\.\d+))/g)].map(m => [m[1], parseFloat(m[2])] as const);
+    const words = [...line.matchAll(/([A-Z])[ \t]*(-?(?:\d+(?:\.\d*)?|\.\d+))/g)].map(m => [m[1]!, parseFloat(m[2]!)] as const);
     if (!words.length) continue;
     const w: Record<string, number> = {};
     let hasAxis = false;
@@ -61,7 +61,7 @@ export function readGcode(src: string, options: ReadGcodeOptions = {}): Move[] {
     if (speed === 0) spindle = false;
     if (!hasAxis) continue;
     if (words.some(([k, v]) => k === 'G' && v === 53)) {
-      const from = options.workOffset ? (pos.map((v, axis) => v + options.workOffset![axis]) as Vec3) : machinePos;
+      const from = options.workOffset ? (pos.map((v, axis) => v + options.workOffset![axis]!) as Vec3) : machinePos;
       const to = (['X', 'Y', 'Z'] as const).map((axis, i) => w[axis] ?? from?.[i] ?? 0) as Vec3;
       if (options.includeMachineMoves)
         moves.push({
@@ -75,8 +75,9 @@ export function readGcode(src: string, options: ReadGcodeOptions = {}): Move[] {
         });
       machinePos = to;
       (['X', 'Y', 'Z'] as const).forEach((axis, i) => {
-        if (w[axis] === undefined) return;
-        if (options.workOffset) pos[i] = w[axis] - options.workOffset[i];
+        const val = w[axis];
+        if (val === undefined) return;
+        if (options.workOffset) pos[i] = val - options.workOffset[i]!;
         else unknownAxes.add(i);
       });
       continue;
@@ -87,8 +88,8 @@ export function readGcode(src: string, options: ReadGcodeOptions = {}): Move[] {
       moves.push({ from: pos, to, rapid: motion === 0, feed, spindle, ...known });
     } else {
       // Map plane to (u, v, axial) indices.
-      const [u, v, a] = plane === 17 ? [0, 1, 2] : plane === 18 ? [2, 0, 1] : [1, 2, 0];
-      const off: Record<number, number> = { 0: w.I ?? 0, 1: w.J ?? 0, 2: w.K ?? 0 };
+      const [u, v, a] = plane === 17 ? ([0, 1, 2] as const) : plane === 18 ? ([2, 0, 1] as const) : ([1, 2, 0] as const);
+      const off: Record<0 | 1 | 2, number> = { 0: w.I ?? 0, 1: w.J ?? 0, 2: w.K ?? 0 };
       const cu = pos[u] + off[u],
         cv = pos[v] + off[v];
       const r = Math.hypot(pos[u] - cu, pos[v] - cv);
@@ -115,7 +116,7 @@ export function readGcode(src: string, options: ReadGcodeOptions = {}): Move[] {
     (['X', 'Y', 'Z'] as const).forEach((axis, i) => {
       if (w[axis] !== undefined) unknownAxes.delete(i);
     });
-    if (options.workOffset) machinePos = to.map((v, axis) => v + options.workOffset![axis]) as Vec3;
+    if (options.workOffset) machinePos = to.map((v, axis) => v + options.workOffset![axis]!) as Vec3;
     else machinePos = undefined;
     pos = to;
   }
@@ -203,8 +204,8 @@ function buildPathIndex(path: [number, number][], cell = 5): PathIndex {
     maxGy = -Infinity;
   const segs: { i: number; gx: number; gy: number }[] = [];
   for (let i = 1; i < path.length; i++) {
-    const [ax, ay] = path[i - 1],
-      [bx, by] = path[i];
+    const [ax, ay] = path[i - 1]!,
+      [bx, by] = path[i]!;
     if (Math.hypot(bx - ax, by - ay) > 1) continue;
     const gx = Math.floor((ax + bx) / (2 * cell));
     const gy = Math.floor((ay + by) / (2 * cell));
@@ -313,7 +314,7 @@ export function transformMoves(moves: Move[], xf: Xf): Move[] {
  * (lead-in/out moves can sit at the final depth too and skew the bbox).
  */
 export function register(ours: [number, number][], ref: [number, number][], mirrors = false): { xf: Xf; mean: number }[] {
-  const bmin = (p: [number, number][]) => [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1]))];
+  const bmin = (p: [number, number][]) => [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1]))] as const;
   const [rx, ry] = bmin(ref);
   const refIndex = buildPathIndex(ref);
   const candidates: { xf: Xf; mean: number }[] = [];
@@ -332,13 +333,13 @@ export function register(ours: [number, number][], ref: [number, number][], mirr
         );
         // Trim outliers (lead-ins, features only one side has) before averaging the shift.
         const ds = near.map(n => n.d).sort((a, b) => a - b);
-        const cut = ds[Math.floor(ds.length * 0.9)];
+        const cut = ds[Math.floor(ds.length * 0.9)] ?? Infinity;
         let sx = 0,
           sy = 0,
           n = 0;
         near.forEach((nn, i) => {
           if (nn.d > cut) return;
-          const [px, py] = applyXf(sample[i], xf);
+          const [px, py] = applyXf(sample[i]!, xf);
           sx += nn.q[0] - px;
           sy += nn.q[1] - py;
           n++;
@@ -380,7 +381,7 @@ export class DepthMap {
           dy = this.y0 + j * this.res - y;
         if (dx * dx + dy * dy <= r * r) {
           const k = j * this.w + i;
-          if (z < this.data[k]) this.data[k] = z;
+          if (z < (this.data[k] ?? Infinity)) this.data[k] = z;
         }
       }
   }

@@ -17,14 +17,15 @@ import {
   type ModelView,
   type ViewRegion,
   type ViewRequest,
-} from '@/cam/model/ModelViewport';
-import { ExplosionSlider } from '@/cam/model/ExplosionSlider';
-import { useExplodedView } from '@/cam/model/useExplodedView';
+} from '@/viewport/ModelViewport';
+import { ExplosionSlider } from '@/viewport/ExplosionSlider';
+import { useExplodedView } from '@/viewport/useExplodedView';
 import { assemblyModel, instanceKey } from './assemblyModel';
+import { documentNeedsSolidKernel, useSolidKernel } from './useSolidKernel';
 import { studioGeometry } from './studioGeometry';
 import { physicalFaceFrame as cadFaceFrame } from './studioGeometryReaders';
 import { basePlaneViews, pickedPlane } from './basePlanes';
-import type { ViewLine } from '@/cam/model/ViewPlanes';
+import type { ViewLine } from '@/viewport/ViewPlanes';
 import { sketchLinesInModel } from './sketchLines';
 import { featureShownByDefault } from './sketchShown';
 import { sketchSelectionRegions } from './profileSelection';
@@ -168,7 +169,11 @@ export default function WorkspaceView({
   const lastClick = useRef<{ partId: string; face: string; at: number; topology: object; measured: string | null } | null>(null);
   // Picks of one face share their geometry: a quick second click on another face (a round's top after its side) adds it.
   const lastMeasured = useRef<string | null>(null);
-  const assembly = useMemo(() => assemblyModel(document, hiddenIds), [document, hiddenIds]);
+  const solidReady = useSolidKernel(documentNeedsSolidKernel(document));
+  const assembly = useMemo(() => {
+    void solidReady;
+    return assemblyModel(document, hiddenIds);
+  }, [document, hiddenIds, solidReady]);
   const physical = useMemo(() => studioGeometry(document), [document]);
   const clashes = useMemo(() => {
     // Sketches not yet extruded take up no space.

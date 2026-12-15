@@ -29,15 +29,15 @@ function withoutCuttingPrefix(pass: Pass): Pass {
   const { from, to } = transition;
   if ([from, to].some(point => point.length !== 3 || point.some(value => !Number.isFinite(value))))
     throw new Error('Cutting transition markers require finite XYZ endpoints');
-  if (samePose(pass.pts[0], to)) return pass;
-  if (!samePose(pass.pts[0], from)) throw new Error('Cutting transition prefix does not start at its marked pose');
+  if (samePose(pass.pts[0]!, to)) return pass;
+  if (!samePose(pass.pts[0]!, from)) throw new Error('Cutting transition prefix does not start at its marked pose');
   const dx = to[0] - from[0],
     dy = to[1] - from[1],
     square = dx * dx + dy * dy;
   if (!square || from[2] !== to[2]) throw new Error('Cutting transition prefix must be a nonzero level segment');
   let previous = 0;
   for (let i = 1; i < pass.pts.length; i++) {
-    const point = pass.pts[i];
+    const point = pass.pts[i]!;
     if (samePose(point, to)) {
       const feeds = pass.feeds.slice(i);
       feeds[0] = minOf(pass.feeds.slice(1, i + 1));
@@ -79,7 +79,7 @@ export function certifyStockLinks(cam: PartCam, options: StockPlanOptions, histo
       const passes = operation.passes.map((input, pi): Pass => {
         if (!input.pts.length) throw new Error('Stock links require nonempty passes');
         const source = withoutCuttingPrefix(input);
-        const first = source.pts[0];
+        const first = source.pts[0]!;
         let pass = { ...source, clearLink: false };
         let cutting = false;
         if (source.cuttingTransition && operation.kind === 'pocket' && operation.pocketTransition && last && source.link === 'direct') {
@@ -96,7 +96,7 @@ export function certifyStockLinks(cam: PartCam, options: StockPlanOptions, histo
             }
             const certificate = certify(last, first, radius);
             cuttingCertificates.push({ operation: oi, pass: pi, certificate });
-            const feed = Math.min(representedFeedAtMost(certificate.feed), source.feeds[0]);
+            const feed = Math.min(representedFeedAtMost(certificate.feed), source.feeds[0]!);
             if (certificate.allowed && feed > 0) {
               const roles: MotionRole[] = source.roles ? [...source.roles] : source.pts.map(() => 'cut');
               roles[0] = 'link';
@@ -123,7 +123,7 @@ export function certifyStockLinks(cam: PartCam, options: StockPlanOptions, histo
           else {
             retractedLinks++;
             const feeds = [...source.feeds];
-            feeds[0] = Math.min(feeds[0], plungeFeed);
+            feeds[0] = Math.min(feeds[0]!, plungeFeed);
             const roles = (source as Pass & { roles?: MotionRole[] }).roles;
             pass = {
               ...source,
@@ -137,11 +137,11 @@ export function certifyStockLinks(cam: PartCam, options: StockPlanOptions, histo
         if (source.cuttingTransition && (pi === 0 || source.link !== 'direct')) {
           pass = { ...pass, link: 'retract', clearLink: false };
           pass.feeds = [...pass.feeds];
-          pass.feeds[0] = Math.min(pass.feeds[0], plungeFeed);
+          pass.feeds[0] = Math.min(pass.feeds[0]!, plungeFeed);
           if (pass.roles) pass.roles = ['approach', ...pass.roles.slice(1)];
         }
         // The post retracts before an operation and before passes explicitly marked retract.
-        const approach = pass.pts[0];
+        const approach = pass.pts[0]!;
         if (pi === 0 || pass.link === 'retract')
           stock.recordPath([[approach[0], approach[1], Math.max(cam.stockTop, approach[2])], approach], radius);
         else if (last && !samePose(last, approach)) stock.recordPath([last, approach], radius);

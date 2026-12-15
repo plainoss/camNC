@@ -7,7 +7,7 @@ import { saveCadViewState } from '@wbcnc/cad-editor/viewState';
 import { associatedEntityIds } from '@wbcnc/cad-editor/inlineConstraintLayout';
 import { focusSketchCanvas } from './sketchViewport';
 import { useEditorDocumentKeys } from './useEditorDocumentKeys';
-import { useSketchWheelZoom } from './useSketchCanvasViewport';
+import { useSketchTouchGestures, useSketchWheelZoom } from './useSketchCanvasViewport';
 import type { SketchEditorState } from './useSketchEditorState';
 
 type SketchCanvasSessionInput = {
@@ -68,6 +68,7 @@ export function useSketchCanvasSession({
   }, [svg, drag, annotationDrag, boxGesture, drawingGesture, contextPress]);
   useEditorDocumentKeys(root);
   useSketchWheelZoom(svg, drawingGroup, setView);
+  useSketchTouchGestures(svg, setView, drawingGroup);
   useEffect(() => {
     const visible = sketch && visibleSketchPointIds(sketch, selected);
     const validSelected = selected.filter(id =>

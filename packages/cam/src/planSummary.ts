@@ -18,9 +18,9 @@ const label = ({ name, owner, title, passes }: Operation, top: number) => {
   const op = prefix ? name.slice(prefix.length + 2) : name;
   const z = op.match(/z=([\d.]+)/);
   const text = title
-    ? title[0].toUpperCase() + title.slice(1)
+    ? title[0]!.toUpperCase() + title.slice(1)
     : z
-      ? `Pocket ${+(top - +z[1]).toFixed(2)} deep`
+      ? `Pocket ${+(top - +z[1]!).toFixed(2)} deep`
       : op.startsWith('Hole')
         ? 'Through hole'
         : op.startsWith('Outline')
@@ -55,7 +55,7 @@ export function summarize(
   const points = split.map(p => p.operations.reduce((sum, op) => sum + op.passes.reduce((n, pass) => n + pass.pts.length, 0), 0));
   const progress = progressOver(onProgress, 2 * points.reduce((sum, n) => sum + n, 0));
   const programs = split.map((p, i) => {
-    const tool = p.operations[0].tool;
+    const tool = p.operations[0]!.tool;
     const { gcode, setup } = postProgram(p, {
       partName: split.length > 1 ? `${name}, bit T${tool.number} D=${tool.diameter}` : name,
       board,
@@ -65,7 +65,7 @@ export function summarize(
     });
     const timing = estimateProgramTime(gcode);
     setup.timing = timing;
-    progress.done(points[i]);
+    progress.done(points[i]!);
     return {
       tool: tool.number,
       diameter: tool.diameter,
@@ -80,7 +80,7 @@ export function summarize(
   });
   const ops = opSummaries(cam, partTop);
   const safety = programs.flatMap((p, i) => {
-    const issues = checkProgramSafety(split[i], p.gcode, {
+    const issues = checkProgramSafety(split[i]!, p.gcode, {
       stockTop: cam.stockTop,
       size: [size[0], size[1]],
       rotationDeg,
@@ -89,7 +89,7 @@ export function summarize(
     })
       .filter(issue => keep(issue, p.diameter / 2))
       .map(issue => issue.message);
-    progress.done(points[i]);
+    progress.done(points[i]!);
     return issues;
   });
   // The whole job, for the preview and the totals.
@@ -135,7 +135,7 @@ export function opSummaries(cam: PartCam, partTop: number): OpSummary[] {
       depthSteps: levels.size,
       levels: depths.slice(1),
       ...(op.passes.some(p => p.phase === 'finish') && { finishes: true }),
-      stepdown: Math.max(...depths.slice(1).map((z, i) => depths[i] - z)),
+      stepdown: Math.max(...depths.slice(1).map((z, i) => depths[i]! - z)),
       // Whole mm/min, as the feeds are set: a stay-down link between pocket passes is slowed to a fraction, which the
       // G-code keeps but the plan doesn't need to show.
       feeds: [...new Set(op.passes.flatMap(p => p.feeds.slice(1).map(Math.round)))].sort((a, b) => b - a),

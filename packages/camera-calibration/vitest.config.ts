@@ -1,6 +1,8 @@
 /// <reference types="@vitest/browser/providers/playwright" />
+import { opencvStaticPlugin } from '@wbcnc/load-opencv/vite';
 import { defineConfig } from 'vitest/config';
 export default defineConfig({
+  plugins: [opencvStaticPlugin()],
   test: {
     globals: false,
     // Vitest's default reporters, plus Mergify's.
@@ -19,7 +21,7 @@ export default defineConfig({
     },
   },
   // Pre-bundled up front: optimizing these on the fly reloads the test page mid-run (flaky CI timeouts).
-  optimizeDeps: { include: ['@wbcnc/video-worker-utils > three', 'react-device-detect'] },
+  optimizeDeps: { include: ['@wbcnc/video-worker-utils > three', '@wbcnc/video-worker-utils > react-device-detect'] },
   server: {
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',

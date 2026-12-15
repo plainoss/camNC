@@ -1,9 +1,8 @@
 import { WebrtcConnectionParams } from '@wbcnc/go2webrtc/url-helpers';
+import { kAppUrls } from '@wbcnc/public-config';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 import { useQRCode } from 'next-qrcode';
-
-const SERVE_URL = 'https://cam.camnc.app/webrtc-custom';
 
 function ServeWebrtcQR({ params }: { params: WebrtcConnectionParams }) {
   const { SVG } = useQRCode();
@@ -11,7 +10,7 @@ function ServeWebrtcQR({ params }: { params: WebrtcConnectionParams }) {
   const searchParams = new URLSearchParams({
     accessToken: params.accessToken,
   });
-  const url = `${SERVE_URL}?${searchParams.toString()}`;
+  const url = `${kAppUrls.phoneCamServe}?${searchParams.toString()}`;
   return <SVG text={url} />;
 }
 

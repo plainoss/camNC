@@ -6,9 +6,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import type { StudioCameraRef, StudioCameraState } from './studioCamera';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 
 const sessions: string[] = [];
 afterEach(() => {

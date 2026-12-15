@@ -3,13 +3,13 @@ import { userEvent } from '@vitest/browser/context';
 import { createPlateDocument, parseCadDocument, type CadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { saveShownState } from './shownState';
 import { solveCadDocument } from './solveCad';
 import cabinet from '../../../../packages/cad-script/fixtures/designs/cabinet-consumed-cable-chase.json';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

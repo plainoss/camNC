@@ -8,7 +8,7 @@ import { createPocketRings } from './pocketRings';
 import { pocketRingSpacing } from './pocketSpacing';
 import { camPart, DEFAULT_SETTINGS } from './toolpaths';
 import { toGcode } from './gcode';
-import { postedFloorDistance } from '../test/postedFloorDistance';
+import { postedFloorDistance } from './testSetup';
 import { coverageDifference, coverageUnionMany } from './pocketCoverageQuery';
 import cuspRegion from '../test/pocketFloorCusp.json';
 

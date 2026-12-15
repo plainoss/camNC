@@ -21,11 +21,11 @@ pub struct ReadyUpdate {
     pub version: String,
 }
 
-enum Pending {
+enum Pending<U = Update> {
     /// macOS and Linux replace the app in place; the new version runs after a restart.
     Installed(String),
     /// Windows runs an installer that quits the app, so it only runs when the user restarts.
-    Downloaded(Box<Update>, Vec<u8>),
+    Downloaded(Box<U>, Vec<u8>),
 }
 
 #[derive(Default)]
@@ -75,6 +75,33 @@ async fn prepare<R: Runtime>(app: &AppHandle<R>) -> tauri_plugin_updater::Result
     Ok(Some(version))
 }
 
+fn apply_pending_update<U, I, R>(
+    slot: &Mutex<Option<Pending<U>>>,
+    install_fn: I,
+    restart_fn: R,
+) -> Result<(), String>
+where
+    I: FnOnce(&U, &[u8]) -> Result<(), String>,
+    R: FnOnce(),
+{
+    let mut guard = slot.lock().unwrap();
+    match guard.as_ref() {
+        // Keep the downloaded payload in state until `install` succeeds so UAC cancellation can retry.
+        Some(Pending::Downloaded(update, bytes)) => {
+            install_fn(update, bytes)?;
+            *guard = None;
+            Ok(())
+        }
+        Some(Pending::Installed(_)) => {
+            *guard = None;
+            drop(guard);
+            restart_fn();
+            Ok(())
+        }
+        None => Err("No update is ready".into()),
+    }
+}
+
 /// The version of an update that is ready, for a page that missed the event.
 #[tauri::command]
 pub fn ready_update(state: State<'_, UpdaterState>) -> Option<ReadyUpdate> {
@@ -84,12 +111,59 @@ pub fn ready_update(state: State<'_, UpdaterState>) -> Option<ReadyUpdate> {
 /// Restarts into the ready update.
 #[tauri::command]
 pub fn restart_to_update(app: AppHandle, state: State<'_, UpdaterState>) -> Result<(), String> {
-    match state.0.lock().unwrap().take() {
-        // Quits the app; the installer starts the new version.
-        Some(Pending::Downloaded(update, bytes)) => {
-            update.install(bytes).map_err(|err| err.to_string())
-        }
-        Some(Pending::Installed(_)) => app.restart(),
-        None => Err("No update is ready".into()),
+    apply_pending_update(
+        &state.0,
+        |update, bytes| update.install(bytes).map_err(|err| err.to_string()),
+        || app.restart(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_install_preserves_downloaded_update_for_retry() {
+        let slot: Mutex<Option<Pending<&'static str>>> =
+            Mutex::new(Some(Pending::Downloaded(Box::new("1.2.3"), vec![1, 2, 3])));
+
+        let err = apply_pending_update(
+            &slot,
+            |_, _| Err("UAC cancelled".to_string()),
+            || panic!("restart should not be called"),
+        )
+        .unwrap_err();
+        assert_eq!(err, "UAC cancelled");
+        assert!(matches!(
+            slot.lock().unwrap().as_ref(),
+            Some(Pending::Downloaded(v, b)) if **v == "1.2.3" && b == &[1, 2, 3]
+        ));
+
+        // Retrying succeeds and clears the pending update.
+        apply_pending_update(&slot, |_, _| Ok(()), || panic!("unexpected restart")).unwrap();
+        assert!(slot.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn installed_update_triggers_restart_and_clears_state() {
+        let slot: Mutex<Option<Pending<&'static str>>> =
+            Mutex::new(Some(Pending::Installed("1.2.3".to_string())));
+        let mut restarted = false;
+
+        apply_pending_update(
+            &slot,
+            |_, _| panic!("install should not be called"),
+            || restarted = true,
+        )
+        .unwrap();
+        assert!(restarted);
+        assert!(slot.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn empty_state_returns_error() {
+        let slot: Mutex<Option<Pending<&'static str>>> = Mutex::new(None);
+        let err = apply_pending_update(&slot, |_, _| Ok(()), || {}).unwrap_err();
+        assert_eq!(err, "No update is ready");
     }
 }

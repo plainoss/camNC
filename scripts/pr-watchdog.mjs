@@ -33,7 +33,13 @@ export const shouldRerun = (run, prHeads) => run.event === 'pull_request' && prH
 export function stuckRuns(runs, now, prHeads) {
   return runs.filter(run => {
     const age = now - Date.parse(run.run_started_at ?? run.created_at);
-    return run.status === 'queued' && age > STUCK_RUN_MS && age < 24 * HOUR && !(run.head_branch ?? '').startsWith(MERGIFY_BATCH) && shouldRerun(run, prHeads);
+    return (
+      run.status === 'queued' &&
+      age > STUCK_RUN_MS &&
+      age < 24 * HOUR &&
+      !(run.head_branch ?? '').startsWith(MERGIFY_BATCH) &&
+      shouldRerun(run, prHeads)
+    );
   });
 }
 
@@ -61,12 +67,15 @@ export function attentionReasons(pr, { prs, closedHeads, defaultBranch, now }) {
     const parent = byHead.get(pr.base);
     const closed = closedHeads.get(pr.base);
     if (!parent && closed?.merged)
-      reasons.push(`its base #${closed.number} merged: retarget it to \`${defaultBranch}\` and merge \`${defaultBranch}\` into it, which also starts its CI`);
+      reasons.push(
+        `its base #${closed.number} merged: retarget it to \`${defaultBranch}\` and merge \`${defaultBranch}\` into it, which also starts its CI`
+      );
     else if (!parent && closed)
       reasons.push(`its base #${closed.number} was closed without merging: this PR still carries that PR's commits`);
     else if (!parent) reasons.push(`its base branch \`${pr.base}\` has no open PR`);
     const depth = stackDepth(pr, byHead, defaultBranch);
-    if (depth > MAX_STACK_DEPTH) reasons.push(`it is stacked ${depth} PRs deep (at most ${MAX_STACK_DEPTH}): squash the chain or land its base first`);
+    if (depth > MAX_STACK_DEPTH)
+      reasons.push(`it is stacked ${depth} PRs deep (at most ${MAX_STACK_DEPTH}): squash the chain or land its base first`);
   }
   if (pr.draft) return reasons;
   if (pr.mergeable === 'CONFLICTING') reasons.push(`it conflicts with \`${pr.base}\``);
@@ -109,7 +118,9 @@ async function main() {
   };
 
   const fields = 'number,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,labels,mergeable,commits';
-  const open = json(['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '200', '--json', fields]).filter(pr => !pr.isCrossRepository);
+  const open = json(['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '200', '--json', fields]).filter(
+    pr => !pr.isCrossRepository
+  );
   const prs = open.map(pr => ({
     number: pr.number,
     head: pr.headRefName,
@@ -119,13 +130,38 @@ async function main() {
     lastCommitAt: pr.commits.at(-1)?.committedDate ?? new Date(now).toISOString(),
     mergeable: pr.mergeable,
   }));
-  const closed = json(['pr', 'list', '--repo', repo, '--state', 'closed', '--limit', '200', '--json', 'number,headRefName,mergedAt,isCrossRepository']);
+  const closed = json([
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--state',
+    'closed',
+    '--limit',
+    '200',
+    '--json',
+    'number,headRefName,mergedAt,isCrossRepository',
+  ]);
   const closedHeads = new Map();
   // Newest first: a branch reused by a later PR keeps that PR's outcome.
-  for (const pr of closed) if (!pr.isCrossRepository && !closedHeads.has(pr.headRefName)) closedHeads.set(pr.headRefName, { number: pr.number, merged: Boolean(pr.mergedAt) });
+  for (const pr of closed)
+    if (!pr.isCrossRepository && !closedHeads.has(pr.headRefName))
+      closedHeads.set(pr.headRefName, { number: pr.number, merged: Boolean(pr.mergedAt) });
   const defaultBranch = json(['api', `repos/${repo}`, '--jq', '{default_branch}']).default_branch;
 
-  if (!dryRun) gh(['label', 'create', LABEL, '--repo', repo, '--force', '--color', 'd93f0b', '--description', 'Flagged by the PR watchdog: stalled, orphaned or conflicting']);
+  if (!dryRun)
+    gh([
+      'label',
+      'create',
+      LABEL,
+      '--repo',
+      repo,
+      '--force',
+      '--color',
+      'd93f0b',
+      '--description',
+      'Flagged by the PR watchdog: stalled, orphaned or conflicting',
+    ]);
   const summary = [];
   for (const pr of prs) {
     // GitHub computes mergeability lazily and the listing often says UNKNOWN: leave the PR as it is until it knows,
@@ -143,11 +179,22 @@ async function main() {
   }
   console.log(summary.length ? `PRs that need attention:\n${summary.join('\n')}` : 'No PR needs attention.');
 
-  const runs = json(['api', `repos/${repo}/actions/workflows/ci.yml/runs?status=queued&per_page=100`, '--jq',
-    '[.workflow_runs[] | {id, status, event, head_branch, head_sha, created_at, run_started_at}]']);
+  const runs = json([
+    'api',
+    `repos/${repo}/actions/workflows/ci.yml/runs?status=queued&per_page=100`,
+    '--jq',
+    '[.workflow_runs[] | {id, status, event, head_branch, head_sha, created_at, run_started_at}]',
+  ]);
   const prHeads = new Map(open.map(pr => [pr.headRefName, pr.headRefOid]));
   const rerun = stuckRuns(runs, now, prHeads).filter(run =>
-    act(`Cancelling CI run ${run.id} (${run.head_branch}), queued since ${run.run_started_at}`, ['run', 'cancel', String(run.id), '--repo', repo]));
+    act(`Cancelling CI run ${run.id} (${run.head_branch}), queued since ${run.run_started_at}`, [
+      'run',
+      'cancel',
+      String(run.id),
+      '--repo',
+      repo,
+    ])
+  );
   if (dryRun || !rerun.length) return;
   // A cancelled run can only be rerun once it has completed: wait for all of them at once, within the job's limit.
   const done = run => json(['api', `repos/${repo}/actions/runs/${run.id}`, '--jq', '{status}']).status === 'completed';

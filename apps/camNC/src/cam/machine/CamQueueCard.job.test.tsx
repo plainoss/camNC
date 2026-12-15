@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { instancesOf, reconcileBoards } from '../boards';
 import { acceptDesign, saveDesignDraft } from '../cadDesign';
 import { camKeys, camWorker, modelKey, wrapCamWorker } from '../camQueries';
-import { createDesignJob, getJob, saveJob, type CamJobV1 } from '../jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob, type CamJobV1 } from '../jobDb';
 import { moveHold, useBedEdit } from './bedEdit';
 import { BedToolbar } from './BedToolbar';
 import { CamBedEditor } from './CamBedEditor';
@@ -36,7 +36,7 @@ afterEach(() => {
 async function takeJob(edit: (boards: CamJobV1['boards'] & object) => CamJobV1['boards'] = b => b) {
   const empty = await createDesignJob('Queue card test');
   const document = createPlateDocument({ width: 180, height: 100, thickness: 12 });
-  document.id = empty.design!.draft.id;
+  document.id = activeStudioOf(empty.design!).draft.id;
   const second = createCadPart('Part 2', 12);
   second.sketch = addRectangle(second.sketch, { x: 0, y: 0, width: 140, height: 90, positioned: true, dimensioned: true });
   document.parts.push(second);
@@ -65,7 +65,6 @@ const entry = (name: RegExp) => {
   fireEvent.click(card().getByRole('button', { name: /^Board queue/ }));
   return within(screen.getByRole('list', { name: 'Board queue' })).findByRole('button', { name }, { timeout: 60_000 });
 };
-const loadButton = () => card().getByRole('button', { name: 'Load program' });
 /** The angles (side A) the job's boards were asked to be planned at, other than lying straight. */
 const plannedAngles = (client: QueryClient) =>
   client
@@ -104,7 +103,8 @@ describe('the machine queue with a real plan', () => {
       timeout: 60_000,
     });
     expect(useStore.getState().toolpath).toBeNull();
-    expect(loadButton()).toHaveProperty('disabled', true);
+    expect(card().queryByRole('button', { name: /^Load / })).toBeNull();
+    expect(card().getByRole('button', { name: 'Done, next' })).toHaveProperty('disabled', true);
   }, 120_000);
 
   it('a turn the job refuses (the sheet was started over since this render): not saved, the zero stays, nothing planned at it', async () => {

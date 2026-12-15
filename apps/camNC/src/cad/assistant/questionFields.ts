@@ -1,4 +1,4 @@
-import { requirementLengths, validateAssistantRequirements, type AssistantRequirements } from './requirements';
+import { requirementLengths, validateAssistantRequirements, type AssistantRequirements } from '@wbcnc/cad-assistant-core';
 
 /** A typed answer the user fills in or confirms. A requirement name makes the answer an app-checked requirement. */
 export interface AssistantQuestionField {
@@ -17,7 +17,7 @@ export const questionFieldsSchema = {
   description:
     'Optional numeric answers shown as editable fields, prefilled with your proposed values. Use a requirement name (' +
     requirementFieldNames.join(', ') +
-    ') when the answer is a finished dimension or count the app should check on every proposal; any other short name for other numbers.',
+    ') when the answer is a finished dimension or count the app should check on every proposal: for multi-part assemblies use assemblyWidth/assemblyDepth/assemblyHeight/sourcePartCount (and thickness when every board uses the same stock), reserving width/height/pocketDepth/minimumFloor/minimumWall/holeCount/pocketCount for single-part designs; use any other short name for other numbers.',
   items: {
     type: 'object',
     properties: {

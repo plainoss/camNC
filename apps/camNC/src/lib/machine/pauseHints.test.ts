@@ -8,8 +8,8 @@ const percentAfter = (gcode: string, text: string) => {
   return Math.round(((100 * new TextEncoder().encode(gcode.slice(0, end)).length) / bytes.length) * 100) / 100;
 };
 
-// Shape of a Fusion "MPCNC" post as run on a Jackpot2, padded to a realistic size.
-const fusion = [
+// Shape of an external post-processor output as run on a Jackpot2, padded to a realistic size.
+const postProgram = [
   '(  T3 D=6 CR=0 - ZMIN=-9.5 - flat end mill )',
   'G21',
   'G90',
@@ -24,7 +24,7 @@ const fusion = [
 
 describe('pauseHint', () => {
   it('finds the M0 the job stopped at from the SD progress and shows its message', () => {
-    const hint = pauseHint(fusion, percentAfter(fusion, 'Turn ON'));
+    const hint = pauseHint(postProgram, percentAfter(postProgram, 'Turn ON'));
     expect(hint).toEqual({
       reason: 'The job stopped at a program pause (M0) on line 6: “Turn ON 30000RPM”.',
       next: 'Resume continues with the next move.',
@@ -33,11 +33,11 @@ describe('pauseHint', () => {
   });
 
   it('ignores commented-out pauses and returns null away from any pause (feed hold)', () => {
-    expect(pauseHint(fusion, 60)).toBeNull();
+    expect(pauseHint(postProgram, 60)).toBeNull();
   });
 
   it('reads CRLF files like FluidNC: `;M0 (…)` is a comment there too', () => {
-    const crlf = fusion.replaceAll('\n', '\r\n');
+    const crlf = postProgram.replaceAll('\n', '\r\n');
     expect(pauseHint(crlf, percentAfter(crlf, 'Attach probe'))).toBeNull();
     expect(pauseHint(crlf, percentAfter(crlf, 'Turn ON'))?.line).toBe(6);
   });
@@ -144,7 +144,7 @@ describe('camNC’s own pauses', () => {
   });
 
   it('other programs have no marker', () => {
-    expect(pauseHint(fusion, percentAfter(fusion, 'Turn ON'))?.marker).toBeUndefined();
+    expect(pauseHint(postProgram, percentAfter(postProgram, 'Turn ON'))?.marker).toBeUndefined();
   });
 });
 

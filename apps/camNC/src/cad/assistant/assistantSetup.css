@@ -1,0 +1,189 @@
+.cad-assistant-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 2px 6px;
+}
+
+.cad-assistant-setup-card {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #213839;
+  --muted: #eef2f0;
+  --muted-foreground: #52696a;
+  --border: #d5ddda;
+  --input: #b8c8c1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  color: #213839;
+}
+
+.cad-assistant-setup-card > * {
+  min-width: 0;
+}
+
+.assistant-settings .cad-assistant-heading {
+  display: grid;
+  gap: 3px;
+}
+
+.assistant-settings .cad-assistant-eyebrow {
+  color: #52696a;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.assistant-settings .cad-assistant-setup-card h3 {
+  margin: 0;
+  color: #213839;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.cad-assistant-setup-card p {
+  margin: 4px 0 0;
+  color: #52696a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cad-editor .cad-assistant-dock .cad-assistant-chat-link-btn,
+.assistant-settings .cad-assistant-chat-link-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border: 1px solid #b8c8c1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #fff;
+  color: #213839;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.cad-editor .cad-assistant-dock .cad-assistant-chat-link-btn[aria-pressed='true'],
+.assistant-settings .cad-assistant-chat-link-btn[aria-pressed='true'] {
+  border-color: #176c61;
+  background: #176c6112;
+  color: #10554c;
+}
+
+.cad-editor .cad-assistant-dock .cad-assistant-chat-link-btn[aria-pressed='true']:not(:disabled):hover,
+.assistant-settings .cad-assistant-chat-link-btn[aria-pressed='true']:not(:disabled):hover {
+  border-color: #10554c;
+  background: #176c611f;
+}
+
+.cad-editor .cad-assistant-dock .cad-assistant-setup-card button[role='tab'][aria-selected='true'],
+.assistant-settings .cad-assistant-setup-card button[role='tab'][aria-selected='true'] {
+  background: #176c61;
+  border-color: #176c61;
+  color: #fff;
+}
+
+.cad-editor .cad-assistant-dock .cad-assistant-setup-card button[role='tab'][aria-selected='true']:not(:disabled):hover,
+.assistant-settings .cad-assistant-setup-card button[role='tab'][aria-selected='true']:not(:disabled):hover {
+  background: #10554c;
+  border-color: #10554c;
+  color: #fff;
+}
+
+.cad-assistant-api-disclosure {
+  border-top: 1px solid #d5ddda;
+  padding-top: 10px;
+}
+
+.cad-assistant-api-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: #354c4c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cad-assistant-api-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cad-assistant-api-disclosure > summary:focus-visible {
+  outline: 2px solid #27756b;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.cad-assistant-api-disclosure > summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 11px;
+}
+
+.cad-assistant-api-disclosure[open] > summary::before {
+  rotate: 90deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cad-assistant-api-disclosure > summary::before {
+    transition: rotate 0.2s;
+  }
+
+  .cad-assistant-api-disclosure::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.2s;
+    transition-behavior: allow-discrete;
+  }
+
+  .cad-assistant-api-disclosure:not([open])::details-content {
+    block-size: 0;
+  }
+}
+
+.cad-assistant-api-disclosure-body {
+  padding-top: 12px;
+}
+
+.cad-assistant-promo {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #d5ddda;
+}
+
+.cad-editor .cad-assistant-dock .cad-assistant-promo-btn,
+.assistant-settings .cad-assistant-promo-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border: 1px solid #176c6140;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #176c610d;
+  color: #10554c;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.cad-editor .cad-assistant-dock .cad-assistant-promo-btn:not(:disabled):hover,
+.assistant-settings .cad-assistant-promo-btn:not(:disabled):hover {
+  border-color: #176c6180;
+  background: #176c611a;
+}

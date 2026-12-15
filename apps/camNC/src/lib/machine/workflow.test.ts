@@ -61,14 +61,36 @@ describe('getJobChecklist', () => {
   it('accepts G-code that probes Z itself', () => {
     expect(getJobChecklist({ ...base, gcode: 'G38.2 Z-20 F100', zZeroed: false }).find(i => i.id === 'z-zero')?.ok).toBe(true);
   });
+
+  it('distinguishes prior controller Z offsets from needed Z zero', () => {
+    const travel = {
+      x: { min: 3, max: 1223, softLimits: true },
+      y: { min: 3, max: 2443, softLimits: true },
+      z: { min: -297, max: 3, softLimits: true },
+    };
+    const prior = getJobChecklist({
+      ...base,
+      zZeroed: false,
+      zTier: 'prior',
+      toolpathBounds3: { min: { x: 0, y: 0, z: -10 }, max: { x: 100, y: 100, z: 5 } },
+      workOffset: { x: 50, y: 60, z: -290 },
+      travel,
+    });
+    expect(prior.find(i => i.id === 'z-zero')).toEqual({
+      id: 'z-zero',
+      ok: false,
+      label: 'Using existing Z zero on controller',
+    });
+    // Travel check judges a prior Z offset directly against soft limits instead of saying "Set Z first".
+    expect(prior.find(i => i.id === 'travel')?.zeroFirst).toBeUndefined();
+    expect(prior.find(i => i.id === 'travel')?.blocking).toBe(true);
+  });
 });
 
 describe('nextRunStep', () => {
-  it('goes from home to Z to run, whichever is still open', () => {
-    expect(nextRunStep({ homed: false, zOk: false })).toBe('home');
-    expect(nextRunStep({ homed: false, zOk: true })).toBe('home');
-    expect(nextRunStep({ homed: true, zOk: false })).toBe('z');
-    expect(nextRunStep({ homed: true, zOk: true })).toBe('run');
+  it('goes from home to run once homed', () => {
+    expect(nextRunStep({ homed: false })).toBe('home');
+    expect(nextRunStep({ homed: true })).toBe('run');
   });
 });
 

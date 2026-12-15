@@ -14,7 +14,11 @@
     "./holdPoints": "./src/holdPoints.ts",
     "./settle": "./src/settle.ts",
     "./pauseMarker": "./src/pauseMarker.ts",
-    "./outlineNotchNote": "./src/outlineNotchNote.ts"
+    "./outlineNotchNote": "./src/outlineNotchNote.ts",
+    "./geom": "./src/geom.ts",
+    "./vcarve": "./src/vcarve.ts",
+    "./gcode": "./src/gcode/index.ts",
+    "./testSetup": "./src/testSetup.ts"
   },
   "scripts": {
     "test": "vitest",
@@ -25,8 +29,9 @@
   "license": "Apache-2.0",
   "dependencies": {
     "clipper2-ts": "2.0.1-18",
-    "manifold-3d": "3.5.5",
-    "occt-import-js": "0.0.23"
+    "gcode-toolpath": "catalog:",
+    "manifold-3d": "catalog:",
+    "occt-import-js": "catalog:"
   },
   "devDependencies": {
     "@mergifyio/vitest": "catalog:",

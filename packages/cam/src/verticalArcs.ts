@@ -15,7 +15,7 @@ export interface VerticalPrimitive {
 }
 
 /** Principal-plane coordinates use the controller's right-handed arc convention. */
-export const verticalAxes = (plane: VerticalPlane): [number, number, number] => (plane === 18 ? [2, 0, 1] : [1, 2, 0]);
+export const verticalAxes = (plane: VerticalPlane): [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2] => (plane === 18 ? [2, 0, 1] : [1, 2, 0]);
 
 function map(point: Vec3, plane: VerticalPlane): Point {
   const [u, v, axial] = verticalAxes(plane);
@@ -62,7 +62,7 @@ function preservesVerticalBounds(
 export function fitVerticalRun(points: Vec3[], plane: VerticalPlane, tolerance: number, fit: Fit): VerticalPrimitive[] | undefined {
   if (points.length < 4) return undefined;
   const [, , axial] = verticalAxes(plane);
-  if (!points.every(point => Math.abs(point[axial] - points[0][axial]) <= 1e-9)) return undefined;
+  if (!points.every(point => Math.abs(point[axial] - points[0]![axial]) <= 1e-9)) return undefined;
   if (Math.max(...points.map(point => point[2])) - Math.min(...points.map(point => point[2])) < 1e-9) return undefined;
   const mapped = points.map(point => map(point, plane));
   const indices = new Map(mapped.map((point, index) => [point, index]));
@@ -72,16 +72,18 @@ export function fitVerticalRun(points: Vec3[], plane: VerticalPlane, tolerance: 
   for (const primitive of fit(mapped, tolerance)) {
     const end = indices.get(primitive.to)!;
     const source = mapped.slice(start, end + 1);
+    const startMapped = mapped[start]!;
     if (
       primitive.type === 'arc' &&
-      quantizedArcIsSafe(mapped[start], source, primitive, tolerance) &&
-      preservesVerticalBounds(mapped[start], source, primitive.c, primitive.cw, plane)
+      quantizedArcIsSafe(startMapped, source, primitive, tolerance) &&
+      preservesVerticalBounds(startMapped, source, primitive.c, primitive.cw, plane)
     ) {
       const [u, v, axial] = verticalAxes(plane);
-      const center: Vec3 = [...points[start]];
+      const startPoint = points[start]!;
+      const center: Vec3 = [...startPoint];
       center[u] = primitive.c.x;
       center[v] = primitive.c.y;
-      center[axial] = points[start][axial];
+      center[axial] = startPoint[axial];
       result.push({ type: 'arc', to: primitive.to.source, center, cw: primitive.cw, plane });
       arcs++;
     } else {
@@ -101,14 +103,15 @@ export function verticalRunEnd(
   plane: VerticalPlane
 ): number {
   const [, , axial] = verticalAxes(plane);
-  const origin = points[from - 1][axial];
+  const origin = points[from - 1]?.[axial];
+  if (origin === undefined) return from;
   let end = from;
   while (
     end < points.length &&
     end - from < 400 &&
     feeds[end] === feeds[from] &&
     roles?.[end] === roles?.[from] &&
-    Math.abs(points[end][axial] - origin) <= 1e-9
+    Math.abs(points[end]![axial] - origin) <= 1e-9
   )
     end++;
   return end;

@@ -1,5 +1,6 @@
 import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
 import type { MachineTravel, Position } from '@wbcnc/fluidnc';
+import type { ZZeroTier } from './zZero';
 
 /** Which part of the machine panel fits the current situation. */
 export type MachineView = 'setup' | 'running';
@@ -138,11 +139,11 @@ function checkJobTravel(input: {
   };
 }
 
-export type RunStep = 'home' | 'z' | 'run';
+export type RunStep = 'home' | 'run';
 
-/** What the main button does next: nothing gets started before these are done or marked as done before. */
-export function nextRunStep({ homed, zOk }: { homed: boolean; zOk: boolean }): RunStep {
-  return !homed ? 'home' : !zOk ? 'z' : 'run';
+/** What the main button does next: home first if needed, otherwise Run is always reachable. */
+export function nextRunStep({ homed }: { homed: boolean }): RunStep {
+  return !homed ? 'home' : 'run';
 }
 
 /** An axis the machine already sits outside of, and the jog (mm, relative) that brings it back inside. */
@@ -246,6 +247,8 @@ export interface ChecklistInput {
   gcode: string;
   homed: boolean;
   zZeroed: boolean;
+  /** Three-tier Z zero status (verified, prior controller offset, or needed). Defaults from `zZeroed` when omitted. */
+  zTier?: ZZeroTier;
   /** Toolpath bounds in work coordinates */
   toolpathBounds?: Rect;
   /** Where the toolpath is placed on the camera view (machine coordinates of its origin) */
@@ -286,6 +289,9 @@ export function getJobChecklist(input: ChecklistInput): ChecklistItem[] {
   const zeroMatches =
     !!machineZero && Math.abs(machineZero.x - toolpathOffset.x) < 0.01 && Math.abs(machineZero.y - toolpathOffset.y) < 0.01;
 
+  const probes = hasProbeOrZeroCommand(gcode);
+  const zTier = input.zTier ?? (input.zZeroed ? 'verified' : 'needed');
+
   if (input.toolpathBounds3 && input.workOffset && input.travel) {
     items.push(
       checkJobTravel({
@@ -294,8 +300,8 @@ export function getJobChecklist(input: ChecklistInput): ChecklistItem[] {
         travel: input.travel,
         gcode,
         toolpathOffset,
-        // G-code that sets Z itself has no zero step left to do: the Z offset it starts from is what counts.
-        zPending: !input.zZeroed && !hasProbeOrZeroCommand(gcode),
+        // G-code that sets Z itself or runs from a prior controller offset is checked against the actual Z offset.
+        zPending: zTier === 'needed' && !probes,
       })
     );
   }
@@ -310,11 +316,16 @@ export function getJobChecklist(input: ChecklistInput): ChecklistItem[] {
     label: zeroMatches ? 'XY zero matches the toolpath' : 'Machine XY zero differs from the toolpath position',
   });
 
-  const probes = hasProbeOrZeroCommand(gcode);
   items.push({
     id: 'z-zero',
-    ok: input.zZeroed || probes,
-    label: probes ? 'G-code sets Z itself' : input.zZeroed ? 'Z zeroed' : 'Z not probed or zeroed since connecting',
+    ok: zTier === 'verified' || probes,
+    label: probes
+      ? 'G-code sets Z itself'
+      : zTier === 'verified'
+        ? 'Z zeroed'
+        : zTier === 'prior'
+          ? 'Using existing Z zero on controller'
+          : 'Z not probed or zeroed since connecting',
   });
 
   if (/\bM0?6\b/i.test(gcode)) {

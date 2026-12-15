@@ -20,13 +20,13 @@ describe('vertical-plane arc recovery', () => {
       expect(output).toHaveLength(1);
       expect(output[0]).toMatchObject({ type: 'arc', plane, cw: clockwise, to: points.at(-1) });
       const center = plane === 18 ? [10, 8, 5] : [8, 10, 5];
-      center.forEach((coordinate, axis) => expect(output[0].center![axis]).toBeCloseTo(coordinate, 9));
+      center.forEach((coordinate, axis) => expect(output[0]!.center![axis]).toBeCloseTo(coordinate, 9));
     }
   });
 
   it('rejects nonplanar or coarse motion and preserves the original points for fallback', () => {
     const points = quarter(18, false);
-    points[15][1] += 0.01;
+    points[15]![1] += 0.01;
     expect(fitVerticalRun(points, 18, 0.01, fit)).toBeUndefined();
     expect(
       fitVerticalRun(
@@ -70,7 +70,7 @@ describe('vertical-plane arc recovery', () => {
     expect(code).toContain(plane === 18 ? 'I0 K-2' : 'J-2 K0');
     expect(code).toMatch(/G17\nG1 /);
     const cuts = readGcode(code).filter(move => !move.rapid);
-    expect(cuts.some(move => Math.hypot(...move.to.map((value, axis) => value - pts.at(-1)![axis])) < 1e-9)).toBe(true);
+    expect(cuts.some(move => Math.hypot(...move.to.map((value, axis) => value - pts.at(-1)![axis]!)) < 1e-9)).toBe(true);
     expect(Math.min(...cuts.map(move => move.to[2]))).toBeGreaterThanOrEqual(Math.min(...pts.map(point => point[2])) - 0.0005);
   });
 });

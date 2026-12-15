@@ -12,7 +12,10 @@ const until = async (predicate: () => boolean, timeoutMs = 3000) => {
 };
 
 const apis: CncApi[] = [];
-afterEach(() => apis.splice(0).forEach(api => api.disconnect()));
+afterEach(() => {
+  apis.splice(0).forEach(api => api.disconnect());
+  localStorage.clear();
+});
 
 async function connected(fake: FakeFluidnc) {
   const api = new CncApi(fake.WebSocket);
@@ -408,6 +411,138 @@ describe('CncApi', () => {
     await api.runFile('job.gcode');
     expect(api.holdRequested.value).toBe(false);
     expect(api.jobReadTo.value).toEqual({ file: '/sd/job.gcode', percent: 0 });
+  });
+
+  describe('smart Z zero detection and persistence', () => {
+    it('detects external non-zero WCO.z changes without falsely marking X/Y probes or cleared Z0', async () => {
+      const fake = new FakeFluidnc('v4');
+      fake.wco = { x: 10, y: 20, z: -40 };
+      const api = await connected(fake);
+      fake.pushStatus();
+      await until(() => api.status.value?.workKnown === true);
+      expect(api.zZeroedAt.value).toBeNull();
+
+      // An X/Y probe ([PRB:...:1] without changing WCO.z) must not mark Z zeroed.
+      fake.emit(['[PRB:15.000,20.000,-40.000:1]']);
+      await api.runMacro({ id: 'xy-probe', name: 'Probe X', kind: 'gcode', content: 'G38.2 X-10 F100' });
+      expect(api.zZeroedAt.value).toBeNull();
+
+      // External WCO.z shift (e.g. pendant / WebUI G10) marks Z as detected.
+      fake.wco = { x: 10, y: 20, z: -45.5 };
+      fake.pushStatus();
+      await until(() => api.zZeroedAt.value !== null);
+      expect(api.zZeroSource.value).toBe('detected');
+
+      // Clearing WCO.z back to 0 externally (e.g. G92.1 / unzeroed WCS) must invalidate Z instead of marking Z0 0.00 verified.
+      fake.wco = { x: 10, y: 20, z: 0 };
+      fake.pushStatus();
+      await until(() => api.zZeroedAt.value === null);
+      expect(api.zZeroSource.value).toBeNull();
+    });
+
+    it('tracks zeroAxes, Z-setting macros, and console commands without falsely marking XY-only commands', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+
+      await api.zeroAxes(['z']);
+      expect(api.zZeroedAt.value).not.toBeNull();
+      expect(api.zZeroSource.value).toBe('zero-here');
+
+      api.invalidateZZero('manual');
+      await api.runMacro({ id: 'lift', name: 'Lift Z', kind: 'gcode', content: 'G91\nG0 Z10\nG90' });
+      expect(api.zZeroedAt.value).toBeNull();
+
+      await api.runMacro({ id: 'probe', name: 'Probe macro', kind: 'gcode', content: 'G38.2 Z-20 F100\nG10 L20 P0 Z0.5' });
+      expect(api.zZeroedAt.value).not.toBeNull();
+      expect(api.zZeroSource.value).toBe('macro');
+
+      api.invalidateZZero('manual');
+      await api.sendLines('G10 L20 P0 X0 Y0');
+      expect(api.zZeroedAt.value).toBeNull();
+
+      await api.sendLines('G10 L20 P0 Z0');
+      expect(api.zZeroedAt.value).not.toBeNull();
+      expect(api.zZeroSource.value).toBe('console');
+    });
+
+    it('does not leak ownZOpDepth if probeZ fails on the first command and invalidates unhomed Z on home', async () => {
+      const fake = new FakeFluidnc('v4');
+      fake.wco = { x: 0, y: 0, z: -30 };
+      const api = await connected(fake);
+      fake.pushStatus();
+      await until(() => api.status.value?.workKnown === true);
+
+      // Fail on the very first command (G21 G91 G94) inside probeZ.
+      fake.respond = line => (line === 'G21 G91 G94' ? ['error:9'] : undefined);
+      await expect(api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 })).rejects.toThrow();
+      fake.respond = undefined;
+
+      // External WCO.z change must still be detected afterwards (ownZOpDepth returned to 0).
+      fake.wco.z = -35;
+      fake.pushStatus();
+      await until(() => api.zZeroedAt.value !== null);
+      expect(api.zZeroSource.value).toBe('detected');
+
+      // Homing after zeroing while unhomed invalidates the pre-homing Z zero.
+      await api.home();
+      expect(api.homed.value).toBe(true);
+      expect(api.zZeroedAt.value).toBeNull();
+      expect(api.zInvalidatedReason.value).toBe('homed-after-z');
+    });
+
+    it('ignores non-WCO status frames after probeZ, keeps probe source, and restores confirmed/probed Z on reconnect', async () => {
+      const fake = new FakeFluidnc('v4');
+      fake.wco = { x: 10, y: 20, z: -30 };
+      fake.probeContactZ = -40;
+      const api = await connected(fake);
+      fake.pushStatus();
+      await until(() => api.status.value?.workKnown === true);
+
+      await api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 });
+      expect(api.zZeroSource.value).toBe('probe');
+
+      // An interleaved status frame without |WCO: still reports stale -30; must NOT save -30 or clear pendingOwnWco.
+      fake.emit(['<Idle|MPos:10.000,20.000,-35.000|FS:0,0>']);
+      await until(() => api.status.value?.mpos.z === -35);
+      expect(localStorage.getItem(`camnc-z-zero:${fake.host}`)).toBeNull();
+
+      // Next live |WCO: frame carries the new WCO.z (-40.5) and persists 'probe'.
+      fake.pushStatus();
+      await until(() => Math.abs((api.status.value?.wco.z ?? 0) - -40.5) < 0.01);
+      expect(api.zZeroSource.value).toBe('probe');
+
+      // Simulate page reload / new CncApi connecting to the same controller with matching WCO.z.
+      api.disconnect();
+      const reloaded = await connected(fake);
+      fake.pushStatus();
+      await until(() => reloaded.zZeroedAt.value !== null);
+      expect(reloaded.zZeroSource.value).toBe('restored');
+
+      // If WCO.z on the controller changed before reconnect, do not restore, but Keep Z (confirmed) persists it.
+      reloaded.disconnect();
+      fake.wco.z = -55;
+      const changed = await connected(fake);
+      fake.pushStatus();
+      await until(() => changed.status.value?.workKnown === true);
+      expect(changed.zZeroedAt.value).toBeNull();
+      changed.markZZeroed('confirmed');
+      changed.disconnect();
+
+      const afterConfirm = await connected(fake);
+      fake.pushStatus();
+      await until(() => afterConfirm.zZeroedAt.value !== null);
+      expect(afterConfirm.zZeroSource.value).toBe('restored');
+
+      // Explicit invalidation clears persistence so a subsequent reconnect stays invalidated.
+      afterConfirm.invalidateZZero('bit-swap');
+      expect(afterConfirm.zInvalidatedReason.value).toBe('bit-swap');
+      afterConfirm.disconnect();
+
+      const afterSwap = await connected(fake);
+      fake.pushStatus();
+      await until(() => afterSwap.status.value?.workKnown === true);
+      expect(afterSwap.zZeroedAt.value).toBeNull();
+    });
   });
 
   it('knows the spindle state of a hold only from a report sent during it', async () => {

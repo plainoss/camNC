@@ -6,10 +6,12 @@ import * as React from 'react';
 
 export interface SliderClassNames {
   base?: string;
+  labelWrapper?: string;
   label?: string;
   value?: string;
   track?: string;
   range?: string;
+  filler?: string;
   thumb?: string;
 }
 
@@ -74,7 +76,7 @@ function Slider({
       data-disabled={resolvedDisabled ? '' : undefined}
       className={cn('flex w-full flex-col gap-1.5', resolvedDisabled && 'opacity-50', className, classNames?.base)}>
       {label !== undefined && (
-        <div className="flex items-center justify-between gap-2">
+        <div className={cn('flex items-center justify-between gap-2', classNames?.labelWrapper)}>
           <span id={labelId} className={cn(size === 'sm' ? 'text-xs' : 'text-sm', 'font-medium text-on-surface', classNames?.label)}>
             {label}
           </span>
@@ -115,7 +117,10 @@ function Slider({
             size === 'sm' ? 'h-1' : 'h-1.5',
             classNames?.track
           )}>
-          <SliderPrimitive.Range data-slot="slider-range" className={cn('absolute h-full rounded-full bg-primary', classNames?.range)} />
+          <SliderPrimitive.Range
+            data-slot="slider-range"
+            className={cn('absolute h-full rounded-full bg-primary', classNames?.filler, classNames?.range)}
+          />
         </SliderPrimitive.Track>
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"

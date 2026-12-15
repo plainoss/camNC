@@ -1,6 +1,6 @@
 import superjson from 'superjson';
 // Registers the superjson types for three.js values used in the settings.
-import './store-storage';
+import { applyCamSyncSnapshot, readCamSyncSnapshot, type CamSyncSnapshot } from './store-storage';
 import { isCamSourceLike, kSettingsVersion, migrateSettings, normalizeCamSource } from './settings-migration';
 import { ICamSource, useStore } from './store';
 
@@ -8,7 +8,7 @@ import { ICamSource, useStore } from './store';
 const kBackupFormat = 'camnc-settings-backup';
 
 /** The persisted settings. */
-export type PersistedSettings = Partial<ReturnType<typeof useStore.getState>>;
+export type PersistedSettings = Partial<ReturnType<typeof useStore.getState>> & CamSyncSnapshot;
 
 /** What a backup file holds, as `parseSettingsBackup` reads it. */
 export type SettingsBackup =
@@ -16,10 +16,13 @@ export type SettingsBackup =
   /** A single camera exported on its own (`cam-source.json`). */
   | { kind: 'camera'; camera: ICamSource };
 
-/** All saved settings (cameras with their calibration, machine connection and bounds, macros, ...) as a file. */
+/** All saved settings (cameras with their calibration, machine connection and bounds, macros, bits, cutting data, hold hardware, ...) as a file. */
 export function exportSettingsBackup(): string {
   const { partialize } = useStore.persist.getOptions();
-  const settings = partialize!(useStore.getState()) as PersistedSettings;
+  const settings: PersistedSettings = {
+    ...(partialize!(useStore.getState()) as PersistedSettings),
+    ...readCamSyncSnapshot(),
+  };
   return superjson.stringify({ format: kBackupFormat, version: kSettingsVersion, settings });
 }
 
@@ -70,5 +73,7 @@ export function restoreSettingsBackup(backup: SettingsBackup) {
   const { partialize } = useStore.persist.getOptions();
   const known = Object.keys(partialize!(useStore.getState()) as object);
   const settings = Object.fromEntries(Object.entries(backup.settings).filter(([key]) => known.includes(key)));
+  // Apply CAM stores before useStore.setState so store-storage's synchronous upload reads the restored CAM snapshot.
+  applyCamSyncSnapshot(backup.settings);
   useStore.setState(settings);
 }

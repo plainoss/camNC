@@ -1,7 +1,7 @@
 import { useEffect, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
 import { designStepLabel } from '@wbcnc/cad';
 import { markCadSession, sameContent, type CadHistoryMark } from '@wbcnc/cad-editor/session';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
+import type { ViewRequest } from '@/viewport/ModelViewport';
 import type { ConstraintTool } from './cadEditorShared';
 import type { SketchEditorInput } from './sketchEditorInput';
 import type { closeStudioSketch, StudioNavigationInput } from './studioNavigation';

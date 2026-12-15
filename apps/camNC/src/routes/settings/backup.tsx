@@ -108,6 +108,13 @@ function RestoreCard() {
 
   const cameras = backup ? backupCameras(backup) : [];
   const machineHost = backup?.kind === 'settings' ? backup.settings.machine?.host : undefined;
+  const toolCount =
+    backup?.kind === 'settings' && backup.settings.toolLibrary
+      ? Array.isArray(backup.settings.toolLibrary)
+        ? backup.settings.toolLibrary.length
+        : backup.settings.toolLibrary.bits.length
+      : 0;
+  const cuttingCount = backup?.kind === 'settings' && backup.settings.cuttingData ? Object.keys(backup.settings.cuttingData).length : 0;
   const replaces = backup?.kind === 'settings' && hasSettings;
 
   return (
@@ -131,6 +138,17 @@ function RestoreCard() {
               <p className="text-sm text-muted-foreground">No cameras.</p>
             )}
             {machineHost && <p className="text-sm text-muted-foreground">Machine: {machineHost}</p>}
+            {(toolCount > 0 || cuttingCount > 0 || (backup.kind === 'settings' && !!backup.settings.holdHardware)) && (
+              <p className="text-sm text-muted-foreground">
+                {[
+                  toolCount > 0 ? `${toolCount} bits` : null,
+                  cuttingCount > 0 ? `${cuttingCount} cutting recipes` : null,
+                  backup.kind === 'settings' && backup.settings.holdHardware ? 'hold hardware' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
           </div>
         )}
         <div className="flex flex-row flex-wrap gap-2">
@@ -174,8 +192,8 @@ function BackupComponent() {
             <CardHeader>
               <CardTitle>Back up</CardTitle>
               <CardDescription>
-                Saves your cameras with their calibration and markers, the machine connection and bounds, and macros to a file. Use it to
-                move your setup between the browser and the desktop app, or to another computer.
+                Saves your cameras with their calibration and markers, the machine connection and bounds, macros, bits, cutting data, and
+                hold hardware to a file. Use it to move your setup between the browser and the desktop app, or to another computer.
               </CardDescription>
             </CardHeader>
             <CardContent>

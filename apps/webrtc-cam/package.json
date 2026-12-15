@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "vitest",
     "lint": "oxlint --max-warnings 0",
     "preview": "vite preview",
     "check-types": "tsc --noEmit",
@@ -13,30 +14,30 @@
   },
   "dependencies": {
     "@tanstack/react-router": "catalog:",
-    "@tanstack/router-plugin": "catalog:",
     "@tanstack/zod-adapter": "catalog:",
     "@wbcnc/go2webrtc": "workspace:*",
+    "@wbcnc/ui": "workspace:*",
     "loglevel": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-device-detect": "catalog:",
     "react-dom": "catalog:",
-    "vite-plugin-checker": "catalog:",
-    "vite-tsconfig-paths": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@mergifyio/vitest": "catalog:",
     "@tailwindcss/vite": "catalog:",
+    "@tanstack/router-plugin": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "@wbcnc/public-config": "workspace:*",
     "@wbcnc/typescript-config": "workspace:*",
-    "@wbcnc/ui": "workspace:*",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
+    "vite-tsconfig-paths": "catalog:",
+    "vitest": "catalog:",
     "@webgpu/types": "catalog:",
-    "wrangler": "4.72.0"
+    "wrangler": "catalog:"
   }
 }

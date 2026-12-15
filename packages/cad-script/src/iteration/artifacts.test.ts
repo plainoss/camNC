@@ -27,7 +27,7 @@ it('exports exact source bytes separately from candidate coordinates and names i
     );
     const { manifest, report } = await writeWorkflowArtifacts(result, directory);
     expect(report.scope).toBe('prefix');
-    const checkpoint = manifest.checkpoints[0];
+    const checkpoint = manifest.checkpoints[0]!;
     const source = await readFile(path.join(directory, checkpoint.sourceFile));
     expect(createHash('sha256').update(source).digest('hex')).toBe(checkpoint.sourceSha256);
     expect(checkpoint.sourceFile).not.toBe(checkpoint.solvedFile);

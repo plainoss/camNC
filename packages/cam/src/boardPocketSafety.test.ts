@@ -61,23 +61,25 @@ function boxDistance(a: number[], b: number[], box: { x0: number; y0: number; x1
   for (const [axis, min, max] of [
     [0, box.x0, box.x1],
     [1, box.y0, box.y1],
-  ]) {
-    const delta = b[axis] - a[axis];
+  ] as const) {
+    const aa = a[axis]!,
+      bb = b[axis]!;
+    const delta = bb - aa;
     if (!delta) {
-      if (a[axis] < min || a[axis] > max) hi = -1;
+      if (aa < min || aa > max) hi = -1;
     } else {
-      const bounds = [(min - a[axis]) / delta, (max - a[axis]) / delta].sort((x, y) => x - y);
-      lo = Math.max(lo, bounds[0]);
-      hi = Math.min(hi, bounds[1]);
+      const bounds = [(min - aa) / delta, (max - aa) / delta].sort((x, y) => x - y);
+      lo = Math.max(lo, bounds[0]!);
+      hi = Math.min(hi, bounds[1]!);
     }
   }
   if (lo <= hi) return 0;
   const endpoint = (point: number[]) =>
-    Math.hypot(Math.max(box.x0 - point[0], 0, point[0] - box.x1), Math.max(box.y0 - point[1], 0, point[1] - box.y1));
+    Math.hypot(Math.max(box.x0 - point[0]!, 0, point[0]! - box.x1), Math.max(box.y0 - point[1]!, 0, point[1]! - box.y1));
   return Math.min(
     endpoint(a),
     endpoint(b),
-    ...[box.x0, box.x1].flatMap(x => [box.y0, box.y1].map(y => distPointSeg(x, y, a[0], a[1], b[0], b[1])))
+    ...[box.x0, box.x1].flatMap(x => [box.y0, box.y1].map(y => distPointSeg(x, y, a[0]!, a[1]!, b[0]!, b[1]!)))
   );
 }
 
@@ -86,8 +88,8 @@ describe('neighbor-safe board pockets', () => {
     'replans ordinary open row ends and bridges inside the pocket after placement: %j',
     ({ rotated, rotationDeg }) => {
       const board = spec(rotated, rotationDeg),
-        main = board.parts[0],
-        neighbor = board.parts[1];
+        main = board.parts[0]!,
+        neighbor = board.parts[1]!;
       const neighbors = neighbor.features.outlines.map(loop =>
         loop.map(point => {
           const [x, y] = partToBoard(neighbor, [point.x, point.y, 0]);
@@ -119,7 +121,7 @@ describe('neighbor-safe board pockets', () => {
               ...floor.map(move => {
                 const a = unturn(move.from),
                   b = unturn(move.to);
-                return distPointSeg(probe[0], probe[1], a[0], a[1], b[0], b[1]);
+                return distPointSeg(probe[0], probe[1], a[0]!, a[1]!, b[0]!, b[1]!);
               })
             )
           ).toBeLessThanOrEqual(3.01);
@@ -129,7 +131,7 @@ describe('neighbor-safe board pockets', () => {
 
   it('keeps a safe open pocket unchanged when the neighboring part is farther away', () => {
     const board = spec();
-    board.parts[1].y = 0;
+    board.parts[1]!.y = 0;
     const job = camBoard(board, settings);
     expect(job.warnings.some(message => message.includes('neighboring part'))).toBe(false);
     expect(job.operations.some(operation => operation.pocketTransition?.retainedSolid)).toBe(true);
@@ -137,7 +139,7 @@ describe('neighbor-safe board pockets', () => {
 
   it('also reserves independently declared uncertainty of the neighboring boundary', () => {
     const board = spec();
-    board.parts[1].y = 7.935;
+    board.parts[1]!.y = 7.935;
     expect(camBoard(board, settings).warnings.some(message => message.includes('using a path inside'))).toBe(false);
     expect(camBoard(board, { ...settings, sourceTolerance: 0.01 }).warnings.some(message => message.includes('using a path inside'))).toBe(
       true
@@ -146,7 +148,7 @@ describe('neighbor-safe board pockets', () => {
 
   it('replans only the threatened source pocket and retains its other depth operation', () => {
     const board = spec(),
-      main = board.parts[0];
+      main = board.parts[0]!;
     const edge = rectangle(15, 0, 85, 12),
       deep = rectangle(15, 30, 40, 55),
       first = union([edge], [deep]);
@@ -159,7 +161,7 @@ describe('neighbor-safe board pockets', () => {
     const untouched = after.operations.filter(operation => operation.name.startsWith('Main: Pocket 2'));
     expect(untouched).toHaveLength(1);
     const expected = before.operations.find(operation => operation.name.startsWith('Pocket 2'))!;
-    expect(untouched[0].passes).toEqual(
+    expect(untouched[0]!.passes).toEqual(
       expected.passes.map(pass => ({
         ...pass,
         pts: pass.pts.map(point => partToBoard(main, point)),
@@ -175,10 +177,10 @@ describe('neighbor-safe board pockets', () => {
 
   it('restarts a deeper open entry at stock top when the contained upper pocket left its exterior uncut', () => {
     const board = spec(),
-      main = board.parts[0],
+      main = board.parts[0]!,
       outline = main.features.outlines;
-    board.parts[1].features = plain(35, 18);
-    board.parts[1].size = [35, 18, 12];
+    board.parts[1]!.features = plain(35, 18);
+    board.parts[1]!.size = [35, 18, 12];
     const upper = rectangle(15, 0, 85, 12),
       lower = rectangle(60, 0, 80, 12);
     main.features.pockets = [
@@ -188,13 +190,13 @@ describe('neighbor-safe board pockets', () => {
     const job = camBoard(board, settings);
     const lowerOperation = job.operations.find(operation => operation.name.startsWith('Main: Pocket 2'))!;
     expect(lowerOperation.pocketTransition?.retainedSolid).toBeDefined();
-    expect(lowerOperation.passes[0].pts[0][2]).toBe(12);
-    const first = lowerOperation.passes[0];
+    const first = lowerOperation.passes[0]!;
+    expect(first.pts[0]![2]).toBe(12);
     expect(Math.min(...first.pts.map(point => point[2]))).toBe(9);
     for (const pass of lowerOperation.passes)
       for (let i = 1; i < pass.pts.length; i++)
-        if (pass.pts[i][1] < main.y && pass.pts[i][2] < pass.pts[i - 1][2])
-          expect(pass.pts[i - 1][2] - pass.pts[i][2]).toBeLessThanOrEqual(3);
+        if (pass.pts[i]![1] < main.y && pass.pts[i]![2] < pass.pts[i - 1]![2])
+          expect(pass.pts[i - 1]![2] - pass.pts[i]![2]).toBeLessThanOrEqual(3);
     const posted = toGcode({ ...job, operations: [lowerOperation] });
     const firstDescent = readGcode(posted).find(move => !move.rapid && move.to[2] < move.from[2]);
     expect(firstDescent?.to[2]).toBe(12);
@@ -236,7 +238,7 @@ describe('neighbor-safe board pockets', () => {
 
   it('fails closed if a contained cutter path still overlaps another part', () => {
     const board = spec();
-    board.parts[1].y = 31;
+    board.parts[1]!.y = 31;
     expect(() => camBoard(board, settings)).toThrow(/contained pocket path still reaches a neighboring part/);
   });
 
@@ -244,7 +246,7 @@ describe('neighbor-safe board pockets', () => {
     const board = spec();
     const frame = plain(180, 160),
       hole = circle(70, 65, 65);
-    frame.footprint = [frame.outlines[0], [...hole].reverse()];
+    frame.footprint = [frame.outlines[0]!, [...hole].reverse()];
     frame.throughHoles = [hole];
     board.parts[1] = { id: 'frame', name: 'Frame', features: frame, size: [180, 160, 12], x: 0, y: 0, rotated: false };
     expect(() => camBoard(board, settings)).toThrow(/contained pocket path still reaches a neighboring part/);
@@ -273,7 +275,7 @@ describe('complete pocket neighbor envelopes', () => {
       { pts: [[5, 0, 6]], feeds: [300], link: 'direct' },
     ];
     expect(pocketOperationClashes(crossing, [rectangle(-0.1, -0.1, 0.1, 0.1)], identity)).toBe(true);
-    crossing.passes[1].link = 'retract';
+    crossing.passes[1]!.link = 'retract';
     expect(pocketOperationClashes(crossing, [rectangle(-0.1, -0.1, 0.1, 0.1)], identity)).toBe(false);
   });
 

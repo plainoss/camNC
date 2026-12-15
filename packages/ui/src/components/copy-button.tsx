@@ -3,7 +3,7 @@ import * as React from 'react';
 
 import { Button, ButtonProps } from '@wbcnc/ui/components/button';
 
-export async function copyToClipboardWithMeta(value: string) {
+async function copyToClipboardWithMeta(value: string) {
   navigator.clipboard.writeText(value);
 }
 

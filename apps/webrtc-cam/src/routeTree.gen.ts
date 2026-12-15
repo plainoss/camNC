@@ -10,32 +10,42 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WebrtcCustomRouteImport } from './routes/webrtc-custom'
+import { Route as IndexRouteImport } from './routes/index'
 
 const WebrtcCustomRoute = WebrtcCustomRouteImport.update({
   id: '/webrtc-custom',
   path: '/webrtc-custom',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
+  '/': typeof IndexRoute
   '/webrtc-custom': typeof WebrtcCustomRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof IndexRoute
   '/webrtc-custom': typeof WebrtcCustomRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
   '/webrtc-custom': typeof WebrtcCustomRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/webrtc-custom'
+  fullPaths: '/' | '/webrtc-custom'
   fileRoutesByTo: FileRoutesByTo
-  to: '/webrtc-custom'
-  id: '__root__' | '/webrtc-custom'
+  to: '/' | '/webrtc-custom'
+  id: '__root__' | '/' | '/webrtc-custom'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  IndexRoute: typeof IndexRoute
   WebrtcCustomRoute: typeof WebrtcCustomRoute
 }
 
@@ -48,10 +58,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WebrtcCustomRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
+  IndexRoute: IndexRoute,
   WebrtcCustomRoute: WebrtcCustomRoute,
 }
 export const routeTree = rootRouteImport

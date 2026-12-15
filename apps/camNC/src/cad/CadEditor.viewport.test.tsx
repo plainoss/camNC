@@ -3,7 +3,6 @@ import { createPlateDocument } from '@wbcnc/cad';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { page, userEvent } from '@vitest/browser/context';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CamPage } from '@/cam/CamPage';
 import { CadEditor } from './CadEditor';
 import { kStudioCommands } from './studioCommands';
 import { endCadSession } from '@wbcnc/cad-editor/session';
@@ -21,11 +20,11 @@ describe.each([true, false])('Design viewport (studio: %s)', studio => {
     const source = createPlateDocument();
     sessions.push(source.id);
     render(
-      <CamPage className="h-app">
+      <div className="cam-page flex w-full min-w-0 flex-col bg-background text-foreground h-app">
         <div className="relative min-h-0 flex-1">
           <CadEditor document={source} startIn3D={studio} onDraftChange={() => {}} onFinish={() => {}} onCancel={() => {}} />
         </div>
-      </CamPage>
+      </div>
     );
     const toolbar = await screen.findByRole('toolbar', { name: studio ? 'Part Studio toolbar' : 'Sketch toolbar' });
     // The 3D workspace and its controls load separately from the toolbar.

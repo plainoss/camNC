@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildResumeProgram, findRestartLine, parseProgram, passContaining, passStarts, programBounds, resumeWarnings } from './resume';
 
-// A small Fusion-style program: tool change, spindle on with a pause, two passes around a 20 x 10 rectangle.
+// A small external CAM-style program: tool change, spindle on with a pause, two passes around a 20 x 10 rectangle.
 const kJob = [
   '%',
   '(T1 D=3.175 CR=0 - ZMIN=-2 - flat end mill)',

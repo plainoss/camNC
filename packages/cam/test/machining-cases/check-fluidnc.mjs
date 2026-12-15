@@ -7,15 +7,22 @@ if (url.protocol !== 'ws:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.
   throw new Error('Parser checks require a loopback simulator URL');
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const files = process.argv.slice(3);
-const programsIn = folder => readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(entry =>
-  entry.isDirectory() ? programsIn(`${folder}/${entry.name}`) : entry.name.endsWith('.nc') ? [`${folder}/${entry.name}`] : []);
+const programsIn = folder =>
+  readdirSync(folder, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap(entry =>
+      entry.isDirectory() ? programsIn(`${folder}/${entry.name}`) : entry.name.endsWith('.nc') ? [`${folder}/${entry.name}`] : []
+    );
 if (!files.length) files.push(...programsIn(directory));
 if (!files.length) throw new Error('No generated programs to check');
 
 const socket = new WebSocket(url);
 socket.binaryType = 'arraybuffer';
-const encoder = new TextEncoder(), decoder = new TextDecoder();
-let partial = '', pending, closedError;
+const encoder = new TextEncoder(),
+  decoder = new TextDecoder();
+let partial = '',
+  pending,
+  closedError;
 socket.addEventListener('message', event => {
   const text = typeof event.data === 'string' ? event.data : decoder.decode(event.data, { stream: true });
   const lines = (partial + text).split('\n');
@@ -34,26 +41,53 @@ socket.addEventListener('message', event => {
   }
 });
 socket.addEventListener('close', event => {
-  closedError = new Error(`Simulator connection closed (code ${event.code}, clean ${event.wasClean}, reason ${JSON.stringify(event.reason)})`);
-  if (pending) { clearTimeout(pending.timer); pending.reject(closedError); pending = undefined; }
+  closedError = new Error(
+    `Simulator connection closed (code ${event.code}, clean ${event.wasClean}, reason ${JSON.stringify(event.reason)})`
+  );
+  if (pending) {
+    clearTimeout(pending.timer);
+    pending.reject(closedError);
+    pending = undefined;
+  }
 });
 
 function send(command, complete, realtime = false) {
   if (pending) throw new Error('Only one parser command may be in flight');
   if (socket.readyState !== WebSocket.OPEN) return Promise.reject(closedError ?? new Error('Simulator connection is not open'));
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending = undefined; reject(new Error(`Simulator timed out: ${command}`)); }, 5000);
+    const timer = setTimeout(() => {
+      pending = undefined;
+      reject(new Error(`Simulator timed out: ${command}`));
+    }, 5000);
     pending = { command, lines: [], timer, resolve, reject, complete };
     socket.send(encoder.encode(realtime ? command : `${command}\n`));
   });
 }
 
-let checkMode = false, checked = 0;
+let checkMode = false,
+  checked = 0;
 try {
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { socket.close(); reject(new Error('Simulator connection timed out')); }, 5000);
-    socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
-    socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Simulator connection failed')); }, { once: true });
+    const timer = setTimeout(() => {
+      socket.close();
+      reject(new Error('Simulator connection timed out'));
+    }, 5000);
+    socket.addEventListener(
+      'open',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true }
+    );
+    socket.addEventListener(
+      'error',
+      () => {
+        clearTimeout(timer);
+        reject(new Error('Simulator connection failed'));
+      },
+      { once: true }
+    );
   });
   const config = await send('$CD');
   if (!config.some(line => /board:.*\(simulated\)/.test(line))) throw new Error('The connected endpoint is not the repository simulator');
@@ -68,9 +102,15 @@ try {
   checkMode = true;
   for (const file of files) {
     const lines = readFileSync(file, 'utf8').split(/\r?\n/);
-    for (const [index, line] of lines.entries()) if (line.trim()) {
-      try { await send(line); checked++; } catch (error) { throw new Error(`${file}:${index + 1}: ${error.message}`); }
-    }
+    for (const [index, line] of lines.entries())
+      if (line.trim()) {
+        try {
+          await send(line);
+          checked++;
+        } catch (error) {
+          throw new Error(`${file}:${index + 1}: ${error.message}`);
+        }
+      }
   }
   console.log(`Accepted ${files.length} programs and ${checked} blocks in simulator check mode`);
 } finally {

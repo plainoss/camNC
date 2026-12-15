@@ -1,5 +1,5 @@
 import type { CadDocument } from '@wbcnc/cad';
-import type { AssistantMessage } from './provider';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 const fence = (text: string, language = '') => {
   // A fence longer than any backtick run inside keeps scripts and reports that contain fences intact.

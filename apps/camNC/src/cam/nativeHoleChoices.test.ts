@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { boardRequest, instancesOf, nestBoard, newBoard, type BoardV1 } from './boards';
 import { acceptDesign, saveDesignDraft } from './cadDesign';
 import { camWorker } from './camQueries';
-import { createDesignJob, getJob, modelKey, saveJob, type CamJobV1 } from './jobDb';
+import { activeStudioOf, createDesignJob, getJob, modelKey, saveJob, type CamJobV1 } from './jobDb';
 import { nativeCadModel } from './nativeCadModel';
 import { holeChoiceKey } from './holeChoices';
 import { kDefaultPlan, toCamSettings, withHoleChoice } from './planSettings';
@@ -17,14 +17,14 @@ afterEach(() => {
 
 async function fixture() {
   const empty = await createDesignJob('Two native holes');
-  const source = { ...createPlateDocument({ width: 180, height: 100, thickness: 12 }), id: empty.design!.draft.id };
+  const source = { ...createPlateDocument({ width: 180, height: 100, thickness: 12 }), id: activeStudioOf(empty.design!).draft.id };
   const part = source.parts[0]!;
   part.sketch = addCircle(part.sketch, { x: 45, y: 50, radius: 20, dimensioned: true, positioned: true });
   const large = part.sketch.entities.at(-1)!;
   part.sketch = addCircle(part.sketch, { x: 130, y: 50, radius: 10, dimensioned: true, positioned: true });
   const small = part.sketch.entities.at(-1)!;
   const accepted = await acceptDesign(await saveDesignDraft(empty, source), source);
-  const { model } = await nativeCadModel(accepted.design!.accepted!);
+  const { model } = await nativeCadModel(activeStudioOf(accepted.design!).accepted!);
   const info = model.parts[0]!,
     id = `${part.id}#0`;
   const board: BoardV1 = {
@@ -48,7 +48,7 @@ async function fixture() {
 }
 
 async function requestFor(job: CamJobV1) {
-  const { model } = await nativeCadModel(job.design!.accepted!);
+  const { model } = await nativeCadModel(activeStudioOf(job.design!).accepted!);
   const instances = instancesOf(model.parts, () => true),
     board = job.boards![0]!;
   const nest = nestBoard(board, instances, job.plan!.bit.diameter, { preserveLayout: true, holds: false });
@@ -65,7 +65,8 @@ describe('native hole choices across accepted geometry revisions', () => {
       before = await requestFor(original.job);
     expect(before.info.holeIds).toHaveLength(2);
     expect(before.request.parts[0]!.holes).toEqual({ 0: 'leave', 1: 'clear' });
-    const resized = await accept(original.job, updateDimension(original.job.design!.draft, original.sizeId, 50));
+    const originalDraft = activeStudioOf(original.job.design!).draft;
+    const resized = await accept(original.job, updateDimension(originalDraft, original.sizeId, 50));
     const after = await requestFor(resized);
     expect(after.info.holeIds).toEqual([...before.info.holeIds!].reverse());
     expect(after.request.parts[0]!.holes).toEqual({ 0: 'clear', 1: 'leave' });
@@ -74,11 +75,12 @@ describe('native hole choices across accepted geometry revisions', () => {
     expect(after.request.parts.map(part => ({ ...part, holes: undefined }))).toEqual(
       before.request.parts.map(part => ({ ...part, holes: undefined }))
     );
-    expect(resized.design!.accepted!.parts[0]!.sketch.entities.map(entity => entity.id)).toEqual(
-      original.job.design!.draft.parts[0]!.sketch.entities.map(entity => entity.id)
+    const resizedAccepted = activeStudioOf(resized.design!).accepted!;
+    expect(resizedAccepted.parts[0]!.sketch.entities.map(entity => entity.id)).toEqual(
+      originalDraft.parts[0]!.sketch.entities.map(entity => entity.id)
     );
     expect(resized.design!.holeChoiceIssues).toBeUndefined();
-    await camWorker().importDesign(resized.design!.accepted!, modelKey(resized));
+    await camWorker().importDesign(resizedAccepted, modelKey(resized));
     const plan = await camWorker().generateBoard(modelKey(resized), after.request, toCamSettings(resized.plan!));
     expect(plan.holeMiddles?.map(hole => ({ hole: hole.hole, choice: hole.choice, state: hole.state }))).toEqual([
       { hole: 0, choice: 'clear', state: 'cleared' },
@@ -89,14 +91,14 @@ describe('native hole choices across accepted geometry revisions', () => {
 
   it('retains orphan keys without applying them to added holes and restores them through Undo and durable reentry', async () => {
     const initial = await fixture();
-    const source = updateDimension(initial.job.design!.draft, initial.sizeId, 50);
+    const source = updateDimension(activeStudioOf(initial.job.design!).draft, initial.sizeId, 50);
     const added = structuredClone(source);
     added.parts[0]!.sketch = addCircle(added.parts[0]!.sketch, { x: 90, y: 20, radius: 6 });
     const withAdded = await accept(initial.job, added),
       before = await requestFor(withAdded);
     expect(before.info.holeIds).toHaveLength(3);
     expect(before.request.parts[0]!.holes).toEqual({ 0: 'clear', 1: 'leave' });
-    const session = cadSession(withAdded.design!.draft);
+    const session = cadSession(activeStudioOf(withAdded.design!).draft);
     sessions.push(session.document.id);
     const deleted = structuredClone(session.document);
     deleted.parts[0]!.sketch = removeEntity(deleted.parts[0]!.sketch, initial.smallId);

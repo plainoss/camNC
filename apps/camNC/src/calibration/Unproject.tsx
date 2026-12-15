@@ -1,6 +1,5 @@
 import { useStillFrameTexture } from '@/hooks/useStillFrameTexture';
-import { PresentCanvas } from '@/scene/PresentCanvas';
-import { useMachineBounds, useMachineCenter, useMachineSize, useShowStillFrame } from '@/store/store';
+import { useMachineBounds, useShowStillFrame } from '@/store/store';
 import { type ThreeElements } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
@@ -54,20 +53,3 @@ export const UnprojectVideoMesh = ({
 
 // Add display name for debugging
 UnprojectVideoMesh.displayName = 'UnprojectVideoMesh';
-
-export function UnprojectTsl() {
-  const machineSize = useMachineSize();
-  const machineCenter = useMachineCenter();
-  const gridSize = Math.max(machineSize.x, machineSize.y);
-
-  return (
-    <PresentCanvas worldScale="machine">
-      {/* <axesHelper args={[1000]} position={[0, 0, 11]} /> */}
-      <group>
-        <gridHelper args={[gridSize, gridSize / 25]} position={[machineCenter.x, machineCenter.y, 10]} rotation={[Math.PI / 2, 0, 0]} />
-        <axesHelper args={[1000]} position={[0, 0, 11]} />
-        <UnprojectVideoMesh />
-      </group>
-    </PresentCanvas>
-  );
-}

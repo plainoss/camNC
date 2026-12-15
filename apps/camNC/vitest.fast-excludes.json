@@ -4,7 +4,7 @@
   "src/cad/CadEditor.splineHandleConstraints.test.tsx",
   "src/cad/CadEditor.test.tsx",
   "src/cam/machine/CamQueueCard.job.test.tsx",
-  "src/cam/model/modelGeometry.test.ts",
+  "src/viewport/modelGeometry.test.ts",
   "src/cam/samples/createSampleJob.test.ts",
   "src/lib/machine/jobs.homing.test.ts",
   "src/routes/cam/$jobId.boards.layout.test.tsx",

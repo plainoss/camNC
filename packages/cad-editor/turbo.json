@@ -3,15 +3,13 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      // The fuzz tests (src/fuzzFixtures.ts) open the CAD script's saved designs, and FUZZ_SEED/FUZZ_SEEDS/FUZZ_STEPS
-      // choose how many seeds they run.
+      // FUZZ_SEED/FUZZ_SEEDS/FUZZ_STEPS choose how many seeds the fuzz tests run.
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/test-timings.mjs",
-        "$TURBO_ROOT$/scripts/balanced-shards.mjs",
-        "$TURBO_ROOT$/packages/cad-script/fixtures/designs/*.json"
+        "$TURBO_ROOT$/scripts/balanced-shards.mjs"
       ],
-      "env": ["CI", "FLUIDNC_SIM_HOST", "FLUIDNC_SIM_VARIANT", "FUZZ_SEED", "FUZZ_SEEDS", "FUZZ_STEPS"]
+      "env": ["CI", "FUZZ_SEED", "FUZZ_SEEDS", "FUZZ_STEPS"]
     }
   }
 }

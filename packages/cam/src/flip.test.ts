@@ -68,7 +68,7 @@ describe('flip setups', () => {
   it('dowel pins: two spots far apart whose mirrors are free too, none when the board is full', () => {
     const spots = dowelSpots(board(), 6, 3)!;
     expect(spots).toHaveLength(2);
-    expect(Math.abs(spots[1].x - spots[0].x)).toBeGreaterThan(400 / 3);
+    expect(Math.abs(spots[1]!.x - spots[0]!.x)).toBeGreaterThan(400 / 3);
     const full = board({ parts: [{ id: 'p', name: 'p', features: plain(390, 190), size: [390, 190, 8], x: 5, y: 5, rotated: false }] });
     expect(dowelSpots(full, 6, 3)).toBeUndefined();
   });
@@ -95,9 +95,9 @@ describe('flip setups', () => {
       { tools: [{ number: 1, diameter: 3.175, stepdown: 1.6 }] }
     );
     expect(ops).toHaveLength(1);
-    const z = [18.3, ...ops[0].passes.map(p => Math.min(...p.pts.map(q => q[2])))];
+    const z = [18.3, ...ops[0]!.passes.map(p => Math.min(...p.pts.map(q => q[2])))];
     expect(z.at(-1)).toBeCloseTo(-6);
-    for (let i = 1; i < z.length; i++) expect(z[i - 1] - z[i]).toBeLessThanOrEqual(1.6);
+    for (let i = 1; i < z.length; i++) expect(z[i - 1]! - z[i]!).toBeLessThanOrEqual(1.6);
   });
 
   it('says so when no bit can cut the pin hole, and gets out of the way when one can', () => {
@@ -192,13 +192,16 @@ describe('flip setups', () => {
     };
     const onPath = (q: number[], path: number[][]) =>
       path.some((a, i) => {
-        const b = path[(i + 1) % path.length];
-        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-        const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-        return Math.hypot(a[0] + t * dx - q[0], a[1] + t * dy - q[1]) < 0.05;
+        const b = path[(i + 1) % path.length]!;
+        const [dx, dy] = [b[0]! - a[0]!, b[1]! - a[1]!];
+        const t = Math.max(0, Math.min(1, ((q[0]! - a[0]!) * dx + (q[1]! - a[1]!) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(a[0]! + t * dx - q[0]!, a[1]! + t * dy - q[1]!) < 0.05;
       });
     const area = (pts: number[][]) =>
-      pts.reduce((s, p, i) => s + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0) / 2;
+      pts.reduce((s, p, i) => {
+        const next = pts[(i + 1) % pts.length]!;
+        return s + p[0]! * next[1]! - next[0]! * p[1]!;
+      }, 0) / 2;
     const deepest = (cam: PartCam) => Math.min(...cam.operations.flatMap(o => o.passes.flatMap(p => p.pts.map(q => q[2]))));
 
     it.each(['camera', 'dowels', 'fence'] as const)(
@@ -207,7 +210,7 @@ describe('flip setups', () => {
         const s = spec('skin', registration);
         const a = camBoard(s, {});
         const free = freePartsProgram(a, { feed: 900, plungeFeed: 480, finalZ: -0.3, turned: { h: s.h } });
-        const cut = free.cam.operations[0].passes[0].pts;
+        const cut = free.cam.operations[0]!.passes[0]!.pts;
         const path = sideBPath(s);
         expect(cut.every(q => onPath(q, path))).toBe(true);
         // The skin (1 mm, now on top of 8.3 mm) and 0.3 mm past it: never deeper.
@@ -215,7 +218,7 @@ describe('flip setups', () => {
         // The same cutting direction as side A's outline: mirrored and reversed.
         const outlineA = a.operations.find(o => o.feature === 'outline')!.passes.at(-1)!.pts;
         expect(Math.sign(area(cut))).toBe(Math.sign(area(outlineA)));
-        expect(free.parts[0].at.y).toBeCloseTo(200 - (20 + 30), 0);
+        expect(free.parts[0]!.at.y).toBeCloseTo(200 - (20 + 30), 0);
         expect(
           checkGcodeSafety(toGcode(free.cam), { stockTop: 8.3, size: [400, 200], minZ: deepest(free.cam), toolRadius: 3.175 / 2 })
         ).toEqual([]);
@@ -232,7 +235,7 @@ describe('flip setups', () => {
         expect(tabs.length).toBeGreaterThanOrEqual(3);
         const path = sideBPath(s);
         for (const op of cam.operations) {
-          const run = op.passes[0].pts;
+          const run = op.passes[0]!.pts;
           expect(run.every(q => onPath(q, path))).toBe(true);
           // The 2 mm tab now hangs from the top: 8.3 - 2, and 0.3 past it.
           expect(run.every(q => Math.abs(q[2] - (8.3 - 2 - 0.3)) < 1e-6)).toBe(true);

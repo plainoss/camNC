@@ -259,9 +259,7 @@ describe('positioned Extrude Remove', () => {
 
 describe('editing an earlier extrusion', () => {
   const saved = () =>
-    parseCadDocument(
-      JSON.parse(readFileSync(new URL('../../cad-script/fixtures/designs/extrude-operation-history.json', import.meta.url), 'utf8'))
-    );
+    parseCadDocument(JSON.parse(readFileSync(new URL('../test/fixtures/extrude-operation-history.json', import.meta.url), 'utf8')));
   it('keeps a later split cut when New becomes an Add of a separate sketch', async () => {
     const document = saved();
     const [board, tool] = document.parts as [CadPart, CadPart];

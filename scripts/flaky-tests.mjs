@@ -13,7 +13,11 @@ import { quarantineEntry, quarantinedTests } from './quarantine.mjs';
 export const LABEL = 'flaky-test';
 
 // Drops the runner's timestamp and colours.
-const logLine = raw => raw.replace(/\x1b\[[0-9;]*m/g, '').replace(/^\S+Z /, '').trimEnd();
+const logLine = raw =>
+  raw
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .replace(/^\S+Z /, '')
+    .trimEnd();
 
 /** The failed tests in a job log: behaviour spec scenarios and Vitest tests, each once. */
 export function parseFailures(log) {
@@ -121,8 +125,12 @@ async function main() {
     };
     const passing = testedHeads(draftOf(run.branch));
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const failed = JSON.parse(api(`repos/${repo}/actions/runs?event=pull_request&status=failure&per_page=100&created=>=${since}`,
-      `[.workflow_runs[] | select(.name == "CI" and (.head_branch | startswith("${MERGIFY_BATCH}"))) | {id, run_attempt, head_branch}]`));
+    const failed = JSON.parse(
+      api(
+        `repos/${repo}/actions/runs?event=pull_request&status=failure&per_page=100&created=>=${since}`,
+        `[.workflow_runs[] | select(.name == "CI" and (.head_branch | startswith("${MERGIFY_BATCH}"))) | {id, run_attempt, head_branch}]`
+      )
+    );
     for (const failure of failed) {
       const draft = draftOf(failure.head_branch);
       if (!draft) continue;
@@ -133,8 +141,12 @@ async function main() {
       const known = api(`search/issues?q=${encodeURIComponent(`repo:${repo} label:${LABEL} ${failure.id}`)}`, '.total_count');
       if (known !== '0') continue;
       const list = [...failedHeads.keys()].map(pr => `#${pr}`).join(', ');
-      await report(repo, failure.id, failure.run_attempt,
-        `A Mergify batch failed ${failedUrl} for ${list}, and a later batch with the same commits passed: https://github.com/${repo}/actions/runs/${run.id}. It can also be an interaction with a PR that was in the failed batch only.`);
+      await report(
+        repo,
+        failure.id,
+        failure.run_attempt,
+        `A Mergify batch failed ${failedUrl} for ${list}, and a later batch with the same commits passed: https://github.com/${repo}/actions/runs/${run.id}. It can also be an interaction with a PR that was in the failed batch only.`
+      );
     }
     // A batch that passed on a rerun also reports its failed attempt, below.
   }
@@ -151,8 +163,12 @@ async function main() {
 }
 
 async function report(repo, runId, attempt, context) {
-  const jobs = JSON.parse(api(`repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
-    '[.jobs[] | select(.conclusion == "failure" and .name != "Run tests") | {id, name}]'));
+  const jobs = JSON.parse(
+    api(
+      `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
+      '[.jobs[] | select(.conclusion == "failure" and .name != "Run tests") | {id, name}]'
+    )
+  );
   const flakes = new Map();
   for (const job of jobs) {
     const tests = parseFailures(await jobLog(repo, job.id));
@@ -167,8 +183,12 @@ async function report(repo, runId, attempt, context) {
  * failed its non-gating run to its issue, naming the batch's PRs: one of them may have broken it.
  */
 async function reportRetries(repo, runId, attempt, branch) {
-  const jobs = JSON.parse(api(`repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
-    '[.jobs[] | select(.conclusion == "success" and (.name | startswith("Tests (app-browser"))) | {id, name}]'));
+  const jobs = JSON.parse(
+    api(
+      `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
+      '[.jobs[] | select(.conclusion == "success" and (.name | startswith("Tests (app-browser"))) | {id, name}]'
+    )
+  );
   const flakes = new Map();
   const quarantined = new Map();
   for (const job of jobs) {
@@ -177,27 +197,48 @@ async function reportRetries(repo, runId, attempt, branch) {
     for (const test of parseRetries(log, runId, 'QUARANTINE FAILED')) quarantined.set(test, job.name);
   }
   const runUrl = `https://github.com/${repo}/actions/runs/${runId}/attempts/${attempt}`;
-  await file(repo, flakes, test =>
-    `\`${test}\` failed a try in **${flakes.get(test)}** of a Mergify batch and passed on its retry: ${runUrl}\n`);
+  await file(
+    repo,
+    flakes,
+    test => `\`${test}\` failed a try in **${flakes.get(test)}** of a Mergify batch and passed on its retry: ${runUrl}\n`
+  );
   if (!quarantined.size) return;
   const draft = JSON.parse(api(`repos/${repo}/pulls?head=${repo.split('/')[0]}:${branch}&state=all`, '[.[0] | {number, body}]'))[0];
-  const prs = draft ? batchPullRequests(draft.body, draft.number).map(pr => `#${pr}`).join(', ') : 'its PRs';
+  const prs = draft
+    ? batchPullRequests(draft.body, draft.number)
+        .map(pr => `#${pr}`)
+        .join(', ')
+    : 'its PRs';
   if (process.env.FLAKY_DRY_RUN) return console.log({ quarantineFailed: [...quarantined.keys()], prs });
   // The failure goes on the issue that quarantined the test, which an older issue may name by its bare file name.
-  const open = JSON.parse(gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'open', '--limit', '500',
-    '--json', 'number,title,updatedAt,labels'])).map(issue => ({ ...issue, updated_at: issue.updatedAt }));
+  const open = JSON.parse(
+    gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'open', '--limit', '500', '--json', 'number,title,updatedAt,labels'])
+  ).map(issue => ({ ...issue, updated_at: issue.updatedAt }));
   const entries = quarantinedTests(open, Date.now());
   const bodyFile = join(tmpdir(), 'flaky-test-quarantine.md');
   for (const [test, job] of quarantined) {
     const entry = quarantineEntry(test, entries);
     if (!entry) continue;
-    writeFileSync(bodyFile, `\`${test}\` is quarantined, and ${NON_GATING_FAILURE} in **${job}** of a Mergify batch for ${prs}: ${runUrl}. ` +
-      `After ${LIFT_AFTER} such failures in a row, batches run this test again (\`${LIFTED}\`): one of those PRs may have broken it.\n`);
+    writeFileSync(
+      bodyFile,
+      `\`${test}\` is quarantined, and ${NON_GATING_FAILURE} in **${job}** of a Mergify batch for ${prs}: ${runUrl}. ` +
+        `After ${LIFT_AFTER} such failures in a row, batches run this test again (\`${LIFTED}\`): one of those PRs may have broken it.\n`
+    );
     gh(['issue', 'comment', String(entry.issue), '--repo', repo, '--body-file', bodyFile]);
     const comments = JSON.parse(gh(['issue', 'view', String(entry.issue), '--repo', repo, '--json', 'comments'])).comments;
     if (!shouldLift(comments)) continue;
-    gh(['label', 'create', LIFTED, '--repo', repo, '--force', '--color', 'b60205',
-      '--description', 'A quarantined test that kept failing its non-gating run: merge-queue batches run it again']);
+    gh([
+      'label',
+      'create',
+      LIFTED,
+      '--repo',
+      repo,
+      '--force',
+      '--color',
+      'b60205',
+      '--description',
+      'A quarantined test that kept failing its non-gating run: merge-queue batches run it again',
+    ]);
     gh(['issue', 'edit', String(entry.issue), '--repo', repo, '--add-label', LIFTED]);
   }
 }
@@ -243,18 +284,31 @@ async function file(repo, flakes, entryOf) {
   // FLAKY_DRY_RUN=1 lists what it would file, for trying the script on a past run.
   if (process.env.FLAKY_DRY_RUN) return console.log(Object.fromEntries([...flakes.keys()].map(test => [test, entryOf(test)])));
 
-  gh(['label', 'create', LABEL, '--repo', repo, '--force', '--color', 'fbca04',
-    '--description', 'A test that failed and then passed on the same code']);
-  const issues = JSON.parse(gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'all', '--limit', '1000',
-    '--json', 'number,title,state,stateReason']));
+  gh([
+    'label',
+    'create',
+    LABEL,
+    '--repo',
+    repo,
+    '--force',
+    '--color',
+    'fbca04',
+    '--description',
+    'A test that failed and then passed on the same code',
+  ]);
+  const issues = JSON.parse(
+    gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'all', '--limit', '1000', '--json', 'number,title,state,stateReason'])
+  );
   const bodyFile = join(tmpdir(), 'flaky-test-body.md');
   for (const test of flakes.keys()) {
     const title = issueTitle(test);
     const target = issueFor(issues, title);
     const entry = entryOf(test);
     if (target.action === 'create') {
-      writeFileSync(bodyFile, `${entry}\n` +
-        'Before fixing it, comment here that you are on it, and link the PR. Later flakes of this test are added here.\n');
+      writeFileSync(
+        bodyFile,
+        `${entry}\n` + 'Before fixing it, comment here that you are on it, and link the PR. Later flakes of this test are added here.\n'
+      );
       gh(['issue', 'create', '--repo', repo, '--title', title, '--label', LABEL, '--body-file', bodyFile]);
       closeDuplicates(repo, title);
       continue;
@@ -291,12 +345,35 @@ export function quietIssues(issues, now) {
 // issue, which quarantines it again. A test that stays fixed needs no one to come back and close its issue.
 function closeQuiet(repo) {
   try {
-    const issues = JSON.parse(gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'open', '--limit', '500',
-      '--json', 'number,title,author,assignees,createdAt,comments']));
+    const issues = JSON.parse(
+      gh([
+        'issue',
+        'list',
+        '--repo',
+        repo,
+        '--label',
+        LABEL,
+        '--state',
+        'open',
+        '--limit',
+        '500',
+        '--json',
+        'number,title,author,assignees,createdAt,comments',
+      ])
+    );
     for (const issue of quietIssues(issues, Date.now())) {
       console.log(`Closing #${issue.number}, quiet for a day: ${issue.title}`);
-      gh(['issue', 'close', String(issue.number), '--repo', repo, '--reason', 'completed', '--comment',
-        'No flake of this test in a day, so this closes, and merge-queue batches run the test again. Its next flake reopens this issue.']);
+      gh([
+        'issue',
+        'close',
+        String(issue.number),
+        '--repo',
+        repo,
+        '--reason',
+        'completed',
+        '--comment',
+        'No flake of this test in a day, so this closes, and merge-queue batches run the test again. Its next flake reopens this issue.',
+      ]);
     }
   } catch (error) {
     console.log(`Closing quiet flaky-test issues failed: ${error.message.split('\n')[0]}`);
@@ -312,12 +389,22 @@ export function duplicatesOf(issues, title) {
 // Two reports of a new flake can both find no issue and both create one. The later one folds into the oldest, so a
 // claim always lands on one issue; a lock would instead drop reports, since Actions keeps one pending run per group.
 function closeDuplicates(repo, title) {
-  const issues = JSON.parse(gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'open', '--limit', '500',
-    '--json', 'number,title']));
+  const issues = JSON.parse(
+    gh(['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'open', '--limit', '500', '--json', 'number,title'])
+  );
   const { keep, close } = duplicatesOf(issues, title);
   for (const issue of close) {
-    gh(['issue', 'close', String(issue.number), '--repo', repo, '--reason', 'not planned',
-      '--comment', `Duplicate of #${keep.number}, which tracks this test.`]);
+    gh([
+      'issue',
+      'close',
+      String(issue.number),
+      '--repo',
+      repo,
+      '--reason',
+      'not planned',
+      '--comment',
+      `Duplicate of #${keep.number}, which tracks this test.`,
+    ]);
   }
 }
 

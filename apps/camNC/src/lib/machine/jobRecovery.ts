@@ -130,7 +130,14 @@ export function applyRecord(api: CncApi, record: JobRecord, { machineState }: { 
     runningJobName.value = record.toolpathName;
     api.jobStartedAt.value = record.startedAt;
     api.homed.value = record.homed;
-    api.zZeroedAt.value = record.zZeroedAt;
+    if (record.zZeroedAt !== null) {
+      if (typeof api.markZZeroed === 'function') api.markZZeroed('restored', record.zZeroedAt);
+      else api.zZeroedAt.value = record.zZeroedAt;
+    } else if (typeof api.invalidateZZero === 'function') {
+      api.invalidateZZero(null);
+    } else {
+      api.zZeroedAt.value = null;
+    }
   }
 }
 

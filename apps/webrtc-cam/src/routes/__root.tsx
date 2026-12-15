@@ -7,7 +7,7 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   return (
-    <div className="flex h-screen w-screen flex-col p-2">
+    <div className="flex h-dvh w-screen flex-col p-2">
       <Toaster />
       <Outlet />
     </div>

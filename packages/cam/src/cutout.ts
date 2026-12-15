@@ -82,7 +82,7 @@ const kNearCutLine = 1;
 const toLoop = (q: { x: number; y: number }, loop: PathD) =>
   Math.min(
     ...loop.map((a, i) => {
-      const b = loop[(i + 1) % loop.length];
+      const b = loop[(i + 1) % loop.length]!;
       const dx = b.x - a.x,
         dy = b.y - a.y,
         l2 = dx * dx + dy * dy;

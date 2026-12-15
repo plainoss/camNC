@@ -40,6 +40,8 @@ describe('picking a bit for the depth', () => {
     const ball = own({ diameter: 6, name: '6 mm ball', fluteLength: 50, shape: 'ball' });
     expect(pickBitForDepth([...kBuiltInBits, long, unknown, ball], 40.6)).toBe(long);
     expect(pickBitForDepth([...kBuiltInBits, own({ diameter: 6, name: 'my 6 mm', fluteLength: 32 })], 28)?.name).toBe('my 6 mm');
+    const own3mm = own({ diameter: 3, name: 'my 3 mm', fluteLength: 14 });
+    expect(pickBitForDepth([...kBuiltInBits, own3mm], 6.6)).toBe(own3mm);
   });
 });
 
@@ -80,7 +82,7 @@ describe('the job’s automatic bit', () => {
   });
 
   it('never changes a bit the user chose, even the default one', () => {
-    const six: PlanSettingsV1 = { ...kDefaultPlan, bit: kBuiltInBits[2]! };
+    const six: PlanSettingsV1 = { ...kDefaultPlan, bit: kBuiltInBits.find(b => b.diameter === 6)! };
     expect(autoBitPlan(six, [board(40)], kBuiltInBits, fresh)).toBeUndefined();
     const chosen = chosenByUser(autoBitPlan(undefined, [board(40)], kBuiltInBits, fresh)!);
     expect(chosen.autoBit).toBeUndefined();

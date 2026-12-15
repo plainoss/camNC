@@ -10,20 +10,21 @@ export function TooltipIconButton({
   icon,
   shortcut,
   onClick,
+  className,
   ...props
 }: {
   label: string;
   icon: React.ReactNode;
   shortcut?: string;
-  onClick: () => void;
+  onClick?: () => void;
 } & Omit<React.ComponentProps<typeof Button>, 'onClick'>) {
-  shortcut = allowCmdOnMac(shortcut ?? '');
+  const resolvedShortcut = allowCmdOnMac(shortcut ?? '');
   useHotkeys(
-    shortcut,
+    resolvedShortcut,
     () => {
-      if (!isCadEditorActive()) onClick();
+      if (!isCadEditorActive()) onClick?.();
     },
-    { preventDefault: true }
+    { enabled: Boolean(shortcut && onClick), preventDefault: true }
   );
 
   return (
@@ -38,14 +39,14 @@ export function TooltipIconButton({
             aria-label={label}
             variant={props.variant ?? 'ghost'}
             size={props.size ?? 'sm'}
-            className={cn('min-w-8 h-9 px-2.5 [&_svg:not([class*=size-])]:size-4', props.className)}>
+            className={cn('min-w-8 h-9 px-2.5 [&_svg:not([class*=size-])]:size-4', className)}>
             {icon}
           </Button>
         </span>
       </TooltipTrigger>
       <TooltipContent>
         <div className="flex items-center gap-2">
-          {label} <Kbd shortcut={shortcut} />
+          {label} {resolvedShortcut && <Kbd shortcut={resolvedShortcut} />}
         </div>
       </TooltipContent>
     </Tooltip>

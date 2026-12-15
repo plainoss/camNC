@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { OrthographicCamera, Vector3 } from 'three';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { CadEditor } from './CadEditor';
-import { ModelViewport } from '@/cam/model/ModelViewport';
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+import { ModelViewport } from '@/viewport/ModelViewport';
+vi.mock('@/viewport/ModelViewport', { spy: true });
 afterEach(cleanup);
 
 it.each(['normal', 'symmetric', 'flipped', 'add'])(

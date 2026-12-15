@@ -4,9 +4,9 @@ import { page, userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { CadEditor } from './CadEditor';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 let sessionId = '';
 // Each workflow includes the renderer's up-to-20s readiness checks and native pointer actions.
 const kViewportWorkflowTimeout = 40_000;

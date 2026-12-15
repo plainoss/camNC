@@ -62,7 +62,7 @@ export function programStatistics(program: string, tinySegmentThresholdMm = 0.1)
     if (!moving || codes.includes(4)) continue;
     result.motionBlocks++;
     if (codes.includes(53)) {
-      position = position.map((value, axis) => (values[axes[axis]] === undefined ? value : undefined));
+      position = position.map((value, axis) => (values[axes[axis]!] === undefined ? value : undefined));
       continue;
     }
     const target = axes.map((axis, i) => values[axis] ?? position[i]);

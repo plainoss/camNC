@@ -54,9 +54,9 @@ export function appendSvgToSketch(sketch: CadSketch, asset: SvgSketchAsset, plac
   );
   for (const segment of segments) {
     const p = segment.points.map(([x, y]) => ({ x, y }));
-    if (segment.kind === 'line') imported = addLine(imported, { x1: p[0].x, y1: p[0].y, x2: p[1].x, y2: p[1].y });
+    if (segment.kind === 'line') imported = addLine(imported, { x1: p[0]!.x, y1: p[0]!.y, x2: p[1]!.x, y2: p[1]!.y });
     else if (segment.kind === 'bezier') imported = addBezier(imported, { points: p });
-    else imported = addConic(imported, { start: p[0], control: p[1], end: p[2], rho: segment.rho });
+    else imported = addConic(imported, { start: p[0]!, control: p[1]!, end: p[2]!, rho: segment.rho });
   }
   for (const point of imported.entities)
     if (point.type === 'point') {

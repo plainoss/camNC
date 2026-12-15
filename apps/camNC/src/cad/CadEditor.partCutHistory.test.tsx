@@ -3,12 +3,12 @@ import { userEvent } from '@vitest/browser/context';
 import { addPartCut, cadPartReference, parseCadDocument, updatePartCut, type CadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import cabinet from '../../../../packages/cad-script/fixtures/designs/cabinet-copy-target-start.json';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 let session: string | undefined;
 afterEach(() => {
   cleanup();

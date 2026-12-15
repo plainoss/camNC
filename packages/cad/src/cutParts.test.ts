@@ -820,6 +820,115 @@ describe('half-lap and finger joints', () => {
     expect(assemblyReport(solved.document, solved.parts)!.collisions).toEqual([]);
   });
 
+  it('cuts perpendicular half-lap slots cleanly for pointed trees, pointed stars, and curved bells with holes', async () => {
+    const buildCrossHalfLap = (outlinePts: [number, number][], hole?: { x: number; y: number; radius: number }) => {
+      const mkPart = (name: string, pos: [number, number, number], rot: [number, number, number, number]): CadPart => {
+        const base = outlined(name, outlinePts, 0);
+        const withHole = hole ? { ...base, sketch: addCircle(base.sketch, hole) } : base;
+        return { ...withHole, thickness: 4, thicknessExpression: '4mm', placement: { position: pos, rotation: rot } };
+      };
+      const a = mkPart('Half A', [0, 2, 0], [Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
+      const b = mkPart('Half B', [-2, 0, 0], [0.5, 0.5, 0.5, 0.5]);
+      return {
+        ...createCadDocument(),
+        parts: [a, b],
+        partCuts: [{ id: 'half-joint', tools: [b.id], targets: [a.id], clearance: 0.12, joint: { style: 'half' as const } }],
+      };
+    };
+
+    const treePts: [number, number][] = [
+      [-10, 0],
+      [10, 0],
+      [10, 12],
+      [34, 12],
+      [18, 42],
+      [26, 42],
+      [0, 90],
+      [-26, 42],
+      [-18, 42],
+      [-34, 12],
+      [-10, 12],
+    ];
+    const starPts: [number, number][] = [
+      [0, 0],
+      [14, 22],
+      [38, 22],
+      [24, 42],
+      [38, 62],
+      [14, 62],
+      [0, 84],
+      [-14, 62],
+      [-38, 62],
+      [-24, 42],
+      [-38, 22],
+      [-14, 22],
+    ];
+    const bellPts: [number, number][] = [
+      [-28, 0],
+      [28, 0],
+      [22, 16],
+      [18, 48],
+      [12, 66],
+      [6, 76],
+      [0, 80],
+      [-6, 76],
+      [-12, 66],
+      [-18, 48],
+      [-22, 16],
+    ];
+
+    for (const [label, doc] of [
+      ['tree', buildCrossHalfLap(treePts)],
+      ['star', buildCrossHalfLap(starPts)],
+      ['bell-with-hole', buildCrossHalfLap(bellPts, { x: 0, y: 70, radius: 3 })],
+    ] as const) {
+      const solved = await solveCadDocument(doc);
+      expect(
+        solved.diagnostics.filter(d => d.code === 'part-cut-unresolved'),
+        label
+      ).toEqual([]);
+      expect(solved.parts[0]!.cuts?.length, label).toBe(1);
+      expect(solved.parts[1]!.cuts?.length, label).toBe(1);
+      expect(assemblyReport(solved.document, solved.parts)!.collisions, label).toEqual([]);
+      if (label === 'bell-with-hole') {
+        const ys = (partIdx: 0 | 1) => {
+          const cut = solved.parts[partIdx]!.cuts![0]!;
+          const vals = cut.outline.map(p => p.y);
+          return [Math.min(...vals), Math.max(...vals)] as const;
+        };
+        const [aLo, aHi] = ys(0);
+        const [bLo, bHi] = ys(1);
+        expect(Math.min(aLo, bLo)).toBeLessThanOrEqual(0);
+        expect(Math.max(aHi, bHi)).toBeGreaterThanOrEqual(80);
+        // Each cut takes one continuous half around mid (y=40), cleanly overlapping/meeting without splitting at y=70.
+        expect(Math.min(aHi, bHi)).toBeGreaterThanOrEqual(39.8);
+        expect(Math.max(aLo, bLo)).toBeLessThanOrEqual(40.2);
+      }
+    }
+
+    // Pointed silhouettes still refuse kNotSquare for finger joints (including count: 2) and plain subtract.
+    for (const [label, cutOverride] of [
+      ['fingers-2', { joint: { style: 'fingers' as const, count: 2 } }],
+      ['fingers-5', { joint: { style: 'fingers' as const, count: 5 } }],
+      ['plain-subtract', { operation: 'subtract' as const }],
+    ] as const) {
+      const base = buildCrossHalfLap(treePts);
+      const doc: CadDocument = {
+        ...base,
+        partCuts: [{ id: 'refused-cut', tools: [base.parts[1]!.id], targets: [base.parts[0]!.id], clearance: 0.12, ...cutOverride }],
+      };
+      const solved = await solveCadDocument(doc);
+      expect(
+        solved.parts.every(part => !part.cuts?.length),
+        label
+      ).toBe(true);
+      expect(
+        solved.diagnostics.some(d => d.code === 'part-cut-unresolved' && d.message.includes('square-cornered')),
+        label
+      ).toBe(true);
+    }
+  });
+
   it('refuses parts that are not square without cutting either one', async () => {
     const document = joint('half');
     document.parts[1]!.placement!.rotation = [Math.sin(Math.PI / 8), 0, 0, Math.cos(Math.PI / 8)];

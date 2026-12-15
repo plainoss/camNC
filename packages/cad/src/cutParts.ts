@@ -75,8 +75,8 @@ function square(a: CadPlacement, b: CadPlacement): boolean {
   });
 }
 
-/** How much of a polygon lies inside a rectangle. */
-function areaWithin(polygon: CadPoint[], lo: Vec3, hi: Vec3): number {
+/** Clips a 2D polygon against the XY rectangle `[lo, hi]`. */
+function clipWithin(polygon: CadPoint[], lo: Vec3, hi: Vec3): CadPoint[] {
   const edges: [(p: CadPoint) => number, (a: CadPoint, b: CadPoint) => CadPoint][] = [
     [p => p.x - lo[0], (a, b) => ({ x: lo[0], y: a.y + ((b.y - a.y) * (lo[0] - a.x)) / (b.x - a.x) })],
     [p => hi[0] - p.x, (a, b) => ({ x: hi[0], y: a.y + ((b.y - a.y) * (hi[0] - a.x)) / (b.x - a.x) })],
@@ -93,6 +93,12 @@ function areaWithin(polygon: CadPoint[], lo: Vec3, hi: Vec3): number {
     });
     points = kept;
   }
+  return points;
+}
+
+/** How much of a polygon lies inside a rectangle. */
+function areaWithin(polygon: CadPoint[], lo: Vec3, hi: Vec3): number {
+  const points = clipWithin(polygon, lo, hi);
   return points.length < 3 ? 0 : Math.abs(polygonArea(points));
 }
 
@@ -127,6 +133,72 @@ function carry(from: CadPlacement, to: CadPlacement, [lo, hi]: [Vec3, Vec3]): [V
     [0, 1, 2].map(a => Math.min(...corners.map(c => c[a]!))) as Vec3,
     [0, 1, 2].map(a => Math.max(...corners.map(c => c[a]!))) as Vec3,
   ];
+}
+
+/**
+ * Crossing half-lap spans for pointed or curved silhouettes (`kNotSquare` fallback): projects filled runs along the
+ * shared crossing axis (`axisInTool`) inside the mating board's thickness band so orthogonal trees, stars, and bells
+ * interlock with half-lap slots cleanly.
+ */
+function halfLapBoxes(
+  tool: EvaluatedCadPart,
+  toolAt: CadPlacement,
+  into: EvaluatedCadPart,
+  intoAt: CadPlacement,
+  axisInTool: 0 | 1,
+  occupied = false,
+  source?: CadPart
+): { boxes: [Vec3, Vec3][] } | { refused: string } {
+  if (occupied && source) tool = certifiedToolProfile(tool, source);
+  const [tlo, thi] = box(tool);
+  const [rlo, rhi] = carry(intoAt, toolAt, box(into));
+  const lo = [0, 1, 2].map(a => Math.max(tlo[a]!, rlo[a]!)) as Vec3,
+    hi = [0, 1, 2].map(a => Math.min(thi[a]!, rhi[a]!)) as Vec3;
+  if (lo.some((value, a) => hi[a]! - value < kSquare)) return { boxes: [] };
+  const slack = Math.max((hi[0] - lo[0]) * (hi[1] - lo[1]) * 1e-6, kSquare);
+  const ownCut = (tool.cuts ?? []).some(cut => {
+    const [bottom, top] = cut.side === 'top' ? [tool.thickness - cut.to, tool.thickness - cut.from] : [cut.from, cut.to];
+    return top > lo[2] + kSquare && bottom < hi[2] - kSquare && areaWithin(cut.outline, lo, hi) > slack;
+  });
+  if (ownCut) return { refused: 'has a cut of its own' };
+
+  const clipped = clipWithin(tool.outline, lo, hi);
+  if (clipped.length < 3 || Math.abs(polygonArea(clipped)) <= slack) return { boxes: [] };
+  const netMaterial = areaWithin(tool.outline, lo, hi) - tool.holes.reduce((sum, hole) => sum + areaWithin(hole, lo, hi), 0);
+  if (netMaterial <= slack) return { boxes: [] };
+  const coord = (p: CadPoint) => Math.round((axisInTool === 0 ? p.x : p.y) * 1e6) / 1e6;
+  const loStop = Math.round(lo[axisInTool]! * 1e6) / 1e6;
+  const hiStop = Math.round(hi[axisInTool]! * 1e6) / 1e6;
+  const stops = [...new Set([loStop, hiStop, ...clipped.map(coord)])]
+    .filter(v => v >= loStop - kSquare && v <= hiStop + kSquare)
+    .sort((a, b) => a - b);
+
+  const spans: Array<[number, number]> = [];
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const from = stops[i]!,
+      to = stops[i + 1]!;
+    if (to - from <= kSquare) continue;
+    const stripLo: Vec3 = [...lo],
+      stripHi: Vec3 = [...hi];
+    stripLo[axisInTool] = from;
+    stripHi[axisInTool] = to;
+    const stripSlack = Math.max((stripHi[0] - stripLo[0]) * (stripHi[1] - stripLo[1]) * 1e-6, kSquare);
+    // Use tool.outline (not holes) for spans so a centered hanging hole does not split a continuous half-lap seam
+    // into trapped interior slots.
+    if (areaWithin(tool.outline, stripLo, stripHi) <= stripSlack) continue;
+    const prev = spans.at(-1);
+    if (prev && from <= prev[1] + kSquare) prev[1] = to;
+    else spans.push([from, to]);
+  }
+  return {
+    boxes: spans.map(([from, to]) => {
+      const boxLo: Vec3 = [...lo],
+        boxHi: Vec3 = [...hi];
+      boxLo[axisInTool] = from;
+      boxHi[axisInTool] = to;
+      return carry(toolAt, intoAt, [boxLo, boxHi]);
+    }),
+  };
 }
 
 /**
@@ -382,6 +454,7 @@ export function applyPartCuts(
         const widen = (axis: 0 | 1, side: 'lo' | 'hi') => {
           const at = side === 'lo' ? lo[axis] : hi[axis];
           const inside = side === 'lo' ? at > ilo[axis] + kSquare : at < ihi[axis] - kSquare;
+          if (!inside && !meets(index, axis, at)) return side === 'lo' ? Math.min(at, ilo[axis]) : Math.max(at, ihi[axis]);
           return inside && !meets(index, axis, at) && !open(axis, side, at) ? (side === 'lo' ? at - c : at + c) : at;
         };
         const x0 = widen(0, 'lo'),
@@ -524,7 +597,24 @@ export function applyPartCuts(
               warn(`${name} isn't square to ${intoSource.name}, so it can't be cut from it yet.`);
               continue;
             }
-            const found = toolBoxes(shape, at, into, intoAt, options.occupiedTools, toolSource);
+            const normal = rotateVector(conjugate(intoAt.rotation), rotateVector(at.rotation, [0, 0, 1]));
+            const parallel = Math.abs(normal[2]) > 1 - kSquare;
+            const isHalf = step.joint?.style === 'half';
+            const canUseHalfLapFallback = (refused: string) =>
+              refused === kNotSquare ||
+              (Boolean(options.occupiedTools) && refused === 'has a nonrectilinear occupied-material boundary in this cut');
+            const axisInInto = parallel ? 0 : (([0, 1] as const).find(a => Math.abs(normal[a]) < kSquare) ?? 0);
+            const unitInInto: Vec3 = [0, 0, 0];
+            unitInInto[axisInInto] = 1;
+            const axisInTool =
+              ([0, 1] as const).find(
+                a => Math.abs(rotateVector(conjugate(at.rotation), rotateVector(intoAt.rotation, unitInInto))[a]!) > 1 - kSquare
+              ) ?? 0;
+
+            let found = toolBoxes(shape, at, into, intoAt, options.occupiedTools, toolSource);
+            if ('refused' in found && canUseHalfLapFallback(found.refused) && isHalf && !parallel) {
+              found = halfLapBoxes(shape, at, into, intoAt, axisInTool, options.occupiedTools, toolSource);
+            }
             // A round or slanted tool entering a face cuts its own outline in.
             // Only a shape boxes can't follow: a tool with a cut of its own there stays refused.
             const outlined = 'refused' in found && found.refused === kNotSquare && !split ? toolOutlineCut(shape, at, into, intoAt) : null;
@@ -566,9 +656,10 @@ export function applyPartCuts(
               cutBoxes(target, intoSource, name, found.boxes, `cut-parts:${step.id}:${partId}${key}`);
               continue;
             }
-            const normal = rotateVector(conjugate(intoAt.rotation), rotateVector(at.rotation, [0, 0, 1]));
-            const parallel = Math.abs(normal[2]) > 1 - kSquare;
-            const reverse = toolBoxes(into, intoAt, shape, at, options.occupiedTools, intoSource);
+            let reverse = toolBoxes(into, intoAt, shape, at, options.occupiedTools, intoSource);
+            if ('refused' in reverse && canUseHalfLapFallback(reverse.refused) && isHalf && !parallel) {
+              reverse = halfLapBoxes(into, intoAt, shape, at, axisInInto, options.occupiedTools, intoSource);
+            }
             if ('refused' in reverse) {
               refused = true;
               warn(`${intoSource.name} ${reverse.refused} where it reaches into ${name}, so it can't be cut from it yet.`);

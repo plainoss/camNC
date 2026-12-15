@@ -47,8 +47,8 @@ export function tabRemovalProgram(
     const runs = raisedRuns(final.pts, deepest);
     const passes: Pass[] = [];
     for (const run of runs) {
-      const mid = run[Math.floor(run.length / 2)];
-      const length = run.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - run[i][0], q[1] - run[i][1]), 0);
+      const mid = run[Math.floor(run.length / 2)]!;
+      const length = run.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - run[i]![0], q[1] - run[i]![1]), 0);
       const index = tabs.length + 1;
       tabs.push({ index, part, at: at({ x: mid[0], y: mid[1] }), hold: at(holdPoint(box, mid)), length });
       // Turned over after side B, the tab hangs from the new top: cut from there through it, as far past it as the
@@ -89,7 +89,8 @@ export function tabRemovalProgram(
   const released: PartCam = { ...cam, ...releaseMetadata(cam, turned), holding: undefined, operations, warnings: [] };
   if (opts.perPart) return { cam: released, tabs };
   tabs.forEach(
-    t => (operations[t.index - 1].pauseBefore = `Tab ${t.index} of ${tabs.length}: spindle off until Resume. Hold away from bit: ${t.part}`)
+    t =>
+      (operations[t.index - 1]!.pauseBefore = `Tab ${t.index} of ${tabs.length}: spindle off until Resume. Hold away from bit: ${t.part}`)
   );
   return { cam: released, tabs };
 }
@@ -97,24 +98,24 @@ export function tabRemovalProgram(
 /** Stretches of a closed pass that are lifted above its deepest Z (the tabs), with their end points. */
 function raisedRuns(pts: Vec3[], deepest: number): Vec3[][] {
   const low = (q: Vec3) => q[2] <= deepest + 1e-6;
-  const closed = pts.length > 2 && Math.hypot(pts[0][0] - pts.at(-1)![0], pts[0][1] - pts.at(-1)![1]) < 1e-7;
+  const closed = pts.length > 2 && Math.hypot(pts[0]![0] - pts.at(-1)![0], pts[0]![1] - pts.at(-1)![1]) < 1e-7;
   if (closed) {
     const loop = pts.slice(0, -1),
       start = loop.findIndex(low);
-    if (start >= 0) pts = [...loop.slice(start), ...loop.slice(0, start), loop[start]];
+    if (start >= 0) pts = [...loop.slice(start), ...loop.slice(0, start), loop[start]!];
   }
   const runs: Vec3[][] = [];
   let cur: Vec3[] | null = null;
   for (let i = 1; i < pts.length; i++) {
-    const q = pts[i];
+    const q = pts[i]!;
     if (!low(q)) {
       // Starts at the vertical step up (same XY as the low point before).
-      cur ??= [pts[i - 1]];
+      cur ??= [pts[i - 1]!];
       cur.push(q);
     } else if (cur) {
       cur.push(q);
       // Drop the vertical steps: keep XY-distinct points.
-      runs.push(cur.filter((p, k) => k === 0 || Math.hypot(p[0] - cur![k - 1][0], p[1] - cur![k - 1][1]) > 1e-6));
+      runs.push(cur.filter((p, k) => k === 0 || Math.hypot(p[0] - cur![k - 1]![0], p[1] - cur![k - 1]![1]) > 1e-6));
       cur = null;
     }
   }

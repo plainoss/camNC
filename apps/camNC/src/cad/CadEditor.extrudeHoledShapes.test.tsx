@@ -3,11 +3,11 @@ import { endCadSession } from '@wbcnc/cad-editor/session';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { saveShownState } from './shownState';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 const viewport = () => vi.mocked(ModelViewport).mock.calls.at(-1)![0];
 
 const sessions: string[] = [];

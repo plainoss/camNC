@@ -9,8 +9,8 @@ import {
   type CadDocument,
 } from '@wbcnc/cad';
 import type * as THREE from 'three';
-import { modelGeometry } from '@/cam/model/modelGeometry';
-import { nativePart } from '@/cam/nativeCadModel';
+import { modelGeometry } from '@/viewport/modelGeometry';
+import { nativePart } from '@/viewport/nativeCadModel';
 import { studioGeometry } from './studioGeometry';
 
 const drafts = new WeakMap<CadDocument, WeakMap<CadPart, CadDocument>>();

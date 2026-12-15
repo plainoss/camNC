@@ -1,4 +1,4 @@
-import { createPlateDocument, type CadDocument } from '@wbcnc/cad';
+import { createCadDocument, createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { planBoard } from '@wbcnc/cam';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { cupboard, editCad, inspectCadDocument } from './index';
@@ -52,4 +52,66 @@ it('gives each report its own summary', async () => {
   part.toolpaths!.warnings.push('changed by a caller');
   const again = await inspectCadDocument(design);
   expect(again.report.parts.find(candidate => candidate.name === part.name)!.toolpaths!.warnings).not.toContain('changed by a caller');
+}, 60_000);
+
+it('reuses cached plans across symmetric parts, translated origins, and rebuilt part IDs while keeping per-part labels', async () => {
+  vi.mocked(planBoard).mockClear();
+  const build = (leftName: string, rightName: string) =>
+    editCad(
+      createCadDocument(),
+      d => {
+        const left = d.newPart(leftName, { thickness: 18 });
+        left.profile.rect({ at: [0, 0], w: 123, h: 87 });
+        left.drawOn('top');
+        const tenonA = d.newPart('TenonA', { thickness: 18 });
+        tenonA.profile.rect({ at: [20, 20], w: 20, h: 12 });
+        tenonA.drawOn('top', { offset: '9mm' });
+        d.subtract(left, { with: tenonA, clearance: '0mm' });
+
+        const right = d.newPart(rightName, { thickness: 18 });
+        right.profile.rect({ at: [300, 150], w: 123, h: 87 });
+        right.drawOn('top');
+        const tenonB = d.newPart('TenonB', { thickness: 18 });
+        tenonB.profile.rect({ at: [320, 170], w: 20, h: 12 });
+        tenonB.drawOn('top', { offset: '9mm' });
+        d.subtract(right, { with: tenonB, clearance: '0mm' });
+      },
+      { toolpaths: false }
+    );
+
+  const first = await build('LeftWallA', 'RightWallA');
+  expect(first.ok).toBe(true);
+  vi.mocked(planBoard).mockClear();
+  const inspectedA = await inspectCadDocument(first.document);
+  // LeftWallA and RightWallA share one plan; TenonA and TenonB share one plan => 2 planBoard calls instead of 4.
+  expect(planBoard).toHaveBeenCalledTimes(2);
+  const leftReport = inspectedA.report.parts.find(p => p.name === 'LeftWallA')!;
+  const rightReport = inspectedA.report.parts.find(p => p.name === 'RightWallA')!;
+  expect(leftReport.toolpaths?.cornerReach?.[0]?.ref).toBe('TenonA');
+  expect(rightReport.toolpaths?.cornerReach?.[0]?.ref).toBe('TenonB');
+  expect(rightReport.toolpaths?.warnings.every(w => w.startsWith('RightWallA:'))).toBe(true);
+
+  // Rebuilding the same geometry from scratch (all new partIds and names) reuses every cached summary.
+  const rebuilt = await build('LeftWallB', 'RightWallB');
+  expect(rebuilt.ok).toBe(true);
+  vi.mocked(planBoard).mockClear();
+  const inspectedB = await inspectCadDocument(rebuilt.document);
+  expect(planBoard).not.toHaveBeenCalled();
+  const leftB = inspectedB.report.parts.find(p => p.name === 'LeftWallB')!.toolpaths!;
+  expect(leftB.warnings.every(w => w.startsWith('LeftWallB:'))).toBe(true);
+  expect({ ...leftB, warnings: [] }).toEqual({ ...leftReport.toolpaths, warnings: [] });
+
+  // Changing the CAM bit invalidates and replans once per unique geometry.
+  vi.mocked(planBoard).mockClear();
+  const smallerBit = await inspectCadDocument(rebuilt.document, new Map(), { bit: 2 });
+  expect(planBoard).toHaveBeenCalledTimes(2);
+  expect(smallerBit.report.parts.find(p => p.name === 'LeftWallB')!.toolpaths!.bit).toBe(2);
+}, 60_000);
+
+it('stops before planning parts when aborted via signal', async () => {
+  vi.mocked(planBoard).mockClear();
+  const controller = new AbortController();
+  controller.abort();
+  await expect(inspectCadDocument(design, new Map(), { signal: controller.signal })).rejects.toThrow();
+  expect(planBoard).not.toHaveBeenCalled();
 }, 60_000);

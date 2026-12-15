@@ -1,6 +1,6 @@
 import { Suspense, lazy, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { CadDocument, CadDrawnOn } from '@wbcnc/cad';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
+import type { ViewRequest } from '@/viewport/ModelViewport';
 import type { SketchEditorInput } from './sketchEditorInput';
 import type { StudioNavigationInput } from './studioNavigation';
 import type { StudioDialog } from './studioDialog';
@@ -17,6 +17,7 @@ import { SketchPlaneDialog } from './StudioSketchDialog';
 import { basePlaneViews, pickedPlane } from './basePlanes';
 import { withRegionDepth } from './cutRegions';
 import { assemblyCameraFromPart } from './faceSketchScene';
+import { documentNeedsSolidKernel, partNeedsSolidKernel, useSolidKernel } from './useSolidKernel';
 
 // The views of CadEditor's drawing pane, split out of it: the canvas bar over the drawing, the studio's view of every
 // part, one part in 3D, and the parts shown behind an open sketch. Each reads the editor's values by their names there.
@@ -237,6 +238,7 @@ export function CadWorkspacePane({
   setSelectedPlane,
   stepDialog,
 }: WorkspacePaneProps) {
+  useSolidKernel(documentNeedsSolidKernel(shownDocument));
   return (
     <Suspense fallback={<div className="cad-part-view" />}>
       <WorkspaceView
@@ -338,6 +340,7 @@ export function CadPartPane({
   studioCamera,
   newPartOn,
 }: PartPaneProps) {
+  useSolidKernel(partNeedsSolidKernel(part, doc));
   return (
     <Suspense fallback={<div className="cad-part-view" />}>
       <PartView3D
@@ -380,13 +383,15 @@ export function CadSketchBackdropPane({
   hiddenParts,
   setPartEdges,
 }: SketchBackdropPaneProps) {
+  const solidReady = useSolidKernel(documentNeedsSolidKernel(faceSketch?.scene ? faceSketch.scene.document : sketchBackdrop.document));
   return (
     <Suspense fallback={null}>
       <div className="cad-sketch-backdrop-frame" style={canvasBox}>
         {faceSketch?.scene ? (
-          <FaceSketchBackdrop scene={faceSketch.scene} view={sketchBackdrop.view} />
+          <FaceSketchBackdrop key={solidReady ? 'solid' : 'pending'} scene={faceSketch.scene} view={sketchBackdrop.view} />
         ) : (
           <SketchBackdrop
+            key={solidReady ? 'solid' : 'pending'}
             document={sketchBackdrop.document}
             view={sketchBackdrop.view}
             planes={basePlaneViews(doc).filter(plane => featureShown(plane.id))}

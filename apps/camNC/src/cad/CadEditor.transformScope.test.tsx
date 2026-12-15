@@ -3,13 +3,13 @@ import { userEvent } from '@vitest/browser/context';
 import { createPlateDocument, parseCadDocument, resolvePartPatterns, type CadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import tray from '../../../../packages/cad-script/fixtures/designs/divided-tray.json';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

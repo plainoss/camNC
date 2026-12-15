@@ -68,17 +68,17 @@ export function parseTransform(source: string): Matrix {
     const v = numbers(source.slice(valuesStart, cursor++));
     let m: Matrix;
     if (kind === 'matrix' && v.length === 6) m = v as Matrix;
-    else if (kind === 'translate' && (v.length === 1 || v.length === 2)) m = [1, 0, 0, 1, v[0], v[1] ?? 0];
-    else if (kind === 'scale' && (v.length === 1 || v.length === 2)) m = [v[0], 0, 0, v[1] ?? v[0], 0, 0];
+    else if (kind === 'translate' && (v.length === 1 || v.length === 2)) m = [1, 0, 0, 1, v[0]!, v[1] ?? 0];
+    else if (kind === 'scale' && (v.length === 1 || v.length === 2)) m = [v[0]!, 0, 0, v[1] ?? v[0]!, 0, 0];
     else if (kind === 'rotate' && (v.length === 1 || v.length === 3)) {
-      const a = (v[0] * Math.PI) / 180,
+      const a = (v[0]! * Math.PI) / 180,
         c = Math.cos(a),
         s = Math.sin(a),
         x = v[1] ?? 0,
         y = v[2] ?? 0;
       m = [c, s, -s, c, x - c * x + s * y, y - s * x - c * y];
     } else if ((kind === 'skewX' || kind === 'skewY') && v.length === 1) {
-      const t = Math.tan((v[0] * Math.PI) / 180);
+      const t = Math.tan((v[0]! * Math.PI) / 180);
       m = kind === 'skewX' ? [1, 0, t, 1, 0, 0] : [1, t, 0, 1, 0, 0];
     } else throw new Error('Invalid SVG transform parameters.');
     result = multiply(result, m);
@@ -103,25 +103,27 @@ export function lengthMm(source: string): number {
     throw new Error('SVG dimensions require absolute units; percentages and relative units are unsupported.');
   }
   const unit = text.slice(token.end).trim().toLowerCase();
-  if (!Object.hasOwn(mmPerUnit, unit))
-    throw new Error('SVG dimensions require absolute units; percentages and relative units are unsupported.');
-  return finite(token.value * mmPerUnit[unit]);
+  const scale = mmPerUnit[unit];
+  if (scale === undefined) throw new Error('SVG dimensions require absolute units; percentages and relative units are unsupported.');
+  return finite(token.value * scale);
 }
 /** Root viewport mapping follows SVG meet/slice alignment, then flips Y for CAD. */
 export function viewportMatrix(attrs: Record<string, string>): Matrix {
   const box = attrs.viewBox ? numbers(attrs.viewBox) : undefined;
-  if (box && (box.length !== 4 || box[2] <= 0 || box[3] <= 0)) throw new Error('SVG viewBox needs four numbers with positive dimensions.');
+  if (box && (box.length !== 4 || box[2]! <= 0 || box[3]! <= 0))
+    throw new Error('SVG viewBox needs four numbers with positive dimensions.');
   let width = attrs.width ? lengthMm(attrs.width) : undefined;
   let height = attrs.height ? lengthMm(attrs.height) : undefined;
   if ((width !== undefined && width <= 0) || (height !== undefined && height <= 0))
     throw new Error('SVG viewport dimensions must be positive.');
   if (!box) return [25.4 / 96, 0, 0, -25.4 / 96, 0, 0];
-  if (width !== undefined && height === undefined) height = (width * box[3]) / box[2];
-  if (height !== undefined && width === undefined) width = (height * box[2]) / box[3];
-  width ??= (box[2] * 25.4) / 96;
-  height ??= (box[3] * 25.4) / 96;
-  let sx = width / box[2],
-    sy = height / box[3],
+  const [bx, by, bw, bh] = box as [number, number, number, number];
+  if (width !== undefined && height === undefined) height = (width * bh) / bw;
+  if (height !== undefined && width === undefined) width = (height * bw) / bh;
+  width ??= (bw * 25.4) / 96;
+  height ??= (bh * 25.4) / 96;
+  let sx = width / bw,
+    sy = height / bh,
     dx = 0,
     dy = 0;
   const aspect = (attrs.preserveAspectRatio ?? 'xMidYMid meet').trim();
@@ -129,11 +131,11 @@ export function viewportMatrix(attrs: Record<string, string>): Matrix {
     const match = /^(xMin|xMid|xMax)(YMin|YMid|YMax)(?:\s+(meet|slice))?$/.exec(aspect);
     if (!match) throw new Error('Unsupported SVG preserveAspectRatio.');
     sx = sy = match[3] === 'slice' ? Math.max(sx, sy) : Math.min(sx, sy);
-    dx = (width - box[2] * sx) * (match[1] === 'xMin' ? 0 : match[1] === 'xMid' ? 0.5 : 1);
-    dy = (height - box[3] * sy) * (match[2] === 'YMin' ? 0 : match[2] === 'YMid' ? 0.5 : 1);
+    dx = (width - bw * sx) * (match[1] === 'xMin' ? 0 : match[1] === 'xMid' ? 0.5 : 1);
+    dy = (height - bh * sy) * (match[2] === 'YMin' ? 0 : match[2] === 'YMid' ? 0.5 : 1);
     // Clipped slice output is deliberately unsupported: importing hidden material is unsafe.
-    if (match[3] === 'slice' && (Math.abs(width - box[2] * sx) > 1e-8 || Math.abs(height - box[3] * sy) > 1e-8))
+    if (match[3] === 'slice' && (Math.abs(width - bw * sx) > 1e-8 || Math.abs(height - bh * sy) > 1e-8))
       throw new Error('SVG slice clipping is unsupported.');
   }
-  return [sx, 0, 0, -sy, dx - box[0] * sx, -dy + box[1] * sy];
+  return [sx, 0, 0, -sy, dx - bx * sx, -dy + by * sy];
 }

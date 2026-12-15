@@ -1,5 +1,5 @@
 import type { CadProposal } from '@wbcnc/cad-editor/proposal';
-import { validateAssistantRequirements, type AssistantRequirements } from './requirements';
+import { validateAssistantRequirements, type AssistantRequirements } from '@wbcnc/cad-assistant-core';
 
 interface ConfirmedRequirements {
   revision: number;

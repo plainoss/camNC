@@ -1,19 +1,7 @@
-import type { BoardV1, Retention } from '../boards';
+import { boardGap, defaultMargin, kTabWeb, tabRoomFix } from '@wbcnc/cam/board';
+import type { BoardV1 } from '../boards';
 
-/** Narrowest strip of stock, mm, that holds a tab after the cuts on both sides of it (the hold check's). */
-export const kTabWeb = 3.5;
-
-/**
- * Default border inside the board edge: the outline cut (bit) plus 2 mm stays on the board. With tabs, enough that the
- * strip left outside the cut holds them.
- */
-export const defaultMargin = (bit: number, retention?: Retention) => +(bit + (retention === 'tabs' ? kTabWeb : 2)).toFixed(1);
-
-/**
- * Gap between parts: the bit plus 4 mm, so outline cuts never meet. With tabs, room for both cuts and a strip between
- * them that holds the tabs of either part.
- */
-export const boardGap = (bit: number, retention?: Retention) => Math.ceil(retention === 'tabs' ? 2 * bit + kTabWeb : bit + 4);
+export { boardGap, defaultMargin, kTabWeb, tabRoomFix };
 
 /**
  * Before the bit changes: keep each board's margin and gap as they are, so the nest the user saw stays (a bigger
@@ -21,22 +9,6 @@ export const boardGap = (bit: number, retention?: Retention) => Math.ceil(retent
  */
 export function freezeSpacing(boards: BoardV1[], bit: number): BoardV1[] {
   return boards.map(b => ({ ...b, margin: b.margin ?? defaultMargin(bit, b.retention), gap: b.gap ?? boardGap(bit, b.retention) }));
-}
-
-/**
- * What gives tabs room on a board where some can't hold their part. A gap or margin narrower than tabs need with this
- * bit (both outline cuts and a strip between them that holds the tabs) is the cause however the parts are moved, so
- * that's said with the spacing that fits; otherwise more room around the part. A smaller bit needs less either way.
- */
-export function tabRoomFix(nest: { gap: number; margin: number }, bit: number, parts: number): string {
-  const gap = boardGap(bit, 'tabs'),
-    margin = defaultMargin(bit, 'tabs');
-  const wider = [
-    ...(nest.gap < gap ? [`the gap between parts to ${gap} mm`] : []),
-    ...(nest.margin < margin ? [`the margin to ${margin} mm`] : []),
-  ];
-  if (wider.length) return `The spacing is too tight for tabs with the ⌀${bit} bit: widen ${wider.join(' and ')}, use a smaller bit`;
-  return `Give ${parts === 1 ? 'it' : 'them'} more room (a wider gap or margin, or move ${parts === 1 ? 'it' : 'them'}), use a smaller bit`;
 }
 
 /**

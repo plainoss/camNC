@@ -29,8 +29,14 @@ export function pickBitForDepth(offered: LibraryTool[], depth: number): LibraryT
   // Imported and hand-added bits carry a source; built-in ones don't.
   const builtIn = (b: LibraryTool) => ('source' in b ? 0 : 1);
   const reaching = known.filter(b => bitReach(b)! >= depth - 1e-6);
-  if (reaching.length)
-    return [...reaching].sort((a, b) => a.diameter - b.diameter || builtIn(a) - builtIn(b) || bitReach(a)! - bitReach(b)!)[0];
+  if (reaching.length) {
+    // Keep the built-in default (1/8″) ahead of narrower built-in alternatives (like 3 mm flat) when it reaches,
+    // while still preferring any narrower bit the user added or imported themselves.
+    const hasUserNarrow = reaching.some(b => builtIn(b) === 0 && b.diameter < kDefaultBit.diameter);
+    const defaultReaches = reaching.some(b => bitKey(b) === bitKey(kDefaultBit));
+    const pool = !hasUserNarrow && defaultReaches ? reaching.filter(b => builtIn(b) === 0 || b.diameter >= kDefaultBit.diameter) : reaching;
+    return [...pool].sort((a, b) => a.diameter - b.diameter || builtIn(a) - builtIn(b) || bitReach(a)! - bitReach(b)!)[0];
+  }
   return [...known].sort((a, b) => bitReach(b)! - bitReach(a)! || b.diameter - a.diameter)[0];
 }
 

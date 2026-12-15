@@ -1,5 +1,4 @@
-import { PresentCanvas } from '@/scene/PresentCanvas';
-import { useCalibrationData, useCamResolution, useVideoUrl } from '@/store/store';
+import { useCalibrationData, useCamResolution } from '@/store/store';
 import { type ThreeElements } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
@@ -120,29 +119,3 @@ export function UnskewedVideoMesh({ ...props }: ThreeElements['mesh']) {
 
 // Add display name for debugging
 UnskewedVideoMesh.displayName = 'UnskewedVideoMesh';
-
-// Main component
-function UnskewTsl() {
-  // Handle missing calibration data - calibrationData is now passed through UnskewedVideoMesh
-  const calibrationData = useCalibrationData();
-  // Handle missing video source - videoSrc is now handled in UnskewedVideoMesh
-  const videoSrc = useVideoUrl();
-  if (!calibrationData || !calibrationData.calibration_matrix || !calibrationData.distortion_coefficients || !videoSrc) {
-    throw new Error('Missing calibration data or video source');
-  }
-
-  return (
-    <div className="h-full w-full">
-      <PresentCanvas>
-        <UnskewedVideoMesh
-          onClick={ev => {
-            console.log('clicked', ev.point);
-          }}
-        />
-        {/* <axesHelper args={[3000]} translateZ={100} /> */}
-      </PresentCanvas>
-    </div>
-  );
-}
-
-export default UnskewTsl;

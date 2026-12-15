@@ -2,10 +2,9 @@ import { createCadDocument, type CadDocument } from '@wbcnc/cad';
 import { compactCadReport, inspectCadDocument } from '@wbcnc/cad-script';
 import { assessCadTask } from '../../../../../../packages/cad-script/src/tasks/assess';
 import type { CadSavedTask, CadTaskAssessment } from '../../../../../../packages/cad-script/src/tasks/types';
-import { assistantGuide, guideSections } from '../guide';
+import { assistantGuide, createAssistantScriptSession, guideSections, summarizeAssistantReport } from '@wbcnc/cad-assistant-core';
 import { resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions, type AssistantRunResult } from '../loop';
-import type { AssistantMessage } from '../provider';
-import { summarizeAssistantReport } from '../report';
+import type { AssistantMessage } from '@/lib/ai/provider';
 import { checkScriptInBrowser } from '../scriptCheck';
 import { assessLiveTask } from './liveTasks';
 
@@ -34,6 +33,7 @@ export async function runLiveTask(
   const base = start ?? { ...createCadDocument(task.id), parts: [] };
   const initial = await inspectCadDocument(base);
   const report = compactCadReport(initial.document, initial.report);
+  const scripts = createAssistantScriptSession(base);
   let messages: AssistantMessage[] = [
     ...(task.history ?? []).map(message => ({ role: message.role, text: message.content })),
     { role: 'user', text: task.request },
@@ -43,6 +43,7 @@ export async function runLiveTask(
     const result = await runDesignAssistant({
       ...options,
       base,
+      scripts,
       messages,
       guide: assistantGuide,
       guideSections,

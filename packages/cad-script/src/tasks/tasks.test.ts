@@ -79,7 +79,7 @@ describe('saved modelling tasks', () => {
       { check: async () => candidate() }
     );
     expect(run.status).toBe('needs-review');
-    expect(compareCadTaskRuns([run])[0].outcomes).toMatchObject({ passed: 0, 'needs-review': 1 });
+    expect(compareCadTaskRuns([run])[0]!.outcomes).toMatchObject({ passed: 0, 'needs-review': 1 });
   });
 
   it('rejects a second cupboard proposal that changes the first through an external cut-parts step', async () => {
@@ -90,7 +90,7 @@ describe('saved modelling tasks', () => {
       true
     );
     const changed = structuredClone(unchanged);
-    changed.parts[0].holes.push([
+    changed.parts[0]!.holes.push([
       { x: 50, y: 50 },
       { x: 60, y: 50 },
       { x: 60, y: 60 },

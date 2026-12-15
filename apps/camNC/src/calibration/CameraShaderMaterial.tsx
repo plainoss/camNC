@@ -1,11 +1,10 @@
+import { useBgTexture, useMaskTexture } from '@/depth/depthTextures';
 import {
-  useBgTexture,
   useCalibrationData,
   useCameraExtrinsics,
   useCamResolution,
   useDepthBlendEnabled,
   useDepthSettings,
-  useMaskTexture,
   useNewCameraMatrix,
 } from '@/store/store';
 import { useFrame } from '@react-three/fiber';

@@ -68,7 +68,7 @@ describe('pocket with many islands', () => {
       return w / reference();
     }).sort((a, b) => a - b);
     console.info(
-      `pocket with many islands: median ratio ${ratios[2].toFixed(2)} of reference work, samples ${ratios.map(r => r.toFixed(0)).join(' ')}`
+      `pocket with many islands: median ratio ${ratios[2]!.toFixed(2)} of reference work, samples ${ratios.map(r => r.toFixed(0)).join(' ')}`
     );
     expect(ratios[2]).toBeLessThan(kIslandsRatio);
   });

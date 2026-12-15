@@ -30,12 +30,14 @@ export function renderCadSvg(parts: readonly EvaluatedCadPart[]): string {
     const unlabelled = new Map<string, number>();
     for (const cut of part.cuts ?? []) {
       const notch = isEdgeNotch(cut, part.outline);
+      const blindNotch = !cut.through && isEdgeNotch({ through: true, outline: cut.outline }, part.outline);
+      const edgeBreak = notch || blindNotch;
       const shade = cut.through ? 1 : Math.min(1, cut.to / part.thickness);
       const islands = cut.islands.map(island => loop(island, dx, dy)).join('');
       out.push(
-        `<path${notch ? ' class="notch"' : ''} d="${loop(cut.outline, dx, dy)}${islands}" clip-path="url(#material-${i})" fill="${cut.through ? '#fff' : '#3b6ea5'}" fill-opacity="${notch ? 1 : n(0.25 + 0.6 * shade)}" fill-rule="evenodd" stroke="#1d3f66" stroke-width="${n(unit / 8)}"${cut.side === 'underside' ? ` stroke-dasharray="${n(unit)}"` : ''}/>`
+        `<path${notch ? ' class="notch"' : blindNotch ? ' class="blind-notch"' : ''} d="${loop(cut.outline, dx, dy)}${islands}" clip-path="url(#material-${i})" fill="${edgeBreak ? '#fee2e2' : cut.through ? '#fff' : '#3b6ea5'}" fill-opacity="${notch ? 0.85 : blindNotch ? n(0.35 + 0.5 * shade) : n(0.25 + 0.6 * shade)}" fill-rule="evenodd" stroke="${edgeBreak ? '#dc2626' : '#1d3f66'}" stroke-width="${n(edgeBreak ? unit / 5 : unit / 8)}"${cut.side === 'underside' ? ` stroke-dasharray="${n(unit)}"` : ''}/>`
       );
-      const depth = notch ? 'notch' : cut.through ? 'through' : `${n(cut.to)} mm`;
+      const depth = notch ? 'notch' : blindNotch ? `${n(cut.to)} mm notch` : cut.through ? 'through' : `${n(cut.to)} mm`;
       const xs = cut.outline.map(p => Math.max(box.x0, Math.min(box.x1, p.x))),
         ys = cut.outline.map(p => Math.max(box.y0, Math.min(box.y1, p.y)));
       // A label wouldn't fit in a small cut, such as a row of pin holes: those are counted above the part's name.

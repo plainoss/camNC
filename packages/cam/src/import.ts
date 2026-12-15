@@ -92,7 +92,7 @@ export function analyzeFaces(mesh: Mesh, angleTol = 1e-4, distTol = 1e-3): FaceI
     }
     const area = length(n) / 2;
     const normal = normalize(n);
-    const d = tris.length ? dot(normal, tris[0][0]) : 0;
+    const d = tris.length ? dot(normal, tris[0]![0]) : 0;
     let planar = area > 0;
     for (const tri of tris) {
       if (!planar) break;
@@ -155,7 +155,7 @@ function extentAlong(mesh: Mesh, axis: Vec3) {
     max = -Infinity;
   const p = mesh.positions;
   for (let i = 0; i < p.length; i += 3) {
-    const v = axis[0] * p[i] + axis[1] * p[i + 1] + axis[2] * p[i + 2];
+    const v = axis[0] * p[i]! + axis[1] * p[i + 1]! + axis[2] * p[i + 2]!;
     if (v < min) min = v;
     if (v > max) max = v;
   }
@@ -224,7 +224,7 @@ export function detectFlat(body: StepBody): FlatPart {
   const walls = clusters.filter(c => Math.abs(dot(c.axis, axis)) < 1e-4);
   let u: Vec3;
   if (walls.length) {
-    const n = walls[0].axis;
+    const n = walls[0]!.axis;
     u = normalize(sub(n, scale(z, dot(n, z))));
   } else {
     u = normalize(cross(z, Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
@@ -245,7 +245,7 @@ export function detectFlat(body: StepBody): FlatPart {
   const src = body.mesh.positions;
   const positions = new Float64Array(src.length);
   for (let i = 0; i < src.length; i += 3) {
-    const p: Vec3 = [src[i], src[i + 1], src[i + 2]];
+    const p: Vec3 = [src[i]!, src[i + 1]!, src[i + 2]!];
     positions[i] = dot(axes[0], p);
     positions[i + 1] = dot(axes[1], p);
     positions[i + 2] = dot(axes[2], p);
@@ -253,9 +253,9 @@ export function detectFlat(body: StepBody): FlatPart {
   const mesh: Mesh = { positions, indices: body.mesh.indices, faceRanges: body.mesh.faceRanges };
   const b = meshBounds(mesh);
   for (let i = 0; i < positions.length; i += 3) {
-    positions[i] -= b.min[0];
-    positions[i + 1] -= b.min[1];
-    positions[i + 2] -= b.min[2];
+    positions[i] = positions[i]! - b.min[0];
+    positions[i + 1] = positions[i + 1]! - b.min[1];
+    positions[i + 2] = positions[i + 2]! - b.min[2];
   }
   const size: Vec3 = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
 
@@ -290,9 +290,9 @@ export function flipPart(part: FlatPart, axis: 'x' | 'y' = 'x'): FlatPart {
   const src = part.mesh.positions;
   const positions = new Float64Array(src.length);
   for (let i = 0; i < src.length; i += 3) {
-    positions[i] = axis === 'y' ? part.size[0] - src[i] : src[i];
-    positions[i + 1] = axis === 'x' ? part.size[1] - src[i + 1] : src[i + 1];
-    positions[i + 2] = part.size[2] - src[i + 2];
+    positions[i] = axis === 'y' ? part.size[0] - src[i]! : src[i]!;
+    positions[i + 1] = axis === 'x' ? part.size[1] - src[i + 1]! : src[i + 1]!;
+    positions[i + 2] = part.size[2] - src[i + 2]!;
   }
   const [x, y, z] = part.axes;
   return {
@@ -319,8 +319,8 @@ function moments(p: FlatPart) {
     my = 0,
     mxy = 0;
   for (let i = 0; i < v.length; i += 3) {
-    const x = v[i] - cx,
-      y = v[i + 1] - cy;
+    const x = v[i]! - cx,
+      y = v[i + 1]! - cy;
     mx += x;
     my += y;
     mxy += x * y;
@@ -345,15 +345,15 @@ export function groupIdentical(parts: FlatPart[]): { part: FlatPart; names: stri
     let cached = geometry.get(p);
     if (!cached) geometry.set(p, (cached = []));
     const orientation = turned ? 1 : 0;
-    if (cached[orientation] !== undefined) return cached[orientation];
+    if (cached[orientation] !== undefined) return cached[orientation]!;
     // Weld duplicated face vertices at the STL importer's precision. Keep full coordinates for tolerant comparisons:
     // float32 STL exports can land on opposite sides of a rounding boundary despite describing the same surface.
     const vertices: Vec3[] = [];
     const welded = new Map<string, number>();
     const indices = Array.from({ length: p.mesh.positions.length / 3 }, (_, i) => {
-      const x = p.mesh.positions[i * 3],
-        y = p.mesh.positions[i * 3 + 1],
-        z = p.mesh.positions[i * 3 + 2];
+      const x = p.mesh.positions[i * 3]!,
+        y = p.mesh.positions[i * 3 + 1]!,
+        z = p.mesh.positions[i * 3 + 2]!;
       const key = [x, y, z].map(v => Math.round(v * 1e4)).join(',');
       let index = welded.get(key);
       if (index === undefined) {
@@ -368,8 +368,8 @@ export function groupIdentical(parts: FlatPart[]): { part: FlatPart; names: stri
       if (length(normal) < 1e-12) continue;
       const unit = normalize(normal);
       for (let j = 0; j < 3; j++) {
-        const a = indices[p.mesh.indices[i + j]],
-          b = indices[p.mesh.indices[i + ((j + 1) % 3)]];
+        const a = indices[p.mesh.indices[i + j]!]!,
+          b = indices[p.mesh.indices[i + ((j + 1) % 3)]!]!;
         if (a === b) continue;
         const edge = edgeKey(a, b);
         const prior = edges.get(edge);
@@ -402,8 +402,8 @@ export function groupIdentical(parts: FlatPart[]): { part: FlatPart; names: stri
       for (let x = -1; x <= 1; x++)
         for (let y = -1; y <= 1; y++)
           for (let z = -1; z <= 1; z++)
-            for (const i of grid.get(`${cell[0] + x},${cell[1] + y},${cell[2] + z}`) ?? []) {
-              const d = length(sub(v, a.vertices[i]));
+            for (const i of grid.get(`${cell[0]! + x},${cell[1]! + y},${cell[2]! + z}`) ?? []) {
+              const d = length(sub(v, a.vertices[i]!));
               if (!used.has(i) && d <= distance) [best, distance] = [i, d];
             }
       if (best < 0) return false;
@@ -412,7 +412,7 @@ export function groupIdentical(parts: FlatPart[]): { part: FlatPart; names: stri
     }
     return [...b.boundary].every(edge => {
       const [x, y] = edge.split(',').map(Number);
-      return a.boundary.has(edgeKey(mapping[x], mapping[y]));
+      return a.boundary.has(edgeKey(mapping[x!]!, mapping[y!]!));
     });
   };
   for (const p of parts) {

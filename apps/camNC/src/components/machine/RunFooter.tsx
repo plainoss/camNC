@@ -13,6 +13,8 @@ import {
   zeroXYAtBit,
 } from '@/lib/machine/jobs';
 import { checkTravel, nextRunStep } from '@/lib/machine/workflow';
+import { formatWcoZ, resolveZZeroTier } from '@/lib/machine/zZero';
+import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
 import { useStore } from '@/store/store';
 import {
   AlertDialog,
@@ -39,12 +41,13 @@ import { AlertTriangle, Check, Circle, CirclePlay, Ellipsis, MoveRight } from 'l
 import { useEffect, useRef, useState } from 'react';
 import { DoneMenu } from './SetupStep';
 import { ProbeZDialog } from './ProbeZDialog';
+import { ZStatusStrip } from './ZStatusStrip';
 import { useProbeZ } from './useProbeZ';
 
 /** How long (ms) the main button stays locked once a step is done: a double press must not start the next one. */
 const kSettleMs = 800;
 
-const kStepLabels = { home: 'Home machine', z: 'Probe Z', run: 'Run job' };
+const kStepLabels = { home: 'Home machine', run: 'Run job' };
 
 /** Checklist items this footer shows as a check of its own, or that Run takes care of. */
 const kHandledHere = new Set(['homed', 'xy-zero', 'z-zero']);
@@ -74,8 +77,8 @@ function DoneItem({ done, children, ...item }: { done?: boolean } & React.Compon
 type Dialog = 'probe' | 'run' | 'keep';
 
 /**
- * Pinned under the steps. The main button always does what's next: home, probe Z, then run, which sets XY zero where the
- * job is drawn. Its menu keeps everything else in one place that doesn't change from step to step.
+ * Pinned under the steps. The main button homes first if needed, then always keeps Run job accessible while the
+ * contextual Z strip above it surfaces Probe Z / Zero Z here / Keep Z according to Z state.
  */
 export function RunFooter() {
   'use no memo';
@@ -83,6 +86,7 @@ export function RunFooter() {
   const checklist = useJobChecklist();
   const toolpath = useStore(s => s.toolpath);
   const offset = useStore(s => s.toolpathOffset);
+  const toolDiameter = useStore(s => s.toolDiameter);
   const midBoard = useCamMachine(s => s.midBoard);
   const { probe } = useProbeZ();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -90,11 +94,13 @@ export function RunFooter() {
   const [runError, setRunError] = useState<string | null>(null);
   const lockReason = useMachineLockReason();
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const switchDialogTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The outline stays up while the dialog about running from there is open: the menu closing behind it mustn't hide it.
   const keepingZero = useRef(false);
   useEffect(
     () => () => {
       clearTimeout(settle.current);
+      clearTimeout(switchDialogTimer.current);
       machineZeroPreview.value = false;
       moveTargetPreview.value = null;
     },
@@ -104,11 +110,21 @@ export function RunFooter() {
   const hasToolpath = !!toolpath;
   const idle = api.isConnected.value && api.state.value === 'Idle';
   const homed = api.homed.value;
-  const zItem = checklist.find(i => i.id === 'z-zero');
-  const zZeroed = api.zZeroedAt.value !== null;
-  const zOk = zItem?.ok ?? zZeroed;
+  const wco = api.status.value?.wco;
+  const workKnown = api.status.value?.workKnown ?? wco !== undefined;
+  const zZeroedAt = api.zZeroedAt.value;
+  const zZeroSource = api.zZeroSource?.value ?? null;
+  const invalidatedReason = api.zInvalidatedReason?.value ?? null;
+  const gcodeSetsZ = !!toolpath && hasProbeOrZeroCommand(toolpath.gcode);
+  const zTier = resolveZZeroTier({
+    zZeroedAt,
+    gcodeSetsZ,
+    wcoZ: wco?.z ?? null,
+    workKnown,
+    invalidatedReason,
+  });
   const xyOk = !!checklist.find(i => i.id === 'xy-zero')?.ok;
-  const step = nextRunStep({ homed, zOk });
+  const step = nextRunStep({ homed });
   const warnings = checklist.filter(item => !item.ok && !kHandledHere.has(item.id));
   const blocked = warnings.some(item => item.blocking);
   const isAlarm = (item: (typeof checklist)[number]) => item.blocking && !item.zeroFirst;
@@ -117,11 +133,10 @@ export function RunFooter() {
   const zero = api.currentZero.value;
   const movedBy = zero ? Math.hypot(offset.x - zero.x, offset.y - zero.y) : null;
   const zeroMoves = movedBy === null || movedBy >= 0.01;
-  const wco = api.status.value?.wco;
   const travel = api.travel.value;
   // From the zero on the controller, the place doesn't count: only this run can stop on the old zero.
   const keepZero =
-    toolpath && wco && travel
+    toolpath && workKnown && wco && travel
       ? checkTravel({ toolpathBounds: toolpath.getBounds(), workOffset: wco, travel, gcode: toolpath.gcode })
       : null;
 
@@ -134,20 +149,37 @@ export function RunFooter() {
     });
   };
   const home = () => work(api.home(), 'Homing');
+  const zeroHere = () => {
+    if (isManufacturingLocked()) return;
+    work(api.zeroAxes(['z']), 'Zeroing');
+  };
+  const confirmPriorZ = () => {
+    if (typeof api.markZZeroed === 'function') api.markZZeroed('confirmed');
+    else api.zZeroedAt.value = Date.now();
+  };
+  const markZNeeded = () => {
+    if (typeof api.invalidateZZero === 'function') api.invalidateZZero('manual');
+    else api.zZeroedAt.value = null;
+  };
   const next = () => {
     if (isManufacturingLocked()) return;
     setRunError(null);
     if (step === 'home') home();
-    else if (step === 'z') setDialog('probe');
     else setDialog('run');
   };
   const hideZeroPreview = () => {
     if (!keepingZero.current) machineZeroPreview.value = false;
   };
   const closeDialog = () => {
+    clearTimeout(switchDialogTimer.current);
     keepingZero.current = false;
     hideZeroPreview();
     setDialog(null);
+  };
+  const switchToProbeDialog = () => {
+    closeDialog();
+    // Wait for the closing AlertDialog's 200ms unmount animation so Radix FocusScope does not pull focus off ProbeZDialog.
+    switchDialogTimer.current = setTimeout(() => setDialog('probe'), 220);
   };
   const previews = (show: () => void, hide: () => void) => ({ onFocus: show, onBlur: hide, onPointerEnter: show, onPointerLeave: hide });
   const zeroPreview = previews(() => (machineZeroPreview.value = true), hideZeroPreview);
@@ -164,6 +196,8 @@ export function RunFooter() {
   const runDescription = zeroMoves
     ? `Sets XY zero where the job is drawn${movedBy === null ? '' : ` (${movedBy.toFixed(0)} mm from the old zero)`}, uploads the G-code to a unique execution file on the SD card and starts it.`
     : `Keeps the XY zero, which is already where the job is drawn. Uploads the G-code to a unique execution file on the SD card and starts it.`;
+
+  const buttonVariant = step === 'run' && zTier === 'needed' ? 'secondary' : 'default';
 
   return (
     <section
@@ -209,18 +243,28 @@ export function RunFooter() {
         <DoneMenu disabled={!!lockReason} done={homed} label="Home" onChange={done => (api.homed.value = done)}>
           <DoneMark done={homed} label="Home" />
         </DoneMenu>
-        <DoneMenu
-          done={zOk}
-          label="Z"
-          disabled={!!lockReason || (zOk && !zZeroed)}
-          onChange={done => (api.zZeroedAt.value = done ? Date.now() : null)}>
-          <DoneMark done={zOk} label={zOk && !zZeroed ? 'Z set by the G-code' : 'Z'} />
-        </DoneMenu>
         {hasToolpath && <DoneMark done={false} label="XY when you run" />}
       </div>
+      <ZStatusStrip
+        tier={zTier}
+        gcodeSetsZ={gcodeSetsZ}
+        wcoZ={workKnown && wco ? wco.z : null}
+        zZeroedAt={zZeroedAt}
+        zZeroSource={zZeroSource}
+        invalidatedReason={invalidatedReason}
+        toolDiameter={toolDiameter}
+        homed={homed}
+        disabled={!!lockReason || !idle || locked}
+        canConfirm={!lockReason}
+        onProbe={() => setDialog('probe')}
+        onZeroHere={zeroHere}
+        onConfirmPrior={confirmPriorZ}
+        onMarkNeeded={markZNeeded}
+      />
       <div className="flex flex-row gap-0.5">
         <Button
           size="lg"
+          variant={buttonVariant}
           className="flex-1 rounded-r-none"
           disabled={!!lockReason || !idle || locked || (step === 'run' && (blocked || !hasToolpath))}
           onClick={next}>
@@ -228,7 +272,7 @@ export function RunFooter() {
         </Button>
         <DropdownMenu onOpenChange={onMenuOpen}>
           <DropdownMenuTrigger asChild>
-            <Button size="lg" className="rounded-l-none px-3" aria-label="More actions">
+            <Button size="lg" variant={buttonVariant} className="rounded-l-none px-3" aria-label="More actions">
               <Ellipsis />
             </Button>
           </DropdownMenuTrigger>
@@ -237,10 +281,10 @@ export function RunFooter() {
             <DoneItem done={homed} disabled={!!lockReason || !idle} onClick={home}>
               Home machine
             </DoneItem>
-            <DoneItem done={zOk} disabled={!!lockReason || !idle} onClick={() => setDialog('probe')}>
+            <DoneItem done={zTier === 'verified'} disabled={!!lockReason || !idle} onClick={() => setDialog('probe')}>
               Probe Z
             </DoneItem>
-            <DropdownMenuItem disabled={!!lockReason || !idle} onClick={() => report(api.zeroAxes(['z']), 'Zeroing')}>
+            <DropdownMenuItem disabled={!!lockReason || !idle || locked} onClick={zeroHere}>
               Zero Z here
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -290,9 +334,7 @@ export function RunFooter() {
         onOpenChange={open => !open && closeDialog()}
         disabled={locked || !!lockReason || !idle}
         onProbe={thickness => !isManufacturingLocked() && work(probe(thickness), 'Probing')}
-        onZeroHere={() => {
-          if (!isManufacturingLocked() && idle) void report(api.zeroAxes(['z']), 'Zeroing');
-        }}
+        onZeroHere={zeroHere}
       />
       <AlertDialog open={dialog === 'run' || dialog === 'keep'} onOpenChange={open => !open && closeDialog()}>
         <AlertDialogContent>
@@ -310,6 +352,22 @@ export function RunFooter() {
                     This board already has cuts from the old zero. Unless you moved the board, this one will be out of line with them.
                   </p>
                 )}
+                {zTier === 'needed' && !gcodeSetsZ && (
+                  <p className="text-amber-700 dark:text-amber-400">
+                    {invalidatedReason === 'bit-swap'
+                      ? 'The bit changed since Z was last set. Re-zero Z before cutting so the bit does not plunge too deep or cut air.'
+                      : invalidatedReason === 'homed-after-z'
+                        ? 'The machine was homed after Z was zeroed. Re-zero Z before cutting.'
+                        : invalidatedReason === 'manual'
+                          ? 'Z zero was marked as not done. Re-zero Z before cutting unless the controller already holds the right Z0.'
+                          : 'Z zero has not been set yet. Re-zero Z before cutting unless the controller already holds the right Z0.'}
+                  </p>
+                )}
+                {zTier === 'prior' && (
+                  <p className="text-amber-700 dark:text-amber-400">
+                    Using the controller&apos;s existing Z0 ({wco ? `${formatWcoZ(wco.z)} mm` : 'from before'}) set before connecting.
+                  </p>
+                )}
                 {warnings.length > 0 && (
                   <ul className="list-disc pl-5 text-amber-700 dark:text-amber-400">
                     {warnings.map(w => (
@@ -320,7 +378,17 @@ export function RunFooter() {
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="sm:items-center">
+            {zTier === 'needed' && !gcodeSetsZ && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={locked || !!lockReason || !idle}
+                className="sm:mr-auto"
+                onClick={switchToProbeDialog}>
+                Probe Z instead
+              </Button>
+            )}
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               disabled={locked || !!lockReason}
@@ -343,7 +411,7 @@ export function RunFooter() {
                   'Run'
                 );
               }}>
-              {warnings.length ? 'Run anyway' : 'Run'}
+              {warnings.length || (zTier === 'needed' && !gcodeSetsZ) ? 'Run anyway' : 'Run'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

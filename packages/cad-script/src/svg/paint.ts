@@ -10,8 +10,10 @@ export function isOpaqueSvgPaint(source: string): boolean {
   if (source === 'none' || namedColors.has(source) || /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/.test(source)) return true;
   const rgb = /^rgb\((.*)\)$/.exec(source);
   if (!rgb) return false;
-  const comma = rgb[1].includes(','),
-    parts = comma ? rgb[1].split(',').map(s => s.trim()) : rgb[1].trim().split(/\s+/);
+  const rgbBody = rgb[1];
+  if (rgbBody === undefined) return false;
+  const comma = rgbBody.includes(','),
+    parts = comma ? rgbBody.split(',').map(s => s.trim()) : rgbBody.trim().split(/\s+/);
   if (
     parts.length !== 3 ||
     !parts.every(p => {
@@ -24,5 +26,5 @@ export function isOpaqueSvgPaint(source: string): boolean {
     })
   )
     return false;
-  return !comma || parts.every(p => p.endsWith('%') === parts[0].endsWith('%'));
+  return !comma || parts.every(p => p.endsWith('%') === parts[0]!.endsWith('%'));
 }

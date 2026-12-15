@@ -14,10 +14,12 @@ const close = (a: number, b: number) => Number.isFinite(a) && Math.abs(a - b) < 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const matches = (name: string, role: string) => new RegExp(`\\b${role}\\b`, 'i').test(name);
 type Body = NonNullable<CadReport['assembly']>['parts'][number];
-function size(bodies: readonly Body[]): number[] {
+function size(bodies: readonly Body[]): [number, number, number] {
   return [0, 1, 2].map(axis =>
-    bodies.length ? Math.max(...bodies.map(body => body.at[axis] + body.size[axis])) - Math.min(...bodies.map(body => body.at[axis])) : NaN
-  );
+    bodies.length
+      ? Math.max(...bodies.map(body => body.at[axis]! + body.size[axis]!)) - Math.min(...bodies.map(body => body.at[axis]!))
+      : NaN
+  ) as [number, number, number];
 }
 function ids(value: unknown): string[] {
   if (!value || typeof value !== 'object') return [];
@@ -25,12 +27,12 @@ function ids(value: unknown): string[] {
   return Object.entries(value).flatMap(([key, entry]) => (key === 'id' && typeof entry === 'string' ? [entry] : ids(entry)));
 }
 function shelfGaps(bodies: readonly Body[]): number[] {
-  const shelves = bodies.filter(body => matches(body.name, 'shelf')).sort((a, b) => a.at[2] - b.at[2]);
+  const shelves = bodies.filter(body => matches(body.name, 'shelf')).sort((a, b) => a.at[2]! - b.at[2]!);
   const bottom = bodies.find(body => matches(body.name, 'bottom'));
   const top = bodies.find(body => matches(body.name, 'top'));
   if (!shelves.length || !bottom || !top) return [];
   const boards = [bottom, ...shelves, top];
-  return boards.slice(1).map((body, index) => body.at[2] - boards[index].at[2] - boards[index].size[2]);
+  return boards.slice(1).map((body, index) => body.at[2]! - boards[index]!.at[2]! - boards[index]!.size[2]!);
 }
 const floor = (part: EvaluatedCadPart) => (part.cuts ?? []).filter(cut => !cut.through).map(cut => part.thickness - cut.to);
 
@@ -47,11 +49,11 @@ export function assessCadTask(
     checks.push({ description, passed, ...(expected !== undefined && { expected }), ...(actual !== undefined && { actual }) });
   check('The candidate checks successfully.', candidate.ok && report.ok && !candidate.scriptError, true, candidate.ok && report.ok);
   const bodies = report.assembly?.parts ?? [];
-  const shelves = bodies.filter(body => matches(body.name, 'shelf')).sort((a, b) => a.at[2] - b.at[2]);
-  const overall = (wanted: number[]) =>
+  const shelves = bodies.filter(body => matches(body.name, 'shelf')).sort((a, b) => a.at[2]! - b.at[2]!);
+  const overall = (wanted: [number, number, number]) =>
     check(
       'Overall placed size matches the request (width, depth, height).',
-      size(bodies).every((n, i) => close(n, wanted[i])),
+      size(bodies).every((n, i) => close(n, wanted[i]!)),
       wanted,
       size(bodies)
     );
@@ -93,7 +95,7 @@ export function assessCadTask(
     check('Width is 800 mm and height is 900 mm.', close(bounds[0], 800) && close(bounds[2], 900), [800, 900], [bounds[0], bounds[2]]);
     shelfCount(3);
     const gaps = shelfGaps(bodies);
-    check('The four clear gaps are equal.', gaps.length === 4 && gaps.every(gap => close(gap, gaps[0])), 'four equal clear gaps', gaps);
+    check('The four clear gaps are equal.', gaps.length === 4 && gaps.every(gap => close(gap, gaps[0]!)), 'four equal clear gaps', gaps);
     const kept = new Set(ids(document));
     const missing = ids(start).filter(id => !kept.has(id));
     check('All existing entity IDs survive.', missing.length === 0, [], missing);
@@ -188,8 +190,8 @@ export function assessCadTask(
       [400, oldSize[1], oldSize[2]],
       newSize
     );
-    const oldRight = Math.max(...oldBodies.map(body => body.at[0] + body.size[0]));
-    const newLeft = Math.min(...added.map(body => body.at[0]));
+    const oldRight = Math.max(...oldBodies.map(body => body.at[0]! + body.size[0]!));
+    const newLeft = Math.min(...added.map(body => body.at[0]!));
     check('The added cupboard is directly to the right.', close(oldRight, newLeft), oldRight, newLeft);
   } else if (task.id === 'B1' || task.id === 'B2') {
     if (task.id === 'B1') namedPieceFolder(/bench/i);
@@ -199,7 +201,7 @@ export function assessCadTask(
     const seat = bodies.find(body => matches(body.name, 'seat'));
     check(
       'A seat is at the top, above the shoe shelf.',
-      !!seat && close(seat.at[2] + seat.size[2], 450) && shelves.length === 1 && seat.at[2] > shelves[0].at[2]
+      !!seat && close(seat.at[2]! + seat.size[2]!, 450) && shelves.length === 1 && seat.at[2]! > shelves[0]!.at[2]!
     );
     joints(1);
     if (task.id === 'B2') {
@@ -209,9 +211,9 @@ export function assessCadTask(
         !!divider &&
           !!seat &&
           shelves.length === 1 &&
-          close(divider.at[0] + divider.size[0] / 2, 550) &&
-          close(divider.at[2], shelves[0].at[2] + shelves[0].size[2]) &&
-          close(divider.at[2] + divider.size[2], seat.at[2])
+          close(divider.at[0]! + divider.size[0]! / 2, 550) &&
+          close(divider.at[2]!, shelves[0]!.at[2]! + shelves[0]!.size[2]!) &&
+          close(divider.at[2]! + divider.size[2]!, seat.at[2]!)
       );
       const seatSource = document.parts.find(part => matches(part.name, 'seat'));
       const arcs = seatSource?.sketch.entities.filter(entity => entity.type === 'arc' && close(entity.radius, 30)) ?? [];
@@ -226,7 +228,7 @@ export function assessCadTask(
     const back = report.parts.filter(part => matches(part.name, 'back'));
     check(
       'The back remains 6 mm.',
-      back.length === 1 && close(back[0].thickness, 6),
+      back.length === 1 && close(back[0]!.thickness, 6),
       6,
       back.map(part => part.thickness)
     );
@@ -282,10 +284,10 @@ export function assessCadTask(
     structuralBoard(18);
     shelfCount(3);
     const sides = bodies.filter(body => matches(body.name, 'side'));
-    check('Two full-height sides frame the shelves.', sides.length === 2 && sides.every(side => close(side.size[2], 800)));
+    check('Two full-height sides frame the shelves.', sides.length === 2 && sides.every(side => close(side.size[2]!, 800)));
     check('The back is open.', !bodies.some(body => matches(body.name, 'back')));
-    const intervals = shelves.slice(1).map((shelf, i) => shelf.at[2] - shelves[i].at[2]);
-    check('Shelf spacing is even.', intervals.length === 2 && close(intervals[0], intervals[1]));
+    const intervals = shelves.slice(1).map((shelf, i) => shelf.at[2]! - shelves[i]!.at[2]!);
+    check('Shelf spacing is even.', intervals.length === 2 && close(intervals[0]!, intervals[1]!));
     joints(3, true);
     check('The piece belongs to a named folder.', !!document.folders?.some(folder => folder.name.trim().length > 0));
   }

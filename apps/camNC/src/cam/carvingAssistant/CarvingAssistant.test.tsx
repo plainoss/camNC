@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCarvingJob, type CamJobV1 } from '../jobDb';
-import { defaultProvider, rememberAssistantCredentials } from '../../cad/assistant/keyStore';
-import { createAssistantUsage } from '../../cad/assistant/runBudget';
+import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
+import { createAssistantUsage } from '@/lib/ai/runBudget';
 import { CarvingAssistant } from './CarvingAssistant';
 import { carvingPngFromImage, kMaxInputBytes } from './externalImage';
 import { CarvingAssistantBoardLayer } from './BoardLayer';

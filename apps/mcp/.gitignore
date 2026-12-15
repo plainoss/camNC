@@ -1,0 +1,5 @@
+dist/
+dist-preview/
+src/generated/
+test-results/
+.wrangler/

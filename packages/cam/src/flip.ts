@@ -84,7 +84,7 @@ export function dowelSpots(board: BoardSpec, diameter: number, clearance: number
     }
   if (spots.length < 2) return undefined;
   // The pair farthest apart: the board can't turn about the pins.
-  let best: [P2, P2] = [spots[0], spots[1]],
+  let best: [P2, P2] = [spots[0]!, spots[1]!],
     bd = -1;
   const left = spots.reduce((a, b) => (b.x < a.x ? b : a));
   for (const s of spots) {

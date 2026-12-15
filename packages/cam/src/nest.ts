@@ -88,10 +88,10 @@ function splitFree(free: Rect[], used: Rect): Rect[] {
   // Drop rectangles inside others (of two equal ones keep the first).
   const maximal: Rect[] = [];
   for (let i = 0; i < out.length; i++) {
-    const r = out[i];
+    const r = out[i]!;
     let contained = false;
     for (let j = 0; j < out.length; j++)
-      if (j !== i && contains(out[j], r) && (j < i || !contains(r, out[j]))) {
+      if (j !== i && contains(out[j]!, r) && (j < i || !contains(r, out[j]!))) {
         contained = true;
         break;
       }
@@ -226,7 +226,7 @@ function candidateWidths(items: NestItem[], gap: number, minW: number, maxW: num
     .sort((a, b) => a - b);
   if (ws.length <= limit) return [minW, ...ws];
   const step = (ws.length - 1) / (limit - 1);
-  return [minW, ...new Set(Array.from({ length: limit }, (_, i) => ws[Math.round(i * step)]))];
+  return [minW, ...new Set(Array.from({ length: limit }, (_, i) => ws[Math.round(i * step)]!))];
 }
 
 const elongation = (b: { w: number; h: number }) => Math.max(b.w, b.h) / Math.min(b.w, b.h);

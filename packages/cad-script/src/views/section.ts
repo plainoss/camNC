@@ -23,7 +23,7 @@ export interface CadSectionDrawing {
 /** Intersections of a polygon with the section's in-plane line; half-open edge rules count each vertex once. */
 function intersections(loop: readonly CadPoint[], axis: 'x' | 'y', at: number): number[] {
   return loop.flatMap((a, index) => {
-    const b = loop[(index + 1) % loop.length];
+    const b = loop[(index + 1) % loop.length]!;
     const [au, av, bu, bv] = axis === 'x' ? [a.x, a.y, b.x, b.y] : [a.y, a.x, b.y, b.x];
     if ((av <= at && bv > at) || (bv <= at && av > at)) return [au + ((bu - au) * (at - av)) / (bv - av)];
     return [];
@@ -38,21 +38,21 @@ function materialAt(part: EvaluatedCadPart, axis: 'x' | 'y', at: number): CadSec
   );
   const material: CadSectionDrawing['material'] = [];
   for (let index = 0; index + 1 < breaks.length; index++) {
-    const from = breaks[index],
-      to = breaks[index + 1];
+    const from = breaks[index]!,
+      to = breaks[index + 1]!;
     if (to - from < 1e-8) continue;
     const point = axis === 'x' ? { x: (from + to) / 2, y: at } : { x: at, y: (from + to) / 2 };
     if (!pointInPolygon(point, part.outline) || part.holes.some(hole => pointInPolygon(point, hole))) continue;
     const voids = (part.cuts ?? [])
       .filter(cut => pointInPolygon(point, cut.outline) && !cut.islands.some(island => pointInPolygon(point, island)))
-      .map(cut =>
+      .map((cut): [number, number] =>
         cut.side === 'underside'
           ? [Math.max(0, cut.from), Math.min(part.thickness, cut.to)]
           : [Math.max(0, part.thickness - cut.to), Math.min(part.thickness, part.thickness - cut.from)]
       )
       .sort((a, b) => a[0] - b[0]);
     let low = 0;
-    for (const [start, end] of [...voids, [part.thickness, part.thickness]]) {
+    for (const [start, end] of [...voids, [part.thickness, part.thickness] as [number, number]]) {
       if (start > low + 1e-8) material.push({ from, to, low, high: start });
       low = Math.max(low, end);
     }
@@ -75,13 +75,13 @@ export function renderCadSection(
         ? `Part name ${request.part} is ambiguous; use its full ID.`
         : `No physical part ${request.part}. Choose ${bodies.map(body => body.name).join(', ')}.`
     );
-  const body = matching[0],
+  const body = matching[0]!,
     shape = body.shape;
   const exact = (shape.cuts ?? []).find(cut => cut.id === request.cut);
   const cuts = exact ? [exact] : (shape.cuts ?? []).filter(cut => cut.id.startsWith(request.cut));
   if (cuts.length !== 1)
     throw new Error(cuts.length ? `Cut handle ${request.cut} is ambiguous; use more of its ID.` : `No cut ${request.cut} on ${body.name}.`);
-  const cut = cuts[0],
+  const cut = cuts[0]!,
     axis = request.axis ?? 'x';
   const across = cut.outline.map(point => (axis === 'x' ? point.y : point.x));
   const at = request.at ?? (Math.min(...across) + Math.max(...across)) / 2;

@@ -1,11 +1,14 @@
 import type { CadDocument } from '@wbcnc/cad';
 import { cadProposal, type CadProposal } from '@wbcnc/cad-editor/proposal';
+import {
+  buildAssistantRecipe,
+  checkAssistantRequirements,
+  finalizeBrowserCandidate,
+  type AssistantRecipeParameters,
+} from '@wbcnc/cad-assistant-core';
 import type { AssistantProposalOrigin } from './loop';
-import { buildAssistantRecipe, type AssistantRecipeParameters } from './recipeCatalog';
-import { checkAssistantRequirements } from './requirements';
 import { bindProposalRequirements, readRequirements } from './requirementStore';
 import { checkScriptInBrowser } from './scriptCheck';
-import { finalizeBrowserCandidate } from './finalizeCandidate';
 import { bindProposalWarnings } from './proposalWarnings';
 
 const origins = new WeakMap<CadProposal, AssistantProposalOrigin>();

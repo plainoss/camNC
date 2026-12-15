@@ -84,11 +84,11 @@ function hull(points: Pt[]): PathD {
   const lower: Pt[] = [],
     upper: Pt[] = [];
   for (const point of sorted) {
-    while (lower.length > 1 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) lower.pop();
+    while (lower.length > 1 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, point) <= 0) lower.pop();
     lower.push(point);
   }
   for (const point of sorted.reverse()) {
-    while (upper.length > 1 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) upper.pop();
+    while (upper.length > 1 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, point) <= 0) upper.pop();
     upper.push(point);
   }
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
@@ -128,7 +128,7 @@ function materialEnvelope(region: PathsD): PathsD {
   // Boundary tubes retain thin material that could otherwise disappear on polygon quantization.
   const guard = kGridGuard * (2 + Math.ceil(Math.log2(Math.max(1, edgeCount / 256))));
   const boundaries = region.flatMap(path =>
-    path.map((point, i) => sweptCapsule(point, path[(i + 1) % path.length], guard, guard / 4, 'outer'))
+    path.map((point, i) => sweptCapsule(point, path[(i + 1) % path.length]!, guard, guard / 4, 'outer'))
   );
   return union(region, boundaries.length ? unionMany(boundaries) : []);
 }
@@ -138,7 +138,7 @@ function pocketInterior(region: PathsD): PathsD {
   const edgeCount = region.reduce((sum, path) => sum + path.length, 0);
   const guard = kGridGuard * (4 + Math.ceil(Math.log2(Math.max(1, edgeCount / 256))));
   const boundaries = region.flatMap(path =>
-    path.map((point, i) => sweptCapsule(point, path[(i + 1) % path.length], guard, guard / 4, 'outer'))
+    path.map((point, i) => sweptCapsule(point, path[(i + 1) % path.length]!, guard, guard / 4, 'outer'))
   );
   return difference(region, boundaries.length ? unionMany(boundaries) : []);
 }
@@ -196,8 +196,8 @@ function capsuleInsideRegion(a: Pt, b: Pt, radius: number, region: PathsD): bool
   for (const path of region) {
     if (path.length < 3) throw new Error('Pocket transition boundaries need at least three points');
     for (let i = 0; i < path.length; i++) {
-      const p = path[i],
-        q = path[(i + 1) % path.length];
+      const p = path[i]!,
+        q = path[(i + 1) % path.length]!;
       if (![p.x, p.y, q.x, q.y].every(Number.isFinite)) throw new Error('Pocket transition boundaries need finite points');
       const distance = segmentDistance(a, b, p, q);
       if (!Number.isFinite(distance) || distance <= radius + kGridGuard) return false;
@@ -238,7 +238,7 @@ function capsuleInterval(a: Pt, b: Pt, sweep: Sweep, radius: number): Interval |
   for (const [start, end, min, max] of [
     [aa.x, bb.x, 0, length],
     [aa.y, bb.y, -margin, margin],
-  ]) {
+  ] as const) {
     const delta = end - start;
     if (Math.abs(delta) <= kEpsilon) {
       if (start < min || start > max) {
@@ -313,10 +313,10 @@ export class StockModel {
     const uncertain = (point: Vec3): Vec3 => [point[0], point[1], point[2] + this.verticalTolerance];
     for (let i = 0; i < Math.max(1, points.length - 1); i++)
       this.sweeps.push({
-        from: uncertain(points[i]),
-        to: uncertain(points[Math.min(i + 1, points.length - 1)]),
+        from: uncertain(points[i]!),
+        to: uncertain(points[Math.min(i + 1, points.length - 1)]!),
         radius: effective,
-        occupiedPose: [...points[Math.min(i + 1, points.length - 1)]],
+        occupiedPose: [...points[Math.min(i + 1, points.length - 1)]!],
         cutterRadius: radius,
       });
     this.planes.clear();
@@ -342,7 +342,7 @@ export class StockModel {
   private near(a: Pt, b: Pt, radius: number): number[] {
     const cell = (v: number) => Math.floor(v / kIndexCell);
     for (; this.indexed < this.sweeps.length; this.indexed++) {
-      const { from, to, radius: r } = this.sweeps[this.indexed];
+      const { from, to, radius: r } = this.sweeps[this.indexed]!;
       for (let i = cell(Math.min(from[0], to[0]) - r); i <= cell(Math.max(from[0], to[0]) + r); i++)
         for (let j = cell(Math.min(from[1], to[1]) - r); j <= cell(Math.max(from[1], to[1]) + r); j++) {
           const key = `${i},${j}`;
@@ -360,7 +360,7 @@ export class StockModel {
 
   private at(z: number, a?: Pt, b?: Pt, radius = 0): Sweep[] {
     const seen = new Set<string>();
-    const sweeps = a && b ? this.near(a, b, radius).map(n => this.sweeps[n]) : this.sweeps;
+    const sweeps = a && b ? this.near(a, b, radius).map(n => this.sweeps[n]!) : this.sweeps;
     return sweeps.flatMap(sweep => {
       if (a && b && !boxOverlaps(a, b, radius, sweep)) return [];
       const clipped = below(sweep, z);

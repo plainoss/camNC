@@ -1,9 +1,12 @@
 import { useEffect, useId, useState } from 'react';
 import { sketchExportCurves, sketchToDxf, sketchToSvg, type CadDocument, type CadLengthUnit, type CadSketch } from '@wbcnc/cad';
+import { loadSolidKernel, solidKernel } from '@wbcnc/cam';
+import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import { Button } from '@wbcnc/ui/components/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@wbcnc/ui/components/dialog';
 import { downloadText, exportFileName } from './downloadText';
 import { studioStep } from './studioStep';
+import { documentNeedsSolidKernel } from '../useSolidKernel';
 
 /** What's being exported, and the name the file starts with. */
 export type ExportTarget =
@@ -45,6 +48,7 @@ export function ExportDialog({
   const [construction, setConstruction] = useState(false);
   const [polylines, setPolylines] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   /** Parts were left out and the person has been told: the next Download writes the rest. */
   const [confirmedPartial, setConfirmedPartial] = useState(false);
   const parts = target?.kind === 'parts';
@@ -57,30 +61,48 @@ export function ExportDialog({
     setUnit(documentUnit);
     setProblem(null);
     setConfirmedPartial(false);
+    setExporting(false);
     setFormat(format => (target.kind === 'parts' ? 'step' : format === 'step' ? 'dxf' : format));
+    if (target.kind === 'parts' && !solidKernel() && documentNeedsSolidKernel(target.document)) {
+      void loadSolidKernel(manifoldWasm).catch(() => {});
+    }
   }, [target, documentUnit]);
 
-  const download = () => {
-    if (!target) return;
+  const download = async () => {
+    if (!target || exporting) return;
     let text: string;
     if (target.kind === 'parts') {
-      const fileName = exportFileName(name, 'step');
-      const result = studioStep(target.document, { only: target.only, hidden: target.hidden, unit, fileName });
-      const why = result.problems.map(({ name, message }) => `${name}: ${message}`).join(' ');
-      if (!result.parts.length)
-        return setProblem(
-          !target.leftOutByRollback
-            ? why || 'There are no parts to export.'
-            : target.only
-              ? 'This part is past the rollback bar, so the view leaves it out. Roll to end to export it.'
-              : 'No part is built before the rollback bar, so there are none to export. Roll to end to export them.'
-        );
-      // A file missing parts is only written once the person has seen which.
-      if (why && !confirmedPartial) {
-        setConfirmedPartial(true);
-        return setProblem(`These are left out: ${why}`);
+      setExporting(true);
+      try {
+        if (!solidKernel() && documentNeedsSolidKernel(target.document)) {
+          await loadSolidKernel(manifoldWasm);
+        }
+        const fileName = exportFileName(name, 'step');
+        let result = studioStep(target.document, { only: target.only, hidden: target.hidden, unit, fileName });
+        if (!solidKernel() && result.problems.some(p => p.message.includes('solid kernel'))) {
+          await loadSolidKernel(manifoldWasm);
+          result = studioStep(target.document, { only: target.only, hidden: target.hidden, unit, fileName });
+        }
+        const why = result.problems.map(({ name, message }) => `${name}: ${message}`).join(' ');
+        if (!result.parts.length)
+          return setProblem(
+            !target.leftOutByRollback
+              ? why || 'There are no parts to export.'
+              : target.only
+                ? 'This part is past the rollback bar, so the view leaves it out. Roll to end to export it.'
+                : 'No part is built before the rollback bar, so there are none to export. Roll to end to export them.'
+          );
+        // A file missing parts is only written once the person has seen which.
+        if (why && !confirmedPartial) {
+          setConfirmedPartial(true);
+          return setProblem(`These are left out: ${why}`);
+        }
+        text = result.text;
+      } catch (cause) {
+        return setProblem(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setExporting(false);
       }
-      text = result.text;
     } else if (empty) return;
     else
       text =
@@ -110,7 +132,7 @@ export function ExportDialog({
           className="grid gap-4"
           onSubmit={event => {
             event.preventDefault();
-            download();
+            void download();
           }}>
           <label className="grid gap-1">
             File name
@@ -168,7 +190,7 @@ export function ExportDialog({
               {problem ?? empty}
             </p>
           )}
-          <Button type="submit" disabled={!!empty} aria-describedby={(problem ?? empty) ? problemId : undefined}>
+          <Button type="submit" disabled={!!empty || exporting} aria-describedby={(problem ?? empty) ? problemId : undefined}>
             {confirmedPartial ? 'Download without them' : 'Download'}
           </Button>
         </form>

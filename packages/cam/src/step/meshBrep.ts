@@ -96,7 +96,7 @@ export function meshBrep(mesh: { positions: ArrayLike<number>; indices: ArrayLik
       }
     }
     const normal: Vec3 = [0, 0, 0];
-    for (const t of members) for (let k = 0; k < 3; k++) normal[k] += triangles[t]!.normal[k]!;
+    for (const t of members) for (let k = 0; k < 3; k++) normal[k] = normal[k]! + triangles[t]!.normal[k]!;
     const length = Math.hypot(...normal);
     // The outline is the loop enclosing the most, counted the way the face looks: holes enclose less, the other way.
     const enclosed = (loop: number[]) => {

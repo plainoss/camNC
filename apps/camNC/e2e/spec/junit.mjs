@@ -1,5 +1,4 @@
-const escape = text =>
-  String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
+const escape = text => String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
 
 /**
  * A JUnit report of a spec run, for CI's test results. A scenario is a test case in its domain's suite. A known gap that
@@ -23,7 +22,7 @@ export function junitReport(results) {
       if (result === 'PASS') lines.push(`${open}/>`);
       else if (result === 'XFAIL') lines.push(`${open}><skipped message="known gap"/></testcase>`);
       else {
-        const message = result === 'XPASS' ? 'known gap now passes' : messages[0] ?? result;
+        const message = result === 'XPASS' ? 'known gap now passes' : (messages[0] ?? result);
         lines.push(`${open}><failure message="${escape(message)}">${escape(messages.join('\n'))}</failure></testcase>`);
       }
     }

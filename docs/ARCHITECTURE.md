@@ -33,24 +33,24 @@ into machine coordinates.
 
 ## Workspace layout
 
-| Path                          | Purpose                                                                                                         |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `apps/camNC`                  | Main app (TanStack Router, React 19, react-three-fiber), served by a Cloudflare Worker.                         |
-| `apps/camnc-desktop`          | Desktop app: `apps/camNC` in Tauri 3 + CEF, with camera discovery, a go2rtc sidecar and native sockets.         |
-| `apps/webrtc-cam`             | Runs on a phone: streams its camera to camNC over WebRTC.                                                       |
-| `apps/website`                | Astro landing page (www.camnc.app).                                                                             |
-| `apps/chessboard`             | Static page that displays/prints the calibration chessboard.                                                    |
-| `apps/demos`                  | Sandbox pages for individual packages.                                                                          |
-| `apps/signal`                 | Cloudflare Worker + Durable Object relaying WebRTC signalling between peers in a room.                          |
-| `packages/camera-calibration` | Chessboard calibration UI, zustand store and workers (corner finding, pose uniqueness, `calibrateCamera`).      |
-| `packages/go2webrtc`          | Video source abstraction: go2rtc (WebSocket/WebRTC), phone (`webrtc:`), WebTorrent tracker, webcam and URLs.    |
-| `packages/webrtc-channel`     | `Peer` (perfect negotiation), `WsSignaller`, `RolePeering`, chunked data channel, Comlink middleware.           |
-| `packages/fluidnc`            | Direct FluidNC WebSocket: `FluidncSocket`, `FluidncProtocol`, parsers, uploads, `FakeFluidnc`, `pnpm sim`.      |
-| `packages/video-worker-utils` | Helpers to move video into workers (`MediaStreamTrackProcessor` + polyfill), three.js Comlink transfer handler. |
-| `packages/load-opencv`        | Loads the OpenCV.js WASM build from `/opencv_js.js` and exposes a typed `cv2` proxy.                            |
-| `packages/ui`                 | Shared shadcn/radix components, hooks and theme provider.                                                       |
-| `packages/public-config`      | Public configuration, e.g. the WebRTC signalling URL.                                                           |
-| `packages/typescript-config`  | Shared TypeScript presets.                                                                                      |
+| Path                          | Purpose                                                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `apps/camNC`                  | Main app (TanStack Router, React 19, react-three-fiber), served by a Cloudflare Worker.                               |
+| `apps/camnc-desktop`          | Desktop app: `apps/camNC` in Tauri 3 + CEF, with camera discovery, a go2rtc sidecar and native sockets.               |
+| `apps/webrtc-cam`             | Runs on a phone: streams its camera to camNC over WebRTC.                                                             |
+| `apps/website`                | Astro landing page (www.camnc.app).                                                                                   |
+| `apps/chessboard`             | Static page that displays/prints the calibration chessboard.                                                          |
+| `apps/demos`                  | Sandbox pages for individual packages.                                                                                |
+| `apps/signal`                 | Cloudflare Worker + Durable Object relaying WebRTC signalling between peers in a room.                                |
+| `packages/camera-calibration` | Chessboard calibration UI, zustand store and workers (corner finding, pose uniqueness, `calibrateCamera`).            |
+| `packages/go2webrtc`          | Video source abstraction: go2rtc (WebSocket/WebRTC), phone (`signal-client`), WebTorrent tracker, webcam and URLs.    |
+| `packages/webrtc-channel`     | `Peer` (perfect negotiation), `WsSignaller`, `RolePeering`, chunked data channel, Comlink middleware.                 |
+| `packages/fluidnc`            | Direct FluidNC WebSocket: `FluidncSocket`, `FluidncProtocol`, parsers, uploads, `FakeFluidnc`, `pnpm sim`.            |
+| `packages/video-worker-utils` | Helpers to move video into workers (`MediaStreamTrackProcessor` + polyfill), three.js Comlink transfer handler.       |
+| `packages/load-opencv`        | Owns the canonical `opencv_js.js` asset (`opencvStaticPlugin`), loads OpenCV.js WASM and exposes a typed `cv2` proxy. |
+| `packages/ui`                 | Shared shadcn/Radix components, hooks and theme provider.                                                             |
+| `packages/public-config`      | Public configuration: WebRTC signalling URL, canonical app URLs (`kAppUrls`) and shared LAN allow-list (`isLanHost`). |
+| `packages/typescript-config`  | Shared TypeScript presets.                                                                                            |
 
 Packages are consumed as TypeScript source (no build step); each app's Vite
 build compiles them.
@@ -71,7 +71,11 @@ generated, don't edit it). New cameras go through the setup wizard:
 5. `setup/point-selection` – detect the markers in the camera image and solve
    PnP for the extrinsics.
 
-`visualize/2DView` is the main view. Debug routes live under `routes/debug`.
+`visualize/2DView` is the main view. Shared 3D model viewport, orbit/touch controls,
+measurement picking and section-cap primitives live under `src/viewport/`
+(consumed by both `src/cad/` and `src/cam/`), and shared AI provider, key store
+and budget controls live under `src/lib/ai/`, keeping `src/cad/` decoupled from
+`src/cam/`.
 
 ### State
 
@@ -79,10 +83,13 @@ generated, don't edit it). New cameras go through the setup wizard:
   `subscribeWithSelector`). Camera settings are stored per camera in
   `camSources` keyed by id, with `activeCamId` selecting the current one.
   Matrices and vectors are three.js objects, serialised with superjson
-  (`store-storage.ts`). Settings are persisted to localStorage and synced to
-  the server for signed-in users (`src/lib/settings-sync`, talking to the
-  `/api` routes of the app's Cloudflare Worker in `worker/`, which stores them
-  in D1 via Drizzle; sign-in with Clerk). The desktop app has no sign-in and
+  (`store-storage.ts`). Ephemeral GPU depth textures live outside Immer in
+  `src/depth/depthTextures.ts`. Settings (along with `useToolLibrary`,
+  `useCuttingData` and `useHoldHardware`) are persisted locally, backed up via
+  `settings-backup.ts` and synced to the server for signed-in users
+  (`src/lib/settings-sync`, talking to the `/api` routes of the app's
+  Cloudflare Worker in `worker/`, which stores them in D1 via Drizzle with ETag
+  concurrency checks; sign-in with Clerk). The desktop app has no sign-in and
   keeps settings local.
 - `src/store/store-p3p.ts` – marker detection on averaged still frames and
   extrinsics recomputation.
@@ -106,17 +113,21 @@ and guided tab removal.
 
 `src/cam/jobDb.ts` stores CAM jobs and their model bytes in IndexedDB, separate
 from app settings. A model's identity includes the job id, filename and model
-revision. Imports run asynchronously in `workers/cam.worker.ts`; their saved
-results must still belong to an existing job with that model identity. The
-identity check and update share a read/write transaction, so an old import
-cannot overwrite a replacement or recreate a deleted job. React Query holds
-the open job and model results; cache publication also respects newer edits.
-An import already saved by another tab refreshes the cache without another
-database write. Changed part fingerprints trigger shape matching and board
-remapping even if an importer update leaves the file revision unchanged.
-User saves carry the snapshot they edited, so the database transaction applies
-only their changes onto the current job and retains import results committed
-meanwhile. Demo jobs use an isolated in-memory equivalent.
+revision. Imports run asynchronously in `workers/cam.worker.ts` (which loads
+Manifold WASM lazily via `loadSolidKernel`, bounds its in-memory model cache and
+recovers cleanly on worker errors in `camQueries.ts`); their saved results must
+still belong to an existing job with that model identity. The identity check and
+update share a read/write transaction, so an old import cannot overwrite a
+replacement or recreate a deleted job. React Query holds the open job and model
+results; cache publication also respects newer edits. An import already saved by
+another tab refreshes the cache without another database write. Changed part
+fingerprints trigger shape matching and board remapping even if an importer
+update leaves the file revision unchanged. User saves carry the snapshot they
+edited, so the database transaction applies only their changes onto the current
+job and retains import results committed meanwhile. Demo jobs use an isolated
+in-memory equivalent. On the main thread, Part Studio 3D views (`useSolidKernel.ts`)
+and STEP export (`ExportDialog.tsx`) also load Manifold lazily without blocking
+initial app startup.
 
 ### Native 2D CAD
 
@@ -200,9 +211,10 @@ holes. Gray shading alone does not enable Finish.
 `src/cam/cadDesign.ts` separates saved drafts from accepted CAM geometry.
 Accepting a solved design preserves CAM settings by permanent part ID, carries
 placements and tab anchors, and increments only affected part revisions.
-`nativeCadModel.ts` converts evaluated outlines into the existing flat-part
-CAM interface. A draft can therefore be incomplete without invalidating the
-last accepted manufacturing geometry.
+`src/viewport/nativeCadModel.ts` converts evaluated outlines (accepting
+pre-solved documents to avoid duplicate PlaneGCS WASM instances) into the
+existing flat-part CAM interface. A draft can therefore be incomplete without
+invalidating the last accepted manufacturing geometry.
 
 The initial scope is flat through-cuts. Fillet currently supports line-to-line
 corners; Trim targets lines, circles and arcs, with rational curves usable as
@@ -254,8 +266,9 @@ history: editing a sketch does not replace stock that has already been cut.
 `scene/PresentCanvas.tsx` sets up an orthographic react-three-fiber canvas in
 machine coordinates (mm). `calibration/CameraShaderMaterial.tsx` projects each
 fragment of the machine plane into the camera image (`K`, `R`, `t` and
-distortion coefficients as uniforms) and samples the video texture. The parsed
-G-code (`visualize/gcodeParsing.ts`, based on `gcode-toolpath`) is drawn into a
+distortion coefficients as uniforms) and samples the video texture. The pure
+G-code parser lives in `@wbcnc/cam/gcode` (re-exported by
+`visualize/gcodeParsing.ts`, based on `gcode-toolpath`) and is drawn into a
 canvas texture on a plane above it (`visualize/ToolpathCanvasPlane.tsx`).
 
 ### Workers and GPU pipelines
@@ -283,11 +296,13 @@ each other through `apps/signal`, a Worker with one Durable Object per room
 over their data channel once connected. The CNC controller is reached directly.
 
 - **Phone camera**: `apps/webrtc-cam` runs on the phone and serves its
-  `getUserMedia` stream (`useTrysteroServer`); camNC connects with a
-  `webrtc:?accessToken=…` source URL. Comlink messages over data channels go through `createChunkedPort`, which
+  `getUserMedia` stream (`useSignalCameraServer`); camNC connects with a
+  `webrtc:?accessToken=…` source URL (`useSignalCameraClient` / `createClient`).
+  Comlink messages over data channels go through `createChunkedPort`, which
   splits large messages into 16 KiB chunks.
 - **FluidNC**: camNC opens a WebSocket straight to the controller on the LAN
-  (`@wbcnc/fluidnc`). FluidNC 4.x serves it on the HTTP port
+  (`@wbcnc/fluidnc`), validated against the unified `isLanHost` allow-list in
+  `@wbcnc/public-config`. FluidNC 4.x serves it on the HTTP port
   (`ws://<ip>/?independent_session`), 3.9.9 on HTTP port + 1
   (`ws://<ip>:81/`, the WebUI v2 socket; port + 2 would kick the WebUI). The
   variant is detected on connect and remembered. From `https://run.camnc.app`
@@ -309,8 +324,9 @@ web code checks `isDesktopApp()` and, at startup, `initDesktopApp()`
 (`apps/camNC/src/lib/desktop`) swaps in native pieces:
 
 - **IP cameras**: the _Network camera_ setup tab calls the Rust side to find
-  cameras (`src-tauri/src/discovery.rs`: ONVIF WS-Discovery, plus a scan of the
-  local /24 for RTSP port 554) and to ask ONVIF cameras for their stream URLs.
+  cameras (`src-tauri/src/discovery.rs`: ONVIF WS-Discovery, plus a bounded
+  scan of local non-loopback IPv4 LAN subnets up to `/24` each for RTSP port 554) and to ask ONVIF cameras for their stream URLs without following HTTP
+  redirects, enforcing the same LAN host rules as `isLanHost`.
   An `rtsp:` source is resolved through `setRtspGateway` (`@wbcnc/go2webrtc`):
   the app writes the camera into the config of a bundled go2rtc
   (`src-tauri/src/go2rtc.rs`), which listens on `127.0.0.1` and serves the

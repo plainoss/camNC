@@ -1,10 +1,10 @@
 import { parseCadDocument } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
-import type { BodyMesh } from '@/cam/camTypes';
+import type { BodyMesh } from '@/viewport/modelTypes';
 import { inheritedCopyFixture, orderedCopyFixture } from '@/test/orderedCopyFixture';
 import { assemblyModel, instanceKey } from './assemblyModel';
 import { physicalFaceFrame } from './studioGeometryReaders';
-import { nativeCadModel } from '@/cam/nativeCadModel';
+import { nativeCadModel } from '@/viewport/nativeCadModel';
 
 function bounds(mesh: BodyMesh) {
   return {

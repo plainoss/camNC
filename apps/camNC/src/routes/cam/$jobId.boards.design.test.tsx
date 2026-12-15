@@ -7,7 +7,7 @@ import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newBoard, type BoardV1 } from '@/cam/boards';
 import { acceptDesign, saveDesignDraft } from '@/cam/cadDesign';
-import { createDesignJob, getJob, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob } from '@/cam/jobDb';
 import { kDefaultPlan } from '@/cam/planSettings';
 import { Route } from './$jobId.boards';
 
@@ -34,7 +34,7 @@ const drawing = (board: string) => screen.getByRole('region', { name: `Board ${b
  */
 async function open(parts: [string, number, number][], board: (ids: string[]) => Partial<BoardV1>) {
   const empty = await createDesignJob('Boards');
-  const document = { ...createCadDocument(), id: empty.design!.draft.id };
+  const document = { ...createCadDocument(), id: activeStudioOf(empty.design!).draft.id };
   for (const [name, width, height] of parts) {
     const part = createCadPart(name, 12);
     part.sketch = addRectangle(part.sketch, { x: 0, y: 0, width, height, positioned: true, dimensioned: true });

@@ -30,12 +30,12 @@ it('requires open rows to cover the floor rather than trusting their nominal spa
   // conservative D6 sweeps, within the unchanged 0.05 mm total distance budget.
   const touching = lines.filter((_, index) => index < 8 || index > 9);
   const total = planAccuracy(DEFAULT_SETTINGS.geometryTolerance).budget.total;
-  const touchingDistance = Math.min(...touching.map(([a, b]) => distPointSeg(30, 20, a.x, a.y, b.x, b.y)));
+  const touchingDistance = Math.min(...touching.map(([a, b]) => distPointSeg(30, 20, a!.x, a!.y, b!.x, b!.y)));
   expect(touchingDistance).toBe(3);
   expect(touchingDistance - pocketCoverageRadius(6, DEFAULT_SETTINGS)).toBeLessThanOrEqual(total);
   expect(pocketRowsCoverFloor(region, touching, 6, DEFAULT_SETTINGS, region)).toBe(true);
   const missing = lines.filter((_, index) => index < 8 || index > 10);
-  const centerDistance = Math.min(...missing.map(([a, b]) => distPointSeg(30, 21, a.x, a.y, b.x, b.y)));
+  const centerDistance = Math.min(...missing.map(([a, b]) => distPointSeg(30, 21, a!.x, a!.y, b!.x, b!.y)));
   // Three removed rows leave an actual 1 mm nominal floor gap, well beyond total.
   expect(centerDistance - 3).toBe(1);
   expect(centerDistance - pocketCoverageRadius(6, DEFAULT_SETTINGS)).toBeGreaterThan(total);

@@ -179,7 +179,3 @@ export async function outlineArt(
     height,
   };
 }
-
-/** The outlines moved to the artwork's place on the board. */
-export const placeRegion = (region: Loop[], x: number, y: number): Loop[] =>
-  region.map(loop => loop.map(p => ({ x: p.x + x, y: p.y + y })));

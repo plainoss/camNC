@@ -13,7 +13,7 @@ describe('integrated stock and geometry planning', () => {
     checkAccuracyBudget(cam.accuracy!.budget);
     for (const operation of cam.operations)
       for (let i = 1; i < operation.passes.length; i++) {
-        const pass = operation.passes[i];
+        const pass = operation.passes[i]!;
         expect(pass.roles).toHaveLength(pass.pts.length);
         if (pass.link === 'direct') expect(pass.clearLink).toBe(true);
       }
@@ -39,16 +39,16 @@ describe('integrated stock and geometry planning', () => {
       { cutThrough: false }
     );
     expect(board.stockFootprint![0]).toHaveLength(4);
-    expect(board.stockFootprint![0][2].x).toBeCloseTo(140 * Math.cos(angle) - 100 * Math.sin(angle));
-    expect(board.stockFootprint![0][2].y).toBeCloseTo(140 * Math.sin(angle) + 100 * Math.cos(angle));
-    const first = board.operations[0];
+    expect(board.stockFootprint![0]![2]!.x).toBeCloseTo(140 * Math.cos(angle) - 100 * Math.sin(angle));
+    expect(board.stockFootprint![0]![2]!.y).toBeCloseTo(140 * Math.sin(angle) + 100 * Math.cos(angle));
+    const first = board.operations[0]!;
     board.operations.push({ ...first, tool: { ...first.tool, number: 2, guid: 'second-tool' } });
     const programs = splitByBit(board);
     expect(programs).toHaveLength(2);
     for (const program of programs) {
       expect(program.accuracy).toEqual(board.accuracy);
       expect(program.stockFootprint).toEqual(board.stockFootprint);
-      expect(program.operations[0].passes[0].roles).toHaveLength(program.operations[0].passes[0].pts.length);
+      expect(program.operations[0]!.passes[0]!.roles).toHaveLength(program.operations[0]!.passes[0]!.pts.length);
     }
   });
 

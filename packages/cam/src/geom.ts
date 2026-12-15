@@ -41,8 +41,8 @@ export interface Mesh {
 
 export function triangle(mesh: Mesh, t: number): [Vec3, Vec3, Vec3] {
   const p = mesh.positions;
-  const v = (i: number): Vec3 => [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
-  return [v(mesh.indices[3 * t]), v(mesh.indices[3 * t + 1]), v(mesh.indices[3 * t + 2])];
+  const v = (i: number): Vec3 => [p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!];
+  return [v(mesh.indices[3 * t]!), v(mesh.indices[3 * t + 1]!), v(mesh.indices[3 * t + 2]!)];
 }
 
 /** Area-weighted (unnormalized, length = 2*area) triangle normal. */
@@ -56,8 +56,9 @@ export function meshBounds(mesh: Mesh): { min: Vec3; max: Vec3 } {
   const p = mesh.positions;
   for (let i = 0; i < p.length; i += 3) {
     for (let k = 0; k < 3; k++) {
-      if (p[i + k] < min[k]) min[k] = p[i + k];
-      if (p[i + k] > max[k]) max[k] = p[i + k];
+      const val = p[i + k]!;
+      if (val < min[k]!) min[k] = val;
+      if (val > max[k]!) max[k] = val;
     }
   }
   return { min, max };
@@ -134,8 +135,9 @@ function hashFloats(a: Float64Array): string {
   let h1 = 0x811c9dc5,
     h2 = 0x01000193;
   for (let i = 0; i < words.length; i++) {
-    h1 = Math.imul(h1 ^ words[i], 0x01000193);
-    h2 = Math.imul(h2 ^ words[i], 0x5bd1e995) ^ (h2 >>> 15);
+    const word = words[i]!;
+    h1 = Math.imul(h1 ^ word, 0x01000193);
+    h2 = Math.imul(h2 ^ word, 0x5bd1e995) ^ (h2 >>> 15);
   }
   return `${a.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
 }
@@ -170,10 +172,10 @@ export function cleanRegion(paths: PathsD, eps = 0.01, minArea = 0.05, simplifyT
 
 export function pathLength(path: Pt[], closed: boolean): number {
   let len = 0;
-  for (let i = 1; i < path.length; i++) len += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  for (let i = 1; i < path.length; i++) len += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y);
   if (closed && path.length > 1) {
-    const a = path[path.length - 1];
-    len += Math.hypot(path[0].x - a.x, path[0].y - a.y);
+    const a = path[path.length - 1]!;
+    len += Math.hypot(path[0]!.x - a.x, path[0]!.y - a.y);
   }
   return len;
 }

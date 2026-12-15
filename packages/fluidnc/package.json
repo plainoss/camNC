@@ -1,6 +1,7 @@
 {
   "name": "@wbcnc/fluidnc",
   "version": "1.0.0",
+  "private": true,
   "description": "Direct WebSocket connection to FluidNC 3.9.9 and 4.x controllers",
   "type": "module",
   "main": "src/index.ts",

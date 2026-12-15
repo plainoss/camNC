@@ -12,6 +12,9 @@ describe('runtime script arguments', () => {
     ["d=>{d.newPart('P').profile.circel({at:[20,20],d:5});}", /no method or property circel.*circle/],
     ["d=>{d.newPart('P').copy({at:[0,0]});}", /copy.at must contain 3/],
     ["d=>{d.newPart('P').expect({pocket:2});}", /expect has no option pocket.*pockets/],
+    ["d=>{d.newPart('P').profile.regionAt('width');}", /regionAt needs x and y/],
+    ["d=>{d.newPart('P').profile.regionAt('',10);}", /regionAt.x must be a finite/],
+    ["d=>{d.newPart('P').profile.regionAt(10,NaN);}", /regionAt.y must be a finite/],
     ["d=>{d.folder('Piece',f=>{f.newPart('P').profile.circle({at:[20,20],radius:5});});}", /circle has no option radius/],
     [
       "d=>{const p=d.newPart('P');p.profile.rect({at:[0,0],w:100,h:80});p.place({at:[0,0,0]});p.pattern({axis:'z',count:2,spacing:50})[0].sketchOn('top').circle({at:[20,20],radius:5});}",

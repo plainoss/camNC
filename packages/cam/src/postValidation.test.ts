@@ -46,17 +46,17 @@ describe('post input validation', () => {
 
   it.each([NaN, Infinity, 0, -10, 0.0001])('rejects an invalid or rounded-zero feed (%s)', value => {
     const cam = program();
-    cam.operations[0].passes[0].feeds[1] = value;
+    cam.operations[0]!.passes[0]!.feeds[1] = value;
     expect(() => toGcode(cam)).toThrow(/feed.*(finite|positive)/);
   });
 
   it('requires a nonempty pass and one feed for every vertex', () => {
     const cam = program();
-    cam.operations[0].passes[0].feeds.pop();
+    cam.operations[0]!.passes[0]!.feeds.pop();
     expect(() => toGcode(cam)).toThrow(/every point must have a feed/);
-    cam.operations[0].passes[0] = { pts: [], feeds: [], link: 'retract' };
+    cam.operations[0]!.passes[0] = { pts: [], feeds: [], link: 'retract' };
     expect(() => toGcode(cam)).toThrow(/no points/);
-    cam.operations[0].passes = [];
+    cam.operations[0]!.passes = [];
     expect(() => toGcode(cam)).toThrow(/no passes/);
   });
 
@@ -83,7 +83,7 @@ describe('post input validation', () => {
 
   it('uses an explicit fallback plunge feed when a custom plan has no cutting-data provenance', () => {
     const cam = program();
-    cam.operations[0].passes.push({
+    cam.operations[0]!.passes.push({
       pts: [
         [30, 10, 4],
         [40, 10, 4],
@@ -101,14 +101,14 @@ describe('post input validation', () => {
   it('rejects equal diameters belonging to different physical tools', () => {
     for (const change of [{ number: 2 }, { guid: 'endmill-b' }, { fluteLength: 12 }, { flutes: 1 }, { stickout: 30 }]) {
       const cam = program();
-      cam.operations.push(program(undefined, { ...tool, ...change }).operations[0]);
+      cam.operations.push(program(undefined, { ...tool, ...change }).operations[0]!);
       expect(() => toGcode(cam)).toThrow(/One program per bit/);
     }
   });
 
   it('allows labels and cutting feeds to differ while enforcing a single resolved RPM', () => {
     const cam = program(undefined, { ...tool, rpm: 18000 });
-    cam.operations.push(program(undefined, { ...tool, name: 'renamed', feed: 1200 }).operations[0]);
+    cam.operations.push(program(undefined, { ...tool, name: 'renamed', feed: 1200 }).operations[0]!);
     expect(() => toGcode(cam, { spindleRpm: 18000 })).not.toThrow();
     expect(() => toGcode(cam, { spindleRpm: 15000 })).toThrow(/One spindle speed/);
   });
@@ -142,7 +142,7 @@ describe('the controller output contract', () => {
     for (const center of [
       [2434, 1200],
       [-1200, -2434],
-    ]) {
+    ] as const) {
       const points: Vec3[] = Array.from({ length: 91 }, (_, i) => [
         center[0] + 5 * Math.cos((i * Math.PI) / 180),
         center[1] + 5 * Math.sin((i * Math.PI) / 180),
@@ -191,7 +191,7 @@ describe('bounded arc output', () => {
     const output = toGcode(program(points));
     expect(output).not.toMatch(/^G[23] /m);
     const cuts = readGcode(output).filter(move => !move.rapid);
-    for (const point of points) expect(cuts.some(move => move.to.every((value, axis) => value === +point[axis].toFixed(3)))).toBe(true);
+    for (const point of points) expect(cuts.some(move => move.to.every((value, axis) => value === +point[axis]!.toFixed(3)))).toBe(true);
   });
 
   it('does not turn an arc whose rounded endpoints coincide into an accidental full circle', () => {
@@ -213,7 +213,7 @@ describe('bounded arc output', () => {
     expect(quantizedArcIsSafe(start, vertices, arc, 0.01)).toBe(true);
     expect(quantizedArcIsSafe({ ...start, x: NaN }, vertices, arc, 0.01)).toBe(false);
     expect(quantizedArcIsSafe(start, [...vertices.slice(0, -1), { x: 0, y: 1.02, z: 0 }], arc, 0.01)).toBe(false);
-    vertices[9].z += 0.1;
+    vertices[9]!.z += 0.1;
     expect(quantizedArcIsSafe(start, vertices, arc, 0.01)).toBe(false);
   });
 });

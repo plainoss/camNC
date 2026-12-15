@@ -33,11 +33,17 @@ vi.mock('@/components/nav/RailButtonSlot', () => ({ RailButtonSlot: () => null }
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  const doc = createCadDocument();
   state.job = {
     name: 'Plate',
     fileName: 'Plate',
     id: 'job',
-    design: { draft: createCadDocument(), acceptedRevision: 0, partGeometryKeys: {} },
+    design: {
+      studios: [{ id: doc.id, name: doc.name, draft: doc, acceptedRevision: 0 }],
+      activeStudioId: doc.id,
+      acceptedRevision: 0,
+      partGeometryKeys: {},
+    },
     boards: [],
   };
 });

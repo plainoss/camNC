@@ -15,7 +15,7 @@ export async function runIterateCli(args: string[], runtime: { cwd?: string } = 
   try {
     for (let i = 0; i < args.length; i++) {
       const flag = args[i];
-      if (flag === '--') continue;
+      if (!flag || flag === '--') continue;
       if (flag === '--list') list = true;
       else if (['--workflow', '--through', '--out'].includes(flag)) {
         const value = args[++i];

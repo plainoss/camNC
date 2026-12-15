@@ -18,7 +18,6 @@ import {
   type CadStepReportEntry,
   type CadDocument,
   type CadEvaluation,
-  type CadPart,
   type CadPoint,
   type CadSketch,
   type EvaluatedCadPart,
@@ -261,39 +260,163 @@ function reportEntities(sketch: CadSketch, handles: ReadonlyMap<string, string>)
 
 /** Room around the part on its board, mm: enough for the bit and the tabs. */
 const BOARD_MARGIN = 20;
+const kCachedPartName = '__cad_toolpath_part__';
 
 /**
- * Planned summaries by everything planning reads, so inspecting a design again (the assistant inspects the open design
- * and each checked candidate) only plans the parts that changed. Planning one part takes up to a second.
+ * Planned summaries by normalized evaluated geometry and CAM settings, so unchanged, translated, renamed, and
+ * symmetric parts reuse one plan across inspections and refinements. Planning one part takes up to a second.
  */
 const plannedSummaries = new Map<string, CadToolpathSummary>();
-const kPlannedSummaries = 256;
+const kPlannedSummaries = 512;
+
+const throwIfAborted = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new DOMException('The inspection was stopped.', 'AbortError');
+};
+
+/** Translate a polygon loop to the part's local origin, orient it CCW, and start at its lexicographically smallest vertex. */
+function canonicalRing(ring: readonly CadPoint[], ox: number, oy: number): CadPoint[] {
+  if (!ring.length) return [];
+  const pts = ring.map(p => ({ x: p.x - ox, y: p.y - oy }));
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % pts.length]!;
+    area += a.x * b.y - b.x * a.y;
+  }
+  const ccw = area < 0 ? pts.reverse() : pts;
+  let best = 0;
+  for (let i = 1; i < ccw.length; i++) {
+    const a = ccw[i]!;
+    const b = ccw[best]!;
+    if (a.x < b.x || (a.x === b.x && a.y < b.y)) best = i;
+  }
+  return best === 0 ? ccw : [...ccw.slice(best), ...ccw.slice(0, best)];
+}
+
+/**
+ * Normalize part geometry relative to its profile origin and canonicalize cut IDs (preserving `cut-parts:` sibling
+ * piece grouping) so identical/symmetric parts share one cache entry without leaking part names or cut handles.
+ */
+function normalizeForToolpathCache(
+  source: EvaluatedCadPart,
+  ox: number,
+  oy: number
+): { normalized: EvaluatedCadPart; realCutIds: string[]; canonicalIdToIndex: Map<string, number> } {
+  const groupIds = new Map<string, number>();
+  const realCutIds: string[] = [];
+  const canonicalIdToIndex = new Map<string, number>();
+  const shiftBox = (box: { x0: number; y0: number; x1: number; y1: number }) => ({
+    x0: box.x0 - ox,
+    y0: box.y0 - oy,
+    x1: box.x1 - ox,
+    y1: box.y1 - oy,
+  });
+  const cuts = (source.cuts ?? []).map((cut, index) => {
+    realCutIds.push(cut.id);
+    let canonicalId: string;
+    if (cut.id.startsWith('cut-parts:')) {
+      const piece = cut.id.replace(/#\d+$/, '');
+      let group = groupIds.get(piece);
+      if (group === undefined) {
+        group = groupIds.size;
+        groupIds.set(piece, group);
+      }
+      canonicalId = `cut-parts:${group}#${index}`;
+    } else {
+      canonicalId = `cut:${index}`;
+    }
+    canonicalIdToIndex.set(canonicalId, index);
+    return {
+      ...cut,
+      id: canonicalId,
+      outline: canonicalRing(cut.outline, ox, oy),
+      islands: cut.islands.map(island => canonicalRing(island, ox, oy)),
+      ...(cut.opening && { opening: shiftBox(cut.opening) }),
+      ...(cut.tool && { tool: shiftBox(cut.tool) }),
+    };
+  });
+  return {
+    normalized: {
+      ...source,
+      partId: 'part',
+      name: kCachedPartName,
+      outline: canonicalRing(source.outline, ox, oy),
+      holes: source.holes.map(hole => canonicalRing(hole, ox, oy)),
+      cuts,
+    },
+    realCutIds,
+    canonicalIdToIndex,
+  };
+}
 
 function toolpathSummary(
   source: EvaluatedCadPart,
   profile: ReturnType<typeof profileFeatures>,
   options: { cornerRelief?: number; bit?: number; cutName: (id: string) => string }
-): CadToolpathSummary {
+): { summary: CadToolpathSummary; cacheHit: boolean } {
   const { cornerRelief, bit } = options;
-  // `profile` is derived from these fields alone, and the board from them and the profile.
-  const { partId, name, thickness, outline, holes, cuts } = source;
-  const key = JSON.stringify({ partId, name, thickness, outline, holes, cuts, cornerRelief, bit });
-  let summary = plannedSummaries.get(key);
-  if (!summary) {
-    summary = planToolpathSummary(source, profile, cornerRelief, bit);
-    if (plannedSummaries.size >= kPlannedSummaries) plannedSummaries.delete(plannedSummaries.keys().next().value!);
-    plannedSummaries.set(key, summary);
+  const { ox, oy } = { ox: profile.offset.x, oy: profile.offset.y };
+  const { normalized, realCutIds, canonicalIdToIndex } = normalizeForToolpathCache(source, ox, oy);
+  const canCache = !source.name.includes(kCachedPartName);
+  const key = canCache
+    ? JSON.stringify({
+        thickness: normalized.thickness,
+        outline: normalized.outline,
+        holes: normalized.holes,
+        cuts: (normalized.cuts ?? []).map(cut => ({
+          id: cut.id,
+          side: cut.side,
+          from: cut.from,
+          to: cut.to,
+          through: cut.through,
+          outline: cut.outline,
+          islands: cut.islands,
+          tool: cut.tool,
+          relief: cut.relief,
+          tipAngle: cut.tipAngle,
+        })),
+        cornerRelief,
+        bit,
+      })
+    : '';
+  let cached = canCache ? plannedSummaries.get(key) : undefined;
+  const cacheHit = cached !== undefined;
+  if (cached) {
+    plannedSummaries.delete(key);
+    plannedSummaries.set(key, cached);
+  } else {
+    cached = planToolpathSummary(normalized, profile, cornerRelief, bit);
+    if (canCache) {
+      if (plannedSummaries.size >= kPlannedSummaries) plannedSummaries.delete(plannedSummaries.keys().next().value!);
+      plannedSummaries.set(key, cached);
+    }
   }
   // Each report gets its own copy, so a caller changing one can't change what a later inspection returns.
-  const copy = structuredClone(summary);
+  const copy = structuredClone(cached);
+  if (source.name !== kCachedPartName) {
+    const extraPrefix = source.name.includes(' · ') ? `${source.name.slice(source.name.indexOf(' · ') + 3)} · ` : '';
+    if (extraPrefix) {
+      copy.operations = copy.operations.map(op => ({
+        ...op,
+        label: op.label.startsWith('Side B: ') ? `Side B: ${extraPrefix}${op.label.slice(8)}` : `${extraPrefix}${op.label}`,
+      }));
+    }
+    copy.warnings = copy.warnings.map(warning => warning.replaceAll(kCachedPartName, source.name));
+    copy.blocked = copy.blocked.map(item => item.replaceAll(kCachedPartName, source.name));
+  }
   // Openings are named after the parts that cut them, which can be renamed without changing this part, so the
-  // cached summary keeps cut IDs and each report names them.
-  if (copy.cornerReach) copy.cornerReach = copy.cornerReach.map(reach => ({ ...reach, ref: options.cutName(reach.ref) }));
-  return copy;
+  // cached summary keeps canonical cut IDs and each report maps them back to the source cut and its display name.
+  if (copy.cornerReach)
+    copy.cornerReach = copy.cornerReach.map(reach => {
+      const idx = canonicalIdToIndex.get(reach.ref);
+      const realId = idx === undefined ? reach.ref : realCutIds[idx]!;
+      return { ...reach, ref: options.cutName(realId) };
+    });
+  return { summary: copy, cacheHit };
 }
 
 function planToolpathSummary(
-  source: EvaluatedCadPart,
+  normalized: EvaluatedCadPart,
   profile: ReturnType<typeof profileFeatures>,
   cornerRelief: number | undefined,
   requestedBit: number | undefined
@@ -302,15 +425,15 @@ function planToolpathSummary(
   const [w, h] = profile.size;
   const board: BoardRequest = {
     id: 'check',
-    name: source.name,
+    name: normalized.name,
     w: w + 2 * BOARD_MARGIN,
     h: h + 2 * BOARD_MARGIN,
-    thickness: source.thickness,
-    stockTop: source.thickness,
+    thickness: normalized.thickness,
+    stockTop: normalized.thickness,
     holdDown: 'tabs',
     clearHoles: true,
     tabs: DEFAULT_TABS,
-    parts: [{ id: 'part', partId: source.partId, name: source.name, x: BOARD_MARGIN, y: BOARD_MARGIN, rotated: false }],
+    parts: [{ id: 'part', partId: normalized.partId, name: normalized.name, x: BOARD_MARGIN, y: BOARD_MARGIN, rotated: false }],
     // Cuts from below come from a second side, after turning the board over, lined up by the camera as the app's default.
     ...(profile.turned && { flip: { registration: 'camera' as const } }),
   };
@@ -318,8 +441,8 @@ function planToolpathSummary(
     part: () => ({ size: profile.size, features: profile.features, ...(cornerRelief && { cornerRelief }) }),
     underside: (_, rotated) => profile.turned?.(rotated ? 'y' : 'x') ?? profile.features,
   });
-  const toBoard = (p: CadPoint) => ({ x: p.x - profile.offset.x + BOARD_MARGIN, y: p.y - profile.offset.y + BOARD_MARGIN });
-  const cornerReach = cutPartsCornerReach(source, plan.path, toBoard, bit, id => id);
+  const toBoard = (p: CadPoint) => ({ x: p.x + BOARD_MARGIN, y: p.y + BOARD_MARGIN });
+  const cornerReach = cutPartsCornerReach(normalized, plan.path, toBoard, bit, id => id);
   return { bit, ...planSummary(plan), ...(cornerReach.length && { cornerReach }) };
 }
 
@@ -387,12 +510,14 @@ export async function inspectCadDocument(
   input: CadDocument,
   expectations: ReadonlyMap<string, readonly CadExpectation[]> = new Map(),
   /** `bit`: plan the toolpath summary with a flat bit of this diameter, mm, instead of the default one. */
-  options: { toolpaths?: boolean; bit?: number } = {}
+  options: { toolpaths?: boolean; bit?: number; signal?: AbortSignal } = {}
 ): Promise<CadInspection> {
+  throwIfAborted(options.signal);
   // A bit of no width would measure every corner as reached.
   if (options.bit !== undefined && !(Number.isFinite(options.bit) && options.bit > 0))
     throw new Error(`The bit to plan with needs a diameter greater than zero, not ${options.bit}.`);
   const solved = await solveCadDocument(input);
+  throwIfAborted(options.signal);
   const evaluation: CadEvaluation | undefined =
     solved.document.operationOrder === undefined
       ? undefined
@@ -452,7 +577,10 @@ export async function inspectCadDocument(
           partCuts: solved.document.partCuts?.map(({ cornerRelief: _cornerRelief, ...step }) => step),
         }).parts
       : solved.parts;
-  const parts = solved.document.parts.map((part: CadPart): CadReportPart => {
+  let lastYield = performance.now();
+  const parts: CadReportPart[] = [];
+  for (const part of solved.document.parts) {
+    throwIfAborted(options.signal);
     const physicalPart = physical.parts.find(candidate => candidate.id === part.id) ?? part;
     const evaluated = solved.parts.find(candidate => candidate.partId === part.id);
     const faces = cadFaceSketches(part);
@@ -631,11 +759,17 @@ export async function inspectCadDocument(
             part: part.name,
           });
         else if (options.toolpaths !== false) {
-          toolpaths = toolpathSummary(evaluated, profile, {
+          const planned = toolpathSummary(evaluated, profile, {
             cornerRelief: smallestCornerRelief(solved.document, part.id),
             bit: options.bit,
             cutName: cutHandle,
           });
+          toolpaths = planned.summary;
+          if (options.signal && !planned.cacheHit && performance.now() - lastYield >= 16) {
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+            throwIfAborted(options.signal);
+            lastYield = performance.now();
+          }
           // CAM leaves out what no tool fits, so the part wouldn't come out as drawn.
           const dropped = toolpaths.warnings.find(warning => warning.includes('no tool fits'));
           if (dropped) warnings.push({ code: 'toolpath-missing', message: `A cut wouldn't be machined: ${dropped}`, part: part.name });
@@ -690,8 +824,9 @@ export async function inspectCadDocument(
     for (const want of expectations.get(part.id) ?? [])
       for (const failure of checkExpectation(want, report, freedom, solved.document))
         errors.push({ code: 'expect-failed', message: failure, part: part.name });
-    return report;
-  });
+    parts.push(report);
+  }
+  throwIfAborted(options.signal);
   const assembly = assemblyReport(geometry.document, geometry.parts);
   const generation = reportPrefix(solved.document);
   const generationParts = evaluation ? evaluateCadDocument(generation).parts : solved.parts;
@@ -703,14 +838,19 @@ export async function inspectCadDocument(
   const parked = new Set(solved.document.folders?.filter(folder => folder.suppressed).map(folder => folder.id));
   const activePlans = (solved.document.constructions ?? []).filter(plan => !parked.has(plan.folderId));
   // Yield before running construction sweeps so synchronous assemblyReport + construction checks never starve worker RPCs.
-  if (activePlans.length) await new Promise<void>(resolve => setTimeout(resolve, 0));
-  for (const plan of activePlans)
+  if (activePlans.length) {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    throwIfAborted(options.signal);
+  }
+  for (const plan of activePlans) {
+    throwIfAborted(options.signal);
     for (const check of checkFurnitureConstruction(solved.document, solved.parts, plan))
       if (!check.passed)
         errors.push({
           code: 'construction-check',
           message: `${plan.recipe} ${check.id}: ${check.check}${check.actual === undefined ? '' : ` Measured ${round(check.actual)}, needs ${check.expected === undefined ? 'more' : round(check.expected)}.`}`,
         });
+  }
   for (const collision of assembly?.collisions ?? [])
     errors.push({
       code: 'parts-collide',

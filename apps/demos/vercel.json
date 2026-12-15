@@ -22,7 +22,7 @@
     }
   ],
   "installCommand": "pnpm install",
-  "buildCommand": "turbo build",
+  "buildCommand": "cd ../.. && pnpm turbo run build --filter=@wbcnc/demos",
   "rewrites": [
     {
       "source": "/(.*)",

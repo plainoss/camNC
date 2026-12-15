@@ -5,8 +5,6 @@ import { SettingsSyncGate } from '@/lib/settings-sync/SettingsSyncGate';
 import { ClerkProvider } from '@clerk/clerk-react';
 import { RouterProvider } from '@tanstack/react-router';
 import { setKeepAliveTime } from '@wbcnc/go2webrtc/use-video-source';
-import { loadSolidKernel } from '@wbcnc/cam';
-import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import { createRoot } from 'react-dom/client';
 import { getCncApi } from './lib/fluidnc/machine';
 import { createRouter } from './router';
@@ -22,9 +20,6 @@ if (!PUBLISHABLE_KEY && !isDesktopApp() && !isDemoMode()) {
 
 setKeepAliveTime(60_000);
 initDesktopApp();
-// Parts extruded at a slant are built by the solid kernel, so it's there before any design is shown. Without it, they
-// say so where they'd show.
-await loadSolidKernel(manifoldWasm).catch(() => {});
 
 // The demo's simulated machine and preset are loaded before anything renders or connects.
 let ready = true;
@@ -59,7 +54,7 @@ if (ready) {
     </Gate>
   );
 
-  createRoot(document.getElementById('app')!).render(
+  createRoot(document.getElementById('root')!).render(
     isDesktopApp() || isDemoMode() ? (
       app
     ) : (

@@ -2,11 +2,14 @@
   "name": "@wbcnc/chessboard",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "devDependencies": {
     "serve": "catalog:"
   },
   "scripts": {
     "dev": "serve",
+    "lint": "oxlint --max-warnings 0",
+    "check-types": "node --check script.js",
     "deploy": "vercel --prod"
   }
 }

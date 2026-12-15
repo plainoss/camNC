@@ -1,7 +1,7 @@
 import type { PartFeatures } from '@wbcnc/cam';
 import { describe, expect, it } from 'vitest';
-import type { BodyMesh } from '@/cam/camTypes';
-import { cutPartMesh } from '@/cam/cutPartMesh';
+import type { BodyMesh } from '@/viewport/modelTypes';
+import { cutPartMesh } from '@/viewport/cutPartMesh';
 import { sectionGeometry, type SectionPlane, type SectionVec3 } from './sectionGeometry';
 import { sectionContours } from './sectionTopology';
 

@@ -65,7 +65,16 @@ export class SignalRoom extends DurableObject<Env> {
     } else {
       this.broadcast({ t: 'join', id: peerId, role }, server);
     }
+    await this.ensureSweepAlarm();
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async alarm() {
+    this.closeStaleSockets();
+    const remaining = this.openSockets();
+    if (remaining.length === 0) return;
+    const earliestExpiry = Math.min(...remaining.map(ws => this.lastActivityAt(ws) + STALE_AFTER_MS));
+    await this.ctx.storage.setAlarm(Math.max(Date.now() + 1_000, earliestExpiry + 1));
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
@@ -117,10 +126,20 @@ export class SignalRoom extends DurableObject<Env> {
     this.broadcast({ t: 'leave', id: peerId }, ws);
   }
 
+  private lastActivityAt(ws: WebSocket): number {
+    return this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? attachment(ws).joinedAt;
+  }
+
+  private async ensureSweepAlarm() {
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(Date.now() + STALE_AFTER_MS + 1);
+    }
+  }
+
   private closeStaleSockets() {
     const now = Date.now();
     for (const ws of this.openSockets()) {
-      const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? attachment(ws).joinedAt;
+      const lastPing = this.lastActivityAt(ws);
       if (now - lastPing > STALE_AFTER_MS) {
         ws.close(1001, 'stale');
         this.onGone(ws, 1001);

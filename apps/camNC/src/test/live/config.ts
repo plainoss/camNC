@@ -21,6 +21,7 @@ export function liveVitestConfig({
 }) {
   const env = process.env;
   const outDir = path.resolve(env[`${prefix}_OUT`] ?? fileURLToPath(new URL(`../../../test-results/live/${name}`, import.meta.url)));
+  const cacheSuffix = env[`${prefix}_CACHE_SUFFIX`] ?? '';
   // Only this harness's own non-secret settings are inlined into the page; provider keys stay in commands.ts.
   const settings = Object.fromEntries(
     Object.entries(env).filter(([key]) => new RegExp(`^${prefix}(_[A-Z0-9_]+)?$`).test(key) && !/KEY|TOKEN|SECRET/.test(key))
@@ -29,7 +30,7 @@ export function liveVitestConfig({
     ...config,
     // Own dependency cache: `define` is part of Vite's optimizer hash, so sharing the default cache would make the
     // next normal run re-optimize its dependencies mid-run and reload test pages.
-    cacheDir: `node_modules/.vite/live-${name}`,
+    cacheDir: `node_modules/.vite/live-${name}${cacheSuffix}`,
     define: { __LIVE_ENV__: JSON.stringify({ ...settings, [`${prefix}_OUT`]: outDir }) },
     test: {
       ...config.test,

@@ -123,7 +123,7 @@ export function axisMaterial(part: EvaluatedCadPart, placement: CadPlacement) {
         for (let axis = 0; axis < 3; axis++)
           for (const direction of [-1, 1]) {
             const next = [...queue[at]!] as Cell;
-            next[axis] += direction;
+            next[axis] = (next[axis] ?? 0) + direction;
             const id = next.join(',');
             if (occupied.has(id) && !visited.has(id)) {
               visited.add(id);

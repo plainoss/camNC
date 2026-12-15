@@ -1,5 +1,5 @@
 import { cadFaceFrame, type CadDocument, type CadDrawnOn, type CadPart } from '@wbcnc/cad';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
+import type { ViewRequest } from '@/viewport/ModelViewport';
 import { pickedPlaneFrame } from './basePlanes';
 import { physicalFaceFrame } from './studioGeometryReaders';
 

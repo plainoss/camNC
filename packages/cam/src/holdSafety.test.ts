@@ -238,8 +238,8 @@ describe('pockets and what holds the parts', () => {
     const cam = camBoard(b, {});
     const opts = holdOptionsOf(b);
     const [hold] = holdCheck(cam, b, opts);
-    expect(hold.tabs.length).toBeGreaterThan(0);
-    expect(hold.anchored).toBe(0);
+    expect(hold!.tabs.length).toBeGreaterThan(0);
+    expect(hold!.anchored).toBe(0);
     expect(holdTimeline(cam, b, opts).filter(e => e.kind === 'pocket')).toMatchObject([{ what: 'p', cut: 'tabs' }]);
   });
 
@@ -276,7 +276,7 @@ describe('pockets and what holds the parts', () => {
     // Forced there, the tab is thinner than assumed: not anchored.
     const forced = board({ features: rabbeted(400, 100, 1, [...longRabbets, rect(0, 0, 15, 100), rect(385, 0, 400, 100)]), underside: undefined, tabsAt: [100, 300].flatMap(x => [{ x, y: 0 }, { x, y: 100 }]) }); // biome-ignore format: keep the hand-aligned layout
     const [hold] = holdCheck(camBoard(forced, {}), forced, holdOptionsOf(forced));
-    expect(hold.anchored).toBe(0);
+    expect(hold!.anchored).toBe(0);
   });
 
   it.each([
@@ -307,7 +307,7 @@ describe('pockets and what holds the parts', () => {
 
   it("side B's spec doesn't carry the underside on: it is its own top now", () => {
     const b = board();
-    expect(sideBSpec(b, p => p.underside!).parts[0].underside).toBeUndefined();
+    expect(sideBSpec(b, p => p.underside!).parts[0]!.underside).toBeUndefined();
   });
 });
 
@@ -434,8 +434,8 @@ describe('held by points', () => {
       )
     ).toBe(false);
     // One hold, or two on the same spot.
-    expect(heldByPoints([pair[0]], c, rect(0, 0, 500, 10))).toBe(false);
-    expect(heldByPoints([pair[0], pair[0]], c, rect(0, 0, 500, 10))).toBe(false);
+    expect(heldByPoints([pair[0]!], c, rect(0, 0, 500, 10))).toBe(false);
+    expect(heldByPoints([pair[0]!, pair[0]!], c, rect(0, 0, 500, 10))).toBe(false);
   });
 });
 
@@ -455,22 +455,23 @@ describe('freeing a skin', () => {
   it('a skin deeper than the bit may cut goes in laps, not one', () => {
     const cam = camBoard(board(5), {});
     const free = freePartsProgram(cam, { feed: 900, plungeFeed: 300, finalZ: -0.3, stepdown });
-    const zs = free.cam.operations[0].passes.map(p => p.pts[0][2]);
+    const zs = free.cam.operations[0]!.passes.map(p => p.pts[0]![2]);
     expect(zs).toHaveLength(4);
     expect(zs.at(-1)).toBeCloseTo(-0.3, 6);
-    const steps = [5, ...zs].slice(1).map((z, i) => [5, ...zs][i] - z);
+    const allZs = [5, ...zs];
+    const steps = allZs.slice(1).map((z, i) => allZs[i]! - z);
     for (const s of steps) expect(s).toBeLessThanOrEqual(1.6 + 1e-6);
-    expect(free.cam.operations[0].passes.slice(1).every(p => p.link === 'direct')).toBe(true);
+    expect(free.cam.operations[0]!.passes.slice(1).every(p => p.link === 'direct')).toBe(true);
     // The usual skin: one lap.
-    expect(freePartsProgram(camBoard(board(1), {}), { feed: 900, plungeFeed: 300, finalZ: -0.3, stepdown }).cam.operations[0].passes).toHaveLength(1); // biome-ignore format: keep the hand-aligned layout
+    expect(freePartsProgram(camBoard(board(1), {}), { feed: 900, plungeFeed: 300, finalZ: -0.3, stepdown }).cam.operations[0]!.passes).toHaveLength(1); // biome-ignore format: keep the hand-aligned layout
   });
 
   it('turned over, the laps go down from the new top to just past the skin', () => {
     const cam = camBoard(board(5), {});
     const free = freePartsProgram(cam, { feed: 900, plungeFeed: 300, finalZ: -0.3, stepdown, turned: { h: 200 } });
-    const zs = free.cam.operations[0].passes.map(p => p.pts[0][2]);
+    const zs = free.cam.operations[0]!.passes.map(p => p.pts[0]![2]);
     expect(zs).toHaveLength(4);
     expect(zs.at(-1)).toBeCloseTo(18 - 5 - 0.3, 6);
-    expect(18 - zs[0]).toBeLessThanOrEqual(1.6 + 1e-6);
+    expect(18 - zs[0]!).toBeLessThanOrEqual(1.6 + 1e-6);
   });
 });

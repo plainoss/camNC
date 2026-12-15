@@ -8,7 +8,7 @@ import { creationValueAt } from './creationValues';
 import { initialTransformParameters } from './transformParameters';
 import { sketchTools as tools } from './sketchTools';
 import { editable } from './editorHelpers';
-import type { ViewRequest } from '@/cam/model/ModelViewport';
+import type { ViewRequest } from '@/viewport/ModelViewport';
 import { normalTurn } from './sketchOrbit';
 import { studioNormalView } from './studioNormalView';
 import { studioViewShortcut } from './studioViewShortcut';

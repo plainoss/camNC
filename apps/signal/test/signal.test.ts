@@ -1,6 +1,9 @@
-import { SELF } from 'cloudflare:test';
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test';
 import { CloseCode, MAX_PEERS_PER_ROOM, roomIdFromToken, type ServerMessage } from '@wbcnc/webrtc-channel/signal-protocol';
 import { describe, expect, it } from 'vitest';
+import type { Env } from '../src/index';
+import { isOriginAllowed } from '../src/origin';
+import { STALE_AFTER_MS } from '../src/room';
 
 interface TestClient {
   ws: WebSocket;
@@ -10,9 +13,10 @@ interface TestClient {
   send: (msg: unknown) => void;
 }
 
+let nextTestIp = 1;
 async function connect(roomId: string, peer: string, role: string, origin = 'https://run.camnc.app'): Promise<TestClient> {
   const res = await SELF.fetch(`https://signal.test/v1/rooms/${roomId}?peer=${peer}&role=${role}`, {
-    headers: { Upgrade: 'websocket', Origin: origin },
+    headers: { Upgrade: 'websocket', Origin: origin, 'CF-Connecting-IP': `198.51.100.${nextTestIp++}` },
   });
   expect(res.status).toBe(101);
   const ws = res.webSocket!;
@@ -50,9 +54,51 @@ describe('signal worker', () => {
     expect(res.status).toBe(403);
   });
 
-  it('accepts wildcard origins', async () => {
+  it('accepts scoped preview, desktop, and localhost origins and rejects spoofed or unrelated origins', async () => {
     const a = await connect(await newRoom(), peerId(), 'server', 'https://pr-12-camnc.someone.workers.dev');
     expect((await a.next()).t).toBe('welcome');
+
+    for (const origin of [
+      'https://camnc.plainoss.workers.dev',
+      'https://camnc-preview.plainoss.workers.dev',
+      'https://camnc-webrtc-cam.plainoss.workers.dev',
+      'https://pr-1-camnc-web.acct.workers.dev',
+      'https://camnc.vercel.app',
+      'https://camnc-git-main.vercel.app',
+      'tauri://localhost',
+      'http://tauri.localhost',
+      'https://tauri.localhost',
+      'http://localhost:5173',
+      'http://127.0.0.1:4173',
+    ]) {
+      const client = await connect(await newRoom(), peerId(), 'server', origin);
+      expect((await client.next()).t).toBe('welcome');
+    }
+
+    for (const badOrigin of [
+      'https://evil.workers.dev',
+      'https://my-app.workers.dev',
+      'https://camncevil.vercel.app',
+      'http://localhost:80.evil.com',
+      'http://127.0.0.1:80.evil.com',
+      'http://localhost:5173@evil.example',
+      'https://pr-12-camnc.someone.workers.dev/evil',
+    ]) {
+      const res = await SELF.fetch(`https://signal.test/v1/rooms/${await newRoom()}?peer=${peerId()}&role=server`, {
+        headers: { Upgrade: 'websocket', Origin: badOrigin, 'CF-Connecting-IP': `198.51.100.${nextTestIp++}` },
+      });
+      expect(res.status, `expected ${badOrigin} to be rejected`).toBe(403);
+    }
+
+    const previewPatterns =
+      'https://camnc.*.workers.dev,https://camnc-*.*.workers.dev,https://*-camnc.*.workers.dev,https://*-camnc-*.*.workers.dev';
+    expect(isOriginAllowed('https://camnc.plainoss.workers.dev', previewPatterns)).toBe(true);
+    expect(isOriginAllowed('https://camnc-webrtc-cam.plainoss.workers.dev', previewPatterns)).toBe(true);
+    expect(isOriginAllowed('https://pr-1-camnc-web.acct.workers.dev', previewPatterns)).toBe(true);
+    expect(isOriginAllowed('https://camncevil.plainoss.workers.dev', previewPatterns)).toBe(false);
+    expect(isOriginAllowed('https://unrelated.workers.dev', previewPatterns)).toBe(false);
+    expect(isOriginAllowed('http://localhost:80.evil.com', 'http://localhost:*')).toBe(false);
+    expect(isOriginAllowed('https://camncevil.vercel.app', 'https://camnc.vercel.app,https://camnc-*.vercel.app')).toBe(false);
   });
 
   it('closes with BadRequest on an invalid room id', async () => {
@@ -133,5 +179,39 @@ describe('signal worker', () => {
     const closed = new Promise<CloseEvent>(resolve => ws.addEventListener('close', resolve));
     ws.accept();
     expect((await closed).code).toBe(CloseCode.RoomFull);
+  });
+
+  it('schedules a DO alarm and sweeps stale sockets without new fetch requests', async () => {
+    const room = await newRoom();
+    const [idA, idB] = [peerId(), peerId()];
+    const a = await connect(room, idA, 'server');
+    await a.next();
+    const b = await connect(room, idB, 'client');
+    await b.next();
+    expect(await a.next()).toEqual({ t: 'join', id: idB, role: 'client' });
+
+    const { ROOMS } = env as unknown as Env;
+    const stub = ROOMS.get(ROOMS.idFromName(room));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const alarm = await state.storage.getAlarm();
+      expect(alarm).not.toBeNull();
+      // Backdate B's attachment so B looks stale while A stays fresh.
+      for (const ws of state.getWebSockets()) {
+        const att = ws.deserializeAttachment() as { peerId: string; role: string; joinedAt: number };
+        if (att.peerId === idB) {
+          ws.serializeAttachment({ ...att, joinedAt: Date.now() - STALE_AFTER_MS - 5_000 });
+        }
+      }
+    });
+
+    const ran = await runDurableObjectAlarm(stub);
+    expect(ran).toBe(true);
+    expect((await b.closed).code).toBe(1001);
+    expect(await a.next()).toEqual({ t: 'leave', id: idB });
+
+    // A is still open, so the alarm should be rescheduled for A.
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.getAlarm()).not.toBeNull();
+    });
   });
 });

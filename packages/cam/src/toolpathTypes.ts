@@ -5,7 +5,7 @@ import type { CornerFeedSettings, MotionRole } from './motion';
 import type { PlanAccuracy } from './accuracy';
 import type { StockSummary } from './finalizePlan';
 import type { PocketTransitionPolicy } from './stock';
-import { MATERIALS, type Material, type TabSettings } from './settings';
+import { DEFAULT_CUT_THROUGH, MATERIALS, type Material, type TabSettings } from './settings';
 import type { PartHolding } from './tabPlan';
 
 export interface Tool {
@@ -154,7 +154,7 @@ export const DEFAULT_SETTINGS: CamSettings = {
   pocketWallAllowance: 0,
   pocketFinishFeedFactor: 1,
   innerCornerRadius: 0.3,
-  finalZ: -0.3,
+  finalZ: -DEFAULT_CUT_THROUGH,
   finalFeedFactor: 0.5,
   climb: true,
   rampAngleDeg: 3,

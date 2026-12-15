@@ -4,7 +4,7 @@ import { layoutBlock } from './boardBlock';
 import { boardRequest, instancesOf, nestBoard, newBoard, reconcileBoards, type BoardV1, type PartInstance } from './boards';
 import { acceptDesign, boardGeometryKey, saveDesignDraft } from './cadDesign';
 import { camWorker } from './camQueries';
-import { createDesignJob, modelKey, saveJob, type CamJobV1 } from './jobDb';
+import { activeStudioOf, createDesignJob, modelKey, saveJob, type CamJobV1 } from './jobDb';
 import { doneEntries, machineQueue } from './machine/camMachine';
 import { kDefaultPlan, toCamSettings } from './planSettings';
 
@@ -25,10 +25,10 @@ async function planBoard(job: CamJobV1, board: ReturnType<typeof readyBoard>) {
 }
 async function cutFixture() {
   const empty = await createDesignJob('Cut board addition');
-  const document = { ...createPlateDocument({ width: 100, height: 60, thickness: 12 }), id: empty.design!.draft.id };
+  const document = { ...createPlateDocument({ width: 100, height: 60, thickness: 12 }), id: activeStudioOf(empty.design!).draft.id };
   document.parts[0]!.name = 'Existing panel';
   const accepted = await acceptDesign(await saveDesignDraft(empty, document), document);
-  const model = await camWorker().importDesign(accepted.design!.accepted!, modelKey(accepted));
+  const model = await camWorker().importDesign(activeStudioOf(accepted.design!).accepted!, modelKey(accepted));
   const instances = instancesOf(model.parts, () => true);
   const instanceId = instances[0]!.id;
   const board: BoardV1 = {
@@ -50,13 +50,13 @@ async function cutFixture() {
 }
 
 async function addPart(job: CamJobV1, thickness: number) {
-  const document = structuredClone(job.design!.draft);
+  const document = structuredClone(activeStudioOf(job.design!).draft);
   const addition = createPlateDocument({ width: 40, height: 30, thickness }).parts[0]!;
   addition.name = 'Added panel';
   document.parts.push(addition);
   document.revision++;
   const accepted = await acceptDesign(await saveDesignDraft(job, document), document);
-  const model = await camWorker().importDesign(accepted.design!.accepted!, modelKey(accepted));
+  const model = await camWorker().importDesign(activeStudioOf(accepted.design!).accepted!, modelKey(accepted));
   const instances = instancesOf(model.parts, () => true);
   const boards = reconcileBoards(accepted.boards, instances, 'plywood', { preserveReferences: true });
   return { job: accepted, instances, boards };

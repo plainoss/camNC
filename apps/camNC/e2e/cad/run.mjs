@@ -8,8 +8,12 @@ import { fileURLToPath } from 'node:url';
 export const cases = {
   about: { description: 'Sidebar About page, full license disclosures, shipped notices/source and narrow layout' },
   'production-root': { description: 'Fresh no-key local root, demo choices, production WASM and Boards/reentry' },
-  'free-sketch-growth': { description: 'Free press-drag rectangle, unconfirmed Width140→180, stable CAM placement, fitted growth and reload' },
-  'modification-tools': { description: 'Linked signed Offset, Mirror diameter edits, two-pick line/arc Extend, previews at multiple zooms and reload' },
+  'free-sketch-growth': {
+    description: 'Free press-drag rectangle, unconfirmed Width140→180, stable CAM placement, fitted growth and reload',
+  },
+  'modification-tools': {
+    description: 'Linked signed Offset, Mirror diameter edits, two-pick line/arc Extend, previews at multiple zooms and reload',
+  },
   'annotation-pan': { description: 'Right and middle pointer drags over Coincident and conic rho annotations preserve source geometry' },
   shelf: { description: 'Raw eight-line shelf side, driving dimensions, two-corner fillet, Finish/reentry', sourceAudit: true },
   'shelf-open': { description: 'Raw open shelf sections, trim, dimension and selection semantics', sourceAudit: true },
@@ -25,7 +29,13 @@ export const cases = {
 };
 
 export function parseArgs(args) {
-  const options = { baseURL: 'http://127.0.0.1:5180/', outputDir: fileURLToPath(new URL('../../../../output/playwright/cad-acceptance/', import.meta.url)), selected: Object.keys(cases), headed: false, list: false };
+  const options = {
+    baseURL: 'http://127.0.0.1:5180/',
+    outputDir: fileURLToPath(new URL('../../../../output/playwright/cad-acceptance/', import.meta.url)),
+    selected: Object.keys(cases),
+    headed: false,
+    list: false,
+  };
   for (let index = 0; index < args.length; index++) {
     const flag = args[index];
     if (flag === '--list') options.list = true;
@@ -71,7 +81,9 @@ export async function runAcceptance(options) {
       const record = { name, ...cases[name], pageErrors: [], consoleErrors: [] };
       summary.cases.push(record);
       page.on('pageerror', error => record.pageErrors.push(error.message));
-      page.on('console', message => { if (message.type() === 'error') record.consoleErrors.push(message.text()); });
+      page.on('console', message => {
+        if (message.type() === 'error') record.consoleErrors.push(message.text());
+      });
       console.log(`RUN ${name}`);
       try {
         // Root smoke must keep a genuinely fresh entry. Other cases explicitly opt into the simulated machine.
@@ -81,7 +93,10 @@ export async function runAcceptance(options) {
         }
         if (cases[name].sourceAudit) {
           const response = await context.request.get(new URL('/src/cam/jobDb.ts', options.baseURL).href);
-          assert(response.ok() && /getJob/.test(await response.text()), `${name} needs the Vite development server for read-only source auditing; choose the deployable cases on production preview`);
+          assert(
+            response.ok() && /getJob/.test(await response.text()),
+            `${name} needs the Vite development server for read-only source auditing; choose the deployable cases on production preview`
+          );
         }
         const recipe = await import(`./cases/${name}.mjs`);
         record.result = await recipe.default(page, { baseURL: options.baseURL, outputDir });
@@ -114,7 +129,8 @@ export async function runAcceptance(options) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = parseArgs(process.argv.slice(2));
   if (options.list) {
-    for (const [name, entry] of Object.entries(cases)) console.log(`${name}${entry.sourceAudit ? ' [Vite source audit]' : ''}: ${entry.description}`);
+    for (const [name, entry] of Object.entries(cases))
+      console.log(`${name}${entry.sourceAudit ? ' [Vite source audit]' : ''}: ${entry.description}`);
   } else {
     const report = await runAcceptance(options);
     if (report.cases.some(entry => !entry.passed)) process.exitCode = 1;

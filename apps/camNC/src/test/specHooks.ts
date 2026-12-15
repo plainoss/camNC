@@ -3,7 +3,7 @@
  * Normal production builds tree-shake this module completely out via the static guard in `src/main.tsx`.
  */
 
-import { createDesignJob, getJob, saveJob, type CamJobV1 } from '@/cam/jobDb';
+import { activeStudioOf, createDesignJob, getJob, saveJob, type CamJobV1 } from '@/cam/jobDb';
 import { getCncApi } from '@/lib/fluidnc/machine';
 import type { createRouter } from '@/router';
 import type { CadLengthUnit } from '@wbcnc/cad';
@@ -36,8 +36,17 @@ export function installSpecHooks(router: ReturnType<typeof createRouter>) {
     getCncApi,
     async createDesign(lengthUnit = 'mm') {
       const job = await createDesignJob();
-      if (job.design && job.design.draft.lengthUnit !== lengthUnit) {
-        await saveJob({ ...job, design: { ...job.design, draft: { ...job.design.draft, lengthUnit } } });
+      const active = job.design && activeStudioOf(job.design);
+      if (job.design && active && active.draft.lengthUnit !== lengthUnit) {
+        await saveJob({
+          ...job,
+          design: {
+            ...job.design,
+            studios: job.design.studios.map(studio =>
+              studio.id === active.id ? { ...studio, draft: { ...studio.draft, lengthUnit } } : studio
+            ),
+          },
+        });
       }
       await router.navigate({ to: '/cam/$jobId/design', params: { jobId: job.id } });
       return job.id;

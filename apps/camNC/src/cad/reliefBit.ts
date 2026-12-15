@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { plannedReliefBit } from '@/cam/planSettings';
+import { plannedReliefBit } from '@wbcnc/cam-settings';
 
 /** Diameter, mm, of the bit the open job is planned with; new Dogbone corner relief starts at it. */
 export const ReliefBitContext = createContext<number | undefined>(undefined);

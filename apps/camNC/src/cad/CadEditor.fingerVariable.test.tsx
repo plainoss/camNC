@@ -6,7 +6,7 @@ import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import saved from '../../../../packages/cad-script/fixtures/designs/fitted-joints.json';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 let sessionId = '';
 afterEach(() => {
   cleanup();

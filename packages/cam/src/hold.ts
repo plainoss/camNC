@@ -87,7 +87,7 @@ function pieces(region: PathsD): PathsD[] {
   const outers = region.filter(l => polyArea([l]) > 0);
   const holes = region.filter(l => polyArea([l]) < 0);
   const out = outers.map(o => [o]);
-  for (const h of holes) out.find(c => pointInPolygonD(h[0], c[0]) !== PointInPolygonResult.IsOutside)?.push(h);
+  for (const h of holes) out.find(c => pointInPolygonD(h[0]!, c[0]!) !== PointInPolygonResult.IsOutside)?.push(h);
   return out;
 }
 
@@ -160,11 +160,13 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
         run = [];
       };
       for (let i = 1; i < pass.pts.length; i++) {
-        const [a, b] = [pass.pts[i - 1], pass.pts[i]];
+        const a = pass.pts[i - 1]!,
+          b = pass.pts[i]!;
         if (through(a[2]) && through(b[2])) {
           if (tab.length > 1) {
-            const mid = tab[Math.floor(tab.length / 2)];
-            const [p, q] = [tab[0], tab[tab.length - 1]];
+            const mid = tab[Math.floor(tab.length / 2)]!;
+            const p = tab[0]!,
+              q = tab[tab.length - 1]!;
             tabs.push({
               at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 },
               dir: { x: q.x - p.x || mid.x - p.x, y: q.y - p.y || mid.y - p.y },
@@ -186,7 +188,8 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
       flush();
       // A tab right at the end of the pass.
       if (tab.length > 1) {
-        const [p, q] = [tab[0], tab[tab.length - 1]];
+        const p = tab[0]!,
+          q = tab[tab.length - 1]!;
         tabs.push({ at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, dir: { x: q.x - p.x, y: q.y - p.y }, height });
         tabLines.push(tab);
       }
@@ -250,8 +253,8 @@ function centroid(region: PathsD): P2 {
     cy = 0;
   for (const loop of region)
     for (let i = 0; i < loop.length; i++) {
-      const p = loop[i],
-        q = loop[(i + 1) % loop.length];
+      const p = loop[i]!,
+        q = loop[(i + 1) % loop.length]!;
       const c = p.x * q.y - q.x * p.y;
       a += c;
       cx += (p.x + q.x) * c;
@@ -383,7 +386,8 @@ function pocketEvents(cam: PartCam, board: HoldBoard, opts: HoldOptions & { laye
 function alongLoop(loop: P2[], step: number): P2[] {
   const out: P2[] = [];
   for (let i = 1; i < loop.length; i++) {
-    const [a, b] = [loop[i - 1], loop[i]];
+    const a = loop[i - 1]!,
+      b = loop[i]!;
     const n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / step));
     for (let k = 0; k < n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
   }

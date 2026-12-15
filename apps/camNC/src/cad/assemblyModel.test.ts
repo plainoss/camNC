@@ -3,6 +3,7 @@ import {
   addPartCopy,
   createCadDocument,
   createPlateDocument,
+  designGeometryFingerprint,
   evaluateCadDocument,
   setPartPlacements,
   type CadDocument,
@@ -10,9 +11,8 @@ import {
 } from '@wbcnc/cad';
 import { Box3, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import type { BodyMesh } from '@/cam/camTypes';
-import { designGeometryFingerprint } from '@/cam/designGeometry';
-import { explodeAssembled } from '@/cam/model/layoutFlat';
+import type { BodyMesh } from '@/viewport/modelTypes';
+import { explodeAssembled } from '@/viewport/layoutFlat';
 import { assemblyModel } from './assemblyModel';
 
 const panel = (name: string, width: number, height: number): CadPart => ({

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AssistantChoiceSketch } from './choiceSketch';
 import { answerQuestionFields, type AssistantQuestionField } from './questionFields';
-import type { AssistantRequirements } from './requirements';
+import type { AssistantRequirements } from '@wbcnc/cad-assistant-core';
 
 /** The text is the answer; optional sketches only illustrate the choice. */
 export function ReplyOptions({

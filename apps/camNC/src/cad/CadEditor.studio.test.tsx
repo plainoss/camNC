@@ -2,7 +2,7 @@ import { addCircle, addPartCopy, cadSketchRegions, createPlateDocument, setCutDe
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
 import { expect, it, vi } from 'vitest';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { settled } from '@/test/settled';
 import { CadEditor } from './CadEditor';
 import {
@@ -15,7 +15,7 @@ import {
 } from './studioTestHarness';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 registerStudioTestHarness();
 const sessions = { push: trackStudioSession };
 

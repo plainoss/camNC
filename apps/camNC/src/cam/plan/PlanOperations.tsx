@@ -154,23 +154,26 @@ function BitsLine({ plan }: { plan: PlanResult }) {
       : [];
   const rounds = plan.programs.some(p => p.shape === 'ball' || p.shape === 'roundover');
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[14px] border border-outline-variant/50 bg-surface-container px-3.5 py-2.5 text-[13px]">
-      {plan.bits.map((d, i) => (
-        <span key={i} className="flex items-center gap-2">
-          {i > 0 && <span className="text-on-surface-variant">→ next program: swap bit, zero Z →</span>}
-          <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary-container text-xs font-semibold text-on-primary-container">
-            ⌀
+    <div className="flex flex-col gap-1 rounded-[14px] border border-outline-variant/50 bg-surface-container px-3.5 py-2.5 text-[13px]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {plan.bits.map((d, i) => (
+          <span key={i} className="flex items-center gap-2">
+            {i > 0 && <span className="text-on-surface-variant">→ next program: swap bit, zero Z →</span>}
+            <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary-container text-xs font-semibold text-on-primary-container">
+              ⌀
+            </span>
+            <span className="font-medium text-on-surface">{named[i] ?? `${d} mm flat`}</span>
           </span>
-          <span className="font-medium text-on-surface">{named[i] ?? `${d} mm flat`}</span>
-        </span>
-      ))}
-      <span className="text-on-surface-variant">
+        ))}
+      </div>
+      <p className="text-xs text-on-surface-variant">
+        Order:{' '}
         {plan.programs.some(p => p.name && /V-bit/.test(p.name))
-          ? '· flat bottoms first, then the V-bit'
-          : '· smallest bit first, inner features before outlines'}
+          ? 'flat bottoms first, then the V-bit'
+          : 'smallest bit first, inner features before outlines'}
         {rounds && ', rounded edges last'}
-      </span>
-    </p>
+      </p>
+    </div>
   );
 }
 

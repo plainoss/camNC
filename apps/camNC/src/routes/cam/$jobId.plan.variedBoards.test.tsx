@@ -79,7 +79,7 @@ describe('varied STEP boards, end to end', () => {
       if (held) {
         expect(screen.getByText(/Safety checks passed/)).toBeTruthy();
       } else {
-        expect(screen.getAllByText(/would come loose when its outline is cut through/).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/would come loose when (?:its outline is )?cut through/).length).toBeGreaterThan(0);
         expect(screen.queryByText(/Safety checks passed/)).toBeNull();
         expect(screen.getByRole('button', { name: /Take the job to the machine/ })).toHaveProperty('disabled', true);
       }

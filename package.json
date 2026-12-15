@@ -26,8 +26,6 @@
     "oxlint": "1.93.0",
     "playwright": "catalog:",
     "prettier": "catalog:",
-    "prettier-plugin-astro": "^0.14.1",
-    "prettier-plugin-tailwindcss": "^0.6.9",
     "simple-git-hooks": "^2.13.1",
     "turbo": "catalog:",
     "typescript": "catalog:",
@@ -47,5 +45,17 @@
     "*.{ts,tsx}": "biome format --write --no-errors-on-unmatched",
     "*.md": "prettier --write",
     "*.{ts,tsx,mjs,js}": "node scripts/file-size-ratchet.mjs --staged"
+  },
+  "prettier": {
+    "semi": true,
+    "singleQuote": true,
+    "tabWidth": 2,
+    "trailingComma": "es5",
+    "printWidth": 140,
+    "arrowParens": "avoid",
+    "bracketSpacing": true,
+    "endOfLine": "auto",
+    "bracketSameLine": true,
+    "embeddedLanguageFormatting": "auto"
   }
 }

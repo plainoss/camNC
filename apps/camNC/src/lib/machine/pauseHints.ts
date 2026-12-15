@@ -30,10 +30,6 @@ export interface Line {
   end: number;
 }
 
-export function splitLines(gcode: string): Line[] {
-  return parsedProgram(gcode).lines;
-}
-
 /** A program split into lines, with what the machine view looks up in it again on every report while held. */
 export interface ParsedProgram {
   lines: Line[];

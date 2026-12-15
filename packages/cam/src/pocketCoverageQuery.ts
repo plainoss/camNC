@@ -1,5 +1,5 @@
 import { differenceD, EndType, FillRule, inflatePathsD, intersectD, JoinType, unionD } from 'clipper2-ts';
-import type { PathsD, Pt } from './geom';
+import type { PathsD } from './geom';
 import { roundOffsetPaths } from './roundOffset';
 
 // Proof arithmetic needs a finer grid than emitted/source polygons: coarse coincident boundaries
@@ -24,12 +24,6 @@ export function coverageUnionMany(groups: PathsD[]): PathsD {
   if (groups.length <= 256) return unionD(groups.flat(), [], FillRule.NonZero, kQueryPrecision);
   const middle = groups.length >> 1;
   return unionD(coverageUnionMany(groups.slice(0, middle)), coverageUnionMany(groups.slice(middle)), FillRule.NonZero, kQueryPrecision);
-}
-
-/** Round-ended inner capsule on the proof grid; stock's coarser fixed grid guard must not be charged again. */
-export function coverageCapsule(from: Pt, to: Pt, radius: number, tolerance: number): PathsD {
-  const inner = radius - 2 * pocketQueryUnit;
-  return inner > 0 ? inflatePathsD([[from, to]], inner, JoinType.Round, EndType.Round, 2, kQueryPrecision, tolerance) : [];
 }
 
 /** Round-ended sweep of open polylines on the proof grid (equivalent to unioning per-segment capsules in one pass). */

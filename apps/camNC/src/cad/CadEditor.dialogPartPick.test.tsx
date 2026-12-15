@@ -3,12 +3,12 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { settled } from '@/test/settled';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/cam/model/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', { spy: true });
 // Opening the cupboard in a full editor, and every pick after it, can take longer than the default under load.
 const sessions: string[] = [];
 afterEach(() => {

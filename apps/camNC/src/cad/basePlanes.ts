@@ -1,6 +1,6 @@
 import { cadDatumFrame, type CadDocument, type CadDrawnOn } from '@wbcnc/cad';
 import { physicalFaceFrame as cadFaceFrame } from './studioGeometryReaders';
-import type { ViewPlane } from '@/cam/model/ModelViewport';
+import type { ViewPlane } from '@/viewport/ModelViewport';
 
 /** The design's base planes, which every sketch can be drawn on. */
 export type BasePlane = 'top' | 'front' | 'right';

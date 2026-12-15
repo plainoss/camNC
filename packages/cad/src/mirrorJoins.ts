@@ -21,12 +21,6 @@ function mirrorImage(shape: EvaluatedCadPart, join: CadMirrorJoin & { line: NonN
   };
 }
 
-/** Why a Mirror › Add can't join the part with its mirror image, or null when it can. */
-export function mirrorJoinProblem(part: CadPart, shape: EvaluatedCadPart, join: CadMirrorJoin): string | null {
-  const joined = joinedWith(part, shape, join);
-  return 'refused' in joined ? joined.refused : null;
-}
-
 function joinedWith(part: CadPart, shape: EvaluatedCadPart, join: CadMirrorJoin): { part: EvaluatedCadPart } | { refused: string } {
   if (!join.line) return { refused: 'Select a mirror plane that stands across the part. 1 missing selection' };
   // Its pockets and cuts are made after the join, on one half only, so a part with them isn't mirrored yet.

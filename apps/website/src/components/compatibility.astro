@@ -6,34 +6,51 @@ import ContentSection from "~/components/content-section.astro";
   <Fragment slot="lead">
     Camera, ArUco markers, and optionally a FluidNC controller.
   </Fragment>
-  <div class="w-full max-w-3xl text-base text-offset">
+  <div class="text-offset w-full max-w-3xl text-base">
     <ul class="list-disc space-y-4 pl-5 text-left">
       <li>
-        <strong class="text-default">Camera:</strong> Mounted so it has a clear view of the CNC table. Options include:
-        <ul class="list-disc space-y-2 pl-5 mt-2">
+        <strong class="text-default">Camera:</strong> Mounted so it has a clear view
+        of the CNC table. Options include:
+        <ul class="mt-2 list-disc space-y-2 pl-5">
           <li>
             <strong>Webcam</strong> - Any webcam with a clear view of the table.
           </li>
           <li>
             <strong>Old smartphone</strong> -
-            <a href="https://makerworld.com/en/models/1455114-ceiling-top-down-phone-mount-with-ball-joint#profileId-1516416"
-               class="text-primary hover:underline" target="_blank" rel="noopener">
+            <a
+              href="https://makerworld.com/en/models/1455114-ceiling-top-down-phone-mount-with-ball-joint#profileId-1516416"
+              class="text-primary hover:underline"
+              target="_blank"
+              rel="noopener"
+            >
               Ceiling mount 3D print model
             </a>
           </li>
           <li>
             <strong>IP camera</strong>, e.g. a Reolink - The
-            <a href="https://github.com/plainoss/camNC/releases/latest"
-               class="text-primary hover:underline" target="_blank" rel="noopener">
+            <a
+              href="https://github.com/plainoss/camNC/releases/latest"
+              class="text-primary hover:underline"
+              target="_blank"
+              rel="noopener"
+            >
               camNC desktop app
-            </a> (macOS, Windows, Linux) finds it on your network and connects directly, no Raspberry Pi or gateway needed.
-            In the browser, it needs a
-            <a href="https://github.com/AlexxIT/go2rtc"
-               class="text-primary hover:underline" target="_blank" rel="noopener">
+            </a> (macOS, Windows, Linux) finds it on your network and connects directly,
+            no Raspberry Pi or gateway needed. In the browser, it needs a
+            <a
+              href="https://github.com/AlexxIT/go2rtc"
+              class="text-primary hover:underline"
+              target="_blank"
+              rel="noopener"
+            >
               go2rtc
             </a> gateway.
-            <a href="https://makerworld.com/en/models/1461605-reolink-e1-zoom-ceiling-down-mount-looking-down#profileId-1524062"
-               class="text-primary hover:underline ml-1" target="_blank" rel="noopener">
+            <a
+              href="https://makerworld.com/en/models/1461605-reolink-e1-zoom-ceiling-down-mount-looking-down#profileId-1524062"
+              class="text-primary ml-1 hover:underline"
+              target="_blank"
+              rel="noopener"
+            >
               Reolink E1 Zoom 3D print model
             </a>
           </li>
@@ -41,15 +58,21 @@ import ContentSection from "~/components/content-section.astro";
         Camera calibration is integrated as part of the setup process.
       </li>
       <li>
-        <strong class="text-default">Markers:</strong> Printed ArUco markers keep pose estimation locked in, even if the camera or wasteboard moves.
+        <strong class="text-default">Markers:</strong> Printed ArUco markers keep
+        pose estimation locked in, even if the camera or wasteboard moves.
       </li>
       <li>
         <strong class="text-default">(Optional) CNC controller:</strong>
-        <a href="http://wiki.fluidnc.com/"
-           class="text-primary hover:underline" target="_blank" rel="noopener">
+        <a
+          href="http://wiki.fluidnc.com/"
+          class="text-primary hover:underline"
+          target="_blank"
+          rel="noopener"
+        >
           FluidNC
-        </a> 3.9.9 or 4.1.x for jogging, zeroing, probing and running jobs from camNC. Works in the desktop app, or in Chrome or
-        Edge 147+ on the same network as the controller (FluidNC in STA mode).
+        </a> 3.9.9 or 4.1.x for jogging, zeroing, probing and running jobs from camNC.
+        Works in the desktop app, or in Chrome or Edge 147+ on the same network as
+        the controller (FluidNC in STA mode).
       </li>
     </ul>
   </div>

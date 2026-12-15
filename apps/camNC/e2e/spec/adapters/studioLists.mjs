@@ -92,12 +92,13 @@ export async function readDialogFields(page) {
     const labelOf = control =>
       control.getAttribute('aria-label') ??
       [...(control.labels ?? [])]
-        .map(label =>
-          // The label's own words come first; a unit after the field, as "mm", is a text node of its own.
-          [...label.childNodes]
-            .filter(node => node.nodeType === Node.TEXT_NODE)
-            .map(node => node.textContent.trim())
-            .find(Boolean) ?? ''
+        .map(
+          label =>
+            // The label's own words come first; a unit after the field, as "mm", is a text node of its own.
+            [...label.childNodes]
+              .filter(node => node.nodeType === Node.TEXT_NODE)
+              .map(node => node.textContent.trim())
+              .find(Boolean) ?? ''
         )
         .find(Boolean) ??
       null;
@@ -148,7 +149,9 @@ export async function readRollback(page) {
       );
     };
     const bar = region.querySelector('.cad-rollback-bar');
-    const rows = [...(region.querySelector('ol')?.children ?? [])].filter(item => item.tagName === 'LI' && !item.classList.contains('cad-feature-end-drop'));
+    const rows = [...(region.querySelector('ol')?.children ?? [])].filter(
+      item => item.tagName === 'LI' && !item.classList.contains('cad-feature-end-drop')
+    );
     const row = bar?.closest('li') ?? rows.at(-1);
     return row ? nameOf(row) : null;
   });

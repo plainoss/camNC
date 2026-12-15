@@ -50,8 +50,8 @@ export interface SketchEdit {
    * arc has its radius or a tangency, so the loop comes out fully constrained.
    */
   path(from: LenXy): PathEdit;
-  /** A single segment with no dimensions, which leaves it free to be constrained. */
-  line(from: Xy, to: Xy): CadRef & { start: CadRef; end: CadRef };
+  /** A single segment with no dimensions, which leaves it free to be constrained. Endpoints may be coordinates or existing point references. */
+  line(from: LenXy | CadRef, to: LenXy | CadRef): CadRef & { start: CadRef; end: CadRef };
   /** Counterclockwise around `at` from `from` degrees to `to` degrees. */
   arc(options: { at: Xy; r: number; from: number; to: number }): CadRef & { center: CadRef; start: CadRef; end: CadRef };
   /** A native polynomial curve; endpoints and control coordinates remain dimensioned and editable. */
@@ -79,7 +79,7 @@ export interface SketchEdit {
     replacedExpressions: string[];
   };
   /** Rounds corners that join two lines, sharing one radius, which can be an expression. */
-  fillet(corners: readonly CadRef[], r: Len): CadRef[];
+  fillet(corners: readonly (CadRef | string)[], r: Len): CadRef[];
   /** A geometric relation between curves or points, under the same rules as the sketch editor's tools. */
   relate(relation: ConstraintCommandTool, ...items: CadRef[]): void;
   distance(a: CadRef, b: CadRef, value: Len, axis?: 'x' | 'y'): void;
@@ -95,14 +95,24 @@ export interface SketchEdit {
     options: { count: Len; step: LenXy; rows?: { count: Len; step: LenXy } }
   ): void;
   /**
+   * Removes one or more entities (or a `{ edges }` selection) from this sketch while keeping shared vertices and
+   * constraints on remaining geometry. Origin, face edges and spline tangent handles cannot be removed.
+   */
+  remove(items: CadRef | string | CadSketchSelection[number] | readonly (CadRef | string | CadSketchSelection[number])[]): void;
+  /**
+   * Replaces an open curve (spline, Bézier, arc, conic or line) with a straight line between its exact start and end
+   * points, preserving both endpoint IDs and all constraints attached to them.
+   */
+  replaceWithLine(entity: CadRef | string): CadRef & { start: CadRef; end: CadRef };
+  /**
    * Removes everything drawn in this sketch, with its dimensions and relations, so it can be drawn again: a part's
    * hand-drawn tenons can be redrawn as a plain board for a Joint step to shape. Cuts made from its regions break.
    */
   clear(): void;
   /** Looks up a handle from the report. */
   find(handle: string): CadRef;
-  /** The innermost region at a point, as a click picks it. Resolved now to a stable ID, so solving can't move the pick. */
-  regionAt(x: number, y: number): CadRegionRef;
+  /** The innermost region at a point, as a click picks it. Coordinates may be mm or expressions. Resolved now to a stable ID, so solving can't move the pick. */
+  regionAt(x: Len, y: Len): CadRegionRef;
 }
 export interface PathEdit {
   lineTo(to: LenXy): PathEdit;
@@ -118,12 +128,34 @@ export interface PathEdit {
   /** Joins the end back to the start with a line, unless it's already there. */
   close(options?: { straight?: boolean }): { edges: CadRef[]; corners: CadRef[] };
 }
+export interface PartExtrudeOptions {
+  /** Extrusion thickness in mm, or an expression such as `'board'` or `'2cm'`. Defaults to the part's current thickness. */
+  thickness?: Len;
+  /** Join onto an existing extruded part (Extrude → Add), or `null` to make this a separate part. */
+  addTo?: PartEdit | string | null;
+  /** Extrude into the plane or face instead of outward. */
+  inward?: boolean;
+  /** Specific closed regions of this part's profile sketch to extrude, or `null` for the whole sketch. */
+  regions?: readonly CadRegionRef[] | null;
+}
+export interface CadExtrudeOptions {
+  /** Extrusion thickness in mm, or an expression such as `'board'` or `'2cm'`. */
+  thickness: Len;
+  /** Join onto an existing extruded part (Extrude → Add / boss). Omit to create a separate new part. */
+  addTo?: PartEdit | string;
+  /** Extrude into the face instead of outward. */
+  inward?: boolean;
+  /** Optional name for the new extruded body/part. */
+  name?: string;
+}
 export interface PartEdit {
   readonly id: string;
   readonly name: string;
   /** The outline sketch. Its outer loop is the part's shape, and inner loops are through-holes unless given a depth. */
   readonly profile: SketchEdit;
   thickness(mm: Len): void;
+  /** Extrudes an unextruded sketch (`extrude: false -> true`) or updates an existing extrude's thickness, merge target (`addTo`), direction or regions. */
+  extrude(options?: PartExtrudeOptions): void;
   /**
    * Relieves the part's inside corners with dogbones for a bit of this diameter, so square-cornered joints close. Corners
    * on the outline of a pocket that runs off the part stay square. `null` takes the relief off.
@@ -163,6 +195,16 @@ export interface PartEdit {
    */
   drawOn(on: CadPlane | CadPartFace, options?: { offset?: Len; inward?: boolean }): void;
   /**
+   * Turns this part in 3D about a line through `about` along `axis` by `degrees` counterclockwise looking against `axis`.
+   * Sets `part.moved.turn`, preserving any existing translation `by`.
+   */
+  rotate(options: CadRotateOptions): void;
+  /**
+   * Moves and/or turns this part without copying (`part.moved`: turns first via `turn`, then translates by `by`).
+   * On a part drawn on a plane or face (`drawOn`), the transform follows that face when the design updates.
+   */
+  move(options: CadMoveOptions): void;
+  /**
    * Copies of the part in a row along a studio axis, `spacing` apart. The count and spacing can follow variables. Each
    * copy can be a `subtract` tool or target by itself; one the count later drops cuts nothing, and the check warns.
    */
@@ -177,6 +219,16 @@ export interface PartCopy {
   /** Cuts this copy only, using its own face sketch or an existing family region. */
   cut(region: CadRegionRef, options: { depth: Len | 'through' }): CadCutRef;
 }
+export type CadRotationAxis = 'x' | 'y' | 'z' | readonly [number, number, number];
+export interface CadRotateOptions {
+  about: readonly [Len, Len, Len];
+  axis: CadRotationAxis;
+  degrees: Len;
+}
+export interface CadMoveOptions {
+  by?: readonly [Len, Len, Len];
+  turn?: CadRotateOptions;
+}
 export interface CadPlaceOptions {
   at: readonly [Len, Len, Len];
   x?: CadAxis;
@@ -189,8 +241,12 @@ export interface DesignEdit {
   folder(name: string, script: CadScript): { id: string; name: string };
   /** Edits an existing folder by name or handle, with part lookup restricted to its members. */
   existingFolder(nameOrHandle: string, script: CadScript): { id: string; name: string };
-  /** Finds an existing part by name or report handle. Missing and ambiguous names are errors. */
+  /** Finds an existing part by name, sketch name, or report handle. Missing and ambiguous names are errors. */
   part(name: string, options?: { thickness?: Len; relief?: Len }): PartEdit;
+  /** Finds an existing profile or face sketch by sketch name (e.g. `'Sketch 1'`, `'foo'`), part name, or report handle. */
+  sketch(nameOrHandle: string): SketchEdit;
+  /** Extrudes a part face (`part.face(...)`) or sketch region (`sketch.regionAt(...)`) outward as a boss (`addTo`) or a new part. */
+  extrude(target: CadPartFace | CadRegionRef, options: CadExtrudeOptions): PartEdit;
   /** Adds a new part explicitly. Duplicate names are refused. */
   newPart(name: string, options?: { thickness?: Len; relief?: Len }): PartEdit;
   /** Finds an existing copy by its own name or handle, never creating a part. */

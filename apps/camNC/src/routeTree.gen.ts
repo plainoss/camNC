@@ -18,7 +18,6 @@ import { Route as CamIndexRouteImport } from './routes/cam/index'
 import { Route as Visualize2DViewRouteImport } from './routes/visualize/2DView'
 import { Route as SetupUrlEntryRouteImport } from './routes/setup/url-entry'
 import { Route as SetupPointSelectionRouteImport } from './routes/setup/point-selection'
-import { Route as SetupNewCamMatrixRouteImport } from './routes/setup/new-cam-matrix'
 import { Route as SetupMarkerPositionsRouteImport } from './routes/setup/marker-positions'
 import { Route as SetupMachineBoundsRouteImport } from './routes/setup/machine-bounds'
 import { Route as SetupImportSetupRouteImport } from './routes/setup/import-setup'
@@ -29,11 +28,9 @@ import { Route as SettingsHideMachineRouteImport } from './routes/settings/hide-
 import { Route as SettingsCuttingDataRouteImport } from './routes/settings/cutting-data'
 import { Route as SettingsBitsRouteImport } from './routes/settings/bits'
 import { Route as SettingsBackupRouteImport } from './routes/settings/backup'
-import { Route as DebugUnprojectRouteImport } from './routes/debug/unproject'
-import { Route as DebugUndistort2RouteImport } from './routes/debug/undistort2'
-import { Route as DebugRawWebgpuRouteImport } from './routes/debug/raw-webgpu'
 import { Route as SetupCamerasIndexRouteImport } from './routes/setup/cameras.index'
 import { Route as SetupCamerasCamIdRouteImport } from './routes/setup/cameras.$camId'
+import { Route as CamOpenDraftIdRouteImport } from './routes/cam/open.$draftId'
 import { Route as CamJobIdPlanRouteImport } from './routes/cam/$jobId.plan'
 import { Route as CamJobIdModelRouteImport } from './routes/cam/$jobId.model'
 import { Route as CamJobIdDesignRouteImport } from './routes/cam/$jobId.design'
@@ -83,11 +80,6 @@ const SetupUrlEntryRoute = SetupUrlEntryRouteImport.update({
 const SetupPointSelectionRoute = SetupPointSelectionRouteImport.update({
   id: '/setup/point-selection',
   path: '/setup/point-selection',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SetupNewCamMatrixRoute = SetupNewCamMatrixRouteImport.update({
-  id: '/setup/new-cam-matrix',
-  path: '/setup/new-cam-matrix',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetupMarkerPositionsRoute = SetupMarkerPositionsRouteImport.update({
@@ -140,21 +132,6 @@ const SettingsBackupRoute = SettingsBackupRouteImport.update({
   path: '/settings/backup',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DebugUnprojectRoute = DebugUnprojectRouteImport.update({
-  id: '/debug/unproject',
-  path: '/debug/unproject',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DebugUndistort2Route = DebugUndistort2RouteImport.update({
-  id: '/debug/undistort2',
-  path: '/debug/undistort2',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DebugRawWebgpuRoute = DebugRawWebgpuRouteImport.update({
-  id: '/debug/raw-webgpu',
-  path: '/debug/raw-webgpu',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SetupCamerasIndexRoute = SetupCamerasIndexRouteImport.update({
   id: '/setup/cameras/',
   path: '/setup/cameras/',
@@ -163,6 +140,11 @@ const SetupCamerasIndexRoute = SetupCamerasIndexRouteImport.update({
 const SetupCamerasCamIdRoute = SetupCamerasCamIdRouteImport.update({
   id: '/setup/cameras/$camId',
   path: '/setup/cameras/$camId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CamOpenDraftIdRoute = CamOpenDraftIdRouteImport.update({
+  id: '/cam/open/$draftId',
+  path: '/cam/open/$draftId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CamJobIdPlanRoute = CamJobIdPlanRouteImport.update({
@@ -196,9 +178,6 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/demo': typeof DemoRoute
   '/start': typeof StartRoute
-  '/debug/raw-webgpu': typeof DebugRawWebgpuRoute
-  '/debug/undistort2': typeof DebugUndistort2Route
-  '/debug/unproject': typeof DebugUnprojectRoute
   '/settings/backup': typeof SettingsBackupRoute
   '/settings/bits': typeof SettingsBitsRoute
   '/settings/cutting-data': typeof SettingsCuttingDataRoute
@@ -209,7 +188,6 @@ export interface FileRoutesByFullPath {
   '/setup/import-setup': typeof SetupImportSetupRoute
   '/setup/machine-bounds': typeof SetupMachineBoundsRoute
   '/setup/marker-positions': typeof SetupMarkerPositionsRoute
-  '/setup/new-cam-matrix': typeof SetupNewCamMatrixRoute
   '/setup/point-selection': typeof SetupPointSelectionRoute
   '/setup/url-entry': typeof SetupUrlEntryRoute
   '/visualize/2DView': typeof Visualize2DViewRoute
@@ -220,6 +198,7 @@ export interface FileRoutesByFullPath {
   '/cam/$jobId/design': typeof CamJobIdDesignRoute
   '/cam/$jobId/model': typeof CamJobIdModelRoute
   '/cam/$jobId/plan': typeof CamJobIdPlanRoute
+  '/cam/open/$draftId': typeof CamOpenDraftIdRoute
   '/setup/cameras/$camId': typeof SetupCamerasCamIdRoute
   '/setup/cameras': typeof SetupCamerasIndexRoute
 }
@@ -228,9 +207,6 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/demo': typeof DemoRoute
   '/start': typeof StartRoute
-  '/debug/raw-webgpu': typeof DebugRawWebgpuRoute
-  '/debug/undistort2': typeof DebugUndistort2Route
-  '/debug/unproject': typeof DebugUnprojectRoute
   '/settings/backup': typeof SettingsBackupRoute
   '/settings/bits': typeof SettingsBitsRoute
   '/settings/cutting-data': typeof SettingsCuttingDataRoute
@@ -241,7 +217,6 @@ export interface FileRoutesByTo {
   '/setup/import-setup': typeof SetupImportSetupRoute
   '/setup/machine-bounds': typeof SetupMachineBoundsRoute
   '/setup/marker-positions': typeof SetupMarkerPositionsRoute
-  '/setup/new-cam-matrix': typeof SetupNewCamMatrixRoute
   '/setup/point-selection': typeof SetupPointSelectionRoute
   '/setup/url-entry': typeof SetupUrlEntryRoute
   '/visualize/2DView': typeof Visualize2DViewRoute
@@ -252,6 +227,7 @@ export interface FileRoutesByTo {
   '/cam/$jobId/design': typeof CamJobIdDesignRoute
   '/cam/$jobId/model': typeof CamJobIdModelRoute
   '/cam/$jobId/plan': typeof CamJobIdPlanRoute
+  '/cam/open/$draftId': typeof CamOpenDraftIdRoute
   '/setup/cameras/$camId': typeof SetupCamerasCamIdRoute
   '/setup/cameras': typeof SetupCamerasIndexRoute
 }
@@ -261,9 +237,6 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/demo': typeof DemoRoute
   '/start': typeof StartRoute
-  '/debug/raw-webgpu': typeof DebugRawWebgpuRoute
-  '/debug/undistort2': typeof DebugUndistort2Route
-  '/debug/unproject': typeof DebugUnprojectRoute
   '/settings/backup': typeof SettingsBackupRoute
   '/settings/bits': typeof SettingsBitsRoute
   '/settings/cutting-data': typeof SettingsCuttingDataRoute
@@ -274,7 +247,6 @@ export interface FileRoutesById {
   '/setup/import-setup': typeof SetupImportSetupRoute
   '/setup/machine-bounds': typeof SetupMachineBoundsRoute
   '/setup/marker-positions': typeof SetupMarkerPositionsRoute
-  '/setup/new-cam-matrix': typeof SetupNewCamMatrixRoute
   '/setup/point-selection': typeof SetupPointSelectionRoute
   '/setup/url-entry': typeof SetupUrlEntryRoute
   '/visualize/2DView': typeof Visualize2DViewRoute
@@ -285,6 +257,7 @@ export interface FileRoutesById {
   '/cam/$jobId/design': typeof CamJobIdDesignRoute
   '/cam/$jobId/model': typeof CamJobIdModelRoute
   '/cam/$jobId/plan': typeof CamJobIdPlanRoute
+  '/cam/open/$draftId': typeof CamOpenDraftIdRoute
   '/setup/cameras/$camId': typeof SetupCamerasCamIdRoute
   '/setup/cameras/': typeof SetupCamerasIndexRoute
 }
@@ -295,9 +268,6 @@ export interface FileRouteTypes {
     | '/about'
     | '/demo'
     | '/start'
-    | '/debug/raw-webgpu'
-    | '/debug/undistort2'
-    | '/debug/unproject'
     | '/settings/backup'
     | '/settings/bits'
     | '/settings/cutting-data'
@@ -308,7 +278,6 @@ export interface FileRouteTypes {
     | '/setup/import-setup'
     | '/setup/machine-bounds'
     | '/setup/marker-positions'
-    | '/setup/new-cam-matrix'
     | '/setup/point-selection'
     | '/setup/url-entry'
     | '/visualize/2DView'
@@ -319,6 +288,7 @@ export interface FileRouteTypes {
     | '/cam/$jobId/design'
     | '/cam/$jobId/model'
     | '/cam/$jobId/plan'
+    | '/cam/open/$draftId'
     | '/setup/cameras/$camId'
     | '/setup/cameras'
   fileRoutesByTo: FileRoutesByTo
@@ -327,9 +297,6 @@ export interface FileRouteTypes {
     | '/about'
     | '/demo'
     | '/start'
-    | '/debug/raw-webgpu'
-    | '/debug/undistort2'
-    | '/debug/unproject'
     | '/settings/backup'
     | '/settings/bits'
     | '/settings/cutting-data'
@@ -340,7 +307,6 @@ export interface FileRouteTypes {
     | '/setup/import-setup'
     | '/setup/machine-bounds'
     | '/setup/marker-positions'
-    | '/setup/new-cam-matrix'
     | '/setup/point-selection'
     | '/setup/url-entry'
     | '/visualize/2DView'
@@ -351,6 +317,7 @@ export interface FileRouteTypes {
     | '/cam/$jobId/design'
     | '/cam/$jobId/model'
     | '/cam/$jobId/plan'
+    | '/cam/open/$draftId'
     | '/setup/cameras/$camId'
     | '/setup/cameras'
   id:
@@ -359,9 +326,6 @@ export interface FileRouteTypes {
     | '/about'
     | '/demo'
     | '/start'
-    | '/debug/raw-webgpu'
-    | '/debug/undistort2'
-    | '/debug/unproject'
     | '/settings/backup'
     | '/settings/bits'
     | '/settings/cutting-data'
@@ -372,7 +336,6 @@ export interface FileRouteTypes {
     | '/setup/import-setup'
     | '/setup/machine-bounds'
     | '/setup/marker-positions'
-    | '/setup/new-cam-matrix'
     | '/setup/point-selection'
     | '/setup/url-entry'
     | '/visualize/2DView'
@@ -383,6 +346,7 @@ export interface FileRouteTypes {
     | '/cam/$jobId/design'
     | '/cam/$jobId/model'
     | '/cam/$jobId/plan'
+    | '/cam/open/$draftId'
     | '/setup/cameras/$camId'
     | '/setup/cameras/'
   fileRoutesById: FileRoutesById
@@ -392,9 +356,6 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   DemoRoute: typeof DemoRoute
   StartRoute: typeof StartRoute
-  DebugRawWebgpuRoute: typeof DebugRawWebgpuRoute
-  DebugUndistort2Route: typeof DebugUndistort2Route
-  DebugUnprojectRoute: typeof DebugUnprojectRoute
   SettingsBackupRoute: typeof SettingsBackupRoute
   SettingsBitsRoute: typeof SettingsBitsRoute
   SettingsCuttingDataRoute: typeof SettingsCuttingDataRoute
@@ -405,7 +366,6 @@ export interface RootRouteChildren {
   SetupImportSetupRoute: typeof SetupImportSetupRoute
   SetupMachineBoundsRoute: typeof SetupMachineBoundsRoute
   SetupMarkerPositionsRoute: typeof SetupMarkerPositionsRoute
-  SetupNewCamMatrixRoute: typeof SetupNewCamMatrixRoute
   SetupPointSelectionRoute: typeof SetupPointSelectionRoute
   SetupUrlEntryRoute: typeof SetupUrlEntryRoute
   Visualize2DViewRoute: typeof Visualize2DViewRoute
@@ -416,6 +376,7 @@ export interface RootRouteChildren {
   CamJobIdDesignRoute: typeof CamJobIdDesignRoute
   CamJobIdModelRoute: typeof CamJobIdModelRoute
   CamJobIdPlanRoute: typeof CamJobIdPlanRoute
+  CamOpenDraftIdRoute: typeof CamOpenDraftIdRoute
   SetupCamerasCamIdRoute: typeof SetupCamerasCamIdRoute
   SetupCamerasIndexRoute: typeof SetupCamerasIndexRoute
 }
@@ -483,13 +444,6 @@ declare module '@tanstack/react-router' {
       path: '/setup/point-selection'
       fullPath: '/setup/point-selection'
       preLoaderRoute: typeof SetupPointSelectionRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/setup/new-cam-matrix': {
-      id: '/setup/new-cam-matrix'
-      path: '/setup/new-cam-matrix'
-      fullPath: '/setup/new-cam-matrix'
-      preLoaderRoute: typeof SetupNewCamMatrixRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/setup/marker-positions': {
@@ -562,27 +516,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsBackupRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/debug/unproject': {
-      id: '/debug/unproject'
-      path: '/debug/unproject'
-      fullPath: '/debug/unproject'
-      preLoaderRoute: typeof DebugUnprojectRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/debug/undistort2': {
-      id: '/debug/undistort2'
-      path: '/debug/undistort2'
-      fullPath: '/debug/undistort2'
-      preLoaderRoute: typeof DebugUndistort2RouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/debug/raw-webgpu': {
-      id: '/debug/raw-webgpu'
-      path: '/debug/raw-webgpu'
-      fullPath: '/debug/raw-webgpu'
-      preLoaderRoute: typeof DebugRawWebgpuRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/setup/cameras/': {
       id: '/setup/cameras/'
       path: '/setup/cameras'
@@ -595,6 +528,13 @@ declare module '@tanstack/react-router' {
       path: '/setup/cameras/$camId'
       fullPath: '/setup/cameras/$camId'
       preLoaderRoute: typeof SetupCamerasCamIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cam/open/$draftId': {
+      id: '/cam/open/$draftId'
+      path: '/cam/open/$draftId'
+      fullPath: '/cam/open/$draftId'
+      preLoaderRoute: typeof CamOpenDraftIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cam/$jobId/plan': {
@@ -640,9 +580,6 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   DemoRoute: DemoRoute,
   StartRoute: StartRoute,
-  DebugRawWebgpuRoute: DebugRawWebgpuRoute,
-  DebugUndistort2Route: DebugUndistort2Route,
-  DebugUnprojectRoute: DebugUnprojectRoute,
   SettingsBackupRoute: SettingsBackupRoute,
   SettingsBitsRoute: SettingsBitsRoute,
   SettingsCuttingDataRoute: SettingsCuttingDataRoute,
@@ -653,7 +590,6 @@ const rootRouteChildren: RootRouteChildren = {
   SetupImportSetupRoute: SetupImportSetupRoute,
   SetupMachineBoundsRoute: SetupMachineBoundsRoute,
   SetupMarkerPositionsRoute: SetupMarkerPositionsRoute,
-  SetupNewCamMatrixRoute: SetupNewCamMatrixRoute,
   SetupPointSelectionRoute: SetupPointSelectionRoute,
   SetupUrlEntryRoute: SetupUrlEntryRoute,
   Visualize2DViewRoute: Visualize2DViewRoute,
@@ -664,6 +600,7 @@ const rootRouteChildren: RootRouteChildren = {
   CamJobIdDesignRoute: CamJobIdDesignRoute,
   CamJobIdModelRoute: CamJobIdModelRoute,
   CamJobIdPlanRoute: CamJobIdPlanRoute,
+  CamOpenDraftIdRoute: CamOpenDraftIdRoute,
   SetupCamerasCamIdRoute: SetupCamerasCamIdRoute,
   SetupCamerasIndexRoute: SetupCamerasIndexRoute,
 }

@@ -1,0 +1,25 @@
+{
+  "name": "@wbcnc/cad-assistant-core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint --max-warnings 0"
+  },
+  "dependencies": {
+    "@wbcnc/cad": "workspace:*",
+    "@wbcnc/cad-script": "workspace:*"
+  },
+  "devDependencies": {
+    "@mergifyio/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@wbcnc/typescript-config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -28,9 +28,9 @@ describe('stock-aware material rate', () => {
     expect(result.limitedSegments).toBeGreaterThan(0);
     expect(result.axialEntries).toBe(1);
     expect(result.maximumAreaRate).toBeLessThanOrEqual(1200 + 1e-6);
-    expect(result.passes[0].pts.at(-1)).toEqual([20, 10, 5]);
-    expect(result.passes[0].feeds).toHaveLength(result.passes[0].pts.length);
-    expect(result.passes[0].feeds.every(feed => Number(feed.toFixed(3)) <= feed + 1e-9)).toBe(true);
+    expect(result.passes[0]!.pts.at(-1)).toEqual([20, 10, 5]);
+    expect(result.passes[0]!.feeds).toHaveLength(result.passes[0]!.pts.length);
+    expect(result.passes[0]!.feeds.every(feed => Number(feed.toFixed(3)) <= feed + 1e-9)).toBe(true);
     expect(path.pts).toHaveLength(3);
   });
 
@@ -50,7 +50,7 @@ describe('stock-aware material rate', () => {
       { maxPlanarRemovalRate: 1200, minimumFeed: 1 }
     );
     expect(result.limitedSegments).toBe(0);
-    expect(result.passes[0].feeds.slice(1).every(feed => feed === 1800)).toBe(true);
+    expect(result.passes[0]!.feeds.slice(1).every(feed => feed === 1800)).toBe(true);
     expect(() =>
       limitRemovalRate([path], { number: 1, diameter: 4 }, new StockModel({ stockTop: 10 }), {
         maxPlanarRemovalRate: 0.1,
@@ -69,8 +69,8 @@ describe('stock-aware material rate', () => {
     );
     expect(result.limitedSegments).toBeGreaterThan(0);
     expect(result.maximumAreaRate).toBeLessThanOrEqual(1 + 1e-6);
-    expect(result.passes[0].roles).toHaveLength(result.passes[0].pts.length);
-    expect(result.passes[0].roles!.slice(1).every(role => role === 'cut')).toBe(true);
+    expect(result.passes[0]!.roles).toHaveLength(result.passes[0]!.pts.length);
+    expect(result.passes[0]!.roles!.slice(1).every(role => role === 'cut')).toBe(true);
   });
 
   it('never credits a remote direct-link bridge that the emitted program retracts over', () => {
@@ -101,7 +101,7 @@ describe('stock-aware material rate', () => {
     );
     expect(result.retractedLinks).toBe(1);
     expect(result.passes[1]).toMatchObject({ link: 'retract', clearLink: false });
-    expect(result.passes[1].feeds[0]).toBe(300);
+    expect(result.passes[1]!.feeds[0]).toBe(300);
     expect(stock.certifyLink([8, 0, 5], [12, 0, 5], 1).clear).toBe(false);
   });
 
@@ -162,7 +162,7 @@ describe('stock-aware material rate', () => {
     expect(measure).not.toHaveBeenCalled();
     expect(result.conservativeFrontierSegments).toBeGreaterThan(0);
     expect(result.maximumAreaRate).toBeLessThanOrEqual(1200);
-    expect(result.passes[0].feeds.every(feed => feed === 100)).toBe(true);
+    expect(result.passes[0]!.feeds.every(feed => feed === 100)).toBe(true);
   });
 
   it('permits an exactly representable minimum feed on the configured rate boundary', () => {
@@ -171,7 +171,7 @@ describe('stock-aware material rate', () => {
       minimumFeed: 300,
       maxDetailedQueries: 0,
     });
-    expect(result.passes[0].feeds.every(feed => feed === 300)).toBe(true);
+    expect(result.passes[0]!.feeds.every(feed => feed === 300)).toBe(true);
     expect(result.maximumAreaRate).toBeLessThanOrEqual(1200 + 1e-9);
   });
 

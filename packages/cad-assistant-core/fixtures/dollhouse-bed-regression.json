@@ -1,0 +1,1805 @@
+{
+ "version": 1,
+ "id": "2c973c92-f766-4ca8-a4d1-cfdb4ca0553a",
+ "name": "Dollhouse Bed (100mm, Tight 0.03mm Fit) (recovered copy)",
+ "revision": 2,
+ "parts": [
+  {
+   "id": "05737117-e7bc-4621-b541-73de913c3875",
+   "name": "Part 1",
+   "thickness": 18,
+   "sketch": {
+    "id": "755f9960-3515-4d56-a1db-b59dc04bacdf",
+    "entities": [
+     {
+      "id": "755f9960-3515-4d56-a1db-b59dc04bacdf:origin",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true,
+      "construction": true
+     }
+    ],
+    "constraints": []
+   },
+   "extrude": false
+  },
+  {
+   "id": "3db89170-de10-4dc4-840c-45da2578fe4e",
+   "name": "Headboard",
+   "thickness": 3,
+   "sketch": {
+    "id": "6d4223c3-b74a-4a4a-8f60-44b6a6078bf8",
+    "entities": [
+     {
+      "id": "6d4223c3-b74a-4a4a-8f60-44b6a6078bf8:origin",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true,
+      "construction": true
+     },
+     {
+      "id": "d29e6bf5-c8d4-4624-81f3-04ef5d2df311",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "8a268818-aed6-4dab-9711-a2caa4279efd",
+      "type": "point",
+      "x": 62,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "3561a0b5-7920-4fe3-89b8-828107c8d042",
+      "type": "point",
+      "x": 62,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "2de9b380-58e9-4267-803e-a22de273aab9",
+      "type": "point",
+      "x": 62,
+      "y": 44,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "2d381c0d-c7fd-4ee9-9d27-50d0ae405e30",
+      "type": "point",
+      "x": 62,
+      "y": 44,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "6df83315-a07a-420a-9b68-17e6f936a721",
+      "type": "point",
+      "x": 0,
+      "y": 44,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "bff1eaa7-28b3-4c1b-9eee-53a13ef37ade",
+      "type": "point",
+      "x": 0,
+      "y": 44,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "197b73c1-18f3-4ac7-8c10-46df8325e129",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "058de4a3-b1ee-4fdf-b978-3d3f696b023c",
+      "type": "line",
+      "startId": "d29e6bf5-c8d4-4624-81f3-04ef5d2df311",
+      "endId": "8a268818-aed6-4dab-9711-a2caa4279efd"
+     },
+     {
+      "id": "f62b17c3-04f6-4931-a4cb-0c79a98b609c",
+      "type": "line",
+      "startId": "3561a0b5-7920-4fe3-89b8-828107c8d042",
+      "endId": "6d9dfd4e-4d44-491f-bf5d-1dfe435e8138"
+     },
+     {
+      "id": "bd61c5fa-36b4-4136-8f5d-c775e1bc1809",
+      "type": "line",
+      "startId": "8d100137-a886-4085-8886-c4363c38b670",
+      "endId": "b564c62f-cdbc-4e5e-b408-ca79f050e5b6"
+     },
+     {
+      "id": "f41cdee8-6c83-4077-9fac-b953487676a1",
+      "type": "line",
+      "startId": "2e0f878f-ffab-4863-99bd-67529aa94074",
+      "endId": "197b73c1-18f3-4ac7-8c10-46df8325e129"
+     },
+     {
+      "id": "7083611b-307b-4f6b-a51a-b91c88236500",
+      "type": "point",
+      "x": 59,
+      "y": 41
+     },
+     {
+      "id": "6d9dfd4e-4d44-491f-bf5d-1dfe435e8138",
+      "type": "point",
+      "x": 62,
+      "y": 41
+     },
+     {
+      "id": "8d100137-a886-4085-8886-c4363c38b670",
+      "type": "point",
+      "x": 59,
+      "y": 44
+     },
+     {
+      "id": "af0ab42b-98a4-428f-95c7-0d38631f535f",
+      "type": "arc",
+      "centerId": "7083611b-307b-4f6b-a51a-b91c88236500",
+      "startId": "6d9dfd4e-4d44-491f-bf5d-1dfe435e8138",
+      "endId": "8d100137-a886-4085-8886-c4363c38b670",
+      "radius": 3,
+      "startAngle": 0,
+      "endAngle": 1.5707963267948966
+     },
+     {
+      "id": "00369d3f-f432-46d6-a034-67c573327471",
+      "type": "point",
+      "x": 3,
+      "y": 41
+     },
+     {
+      "id": "b564c62f-cdbc-4e5e-b408-ca79f050e5b6",
+      "type": "point",
+      "x": 3.000000000000001,
+      "y": 44
+     },
+     {
+      "id": "2e0f878f-ffab-4863-99bd-67529aa94074",
+      "type": "point",
+      "x": 0,
+      "y": 41
+     },
+     {
+      "id": "87323d28-f65c-4807-8dcc-9f9a7e246b24",
+      "type": "arc",
+      "centerId": "00369d3f-f432-46d6-a034-67c573327471",
+      "startId": "b564c62f-cdbc-4e5e-b408-ca79f050e5b6",
+      "endId": "2e0f878f-ffab-4863-99bd-67529aa94074",
+      "radius": 3,
+      "startAngle": 1.5707963267948963,
+      "endAngle": 3.141592653589793
+     }
+    ],
+    "constraints": [
+     {
+      "id": "c1ce9084-57fb-4268-a97c-2e56098ebd8e",
+      "type": "coincident",
+      "pointAId": "197b73c1-18f3-4ac7-8c10-46df8325e129",
+      "pointBId": "d29e6bf5-c8d4-4624-81f3-04ef5d2df311"
+     },
+     {
+      "id": "cd5d9108-d8c7-425e-92da-06a7dc80d107",
+      "type": "coincident",
+      "pointAId": "8a268818-aed6-4dab-9711-a2caa4279efd",
+      "pointBId": "3561a0b5-7920-4fe3-89b8-828107c8d042"
+     },
+     {
+      "id": "f35d8404-66af-4192-87cf-5c1b6221dbcb",
+      "type": "coincident",
+      "pointAId": "2de9b380-58e9-4267-803e-a22de273aab9",
+      "pointBId": "2d381c0d-c7fd-4ee9-9d27-50d0ae405e30"
+     },
+     {
+      "id": "59b31273-d6ab-4e5a-84b6-87e283d2940e",
+      "type": "coincident",
+      "pointAId": "6df83315-a07a-420a-9b68-17e6f936a721",
+      "pointBId": "bff1eaa7-28b3-4c1b-9eee-53a13ef37ade"
+     },
+     {
+      "id": "c4d1a642-1bd0-4e68-a54b-d6caf6945197",
+      "type": "horizontal",
+      "entityId": "058de4a3-b1ee-4fdf-b978-3d3f696b023c"
+     },
+     {
+      "id": "a0e646d5-6a09-4d68-b439-c4458689b739",
+      "type": "horizontal",
+      "entityId": "bd61c5fa-36b4-4136-8f5d-c775e1bc1809"
+     },
+     {
+      "id": "a91242f2-809a-428c-8a26-d5f8d5795f67",
+      "type": "vertical",
+      "entityId": "f62b17c3-04f6-4931-a4cb-0c79a98b609c"
+     },
+     {
+      "id": "f91cbcf8-d3de-4dcf-905f-861043ae34f6",
+      "type": "vertical",
+      "entityId": "f41cdee8-6c83-4077-9fac-b953487676a1"
+     },
+     {
+      "id": "16fa7398-b239-494e-847e-b63307d01bc0",
+      "type": "distanceX",
+      "pointAId": "d29e6bf5-c8d4-4624-81f3-04ef5d2df311",
+      "pointBId": "8a268818-aed6-4dab-9711-a2caa4279efd",
+      "value": 62,
+      "label": "Width",
+      "sourceEntityId": "058de4a3-b1ee-4fdf-b978-3d3f696b023c",
+      "expression": "width"
+     },
+     {
+      "id": "ffd75c2e-a022-4dab-8374-54afc7ad4f8f",
+      "type": "distanceY",
+      "pointAId": "3561a0b5-7920-4fe3-89b8-828107c8d042",
+      "pointBId": "2de9b380-58e9-4267-803e-a22de273aab9",
+      "value": 44,
+      "label": "Height",
+      "sourceEntityId": "f62b17c3-04f6-4931-a4cb-0c79a98b609c",
+      "expression": "headboardHeight"
+     },
+     {
+      "id": "31d39f6d-a9a3-4caf-b583-3c6a9a759a6a",
+      "type": "positionX",
+      "pointId": "d29e6bf5-c8d4-4624-81f3-04ef5d2df311",
+      "value": 0,
+      "label": "X"
+     },
+     {
+      "id": "d3413e7a-1341-4d00-98c1-ebc767981057",
+      "type": "positionY",
+      "pointId": "d29e6bf5-c8d4-4624-81f3-04ef5d2df311",
+      "value": 0,
+      "label": "Y"
+     },
+     {
+      "id": "c2818b3d-2e39-4497-a942-667b487088b5",
+      "type": "pointOnLine",
+      "pointId": "2de9b380-58e9-4267-803e-a22de273aab9",
+      "entityId": "f62b17c3-04f6-4931-a4cb-0c79a98b609c"
+     },
+     {
+      "id": "b9592412-5f72-42c4-8fd3-cbce822f6298",
+      "type": "tangent",
+      "entityAId": "f62b17c3-04f6-4931-a4cb-0c79a98b609c",
+      "entityBId": "af0ab42b-98a4-428f-95c7-0d38631f535f"
+     },
+     {
+      "id": "66d0146f-23f8-42b0-8dfe-01641edbe715",
+      "type": "pointOnLine",
+      "pointId": "2d381c0d-c7fd-4ee9-9d27-50d0ae405e30",
+      "entityId": "bd61c5fa-36b4-4136-8f5d-c775e1bc1809"
+     },
+     {
+      "id": "1eaee7d8-a518-4f69-bc32-32c6e652a22a",
+      "type": "tangent",
+      "entityAId": "bd61c5fa-36b4-4136-8f5d-c775e1bc1809",
+      "entityBId": "af0ab42b-98a4-428f-95c7-0d38631f535f"
+     },
+     {
+      "id": "b2b85dc2-c3c2-42ab-8156-6bd7717c5b52",
+      "type": "radius",
+      "entityId": "af0ab42b-98a4-428f-95c7-0d38631f535f",
+      "value": 3,
+      "label": "Fillet radius",
+      "expression": "cornerRadius"
+     },
+     {
+      "id": "c3ef396a-923a-43da-9b04-5d657029d9bf",
+      "type": "pointOnLine",
+      "pointId": "6df83315-a07a-420a-9b68-17e6f936a721",
+      "entityId": "bd61c5fa-36b4-4136-8f5d-c775e1bc1809"
+     },
+     {
+      "id": "607d02c0-e640-4051-9b9e-0dd1f6c0cc69",
+      "type": "tangent",
+      "entityAId": "bd61c5fa-36b4-4136-8f5d-c775e1bc1809",
+      "entityBId": "87323d28-f65c-4807-8dcc-9f9a7e246b24"
+     },
+     {
+      "id": "af65c867-32b5-4528-8de3-215c9d7e3411",
+      "type": "pointOnLine",
+      "pointId": "bff1eaa7-28b3-4c1b-9eee-53a13ef37ade",
+      "entityId": "f41cdee8-6c83-4077-9fac-b953487676a1"
+     },
+     {
+      "id": "66a82fe3-fa19-4a6b-ac17-304b093c5743",
+      "type": "tangent",
+      "entityAId": "f41cdee8-6c83-4077-9fac-b953487676a1",
+      "entityBId": "87323d28-f65c-4807-8dcc-9f9a7e246b24"
+     },
+     {
+      "id": "b61c6c6e-d329-4bea-a415-518319d77ff3",
+      "type": "equal",
+      "entityAId": "af0ab42b-98a4-428f-95c7-0d38631f535f",
+      "entityBId": "87323d28-f65c-4807-8dcc-9f9a7e246b24"
+     }
+    ]
+   },
+   "thicknessExpression": "board",
+   "drawnOn": {
+    "on": {
+     "plane": "front"
+    },
+    "offset": 0,
+    "inward": true
+   },
+   "placement": {
+    "position": [
+     0,
+     3,
+     0
+    ],
+    "rotation": [
+     0.707106781,
+     0,
+     0,
+     0.707106781
+    ]
+   }
+  },
+  {
+   "id": "905d293c-17fb-44dc-98b4-22a440f74873",
+   "name": "Footboard",
+   "thickness": 3,
+   "sketch": {
+    "id": "6d453005-89b6-478b-b2ca-36d5791d5cb2",
+    "entities": [
+     {
+      "id": "6d453005-89b6-478b-b2ca-36d5791d5cb2:origin",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true,
+      "construction": true
+     },
+     {
+      "id": "1180c9e5-802d-4d5d-a632-07db7409cb93",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "e10b18be-d63b-4cc8-aef7-d8ae970a1195",
+      "type": "point",
+      "x": 62,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "c9c8c26b-7dd8-4038-a100-507391f23a76",
+      "type": "point",
+      "x": 62,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "d2113f9d-04c3-4c14-90c6-5268c50f4bb0",
+      "type": "point",
+      "x": 62,
+      "y": 28,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "4a32a101-42c7-4f67-a55e-7d995574f1b7",
+      "type": "point",
+      "x": 62,
+      "y": 28,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "9b4cb6a7-03f9-4352-b591-bc853393ef15",
+      "type": "point",
+      "x": 0,
+      "y": 28,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "0365ef92-6f58-45c2-9ec7-a8e8891767db",
+      "type": "point",
+      "x": 0,
+      "y": 28,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "511c0de9-b404-429c-b305-89625b34bdb0",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "standalone": false
+     },
+     {
+      "id": "dd6ece62-8e95-4af3-9e59-9cb54fbb38c6",
+      "type": "line",
+      "startId": "1180c9e5-802d-4d5d-a632-07db7409cb93",
+      "endId": "e10b18be-d63b-4cc8-aef7-d8ae970a1195"
+     },
+     {
+      "id": "fbfd1e15-de01-4f87-bdad-0d0a6130a1de",
+      "type": "line",
+      "startId": "c9c8c26b-7dd8-4038-a100-507391f23a76",
+      "endId": "99665f69-a7c3-45b0-ae2f-0dc9c3d8ff1d"
+     },
+     {
+      "id": "9e6839f5-ea7f-4b70-8b4e-d0c935644f1a",
+      "type": "line",
+      "startId": "277b2647-a5e5-443d-b7b9-cdd37c7458d6",
+      "endId": "5a8eae89-e606-407f-927d-c6ab326720b2"
+     },
+     {
+      "id": "454d5273-a83b-4540-8d64-400e663e0583",
+      "type": "line",
+      "startId": "522630f2-3e57-4d4e-98c1-0f9b71f33238",
+      "endId": "511c0de9-b404-429c-b305-89625b34bdb0"
+     },
+     {
+      "id": "1084513a-c640-437b-aad8-4ce1c8c3166b",
+      "type": "point",
+      "x": 59,
+      "y": 25
+     },
+     {
+      "id": "99665f69-a7c3-45b0-ae2f-0dc9c3d8ff1d",
+      "type": "point",
+      "x": 62,
+      "y": 25
+     },
+     {
+      "id": "277b2647-a5e5-443d-b7b9-cdd37c7458d6",
+      "type": "point",
+      "x": 59,
+      "y": 28
+     },
+     {
+      "id": "25f79fea-1a99-4c3b-ad94-0cd23ecb5681",
+      "type": "arc",
+      "centerId": "1084513a-c640-437b-aad8-4ce1c8c3166b",
+      "startId": "99665f69-a7c3-45b0-ae2f-0dc9c3d8ff1d",
+      "endId": "277b2647-a5e5-443d-b7b9-cdd37c7458d6",
+      "radius": 3,
+      "startAngle": 0,
+      "endAngle": 1.5707963267948966
+     },
+     {
+      "id": "50b7b641-caa8-4fa7-b6b1-6d8eb3d80215",
+      "type": "point",
+      "x": 3,
+      "y": 25
+     },
+     {
+      "id": "5a8eae89-e606-407f-927d-c6ab326720b2",
+      "type": "point",
+      "x": 3.000000000000001,
+      "y": 28
+     },
+     {
+      "id": "522630f2-3e57-4d4e-98c1-0f9b71f33238",
+      "type": "point",
+      "x": 0,
+      "y": 25
+     },
+     {
+      "id": "187852f3-2831-4d9d-a842-c7a70dd769fd",
+      "type": "arc",
+      "centerId": "50b7b641-caa8-4fa7-b6b1-6d8eb3d80215",
+      "startId": "5a8eae89-e606-407f-927d-c6ab326720b2",
+      "endId": "522630f2-3e57-4d4e-98c1-0f9b71f33238",
+      "radius": 3,
+      "startAngle": 1.5707963267948963,
+      "endAngle": 3.141592653589793
+     }
+    ],
+    "constraints": [
+     {
+      "id": "aff4f9a0-3799-48f7-bb7c-977f6b04807e",
+      "type": "coincident",
+      "pointAId": "511c0de9-b404-429c-b305-89625b34bdb0",
+      "pointBId": "1180c9e5-802d-4d5d-a632-07db7409cb93"
+     },
+     {
+      "id": "70246512-1bf7-4e75-bee9-23a2d6ab8c35",
+      "type": "coincident",
+      "pointAId": "e10b18be-d63b-4cc8-aef7-d8ae970a1195",
+      "pointBId": "c9c8c26b-7dd8-4038-a100-507391f23a76"
+     },
+     {
+      "id": "3b52d6ab-3507-431b-9d6a-0cc3379f827e",
+      "type": "coincident",
+      "pointAId": "d2113f9d-04c3-4c14-90c6-5268c50f4bb0",
+      "pointBId": "4a32a101-42c7-4f67-a55e-7d995574f1b7"
+     },
+     {
+      "id": "231da7bd-b7dd-497d-8c83-9181db2b0906",
+      "type": "coincident",
+      "pointAId": "9b4cb6a7-03f9-4352-b591-bc853393ef15",
+      "pointBId": "0365ef92-6f58-45c2-9ec7-a8e8891767db"
+     },
+     {
+      "id": "4261d481-cb00-4a33-9b67-1a0c27510e2e",
+      "type": "horizontal",
+      "entityId": "dd6ece62-8e95-4af3-9e59-9cb54fbb38c6"
+     },
+     {
+      "id": "124c4864-0970-48a3-a50e-b071e21aa71f",
+      "type": "horizontal",
+      "entityId": "9e6839f5-ea7f-4b70-8b4e-d0c935644f1a"
+     },
+     {
+      "id": "2cbc6bf3-33cf-4c99-af8b-f78aeb9e9191",
+      "type": "vertical",
+      "entityId": "fbfd1e15-de01-4f87-bdad-0d0a6130a1de"
+     },
+     {
+      "id": "caacf100-d231-4300-9707-689c756d9961",
+      "type": "vertical",
+      "entityId": "454d5273-a83b-4540-8d64-400e663e0583"
+     },
+     {
+      "id": "1e378043-f47a-45bd-a2a6-741baa048469",
+      "type": "distanceX",
+      "pointAId": "1180c9e5-802d-4d5d-a632-07db7409cb93",
+      "pointBId": "e10b18be-d63b-4cc8-aef7-d8ae970a1195",
+      "value": 62,
+      "label": "Width",
+      "sourceEntityId": "dd6ece62-8e95-4af3-9e59-9cb54fbb38c6",
+      "expression": "width"
+     },
+     {
+      "id": "fa38dc20-6eb5-44a3-a9e0-dc99b6012c15",
+      "type": "distanceY",
+      "pointAId": "c9c8c26b-7dd8-4038-a100-507391f23a76",
+      "pointBId": "d2113f9d-04c3-4c14-90c6-5268c50f4bb0",
+      "value": 28,
+      "label": "Height",
+      "sourceEntityId": "fbfd1e15-de01-4f87-bdad-0d0a6130a1de",
+      "expression": "footboardHeight"
+     },
+     {
+      "id": "5b6c8718-0422-45d0-be25-a623e3418e32",
+      "type": "positionX",
+      "pointId": "1180c9e5-802d-4d5d-a632-07db7409cb93",
+      "value": 0,
+      "label": "X"
+     },
+     {
+      "id": "37de5957-7af1-49ed-bd94-1d5a863beb2b",
+      "type": "positionY",
+      "pointId": "1180c9e5-802d-4d5d-a632-07db7409cb93",
+      "value": 0,
+      "label": "Y"
+     },
+     {
+      "id": "7a09303f-46fe-48aa-9a6b-e751dad3378a",
+      "type": "pointOnLine",
+      "pointId": "d2113f9d-04c3-4c14-90c6-5268c50f4bb0",
+      "entityId": "fbfd1e15-de01-4f87-bdad-0d0a6130a1de"
+     },
+     {
+      "id": "06311568-91bb-4f83-9fd3-a7b755aa236c",
+      "type": "tangent",
+      "entityAId": "fbfd1e15-de01-4f87-bdad-0d0a6130a1de",
+      "entityBId": "25f79fea-1a99-4c3b-ad94-0cd23ecb5681"
+     },
+     {
+      "id": "6c0f36f9-1353-4a2b-b2ee-da53bd3fe400",
+      "type": "pointOnLine",
+      "pointId": "4a32a101-42c7-4f67-a55e-7d995574f1b7",
+      "entityId": "9e6839f5-ea7f-4b70-8b4e-d0c935644f1a"
+     },
+     {
+      "id": "5fef2b25-8276-402b-9b6a-d42ceb9d8d36",
+      "type": "tangent",
+      "entityAId": "9e6839f5-ea7f-4b70-8b4e-d0c935644f1a",
+      "entityBId": "25f79fea-1a99-4c3b-ad94-0cd23ecb5681"
+     },
+     {
+      "id": "51f8da2f-bc1a-444d-808a-98f8a50439d5",
+      "type": "radius",
+      "entityId": "25f79fea-1a99-4c3b-ad94-0cd23ecb5681",
+      "value": 3,
+      "label": "Fillet radius",
+      "expression": "cornerRadius"
+     },
+     {
+      "id": "986bda9c-af9d-4ce8-86d2-e84a646750d3",
+      "type": "pointOnLine",
+      "pointId": "9b4cb6a7-03f9-4352-b591-bc853393ef15",
+      "entityId": "9e6839f5-ea7f-4b70-8b4e-d0c935644f1a"
+     },
+     {
+      "id": "e7760a9a-0c72-46a7-af59-1f4079212494",
+      "type": "tangent",
+      "entityAId": "9e6839f5-ea7f-4b70-8b4e-d0c935644f1a",
+      "entityBId": "187852f3-2831-4d9d-a842-c7a70dd769fd"
+     },
+     {
+      "id": "81f032a1-aadf-40b1-a66d-3c6b67640daf",
+      "type": "pointOnLine",
+      "pointId": "0365ef92-6f58-45c2-9ec7-a8e8891767db",
+      "entityId": "454d5273-a83b-4540-8d64-400e663e0583"
+     },
+     {
+      "id": "8de4d0bb-c6e1-418a-8ea4-7c8ce1bf76c1",
+      "type": "tangent",
+      "entityAId": "454d5273-a83b-4540-8d64-400e663e0583",
+      "entityBId": "187852f3-2831-4d9d-a842-c7a70dd769fd"
+     },
+     {
+      "id": "4ff54741-c90f-4958-a410-0208b2ff2533",
+      "type": "equal",
+      "entityAId": "25f79fea-1a99-4c3b-ad94-0cd23ecb5681",
+      "entityBId": "187852f3-2831-4d9d-a842-c7a70dd769fd"
+     }
+    ]
+   },
+   "thicknessExpression": "board",
+   "drawnOn": {
+    "on": {
+     "plane": "front"
+    },
+    "offset": -97,
+    "offsetExpression": "-(length - board)",
+    "inward": true
+   },
+   "placement": {
+    "position": [
+     0,
+     100,
+     0
+    ],
+    "rotation": [
+     0.707106781,
+     0,
+     0,
+     0.707106781
+    ]
+   }
+  },
+  {
+   "id": "985a7f6c-54ff-46b8-80d5-6f914c1390df",
+   "name": "Left rail",
+   "thickness": 3,
+   "sketch": {
+    "id": "8565335c-f59f-4d58-86e1-79cc652978f4",
+    "entities": [
+     {
+      "id": "8565335c-f59f-4d58-86e1-79cc652978f4:origin",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true,
+      "construction": true
+     },
+     {
+      "id": "7953c378-8ea3-46c4-9c8e-396de6970b1b",
+      "type": "point",
+      "x": 3,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "68ff55b9-8c1f-4746-85f8-c81a4d773a56",
+      "type": "point",
+      "x": 97,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "887e6211-fd21-49ea-aff2-c5312192b50d",
+      "type": "point",
+      "x": 97,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "4c26a3a0-4c59-4db0-8698-787dd01785c1",
+      "type": "point",
+      "x": 97,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "f037f9cf-88ef-40ee-bd80-dc62c0015857",
+      "type": "point",
+      "x": 97,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "ce6f3739-cf84-4b69-beb8-c45799642d3d",
+      "type": "point",
+      "x": 3,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "a40d4b56-5964-4e03-823f-668a89f5d019",
+      "type": "point",
+      "x": 3,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "734ae1bb-6b5c-4318-b2fe-cc355c25ef91",
+      "type": "point",
+      "x": 3,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "b44cdbf6-5e9a-48d7-ba41-ee422753cf2f",
+      "type": "line",
+      "startId": "273f56fe-95a1-4926-9307-cd8d471eafab",
+      "endId": "06f2468a-b33e-40e7-a832-a4ae5cc597b1"
+     },
+     {
+      "id": "03202170-4d32-4e94-bed1-df20d70dc22c",
+      "type": "line",
+      "startId": "dd15570e-21d1-4619-8593-0d3e0dc49f45",
+      "endId": "4c26a3a0-4c59-4db0-8698-787dd01785c1"
+     },
+     {
+      "id": "9d777d84-ad39-4523-8472-060fa1b92e14",
+      "type": "line",
+      "startId": "f037f9cf-88ef-40ee-bd80-dc62c0015857",
+      "endId": "ce6f3739-cf84-4b69-beb8-c45799642d3d"
+     },
+     {
+      "id": "e67fe31f-5889-4727-a261-86fe4ad1c7ae",
+      "type": "line",
+      "startId": "a40d4b56-5964-4e03-823f-668a89f5d019",
+      "endId": "9f2c2f53-2999-4c5e-9ea4-199787dabf32"
+     },
+     {
+      "id": "075edb7e-ead2-44a6-bbaa-c2b6653c7813",
+      "type": "point",
+      "x": 6,
+      "y": 19
+     },
+     {
+      "id": "273f56fe-95a1-4926-9307-cd8d471eafab",
+      "type": "point",
+      "x": 6.000000000000001,
+      "y": 16
+     },
+     {
+      "id": "9f2c2f53-2999-4c5e-9ea4-199787dabf32",
+      "type": "point",
+      "x": 3,
+      "y": 19
+     },
+     {
+      "id": "c5cbe49d-9747-4328-95bf-1dd0223d363d",
+      "type": "arc",
+      "centerId": "075edb7e-ead2-44a6-bbaa-c2b6653c7813",
+      "startId": "9f2c2f53-2999-4c5e-9ea4-199787dabf32",
+      "endId": "273f56fe-95a1-4926-9307-cd8d471eafab",
+      "radius": 3,
+      "startAngle": 3.141592653589793,
+      "endAngle": -1.5707963267948963
+     },
+     {
+      "id": "54a8c861-7d4a-4951-b226-7a5907dbed1c",
+      "type": "point",
+      "x": 94,
+      "y": 19
+     },
+     {
+      "id": "06f2468a-b33e-40e7-a832-a4ae5cc597b1",
+      "type": "point",
+      "x": 94,
+      "y": 16
+     },
+     {
+      "id": "dd15570e-21d1-4619-8593-0d3e0dc49f45",
+      "type": "point",
+      "x": 97,
+      "y": 19
+     },
+     {
+      "id": "fcb6ab70-7b97-4d78-b0ad-4a513b857752",
+      "type": "arc",
+      "centerId": "54a8c861-7d4a-4951-b226-7a5907dbed1c",
+      "startId": "06f2468a-b33e-40e7-a832-a4ae5cc597b1",
+      "endId": "dd15570e-21d1-4619-8593-0d3e0dc49f45",
+      "radius": 3,
+      "startAngle": -1.5707963267948966,
+      "endAngle": 0
+     }
+    ],
+    "constraints": [
+     {
+      "id": "ab0f355d-081f-472e-b1d4-c1e3951014f7",
+      "type": "coincident",
+      "pointAId": "734ae1bb-6b5c-4318-b2fe-cc355c25ef91",
+      "pointBId": "7953c378-8ea3-46c4-9c8e-396de6970b1b"
+     },
+     {
+      "id": "b968efb3-2113-4101-84c9-bc67cd2ed30b",
+      "type": "coincident",
+      "pointAId": "68ff55b9-8c1f-4746-85f8-c81a4d773a56",
+      "pointBId": "887e6211-fd21-49ea-aff2-c5312192b50d"
+     },
+     {
+      "id": "c30a775a-649b-451e-b65d-6a2445dba736",
+      "type": "coincident",
+      "pointAId": "4c26a3a0-4c59-4db0-8698-787dd01785c1",
+      "pointBId": "f037f9cf-88ef-40ee-bd80-dc62c0015857"
+     },
+     {
+      "id": "af16488f-0f44-4b8f-be9a-d611c2c31890",
+      "type": "coincident",
+      "pointAId": "ce6f3739-cf84-4b69-beb8-c45799642d3d",
+      "pointBId": "a40d4b56-5964-4e03-823f-668a89f5d019"
+     },
+     {
+      "id": "4321700c-bc55-44c3-ad44-f25cde9a2909",
+      "type": "horizontal",
+      "entityId": "b44cdbf6-5e9a-48d7-ba41-ee422753cf2f"
+     },
+     {
+      "id": "ddd49da7-ee44-4ce1-a4f1-8c16ba49aeba",
+      "type": "horizontal",
+      "entityId": "9d777d84-ad39-4523-8472-060fa1b92e14"
+     },
+     {
+      "id": "2eda67d6-60ab-44f7-9e8b-d2d415334eac",
+      "type": "vertical",
+      "entityId": "03202170-4d32-4e94-bed1-df20d70dc22c"
+     },
+     {
+      "id": "a4c59d86-c42c-46e2-be75-27e4fb60566a",
+      "type": "vertical",
+      "entityId": "e67fe31f-5889-4727-a261-86fe4ad1c7ae"
+     },
+     {
+      "id": "cfad4fc5-27cb-4f82-a064-4609f2002fca",
+      "type": "distanceX",
+      "pointAId": "7953c378-8ea3-46c4-9c8e-396de6970b1b",
+      "pointBId": "68ff55b9-8c1f-4746-85f8-c81a4d773a56",
+      "value": 94,
+      "label": "Width",
+      "sourceEntityId": "b44cdbf6-5e9a-48d7-ba41-ee422753cf2f",
+      "expression": "railLength"
+     },
+     {
+      "id": "b1ac69d1-e1b3-49a2-9df6-5f89138fd109",
+      "type": "distanceY",
+      "pointAId": "887e6211-fd21-49ea-aff2-c5312192b50d",
+      "pointBId": "4c26a3a0-4c59-4db0-8698-787dd01785c1",
+      "value": 10,
+      "label": "Height",
+      "sourceEntityId": "03202170-4d32-4e94-bed1-df20d70dc22c",
+      "expression": "railHeight"
+     },
+     {
+      "id": "0988c71f-e52e-4cda-a778-06a01f81953c",
+      "type": "positionX",
+      "pointId": "7953c378-8ea3-46c4-9c8e-396de6970b1b",
+      "value": 3,
+      "label": "X",
+      "expression": "board"
+     },
+     {
+      "id": "b5229751-21aa-44e7-80b9-91dbe2ff931e",
+      "type": "positionY",
+      "pointId": "7953c378-8ea3-46c4-9c8e-396de6970b1b",
+      "value": 16,
+      "label": "Y",
+      "expression": "railBottom"
+     },
+     {
+      "id": "68e1dbc7-fd81-416e-bf7b-21b32339bfcd",
+      "type": "pointOnLine",
+      "pointId": "7953c378-8ea3-46c4-9c8e-396de6970b1b",
+      "entityId": "b44cdbf6-5e9a-48d7-ba41-ee422753cf2f"
+     },
+     {
+      "id": "12ad88fd-d657-4f96-8def-88e4eb9836cb",
+      "type": "tangent",
+      "entityAId": "b44cdbf6-5e9a-48d7-ba41-ee422753cf2f",
+      "entityBId": "c5cbe49d-9747-4328-95bf-1dd0223d363d"
+     },
+     {
+      "id": "233d36e9-eb93-4197-82a4-2af04ee8458a",
+      "type": "pointOnLine",
+      "pointId": "734ae1bb-6b5c-4318-b2fe-cc355c25ef91",
+      "entityId": "e67fe31f-5889-4727-a261-86fe4ad1c7ae"
+     },
+     {
+      "id": "2d85082f-1b87-4e34-950b-89ee217ffc77",
+      "type": "tangent",
+      "entityAId": "e67fe31f-5889-4727-a261-86fe4ad1c7ae",
+      "entityBId": "c5cbe49d-9747-4328-95bf-1dd0223d363d"
+     },
+     {
+      "id": "90208d7d-7842-45d1-8220-261a4d9172b2",
+      "type": "radius",
+      "entityId": "c5cbe49d-9747-4328-95bf-1dd0223d363d",
+      "value": 3,
+      "label": "Fillet radius",
+      "expression": "cornerRadius"
+     },
+     {
+      "id": "0b9f9fe5-4719-4c1e-b727-bf38940b5050",
+      "type": "pointOnLine",
+      "pointId": "68ff55b9-8c1f-4746-85f8-c81a4d773a56",
+      "entityId": "b44cdbf6-5e9a-48d7-ba41-ee422753cf2f"
+     },
+     {
+      "id": "cf436cfe-c7a6-4377-a83c-6e7213992743",
+      "type": "tangent",
+      "entityAId": "b44cdbf6-5e9a-48d7-ba41-ee422753cf2f",
+      "entityBId": "fcb6ab70-7b97-4d78-b0ad-4a513b857752"
+     },
+     {
+      "id": "1420e4b0-d192-41ae-a0d8-997d4137a144",
+      "type": "pointOnLine",
+      "pointId": "887e6211-fd21-49ea-aff2-c5312192b50d",
+      "entityId": "03202170-4d32-4e94-bed1-df20d70dc22c"
+     },
+     {
+      "id": "ddbf98d5-bc8f-4410-bdee-0efefb6364ff",
+      "type": "tangent",
+      "entityAId": "03202170-4d32-4e94-bed1-df20d70dc22c",
+      "entityBId": "fcb6ab70-7b97-4d78-b0ad-4a513b857752"
+     },
+     {
+      "id": "53436031-7d4f-40ff-bbc4-563937863721",
+      "type": "equal",
+      "entityAId": "c5cbe49d-9747-4328-95bf-1dd0223d363d",
+      "entityBId": "fcb6ab70-7b97-4d78-b0ad-4a513b857752"
+     }
+    ]
+   },
+   "thicknessExpression": "board",
+   "drawnOn": {
+    "on": {
+     "plane": "right"
+    },
+    "offset": 0
+   },
+   "placement": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "a28642f7-ae59-4fdb-afe6-22e932d08f54",
+   "name": "Right rail",
+   "thickness": 3,
+   "sketch": {
+    "id": "7b36aa0e-d26b-4f1b-81c9-a9c40b47aca3",
+    "entities": [
+     {
+      "id": "7b36aa0e-d26b-4f1b-81c9-a9c40b47aca3:origin",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true,
+      "construction": true
+     },
+     {
+      "id": "0b50e2cc-9c45-4130-a6b8-24f45985ac43",
+      "type": "point",
+      "x": 3,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "b20a1ae4-c560-4147-870c-efe5bebedf3e",
+      "type": "point",
+      "x": 97,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "cecfd9ca-d0f4-4472-95a2-e1bc477830ba",
+      "type": "point",
+      "x": 97,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "ce851028-ab08-49e1-9b97-e816c5b53f05",
+      "type": "point",
+      "x": 97,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "8594c7e7-723e-46f4-aa3c-69492d26a3bb",
+      "type": "point",
+      "x": 97,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "95d6e795-a270-4067-be77-5c9e6a33f1e7",
+      "type": "point",
+      "x": 3,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "d1b9ee7d-e85c-4dca-aa2f-84b98554e2e1",
+      "type": "point",
+      "x": 3,
+      "y": 26,
+      "standalone": false
+     },
+     {
+      "id": "a5fdb431-ca7a-4660-9b1e-7bae74c7270f",
+      "type": "point",
+      "x": 3,
+      "y": 16,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "e43de7c3-9eae-47b3-b47e-acf78da644b8",
+      "type": "line",
+      "startId": "c647b2e7-90cf-42b2-8cb5-159385acf402",
+      "endId": "4f6eac0a-16e9-4070-8db1-7d7bf07ff56e"
+     },
+     {
+      "id": "fc60af0e-1e9a-4547-90a1-b1b186f34d1e",
+      "type": "line",
+      "startId": "2de9ff47-4b25-493c-bdcb-220c43a4bc8a",
+      "endId": "ce851028-ab08-49e1-9b97-e816c5b53f05"
+     },
+     {
+      "id": "6f257e7f-7b57-436c-9732-b5e10c4e8b58",
+      "type": "line",
+      "startId": "8594c7e7-723e-46f4-aa3c-69492d26a3bb",
+      "endId": "95d6e795-a270-4067-be77-5c9e6a33f1e7"
+     },
+     {
+      "id": "33c8098e-b11f-48f9-b121-9f54134212fb",
+      "type": "line",
+      "startId": "d1b9ee7d-e85c-4dca-aa2f-84b98554e2e1",
+      "endId": "e923f726-0f45-4257-97e2-fd9a47738258"
+     },
+     {
+      "id": "9a26d7c7-30d6-4113-8980-35072190413b",
+      "type": "point",
+      "x": 6,
+      "y": 19
+     },
+     {
+      "id": "c647b2e7-90cf-42b2-8cb5-159385acf402",
+      "type": "point",
+      "x": 6.000000000000001,
+      "y": 16
+     },
+     {
+      "id": "e923f726-0f45-4257-97e2-fd9a47738258",
+      "type": "point",
+      "x": 3,
+      "y": 19
+     },
+     {
+      "id": "3b2338af-1aec-4f02-bbfa-063e03ac0ba0",
+      "type": "arc",
+      "centerId": "9a26d7c7-30d6-4113-8980-35072190413b",
+      "startId": "e923f726-0f45-4257-97e2-fd9a47738258",
+      "endId": "c647b2e7-90cf-42b2-8cb5-159385acf402",
+      "radius": 3,
+      "startAngle": 3.141592653589793,
+      "endAngle": -1.5707963267948963
+     },
+     {
+      "id": "9d25f103-a125-4fcb-a969-5ffdbe0fd654",
+      "type": "point",
+      "x": 94,
+      "y": 19
+     },
+     {
+      "id": "4f6eac0a-16e9-4070-8db1-7d7bf07ff56e",
+      "type": "point",
+      "x": 94,
+      "y": 16
+     },
+     {
+      "id": "2de9ff47-4b25-493c-bdcb-220c43a4bc8a",
+      "type": "point",
+      "x": 97,
+      "y": 19
+     },
+     {
+      "id": "80e7157c-8296-4262-9d2c-b4a74ad52c44",
+      "type": "arc",
+      "centerId": "9d25f103-a125-4fcb-a969-5ffdbe0fd654",
+      "startId": "4f6eac0a-16e9-4070-8db1-7d7bf07ff56e",
+      "endId": "2de9ff47-4b25-493c-bdcb-220c43a4bc8a",
+      "radius": 3,
+      "startAngle": -1.5707963267948966,
+      "endAngle": 0
+     }
+    ],
+    "constraints": [
+     {
+      "id": "017d348a-c15e-461a-870e-c1e4b700ee70",
+      "type": "coincident",
+      "pointAId": "a5fdb431-ca7a-4660-9b1e-7bae74c7270f",
+      "pointBId": "0b50e2cc-9c45-4130-a6b8-24f45985ac43"
+     },
+     {
+      "id": "5c5e12b4-3a76-4390-baa1-3230e56c601a",
+      "type": "coincident",
+      "pointAId": "b20a1ae4-c560-4147-870c-efe5bebedf3e",
+      "pointBId": "cecfd9ca-d0f4-4472-95a2-e1bc477830ba"
+     },
+     {
+      "id": "4b5aabef-216e-4beb-bbe2-2065a55fa91d",
+      "type": "coincident",
+      "pointAId": "ce851028-ab08-49e1-9b97-e816c5b53f05",
+      "pointBId": "8594c7e7-723e-46f4-aa3c-69492d26a3bb"
+     },
+     {
+      "id": "617f2259-7453-48ea-90dd-f9da42f3a91a",
+      "type": "coincident",
+      "pointAId": "95d6e795-a270-4067-be77-5c9e6a33f1e7",
+      "pointBId": "d1b9ee7d-e85c-4dca-aa2f-84b98554e2e1"
+     },
+     {
+      "id": "60765723-8baf-4a9d-bf1c-2edd0a5b0c46",
+      "type": "horizontal",
+      "entityId": "e43de7c3-9eae-47b3-b47e-acf78da644b8"
+     },
+     {
+      "id": "ef6bf1c5-85d6-46aa-adee-e86a3e0bacbb",
+      "type": "horizontal",
+      "entityId": "6f257e7f-7b57-436c-9732-b5e10c4e8b58"
+     },
+     {
+      "id": "2e67b266-cd86-4866-984e-e846da92d74a",
+      "type": "vertical",
+      "entityId": "fc60af0e-1e9a-4547-90a1-b1b186f34d1e"
+     },
+     {
+      "id": "7e9d7e27-0858-4633-888c-7e055dbe73c0",
+      "type": "vertical",
+      "entityId": "33c8098e-b11f-48f9-b121-9f54134212fb"
+     },
+     {
+      "id": "22e666f3-9654-40b1-88db-688f49a6f840",
+      "type": "distanceX",
+      "pointAId": "0b50e2cc-9c45-4130-a6b8-24f45985ac43",
+      "pointBId": "b20a1ae4-c560-4147-870c-efe5bebedf3e",
+      "value": 94,
+      "label": "Width",
+      "sourceEntityId": "e43de7c3-9eae-47b3-b47e-acf78da644b8",
+      "expression": "railLength"
+     },
+     {
+      "id": "bca0f053-a870-443d-ae81-505ae8ecd59e",
+      "type": "distanceY",
+      "pointAId": "cecfd9ca-d0f4-4472-95a2-e1bc477830ba",
+      "pointBId": "ce851028-ab08-49e1-9b97-e816c5b53f05",
+      "value": 10,
+      "label": "Height",
+      "sourceEntityId": "fc60af0e-1e9a-4547-90a1-b1b186f34d1e",
+      "expression": "railHeight"
+     },
+     {
+      "id": "d45c93b8-9561-4ab4-b17a-5ea724495592",
+      "type": "positionX",
+      "pointId": "0b50e2cc-9c45-4130-a6b8-24f45985ac43",
+      "value": 3,
+      "label": "X",
+      "expression": "board"
+     },
+     {
+      "id": "f9511ee5-5c2f-4759-b3f5-15226529da97",
+      "type": "positionY",
+      "pointId": "0b50e2cc-9c45-4130-a6b8-24f45985ac43",
+      "value": 16,
+      "label": "Y",
+      "expression": "railBottom"
+     },
+     {
+      "id": "a3cde049-6c0d-42dc-8ca4-fb175026e8e8",
+      "type": "pointOnLine",
+      "pointId": "0b50e2cc-9c45-4130-a6b8-24f45985ac43",
+      "entityId": "e43de7c3-9eae-47b3-b47e-acf78da644b8"
+     },
+     {
+      "id": "4bc579c1-857f-4f17-809e-358f024192f8",
+      "type": "tangent",
+      "entityAId": "e43de7c3-9eae-47b3-b47e-acf78da644b8",
+      "entityBId": "3b2338af-1aec-4f02-bbfa-063e03ac0ba0"
+     },
+     {
+      "id": "6377d66b-77d2-4cea-9985-d6cc1a91fb71",
+      "type": "pointOnLine",
+      "pointId": "a5fdb431-ca7a-4660-9b1e-7bae74c7270f",
+      "entityId": "33c8098e-b11f-48f9-b121-9f54134212fb"
+     },
+     {
+      "id": "7885e514-3c46-4ab5-bb38-9116dec2f9f7",
+      "type": "tangent",
+      "entityAId": "33c8098e-b11f-48f9-b121-9f54134212fb",
+      "entityBId": "3b2338af-1aec-4f02-bbfa-063e03ac0ba0"
+     },
+     {
+      "id": "5644d559-3541-49d7-84c2-8cd3b2997e2e",
+      "type": "radius",
+      "entityId": "3b2338af-1aec-4f02-bbfa-063e03ac0ba0",
+      "value": 3,
+      "label": "Fillet radius",
+      "expression": "cornerRadius"
+     },
+     {
+      "id": "21e57681-0cc0-4419-9fc3-1fec8418b741",
+      "type": "pointOnLine",
+      "pointId": "b20a1ae4-c560-4147-870c-efe5bebedf3e",
+      "entityId": "e43de7c3-9eae-47b3-b47e-acf78da644b8"
+     },
+     {
+      "id": "3fec5f7f-63bd-4117-8072-2f203245babf",
+      "type": "tangent",
+      "entityAId": "e43de7c3-9eae-47b3-b47e-acf78da644b8",
+      "entityBId": "80e7157c-8296-4262-9d2c-b4a74ad52c44"
+     },
+     {
+      "id": "c08429e5-6d5f-4be4-b893-828759ff93ab",
+      "type": "pointOnLine",
+      "pointId": "cecfd9ca-d0f4-4472-95a2-e1bc477830ba",
+      "entityId": "fc60af0e-1e9a-4547-90a1-b1b186f34d1e"
+     },
+     {
+      "id": "b38600d9-b30e-4f53-86bf-9afe7cd0a83f",
+      "type": "tangent",
+      "entityAId": "fc60af0e-1e9a-4547-90a1-b1b186f34d1e",
+      "entityBId": "80e7157c-8296-4262-9d2c-b4a74ad52c44"
+     },
+     {
+      "id": "8b6edcd7-1e3f-46e8-a500-fc4f2c485441",
+      "type": "equal",
+      "entityAId": "3b2338af-1aec-4f02-bbfa-063e03ac0ba0",
+      "entityBId": "80e7157c-8296-4262-9d2c-b4a74ad52c44"
+     }
+    ]
+   },
+   "thicknessExpression": "board",
+   "drawnOn": {
+    "on": {
+     "plane": "right"
+    },
+    "offset": 59,
+    "offsetExpression": "width - board"
+   },
+   "placement": {
+    "position": [
+     59,
+     0,
+     0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "b01935a5-eb46-46cc-a3df-a9d0564eb756",
+   "name": "Deck",
+   "thickness": 3,
+   "sketch": {
+    "id": "5e0d6130-1eb2-4bf8-92a1-fe342c90f0f0",
+    "entities": [
+     {
+      "id": "5e0d6130-1eb2-4bf8-92a1-fe342c90f0f0:origin",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true,
+      "construction": true
+     },
+     {
+      "id": "f0bbc76e-d8b8-43f0-a893-b8e7995bbd8b",
+      "type": "point",
+      "x": 3,
+      "y": 0,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "3b994d84-aad2-4bae-bde3-59c9c24a2966",
+      "type": "point",
+      "x": 59,
+      "y": 0,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "d4428c8f-658c-4005-a695-781bc6d6402e",
+      "type": "point",
+      "x": 59,
+      "y": 0,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "53b90ad5-bed6-4a3d-8b2a-5f9ab22f7143",
+      "type": "point",
+      "x": 59,
+      "y": 100,
+      "standalone": false
+     },
+     {
+      "id": "e21b15d1-c5d3-4205-ae87-afcf6da3d6c7",
+      "type": "point",
+      "x": 59,
+      "y": 100,
+      "standalone": false
+     },
+     {
+      "id": "8a25b3df-61c0-486d-80c8-24db7d29ecac",
+      "type": "point",
+      "x": 3,
+      "y": 100,
+      "standalone": false
+     },
+     {
+      "id": "a80e1609-9651-4b9b-886d-e42c6dd31cf6",
+      "type": "point",
+      "x": 3,
+      "y": 100,
+      "standalone": false
+     },
+     {
+      "id": "cd9c4aba-87f7-483a-a0a0-042930692c17",
+      "type": "point",
+      "x": 3,
+      "y": 0,
+      "construction": true,
+      "standalone": false
+     },
+     {
+      "id": "b7bd3d7f-7351-47fb-bccc-5f812dbeee41",
+      "type": "line",
+      "startId": "ee37f2c1-88aa-4d61-a898-6041333d9d9e",
+      "endId": "49e6dc3c-4873-4122-9da8-a4f9e6e6d7d5"
+     },
+     {
+      "id": "233bc65a-abbd-4cf3-8cc8-def682790cf9",
+      "type": "line",
+      "startId": "1b3a8f2b-c8ae-44c0-85cd-1e8884f31609",
+      "endId": "53b90ad5-bed6-4a3d-8b2a-5f9ab22f7143"
+     },
+     {
+      "id": "145dc8a0-fe53-4a63-9d79-2388450e05f7",
+      "type": "line",
+      "startId": "e21b15d1-c5d3-4205-ae87-afcf6da3d6c7",
+      "endId": "8a25b3df-61c0-486d-80c8-24db7d29ecac"
+     },
+     {
+      "id": "faf9b4c1-2296-4c72-8939-af5375102587",
+      "type": "line",
+      "startId": "a80e1609-9651-4b9b-886d-e42c6dd31cf6",
+      "endId": "b9771f87-0066-40cb-a9b9-68fd328577c4"
+     },
+     {
+      "id": "8f26565b-12b0-428d-ac74-8e35e1602148",
+      "type": "point",
+      "x": 6,
+      "y": 3
+     },
+     {
+      "id": "ee37f2c1-88aa-4d61-a898-6041333d9d9e",
+      "type": "point",
+      "x": 6.000000000000001,
+      "y": 0
+     },
+     {
+      "id": "b9771f87-0066-40cb-a9b9-68fd328577c4",
+      "type": "point",
+      "x": 3,
+      "y": 3.000000000000001
+     },
+     {
+      "id": "acb50c59-ca8e-4d71-9901-b6dd5441cfa7",
+      "type": "arc",
+      "centerId": "8f26565b-12b0-428d-ac74-8e35e1602148",
+      "startId": "b9771f87-0066-40cb-a9b9-68fd328577c4",
+      "endId": "ee37f2c1-88aa-4d61-a898-6041333d9d9e",
+      "radius": 3,
+      "startAngle": 3.141592653589793,
+      "endAngle": -1.5707963267948963
+     },
+     {
+      "id": "153e720c-c284-4b26-9f5c-3651ef0a6db6",
+      "type": "point",
+      "x": 56,
+      "y": 3
+     },
+     {
+      "id": "49e6dc3c-4873-4122-9da8-a4f9e6e6d7d5",
+      "type": "point",
+      "x": 56,
+      "y": 0
+     },
+     {
+      "id": "1b3a8f2b-c8ae-44c0-85cd-1e8884f31609",
+      "type": "point",
+      "x": 59,
+      "y": 3.000000000000001
+     },
+     {
+      "id": "c496198f-380b-414c-9477-b02c95692395",
+      "type": "arc",
+      "centerId": "153e720c-c284-4b26-9f5c-3651ef0a6db6",
+      "startId": "49e6dc3c-4873-4122-9da8-a4f9e6e6d7d5",
+      "endId": "1b3a8f2b-c8ae-44c0-85cd-1e8884f31609",
+      "radius": 3,
+      "startAngle": -1.5707963267948966,
+      "endAngle": 2.9605947323337506e-16
+     }
+    ],
+    "constraints": [
+     {
+      "id": "67f5f215-d516-4369-a116-44560a21be26",
+      "type": "coincident",
+      "pointAId": "cd9c4aba-87f7-483a-a0a0-042930692c17",
+      "pointBId": "f0bbc76e-d8b8-43f0-a893-b8e7995bbd8b"
+     },
+     {
+      "id": "9db8f11e-ce5d-4d5d-a657-43beac3084a6",
+      "type": "coincident",
+      "pointAId": "3b994d84-aad2-4bae-bde3-59c9c24a2966",
+      "pointBId": "d4428c8f-658c-4005-a695-781bc6d6402e"
+     },
+     {
+      "id": "44d1ba8e-d86a-49fc-8574-bada6164cd18",
+      "type": "coincident",
+      "pointAId": "53b90ad5-bed6-4a3d-8b2a-5f9ab22f7143",
+      "pointBId": "e21b15d1-c5d3-4205-ae87-afcf6da3d6c7"
+     },
+     {
+      "id": "87b0c044-23d7-485d-a81c-f28f5c97417d",
+      "type": "coincident",
+      "pointAId": "8a25b3df-61c0-486d-80c8-24db7d29ecac",
+      "pointBId": "a80e1609-9651-4b9b-886d-e42c6dd31cf6"
+     },
+     {
+      "id": "04421b87-3655-423b-8330-aca55375fe67",
+      "type": "horizontal",
+      "entityId": "b7bd3d7f-7351-47fb-bccc-5f812dbeee41"
+     },
+     {
+      "id": "ac383194-4d46-4d42-abcb-97062f809374",
+      "type": "horizontal",
+      "entityId": "145dc8a0-fe53-4a63-9d79-2388450e05f7"
+     },
+     {
+      "id": "a40a799c-f6c2-4a27-bb2d-59838624edac",
+      "type": "vertical",
+      "entityId": "233bc65a-abbd-4cf3-8cc8-def682790cf9"
+     },
+     {
+      "id": "24ec4d3f-8bcd-4230-aa40-4740c378e4f8",
+      "type": "vertical",
+      "entityId": "faf9b4c1-2296-4c72-8939-af5375102587"
+     },
+     {
+      "id": "352b13bf-54af-4ad0-a883-611341d16937",
+      "type": "distanceX",
+      "pointAId": "f0bbc76e-d8b8-43f0-a893-b8e7995bbd8b",
+      "pointBId": "3b994d84-aad2-4bae-bde3-59c9c24a2966",
+      "value": 56,
+      "label": "Width",
+      "sourceEntityId": "b7bd3d7f-7351-47fb-bccc-5f812dbeee41",
+      "expression": "innerWidth"
+     },
+     {
+      "id": "18f1ed7c-ade2-411b-aa0d-d5c5aa285913",
+      "type": "distanceY",
+      "pointAId": "d4428c8f-658c-4005-a695-781bc6d6402e",
+      "pointBId": "53b90ad5-bed6-4a3d-8b2a-5f9ab22f7143",
+      "value": 100,
+      "label": "Height",
+      "sourceEntityId": "233bc65a-abbd-4cf3-8cc8-def682790cf9",
+      "expression": "length"
+     },
+     {
+      "id": "d3a9992d-54f6-4a0f-8292-79d8b260f3cf",
+      "type": "positionX",
+      "pointId": "f0bbc76e-d8b8-43f0-a893-b8e7995bbd8b",
+      "value": 3,
+      "label": "X",
+      "expression": "board"
+     },
+     {
+      "id": "e7b60ad1-2443-48da-8ce4-409d16372d4e",
+      "type": "positionY",
+      "pointId": "f0bbc76e-d8b8-43f0-a893-b8e7995bbd8b",
+      "value": 0,
+      "label": "Y"
+     },
+     {
+      "id": "fccd8df1-769b-4b4c-90c1-ce90865753f8",
+      "type": "pointOnLine",
+      "pointId": "f0bbc76e-d8b8-43f0-a893-b8e7995bbd8b",
+      "entityId": "b7bd3d7f-7351-47fb-bccc-5f812dbeee41"
+     },
+     {
+      "id": "40cd67de-cd42-434c-803a-1ecd433b0db2",
+      "type": "tangent",
+      "entityAId": "b7bd3d7f-7351-47fb-bccc-5f812dbeee41",
+      "entityBId": "acb50c59-ca8e-4d71-9901-b6dd5441cfa7"
+     },
+     {
+      "id": "344fa944-04f4-43d7-95ae-897405c869a2",
+      "type": "pointOnLine",
+      "pointId": "cd9c4aba-87f7-483a-a0a0-042930692c17",
+      "entityId": "faf9b4c1-2296-4c72-8939-af5375102587"
+     },
+     {
+      "id": "86f67625-2fa3-413b-a181-29dc687e4b5c",
+      "type": "tangent",
+      "entityAId": "faf9b4c1-2296-4c72-8939-af5375102587",
+      "entityBId": "acb50c59-ca8e-4d71-9901-b6dd5441cfa7"
+     },
+     {
+      "id": "c2f8584b-fb78-4e27-b066-32acb5e33a35",
+      "type": "radius",
+      "entityId": "acb50c59-ca8e-4d71-9901-b6dd5441cfa7",
+      "value": 3,
+      "label": "Fillet radius",
+      "expression": "cornerRadius"
+     },
+     {
+      "id": "0c7c2c3b-02d3-4a62-b256-04c1d884d66f",
+      "type": "pointOnLine",
+      "pointId": "3b994d84-aad2-4bae-bde3-59c9c24a2966",
+      "entityId": "b7bd3d7f-7351-47fb-bccc-5f812dbeee41"
+     },
+     {
+      "id": "9041878e-5ba6-4ebb-87c9-c4248524d118",
+      "type": "tangent",
+      "entityAId": "b7bd3d7f-7351-47fb-bccc-5f812dbeee41",
+      "entityBId": "c496198f-380b-414c-9477-b02c95692395"
+     },
+     {
+      "id": "668170c4-3074-4b79-855b-3d35df2ac03e",
+      "type": "pointOnLine",
+      "pointId": "d4428c8f-658c-4005-a695-781bc6d6402e",
+      "entityId": "233bc65a-abbd-4cf3-8cc8-def682790cf9"
+     },
+     {
+      "id": "d63539ae-054d-4bc1-9615-f9271107f6f4",
+      "type": "tangent",
+      "entityAId": "233bc65a-abbd-4cf3-8cc8-def682790cf9",
+      "entityBId": "c496198f-380b-414c-9477-b02c95692395"
+     },
+     {
+      "id": "03181f7d-df04-4806-8418-c8d7a5dd99f7",
+      "type": "equal",
+      "entityAId": "acb50c59-ca8e-4d71-9901-b6dd5441cfa7",
+      "entityBId": "c496198f-380b-414c-9477-b02c95692395"
+     }
+    ]
+   },
+   "thicknessExpression": "deckHeight",
+   "drawnOn": {
+    "on": {
+     "plane": "top"
+    },
+    "offset": 26,
+    "offsetExpression": "railTop"
+   },
+   "placement": {
+    "position": [
+     0,
+     0,
+     26
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  }
+ ],
+ "folders": [
+  {
+   "id": "209261a2-52d5-406c-8a74-0fd15e3aebfb",
+   "name": "Dollhouse bed",
+   "partIds": [
+    "3db89170-de10-4dc4-840c-45da2578fe4e",
+    "905d293c-17fb-44dc-98b4-22a440f74873",
+    "985a7f6c-54ff-46b8-80d5-6f914c1390df",
+    "a28642f7-ae59-4fdb-afe6-22e932d08f54",
+    "b01935a5-eb46-46cc-a3df-a9d0564eb756"
+   ],
+   "partCutIds": [
+    "08d3f81f-7e1a-4280-b17a-ccfd1408a2b2",
+    "b3618d45-2362-450d-9af9-8ed6736411b4"
+   ]
+  }
+ ],
+ "variables": [
+  {
+   "id": "72e13c0c-8d4b-40d6-95d1-9a69dd9f371b",
+   "name": "length",
+   "expression": "100mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "43cf8608-147d-40ed-bbfa-478f9b7645c3",
+   "name": "width",
+   "expression": "62mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "c0452c95-8ce0-41e9-8182-4e1239188d94",
+   "name": "board",
+   "expression": "3mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "910acc10-5217-493b-a2dd-f68968aaf156",
+   "name": "cutter",
+   "expression": "1.5mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "0063e7b1-a42c-4650-bf79-1edf61f1eca9",
+   "name": "fit",
+   "expression": "0.03mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "e103ad3d-8a5a-4737-ab87-b4a00c1140dc",
+   "name": "railTabCount",
+   "expression": "1",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "77c9d86d-bf94-424b-9aed-d3f2146db08f",
+   "name": "legHeight",
+   "expression": "16mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "8b2a8ca0-4203-440b-b47c-c24636960174",
+   "name": "headboardHeight",
+   "expression": "44mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "04fc4b71-2f7a-4833-9fc6-44e7519744fa",
+   "name": "footboardHeight",
+   "expression": "28mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "6f6f981c-4e36-4401-87a8-a4db56f4e61b",
+   "name": "railHeight",
+   "expression": "10mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "a374a867-9573-4502-90e0-cf97feccf4f3",
+   "name": "railBottom",
+   "expression": "legHeight",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "158afcaf-0ca0-43a3-bc89-c7afbbb61ae0",
+   "name": "railTop",
+   "expression": "railBottom + railHeight",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "b15bfe3f-5cac-4e86-a64f-151c369318fc",
+   "name": "innerWidth",
+   "expression": "width - 2 * board",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "8b1d7276-e22b-44ab-9276-293ab167809f",
+   "name": "railLength",
+   "expression": "length - 2 * board",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "b1d7e896-d497-4962-8c2f-fdcd312d4be8",
+   "name": "cornerRadius",
+   "expression": "3mm",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "25b6cfa8-d41f-417c-b3f9-d27ab05e6e35",
+   "name": "deckHeight",
+   "expression": "board",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  },
+  {
+   "id": "a03b12b7-3d5f-4b91-bf0b-e53c0f9f30f9",
+   "name": "deckLength",
+   "expression": "length - 2 * board",
+   "folderId": "209261a2-52d5-406c-8a74-0fd15e3aebfb"
+  }
+ ],
+ "partCuts": [
+  {
+   "id": "08d3f81f-7e1a-4280-b17a-ccfd1408a2b2",
+   "tools": [
+    "985a7f6c-54ff-46b8-80d5-6f914c1390df",
+    "a28642f7-ae59-4fdb-afe6-22e932d08f54"
+   ],
+   "targets": [
+    "3db89170-de10-4dc4-840c-45da2578fe4e",
+    "905d293c-17fb-44dc-98b4-22a440f74873"
+   ],
+   "clearance": 0.03,
+   "clearanceExpression": "fit",
+   "cornerRelief": {
+    "diameter": 1.5,
+    "diameterExpression": "cutter"
+   },
+   "joint": {
+    "style": "tabs",
+    "count": 1,
+    "countExpression": "railTabCount",
+    "shoulder": 0.5
+   }
+  },
+  {
+   "id": "b3618d45-2362-450d-9af9-8ed6736411b4",
+   "tools": [
+    "b01935a5-eb46-46cc-a3df-a9d0564eb756"
+   ],
+   "targets": [
+    "3db89170-de10-4dc4-840c-45da2578fe4e",
+    "905d293c-17fb-44dc-98b4-22a440f74873"
+   ],
+   "clearance": 0.03,
+   "clearanceExpression": "fit",
+   "cornerRelief": {
+    "diameter": 1.5,
+    "diameterExpression": "cutter"
+   },
+   "joint": {
+    "style": "tabs",
+    "count": 2,
+    "shoulder": 6
+   }
+  }
+ ]
+}

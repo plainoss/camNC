@@ -9,7 +9,6 @@ import {
   useToolpathOpacity,
 } from '@/store/store';
 import { Button } from '@wbcnc/ui/components/button';
-import { NumberInput } from '@wbcnc/ui/components/number-input';
 import {
   Dialog,
   DialogContent,
@@ -19,6 +18,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@wbcnc/ui/components/dialog';
+import { NumberInput } from '@wbcnc/ui/components/number-input';
 import { Popover, PopoverContent, PopoverTrigger } from '@wbcnc/ui/components/popover';
 import { Slider } from '@wbcnc/ui/components/slider';
 import { cn } from '@wbcnc/ui/lib/utils';
@@ -113,9 +113,14 @@ function StockHeightDialogButton() {
           </DialogHeader>
 
           <NumberInput
+            formatOptions={{
+              style: 'unit',
+              unit: 'millimeter',
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            }}
             min={0}
             label="Stock Height"
-            unit="mm"
             value={stockHeight}
             step={0.1}
             onValueChange={value => value !== undefined && value >= 0 && setStockHeight(value)}
@@ -149,9 +154,14 @@ function ToolDiameterDialogButton() {
             <DialogDescription>Adjust the diameter of the tool.</DialogDescription>
           </DialogHeader>
           <NumberInput
+            formatOptions={{
+              style: 'unit',
+              unit: 'millimeter',
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            }}
             min={0}
             label="Tool Diameter"
-            unit="mm"
             value={toolDiameter}
             step={0.1}
             onValueChange={value => value !== undefined && value > 0 && setToolDiameter(value)}

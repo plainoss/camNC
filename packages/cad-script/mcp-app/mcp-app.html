@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>camNC 3D Preview</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="preview-shell" data-state="loading">
+      <header class="preview-header">
+        <div class="preview-title">
+          <select id="design-select" class="design-select" aria-label="Switch design" hidden></select>
+          <span id="design-name" class="design-name">Design preview</span>
+          <span id="design-meta" class="design-meta"></span>
+        </div>
+        <div class="preview-controls" role="toolbar" aria-label="View controls">
+          <div class="segmented" role="radiogroup" aria-label="Layout mode">
+            <button type="button" data-view="assembled" role="radio" aria-checked="true">Assembled</button>
+            <button type="button" data-view="exploded" role="radio" aria-checked="false">Exploded</button>
+            <button type="button" data-view="flat" role="radio" aria-checked="false">Flat</button>
+          </div>
+          <label id="explode-wrap" class="explode-wrap" hidden>
+            <span class="sr-only">Explosion amount</span>
+            <input id="explode-slider" type="range" min="0" max="100" value="100" />
+          </label>
+          <select id="display-select" aria-label="Display style">
+            <option value="edges" selected>Edges</option>
+            <option value="shaded">Shaded</option>
+            <option value="translucent">Translucent</option>
+          </select>
+        </div>
+      </header>
+
+      <div id="viewport" class="viewport">
+        <canvas id="canvas"></canvas>
+        <div id="camera-bar" class="camera-bar" role="toolbar" aria-label="Camera presets">
+          <button type="button" data-camera="iso" title="Isometric view">Iso</button>
+          <button type="button" data-camera="top" title="Top view">Top</button>
+          <button type="button" data-camera="front" title="Front view">Front</button>
+          <button type="button" data-camera="right" title="Right view">Right</button>
+          <button type="button" data-camera="fit" title="Fit to view">Fit</button>
+        </div>
+        <div id="selection-pill" class="selection-pill" hidden>
+          <span id="selection-label"></span>
+          <button type="button" id="mention-btn" class="mention-btn" hidden>Mention in chat</button>
+          <button type="button" id="clear-selection-btn" class="icon-btn" aria-label="Clear selection">×</button>
+        </div>
+        <div id="overlay" class="overlay">
+          <div id="overlay-card" class="overlay-card">
+            <p id="overlay-title" class="overlay-title">Waiting for design…</p>
+            <ul id="overlay-list" class="overlay-list" hidden></ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="preview-footer">
+        <span id="status-line" class="status-line">Drag to rotate · Right-drag to pan · Scroll to zoom</span>
+        <span id="clash-badge" class="clash-badge" hidden></span>
+      </footer>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

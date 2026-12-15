@@ -104,7 +104,7 @@ describe('semantic motion and feed scheduling', () => {
     // One feed boundary on each straight, regardless of the number of curved chords.
     expect(result.pts).toHaveLength(original.pts.length + 2);
     const straightMoves = result.pts.slice(1).flatMap((point, i) => {
-      const previous = result.pts[i];
+      const previous = result.pts[i]!;
       return Math.abs(point[1]) < 1e-8 && Math.abs(previous[1]) < 1e-8 ? [Math.hypot(point[0] - previous[0], point[1] - previous[1])] : [];
     });
     expect(straightMoves).toHaveLength(2);

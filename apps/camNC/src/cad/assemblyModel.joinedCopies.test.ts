@@ -9,8 +9,8 @@ import {
   type CadDocument,
 } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
-import type { BodyMesh } from '@/cam/camTypes';
-import { nativeCadModel } from '@/cam/nativeCadModel';
+import type { BodyMesh } from '@/viewport/modelTypes';
+import { nativeCadModel } from '@/viewport/nativeCadModel';
 import { assemblyModel, instanceKey } from './assemblyModel';
 
 function fixture(mirrored: boolean) {

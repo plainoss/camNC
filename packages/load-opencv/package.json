@@ -5,7 +5,11 @@
   "type": "module",
   "private": true,
   "exports": {
-    ".": "./index.ts"
+    ".": "./src/index.ts",
+    "./vite": {
+      "types": "./src/vite.d.ts",
+      "default": "./src/vite.mjs"
+    }
   },
   "scripts": {
     "check-types": "tsc --noEmit",

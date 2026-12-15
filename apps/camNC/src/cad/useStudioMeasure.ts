@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { CadDocument } from '@wbcnc/cad';
-import type { ModelMeasurePick } from '@/cam/model/measurementPick';
+import type { ModelMeasurePick } from '@/viewport/measurementPick';
 import type { AssemblyModel } from './assemblyModel';
 import { instanceKey } from './assemblyModel';
 import { measureEntities } from './measureGeometry';

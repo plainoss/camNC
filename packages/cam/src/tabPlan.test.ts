@@ -155,15 +155,15 @@ describe('tab placement', () => {
     expect(h).toMatchObject({ how: 'placed', moved: true });
     expect(h.tabs).toHaveLength(2);
     // On the path, a bit radius outside the outline.
-    expect(h.tabs[0].x).toBeCloseTo(80, 0);
-    expect(h.tabs[0].y).toBeLessThan(20);
-    expect(h.tabs[0].y).toBeGreaterThan(17);
-    expect(h.tabs[1].y).toBeCloseTo(70, 0);
-    expect(h.tabs[1].x).toBeGreaterThan(220);
+    expect(h.tabs[0]!.x).toBeCloseTo(80, 0);
+    expect(h.tabs[0]!.y).toBeLessThan(20);
+    expect(h.tabs[0]!.y).toBeGreaterThan(17);
+    expect(h.tabs[1]!.y).toBeCloseTo(70, 0);
+    expect(h.tabs[1]!.x).toBeGreaterThan(220);
     // Turned 90°: the same spots on the part, wherever that is on the board.
     const turned = planTabs(roomy([{ ...part, tabsAt, rotated: true }], 240, 260), {}).get('p')!;
-    expect(turned.tabs[0].y).toBeCloseTo(80, 0);
-    expect(turned.tabs[0].x).toBeGreaterThan(20 + 100);
+    expect(turned.tabs[0]!.y).toBeCloseTo(80, 0);
+    expect(turned.tabs[0]!.x).toBeGreaterThan(20 + 100);
     // And the program has them.
     const cam = camBoard(roomy([{ ...part, tabsAt }]), {});
     expect(cam.holding?.find(x => x.id === 'p')).toMatchObject({ how: 'placed', moved: true });
@@ -197,7 +197,7 @@ describe('tab placement', () => {
       { x: 500, y: 0 },
       { x: 500, y: 180 },
       { x: 0, y: 180 },
-    ].filter((p, i, a) => !i || p.x !== a[i - 1].x || p.y !== a[i - 1].y);
+    ].filter((p, i, a) => !i || p.x !== a[i - 1]!.x || p.y !== a[i - 1]!.y);
     const f = { ...plain(), footprint: [hook], outlines: [hook] };
     const part = { id: 'h', name: 'h', features: f, size: [500, 180, 8] as [number, number, number], x: 40, y: 40, rotated: false };
     const held = planTabs(roomy([part], 580, 260), {}).get('h')!;
@@ -221,7 +221,7 @@ describe('tab placement', () => {
     const at = (minCount: number) => planTabs({ ...roomy([part], 90, 80), tabs: { ...DEFAULT_TABS, minCount } }, {}).get('s')!;
     const counts = [2, 3, 4, 5, 6, 8].map(n => at(n).tabs.length);
     // Never fewer for a higher Min #, never none.
-    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]);
+    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]!);
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(2);
     const many = at(8);
     expect(many.how).toBe('placed');
@@ -230,6 +230,123 @@ describe('tab placement', () => {
     expect(many.tabs.length).toBeLessThan(8);
     expect(many.wanted).toBe(8);
     expect(at(2).wanted).toBeUndefined();
+  });
+
+  it('all-4-sides finger-jointed panel: falls back to outer finger-tip flats and passes physical hold checks', () => {
+    // 132 x 84 panel with 12 mm fingers and 12 mm slots (depth 8 mm) spanning all 4 edges: no flat reaches 20 mm.
+    const fingerLoop = (w: number, h: number, finger: number, slot: number, depth: number) => {
+      const pts: { x: number; y: number }[] = [];
+      const push = (x: number, y: number) => pts.push({ x, y });
+      // Bottom (left -> right): corners start recessed, alternating fingers sticking out to y = 0.
+      push(depth, depth);
+      for (let x = depth; x + slot + finger <= w - depth + 1e-6; ) {
+        const x1 = x + slot;
+        const x2 = x1 + finger;
+        push(x1, depth);
+        push(x1, 0);
+        push(x2, 0);
+        push(x2, depth);
+        x = x2;
+      }
+      push(w - depth, depth);
+      // Right (bottom -> top)
+      for (let y = depth; y + slot + finger <= h - depth + 1e-6; ) {
+        const y1 = y + slot;
+        const y2 = y1 + finger;
+        push(w - depth, y1);
+        push(w, y1);
+        push(w, y2);
+        push(w - depth, y2);
+        y = y2;
+      }
+      push(w - depth, h - depth);
+      // Top (right -> left)
+      for (let x = w - depth; x - slot - finger >= depth - 1e-6; ) {
+        const x1 = x - slot;
+        const x2 = x1 - finger;
+        push(x1, h - depth);
+        push(x1, h);
+        push(x2, h);
+        push(x2, h - depth);
+        x = x2;
+      }
+      push(depth, h - depth);
+      // Left (top -> bottom)
+      for (let y = h - depth; y - slot - finger >= depth - 1e-6; ) {
+        const y1 = y - slot;
+        const y2 = y1 - finger;
+        push(depth, y1);
+        push(0, y1);
+        push(0, y2);
+        push(depth, y2);
+        y = y2;
+      }
+      return pts;
+    };
+
+    for (const [label, w, h, finger, slot, depth] of [
+      ['12mm fingers', 124, 100, 12, 12, 8],
+      ['7mm fingers', 100, 86, 7, 7, 6],
+    ] as const) {
+      const outline = fingerLoop(w, h, finger, slot, depth);
+      const f = { ...plain(), footprint: [outline], outlines: [outline] };
+      const part = { id: label, name: label, features: f, size: [w, h, 8] as [number, number, number], x: 20, y: 20, rotated: false };
+      const b = roomy([part], w + 40, h + 40);
+      const held = planTabs(b, {}).get(label)!;
+      expect(held.how, label).toBe('placed');
+      expect(held.tabs.length, label).toBeGreaterThanOrEqual(2);
+      // Placed on outer finger tips (outside the recessed slot floor), never inside a finger-joint slot.
+      for (const t of held.tabs) {
+        const localX = t.x - 20,
+          localY = t.y - 20;
+        const onOuterTip = localY < 0 || localY > h || localX < 0 || localX > w;
+        expect(onOuterTip, `${label} tab (${localX}, ${localY})`).toBe(true);
+      }
+      const cam = camBoard(b, {});
+      expect(
+        holdCheck(cam, b).every(c => c.ok && c.anchored === c.tabs.length),
+        label
+      ).toBe(true);
+    }
+  });
+
+  it('small locking key (~28x18mm): places tabs on opposite edges and passes hold checks, unless margins are unheld', () => {
+    const key = rect(0, 0, 28, 18);
+    const f = { ...plain(), footprint: [key], outlines: [key] };
+    const part = { id: 'key', name: 'key', features: f, size: [28, 18, 8] as [number, number, number], x: 20, y: 20, rotated: false };
+    const b = roomy([part], 68, 58);
+    const held = planTabs(b, {}).get('key')!;
+    expect(held.how).toBe('placed');
+    expect(held.tabs.length).toBeGreaterThanOrEqual(2);
+    const cam = camBoard(b, {});
+    expect(holdCheck(cam, b).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+
+    // Notched 28x18mm locking key (6mm notch in middle of long edges leaves 11mm flats).
+    const notchedKey = [
+      { x: 0, y: 0 },
+      { x: 11, y: 0 },
+      { x: 11, y: 4 },
+      { x: 17, y: 4 },
+      { x: 17, y: 0 },
+      { x: 28, y: 0 },
+      { x: 28, y: 18 },
+      { x: 17, y: 18 },
+      { x: 17, y: 14 },
+      { x: 11, y: 14 },
+      { x: 11, y: 18 },
+      { x: 0, y: 18 },
+    ];
+    const nf = { ...plain(), footprint: [notchedKey], outlines: [notchedKey] };
+    const nPart = { id: 'nkey', name: 'nkey', features: nf, size: [28, 18, 8] as [number, number, number], x: 20, y: 20, rotated: false };
+    const nb = roomy([nPart], 68, 58);
+    const nHeld = planTabs(nb, {}).get('nkey')!;
+    expect(nHeld.how).toBe('placed');
+    expect(nHeld.tabs.length).toBeGreaterThanOrEqual(2);
+    expect(holdCheck(camBoard(nb, {}), nb).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+
+    // Tight corner margins (5.2mm on left and bottom) still leave the key unheld.
+    const tightKey = roomy([{ ...part, x: 5.2, y: 5.2 }], 68, 58);
+    expect(planTabs(tightKey, {}).get('key')!.how).toBe('unheld');
   });
 
   it('held on one side only is not held', () => {
@@ -285,9 +402,9 @@ describe('tab placement', () => {
       '(CAMNC PAUSE take-out; n=2/2; part=b)',
     ]);
     // Between the pause and the next cut: spindle on and a dwell first, no XY move while paused.
-    const after = lines.slice(pauses[0] + 1, pauses[0] + 3);
+    const after = lines.slice(pauses[0]! + 1, pauses[0]! + 3);
     expect(after).toEqual(['M3 S15000', 'G4 P3']);
-    expect(lines.slice(pauses[0] + 1, pauses[0] + 3).some(l => /[XY]-?\d/.test(l))).toBe(false);
+    expect(lines.slice(pauses[0]! + 1, pauses[0]! + 3).some(l => /[XY]-?\d/.test(l))).toBe(false);
     expect(checkGcodeSafety(gcode, { stockTop: 8, size: [210.4, 218.4], minZ: -0.3, toolRadius: 3.175 / 2 })).toEqual([]);
   });
 });

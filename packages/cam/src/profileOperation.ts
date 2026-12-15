@@ -24,14 +24,14 @@ function rotateToLongestEdge(loop: Loop): Loop {
   let best = 0,
     bl = -1;
   for (let i = 0; i < loop.length; i++) {
-    const l = dist2(loop[i], loop[(i + 1) % loop.length]);
+    const l = dist2(loop[i]!, loop[(i + 1) % loop.length]!);
     if (l > bl) {
       bl = l;
       best = i;
     }
   }
-  const a = loop[best],
-    b = loop[(best + 1) % loop.length];
+  const a = loop[best]!,
+    b = loop[(best + 1) % loop.length]!;
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   return [mid, ...loop.slice(best + 1), ...loop.slice(0, best + 1)];
 }
@@ -40,8 +40,8 @@ function rotateToLongestEdge(loop: Loop): Loop {
 function contourFromPoint(loop: Loop, point: Vec3): Loop | undefined {
   const start = { x: point[0], y: point[1] };
   for (let i = 0; i < loop.length; i++) {
-    const a = loop[i],
-      b = loop[(i + 1) % loop.length];
+    const a = loop[i]!,
+      b = loop[(i + 1) % loop.length]!;
     if (start.x === a.x && start.y === a.y) return [start, ...loop.slice(i + 1), ...loop.slice(0, i)];
     const dx = b.x - a.x,
       dy = b.y - a.y,
@@ -61,13 +61,13 @@ function contourFromPoint(loop: Loop, point: Vec3): Loop | undefined {
 /** Tab intervals (arc length along `loop`) centered on the given points. */
 function tabIntervals(loop: Vec3[], centers: { x: number; y: number }[], halfLen: number) {
   const cum = [0];
-  for (let i = 1; i < loop.length; i++) cum.push(cum[i - 1] + Math.hypot(loop[i][0] - loop[i - 1][0], loop[i][1] - loop[i - 1][1]));
+  for (let i = 1; i < loop.length; i++) cum.push(cum[i - 1]! + Math.hypot(loop[i]![0] - loop[i - 1]![0], loop[i]![1] - loop[i - 1]![1]));
   return centers.map(c => {
     let best = 0,
       bd = Infinity;
     for (let i = 1; i < loop.length; i++) {
-      const [ax, ay] = loop[i - 1],
-        [bx, by] = loop[i];
+      const [ax, ay] = loop[i - 1]!,
+        [bx, by] = loop[i]!;
       const dx = bx - ax,
         dy = by - ay;
       const l2 = dx * dx + dy * dy;
@@ -75,7 +75,7 @@ function tabIntervals(loop: Vec3[], centers: { x: number; y: number }[], halfLen
       const d = (ax + t * dx - c.x) ** 2 + (ay + t * dy - c.y) ** 2;
       if (d < bd) {
         bd = d;
-        best = cum[i - 1] + t * Math.sqrt(l2);
+        best = cum[i - 1]! + t * Math.sqrt(l2);
       }
     }
     return [best - halfLen, best + halfLen] as const;
@@ -99,8 +99,8 @@ export function placeTabs(loop: Loop, tabs: TabSettings, tool: Tool): { x: numbe
   const runs: { a: { x: number; y: number }; b: { x: number; y: number }; len: number }[] = [];
   const n = loop.length;
   for (let i = 0; i < n; i++) {
-    const a = loop[i],
-      b = loop[(i + 1) % n];
+    const a = loop[i]!,
+      b = loop[(i + 1) % n]!;
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     const prev = runs[runs.length - 1];
     if (prev) {
@@ -119,13 +119,13 @@ export function placeTabs(loop: Loop, tabs: TabSettings, tool: Tool): { x: numbe
   for (let k = 0; k < count; k++) {
     let bi = 0;
     long.forEach((r, i) => {
-      if (r.len / (counts[i] + 1) > long[bi].len / (counts[bi] + 1)) bi = i;
+      if (r.len / (counts[i]! + 1) > long[bi]!.len / (counts[bi]! + 1)) bi = i;
     });
-    counts[bi]++;
+    counts[bi] = (counts[bi] ?? 0) + 1;
   }
   return long.flatMap((r, i) =>
-    Array.from({ length: counts[i] }, (_, k) => {
-      const t = (k + 1) / (counts[i] + 1);
+    Array.from({ length: counts[i]! }, (_, k) => {
+      const t = (k + 1) / (counts[i]! + 1);
       return { x: r.a.x + t * (r.b.x - r.a.x), y: r.a.y + t * (r.b.y - r.a.y) };
     })
   );
@@ -174,7 +174,7 @@ export function profileOperation(
     const roughPath =
       roughRaw && finalRaw ? roughAroundNotches(finalRaw, roughRaw, s.leaveStock, inside, offsetTolerance) : (roughRaw ?? finalRaw);
     const rough = roughPath && rotateToLongestEdge(orient(roughPath));
-    loops = rough && finalRaw ? { rough, final: rotateToNearest(orient(finalRaw), rough[0]) } : null;
+    loops = rough && finalRaw ? { rough, final: rotateToNearest(orient(finalRaw), rough[0]!) } : null;
     if (!loopCache.has(loopShape)) loopCache.set(loopShape, new Map());
     loopCache.get(loopShape)!.set(key, loops);
   }
@@ -231,7 +231,7 @@ export function profileOperation(
       passes.push(next);
       sourceLoops.set(next, { loop, start, zFrom: entryTop });
     };
-    pass.link = previous && previous.every((value, axis) => value === pass!.pts[0][axis]) ? 'direct' : 'retract';
+    pass.link = previous && previous.every((value, axis) => value === pass.pts[0]?.[axis]) ? 'direct' : 'retract';
     const atDepth = pass.pts.findIndex(p => Math.abs(p[2] - z) < 1e-8);
     if (pass.entry === 'ramp' && atDepth > 0 && atDepth < pass.pts.length - 1) {
       const entry = { ...pass, pts: pass.pts.slice(0, atDepth + 1), feeds: pass.feeds.slice(0, atDepth + 1) };
@@ -263,7 +263,7 @@ export function profileOperation(
     const centers = s.tabs.centers ?? placeTabs(final, s.tabs, tool);
     const half = (s.tabs.width + tool.diameter) / 2;
     for (let i = 0; i < passes.length; i++) {
-      const p = passes[i];
+      const p = passes[i]!;
       if (minOf(p.pts.map(q => q[2])) >= s.tabs.height) continue;
       const { loop, start } = sourceLoops.get(p)!;
       const perimeter = pathLength(loop, true);
@@ -276,8 +276,9 @@ export function profileOperation(
         perimeter,
         travel
       );
-      passes[i] = applyTabs(p, intervals, s.tabs.height, s.plungeFeed);
-      sourceLoops.set(passes[i], sourceLoops.get(p)!);
+      const updated = applyTabs(p, intervals, s.tabs.height, s.plungeFeed);
+      passes[i] = updated;
+      sourceLoops.set(updated, sourceLoops.get(p)!);
     }
   }
   const plannedPasses = passes.map(pass => scheduledPass(pass, s, tool, pass.phase === 'finish' ? 'finish' : 'cut'));
@@ -289,7 +290,7 @@ export function profileOperation(
     plungeFeed: s.plungeFeed,
     passes: plannedPasses,
     ...(finishAtRelease && {
-      finishAtRelease: { loop: closeLoop(final, floorZ), approach: [rough[0].x, rough[0].y, floorZ] as Vec3 },
+      finishAtRelease: { loop: closeLoop(final, floorZ), approach: [rough[0]!.x, rough[0]!.y, floorZ] as Vec3 },
     }),
     ...(warnings.size ? { warnings: [...warnings] } : {}),
   };

@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { useCalibrationStore } from '../store/calibrationStore';
 
@@ -8,6 +7,7 @@ export function RecentCapturePreview() {
   const prevFrameCount = useRef(capturedFrames.length);
   const isInitialMount = useRef(true);
   const [showShutter, setShowShutter] = useState(false);
+  const [isFlyingIn, setIsFlyingIn] = useState(false);
 
   const mostRecentFrame = capturedFrames.length > 0 ? capturedFrames[capturedFrames.length - 1] : null;
 
@@ -28,9 +28,6 @@ export function RecentCapturePreview() {
     };
   }, [mostRecentFrame?.imageBlob]); // Depend only on the blob
 
-  // Track if we should animate (when new frame is added after initial mount)
-  const [shouldAnimate, setShouldAnimate] = useState(false);
-
   useEffect(() => {
     // Skip animation on initial mount
     if (isInitialMount.current) {
@@ -39,85 +36,58 @@ export function RecentCapturePreview() {
       return;
     }
 
+    let shutterTimer: ReturnType<typeof setTimeout> | undefined;
+    let raf1 = 0;
+    let raf2 = 0;
+
     // Trigger animation and shutter effect when a new frame is added
     if (capturedFrames.length > prevFrameCount.current) {
-      setShouldAnimate(true);
+      setIsFlyingIn(true);
       setShowShutter(true);
 
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          setIsFlyingIn(false);
+        });
+      });
+
       // Hide shutter after brief flash
-      setTimeout(() => {
+      shutterTimer = setTimeout(() => {
         setShowShutter(false);
       }, 150);
     }
     prevFrameCount.current = capturedFrames.length; // Update previous count
+
+    return () => {
+      if (shutterTimer !== undefined) clearTimeout(shutterTimer);
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
   }, [capturedFrames.length]);
 
+  const shutterOverlay = (
+    <div
+      aria-hidden="true"
+      className={`fixed inset-0 bg-white z-[9999] pointer-events-none transition-opacity duration-150 ${
+        showShutter ? 'opacity-100' : 'opacity-0'
+      }`}
+    />
+  );
+
   if (!mostRecentFrame || !imageUrl) {
-    return (
-      <>
-        {/* Shutter effect */}
-        <AnimatePresence>
-          {showShutter && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="fixed inset-0 bg-white z-[9999] pointer-events-none"
-            />
-          )}
-        </AnimatePresence>
-      </>
-    );
+    return shutterOverlay;
   }
 
   return (
     <>
-      {/* Shutter effect */}
-      <AnimatePresence>
-        {showShutter && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="fixed inset-0 bg-white z-[9999] pointer-events-none"
-          />
-        )}
-      </AnimatePresence>
+      {shutterOverlay}
 
       {/* Recent capture preview */}
-      <motion.div
-        key={mostRecentFrame.timestamp} // Re-trigger animation for new frames
-        initial={
-          shouldAnimate
-            ? {
-                opacity: 0,
-                x: '40vw',
-                y: '-40vh',
-                scale: 0.1,
-              }
-            : {
-                opacity: 1,
-                x: 0,
-                y: 0,
-                scale: 1,
-              }
-        }
-        animate={{
-          opacity: 1,
-          x: 0,
-          y: 0,
-          scale: 1,
-        }}
-        transition={{
-          type: 'spring',
-          stiffness: 220,
-          damping: 20,
-          bounce: 0,
-        }}
-        whileHover={{ scale: 1.05 }}
-        className="recent-capture absolute bottom-[30px] left-[30px] w-[80px] h-[60px] rounded-[8px] overflow-hidden cursor-pointer shadow-lg z-10"
+      <div
+        key={mostRecentFrame.timestamp}
+        className={`recent-capture absolute bottom-[30px] left-[30px] w-[80px] h-[60px] rounded-[8px] overflow-hidden cursor-pointer shadow-lg z-10 transition-[opacity,transform] duration-300 ease-out hover:scale-105 ${
+          isFlyingIn ? 'opacity-0 translate-x-[40vw] -translate-y-[40vh] scale-10' : 'opacity-100 translate-x-0 translate-y-0 scale-100'
+        }`}
         onClick={() => setShowGallery(true)}>
         <img src={imageUrl} alt="Recent capture" className="recent-capture-image w-full h-full object-cover" />
         {capturedFrames.length > 0 && (
@@ -125,7 +95,7 @@ export function RecentCapturePreview() {
             {capturedFrames.length}
           </div>
         )}
-      </motion.div>
+      </div>
     </>
   );
 }

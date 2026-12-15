@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { defaultProvider, rememberAssistantCredentials, type AssistantCredentials } from '../../cad/assistant/keyStore';
+import { defaultProvider, rememberAssistantCredentials, type AssistantCredentials } from '@/lib/ai/keyStore';
 import { createCarvingJob, type CamJobV1 } from '../jobDb';
 import { useCarvingAssistant } from './useCarvingAssistant';
 

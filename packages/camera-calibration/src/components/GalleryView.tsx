@@ -1,4 +1,3 @@
-import { animated } from '@react-spring/web';
 import { CalibrationResult } from '@wbcnc/camera-calibration';
 import { Button } from '@wbcnc/ui/components/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@wbcnc/ui/components/dialog'; // Added Dialog imports
@@ -56,8 +55,6 @@ const GalleryItem: React.FC<GalleryItemProps> = ({ frame, onSelect, onDelete }) 
     </div>
   );
 };
-
-const AnimatedDiv = animated('div');
 
 function ConfirmCalibrationButton({ onCalibrationConfirmed }: { onCalibrationConfirmed?: (result: CalibrationResult) => void }) {
   const calibrationResult = useCalibrationStore(s => s.calibrationResult);
@@ -164,7 +161,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onClose, isOpen, onCal
             )}
 
             {selectedFrame && (
-              <AnimatedDiv
+              <div
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -172,7 +169,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onClose, isOpen, onCal
                   right: 0,
                   bottom: 0,
                   zIndex: 30,
-                  backgroundColor: 'hsl(var(--background))',
+                  backgroundColor: 'var(--background)',
                 }}>
                 <FrameDetailView
                   frame={selectedFrame}
@@ -180,7 +177,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onClose, isOpen, onCal
                   onNavigate={handleNavigate}
                   onDelete={handleDetailDelete}
                 />
-              </AnimatedDiv>
+              </div>
             )}
           </div>
         </DialogContent>

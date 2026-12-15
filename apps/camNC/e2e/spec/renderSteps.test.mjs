@@ -15,7 +15,8 @@ async function stepsFile(text) {
 }
 
 test('a steps file has one step per line, and skips blank lines and comments', () => {
-  const text = '# a plate with a slot\n\nrect 10,10 100,60\n  // then dimension it\n  key d  \n{"expect":{"entityCount":4}}\r\nshot after\n';
+  const text =
+    '# a plate with a slot\n\nrect 10,10 100,60\n  // then dimension it\n  key d  \n{"expect":{"entityCount":4}}\r\nshot after\n';
   assert.deepEqual(parseStepsFile(text), ['rect 10,10 100,60', 'key d', 'expect {"entityCount":4}', 'shot after']);
   assert.throws(() => parseStepsFile('rect 0,0 1,1\nreset\n', 'a.txt'), /Line 2 of a.txt can't be `reset`/);
   assert.throws(() => parseStepsFile('{"expect":', 'a.txt'), /Line 1 of a.txt is not valid JSON/);
@@ -70,8 +71,15 @@ test('steps run after the design opens and before the planes are hidden and the 
 });
 
 test('a failed step stops the render, names the step and writes a picture of the page it left', async () => {
-  const session = fakeSession(line => (line === 'goto Plan' ? { ok: false, error: 'no \u001b[2mPlan\u001b[22m link', errors: ['page error: x'] } : {}));
-  const result = await renderIn(session, { design: null, steps: ['rect 10,10 100,60', 'goto Plan', 'key d'], views: ['iso'], planes: false });
+  const session = fakeSession(line =>
+    line === 'goto Plan' ? { ok: false, error: 'no \u001b[2mPlan\u001b[22m link', errors: ['page error: x'] } : {}
+  );
+  const result = await renderIn(session, {
+    design: null,
+    steps: ['rect 10,10 100,60', 'goto Plan', 'key d'],
+    views: ['iso'],
+    planes: false,
+  });
   assert.deepEqual(session.sent, ['rect 10,10 100,60', 'goto Plan']);
   assert.deepEqual(session.shots, ['failed-step-2']);
   assert.equal(result.ok, false);

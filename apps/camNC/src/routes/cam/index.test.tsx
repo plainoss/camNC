@@ -1,4 +1,4 @@
-import { createJob, getJob, getModelBytes, listJobs, saveJob } from '@/cam/jobDb';
+import { activeStudioOf, createJob, getJob, getModelBytes, listJobs, saveJob } from '@/cam/jobDb';
 import { createPlateDocument } from '@wbcnc/cad';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -68,7 +68,7 @@ describe('CAM job list', () => {
     await waitFor(async () => expect((await listJobs()).some(job => job.name === 'Scripted plate')).toBe(true));
     const job = (await listJobs()).find(candidate => candidate.name === 'Scripted plate')!;
     expect(job).toMatchObject({ origin: { kind: 'designFile', fileName: 'plate.json' }, design: { acceptedRevision: 0 } });
-    expect(job.design!.accepted).toBeUndefined();
+    expect(activeStudioOf(job.design!).accepted).toBeUndefined();
     cleanup();
     renderIndex();
     expect((await screen.findByText(/Imported design · Native design/)).textContent).toBeTruthy();

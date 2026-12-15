@@ -7,7 +7,16 @@ export const POSITION_TOLERANCE_MM = 1.5;
 export const VALUE_TOLERANCE = 0.05;
 
 /** Dimension kinds in plain terms, so scenarios don't name internal constraint types. */
-export const KINDS = { distance: 'aligned', distanceX: 'horizontal', distanceY: 'vertical', pointLineDistance: 'gap', lineLineDistance: 'gap', pointArcDistance: 'gap', lineCircleDistance: 'gap', circleCircleDistance: 'gap' };
+export const KINDS = {
+  distance: 'aligned',
+  distanceX: 'horizontal',
+  distanceY: 'vertical',
+  pointLineDistance: 'gap',
+  lineLineDistance: 'gap',
+  pointArcDistance: 'gap',
+  lineCircleDistance: 'gap',
+  circleCircleDistance: 'gap',
+};
 
 export const point = text => text.split(',').map(Number);
 export const close = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
@@ -27,14 +36,23 @@ export function canonical(part) {
     } else if (e.type === 'circle') {
       out.push({ type: 'circle', c: points.get(e.centerId), r: e.radius, construction: !!e.construction });
     } else if (e.type === 'arc') {
-      out.push({ type: 'arc', c: points.get(e.centerId), r: e.radius, a: points.get(e.startId), b: points.get(e.endId), construction: !!e.construction });
+      out.push({
+        type: 'arc',
+        c: points.get(e.centerId),
+        r: e.radius,
+        a: points.get(e.startId),
+        b: points.get(e.endId),
+        construction: !!e.construction,
+      });
     } else {
       out.push({ type: e.type, a: points.get(e.startId), b: points.get(e.endId), construction: !!e.construction });
     }
   }
   return {
     entities: out,
-    dimensions: constraints.filter(c => typeof c.value === 'number').map(c => ({ kind: KINDS[c.type] ?? c.type, value: c.value, driven: !!c.driven })),
+    dimensions: constraints
+      .filter(c => typeof c.value === 'number')
+      .map(c => ({ kind: KINDS[c.type] ?? c.type, value: c.value, driven: !!c.driven })),
     constraints: constraints.filter(c => typeof c.value !== 'number').map(c => c.type),
   };
 }
@@ -71,17 +89,32 @@ export const dimensionMatches = (expected, actual) =>
   (expected.driven === undefined || expected.driven === actual.driven);
 
 /** The expectation keys answered from the sketch's geometry, dimensions and relations. */
-export const SKETCH_KEYS = ['entities', 'entitiesInclude', 'entityCount', 'dimensions', 'dimensionsInclude', 'constraintsAtLeast', 'constraintsNone'];
+export const SKETCH_KEYS = [
+  'entities',
+  'entitiesInclude',
+  'entityCount',
+  'dimensions',
+  'dimensionsInclude',
+  'constraintsAtLeast',
+  'constraintsNone',
+];
 
 /** Checks the geometry expectations against a part's canonical sketch, reporting through `fail(name, want, got)`. */
 export function checkSketch(expect, state, fail) {
-  if ('entityCount' in expect && state.entities.length !== expect.entityCount) fail('entityCount', expect.entityCount, state.entities.length);
-  for (const [key, exact] of [['entities', true], ['entitiesInclude', false]]) {
+  if ('entityCount' in expect && state.entities.length !== expect.entityCount)
+    fail('entityCount', expect.entityCount, state.entities.length);
+  for (const [key, exact] of [
+    ['entities', true],
+    ['entitiesInclude', false],
+  ]) {
     if (!(key in expect)) continue;
     const { missing, extra } = unmatched(expect[key], state.entities, entityMatches);
     if (missing.length || (exact && extra.length)) fail(key, expect[key], state.entities);
   }
-  for (const [key, exact] of [['dimensions', true], ['dimensionsInclude', false]]) {
+  for (const [key, exact] of [
+    ['dimensions', true],
+    ['dimensionsInclude', false],
+  ]) {
     if (!(key in expect)) continue;
     const { missing, extra } = unmatched(expect[key], state.dimensions, dimensionMatches);
     if (missing.length || (exact && extra.length)) fail(key, expect[key], state.dimensions);
@@ -90,5 +123,6 @@ export function checkSketch(expect, state, fail) {
     const got = state.constraints.filter(item => item === type).length;
     if (got < count) fail(`constraint ${type}`, `at least ${count}`, state.constraints);
   }
-  for (const type of expect.constraintsNone ?? []) if (state.constraints.includes(type)) fail(`constraint ${type}`, 'none', state.constraints);
+  for (const type of expect.constraintsNone ?? [])
+    if (state.constraints.includes(type)) fail(`constraint ${type}`, 'none', state.constraints);
 }

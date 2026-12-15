@@ -44,13 +44,13 @@ export function fitArcs<P extends P2>(p: P[], tol = 0.01, maxSagitta = 0.05, max
   const n = p.length;
   let i = 0;
   const check = (i: number, j: number) => {
-    const circ = circleThrough(p[i], p[(i + j) >> 1], p[j]);
+    const circ = circleThrough(p[i]!, p[(i + j) >> 1]!, p[j]!);
     if (!circ || !Number.isFinite(circ.r) || circ.r > maxRadius) return undefined;
     let sweep = 0,
       sign = 0;
     for (let k = i + 1; k <= j; k++) {
-      const a = p[k - 1],
-        b = p[k];
+      const a = p[k - 1]!,
+        b = p[k]!;
       if (Math.abs(Math.hypot(b.x - circ.c.x, b.y - circ.c.y) - circ.r) > tol) return undefined;
       // Arc vs. original chord deviation (sagitta).
       const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -76,10 +76,10 @@ export function fitArcs<P extends P2>(p: P[], tol = 0.01, maxSagitta = 0.05, max
       best = { j, ...r };
     }
     if (best) {
-      out.push({ type: 'arc', to: p[best.j], c: best.c, cw: best.cw });
+      out.push({ type: 'arc', to: p[best.j]!, c: best.c, cw: best.cw });
       i = best.j;
     } else {
-      out.push({ type: 'line', to: p[i + 1] });
+      out.push({ type: 'line', to: p[i + 1]! });
       i++;
     }
   }
@@ -222,7 +222,7 @@ export function postProgram(cam: PartCam, opts: GcodeOptions = {}): PostedProgra
   out.push(`(Post: ${FLUIDNC_POST_PROFILE.id}. Safe Z${fmt(safeZ)}. Retract Z${fmt(retractZ)})`);
   if (setup.bounds)
     out.push(
-      `(Planned bounds: ${['X', 'Y', 'Z'].map((axis, i) => `${axis}${fmt(setup.bounds!.min[i])}..${fmt(setup.bounds!.max[i])}`).join(' ')})`
+      `(Planned bounds: ${['X', 'Y', 'Z'].map((axis, i) => `${axis}${fmt(setup.bounds!.min[i]!)}..${fmt(setup.bounds!.max[i]!)}`).join(' ')})`
     );
   if (opts.stockSize) out.push(`(Stock: ${opts.stockSize.map(fmt).join(' x ')} mm)`);
   const corner = opts.board ? `board ${commentText(opts.board, 40)}` : 'the stock';
@@ -265,8 +265,8 @@ export function postProgram(cam: PartCam, opts: GcodeOptions = {}): PostedProgra
     const g = primitive.cw ? 'G2' : 'G3';
     const center = primitive.center!;
     const words = primitive.to.map((value, axis) => `${['X', 'Y', 'Z'][axis]}${fmt(value)}`);
-    const axes = primitive.plane === 18 ? [0, 2] : [1, 2];
-    for (const axis of axes) words.push(`${['I', 'J', 'K'][axis]}${fmt(center[axis] - quantizePostNumber([x, y, z][axis]))}`);
+    const axes = primitive.plane === 18 ? ([0, 2] as const) : ([1, 2] as const);
+    for (const axis of axes) words.push(`${['I', 'J', 'K'][axis]}${fmt(center[axis] - quantizePostNumber(([x, y, z] as const)[axis]))}`);
     if (feed !== f) words.push(`F${fmt((f = feed))}`);
     out.push(`${g} ${words.join(' ')}`);
     motion = g;
@@ -318,7 +318,7 @@ export function postProgram(cam: PartCam, opts: GcodeOptions = {}): PostedProgra
     out.push(opHead + commentText(op.name, kMaxGcodeLine - opHead.length - opTail.length) + opTail);
     if (op.tool.presetName) out.push(`(Cutting preset: ${commentText(op.tool.presetName, kMaxGcodeLine - '(Cutting preset: )'.length)})`);
     op.passes.forEach((pass, pi) => {
-      const [p0] = pass.pts;
+      const p0 = pass.pts[0]!;
       out.push(`(PASS ${pi + 1}/${op.passes.length} Z${fmt(pass.pts.reduce((minimum, point) => Math.min(minimum, point[2]), Infinity))})`);
       if (pi === 0 || pass.link === 'retract') {
         move('G0', { z: pi === 0 ? safeZ : Math.max(retractZ, z) });
@@ -330,8 +330,8 @@ export function postProgram(cam: PartCam, opts: GcodeOptions = {}): PostedProgra
       }
       // Arc-fit runs of constant feed where Z is constant or changes linearly along the path (ramps: helical arcs);
       // everything else is G1.
-      const xy = (k: number) => Math.hypot(pass.pts[k][0] - pass.pts[k - 1][0], pass.pts[k][1] - pass.pts[k - 1][1]);
-      const slope = (k: number) => (pass.pts[k][2] - pass.pts[k - 1][2]) / (xy(k) || NaN);
+      const xy = (k: number) => Math.hypot(pass.pts[k]![0] - pass.pts[k - 1]![0], pass.pts[k]![1] - pass.pts[k - 1]![1]);
+      const slope = (k: number) => (pass.pts[k]![2] - pass.pts[k - 1]![2]) / (xy(k) || NaN);
       // Caller-authored roles may also be `link` after the bridge. Pin its destination
       // explicitly so fitting cannot replace the certified straight hop with a surrounding arc.
       const bridgeEnd = pass.cuttingTransition
@@ -351,7 +351,7 @@ export function postProgram(cam: PartCam, opts: GcodeOptions = {}): PostedProgra
             if (!primitives) continue;
             out.push(`G${plane}`);
             for (const primitive of primitives) {
-              if (primitive.type === 'arc') verticalArc(primitive, pass.feeds[i]);
+              if (primitive.type === 'arc') verticalArc(primitive, pass.feeds[i]!);
               else move('G1', { x: primitive.to[0], y: primitive.to[1], z: primitive.to[2] }, pass.feeds[i]);
             }
             out.push('G17');
@@ -383,7 +383,7 @@ export function postProgram(cam: PartCam, opts: GcodeOptions = {}): PostedProgra
               const end = at.get(prim.to)!;
               // Preserve planned XYZ endpoints; fitting never derives depth from a longer arc's length.
               if (prim.type === 'line') move('G1', prim.to, pass.feeds[i]);
-              else if (quantizedArcIsSafe({ x, y, z }, points.slice(from, end + 1), prim, tol)) arc(prim, pass.feeds[i], prim.to.z);
+              else if (quantizedArcIsSafe({ x, y, z }, points.slice(from, end + 1), prim, tol)) arc(prim, pass.feeds[i]!, prim.to.z);
               else if (end - from >= 6) {
                 // A rejected long candidate does not invalidate every shorter arc within it.
                 const middle = (from + end) >> 1;
@@ -396,7 +396,7 @@ export function postProgram(cam: PartCam, opts: GcodeOptions = {}): PostedProgra
           emitRun(run);
           i = j;
         } else {
-          const p = pass.pts[i];
+          const p = pass.pts[i]!;
           move('G1', { x: p[0], y: p[1], z: p[2] }, pass.feeds[i]);
           i++;
         }

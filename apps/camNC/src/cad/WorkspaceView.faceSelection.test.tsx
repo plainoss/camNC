@@ -9,11 +9,11 @@ import {
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { ModelViewport } from '@/cam/model/ModelViewport';
+import { ModelViewport } from '@/viewport/ModelViewport';
 import WorkspaceView from './WorkspaceView';
 import studioText from '../../../../packages/cad-script/fixtures/designs/patterned-panel-face-selection.json?raw';
 
-vi.mock('@/cam/model/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
+vi.mock('@/viewport/ModelViewport', () => ({ ModelViewport: vi.fn(() => null) }));
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

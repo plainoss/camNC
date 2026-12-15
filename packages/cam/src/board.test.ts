@@ -85,7 +85,7 @@ function expectMovesInsideParts(board: BoardSpec, cam: PartCam, gcode: string) {
     expect(part, op.name).toBeDefined();
     const r = placedRect(part);
     const reach = op.tool.diameter / 2 + 1.5;
-    const cuts = byOp[i].filter(m => !m.rapid && Math.min(m.from[2], m.to[2]) < board.thickness);
+    const cuts = byOp[i]!.filter(m => !m.rapid && Math.min(m.from[2], m.to[2]) < board.thickness);
     expect(cuts.length, op.name).toBeGreaterThan(0);
     for (const m of cuts)
       for (const [x, y] of [m.from, m.to]) {
@@ -99,7 +99,7 @@ function expectMovesInsideParts(board: BoardSpec, cam: PartCam, gcode: string) {
 function expectOpOrder(cam: PartCam) {
   const ops = cam.operations;
   for (let i = 1; i < ops.length; i++) {
-    const [a, b] = [ops[i - 1], ops[i]];
+    const [a, b] = [ops[i - 1]!, ops[i]!];
     // Smallest bit first, each bit once.
     expect(b.tool.diameter, `${a.name} -> ${b.name}`).toBeGreaterThanOrEqual(a.tool.diameter);
     // Within a bit: no pocket or hole after an outline.

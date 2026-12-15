@@ -30,7 +30,7 @@ export type FinalizedCam = PartCam & { accuracy: PlanAccuracy; stockSummary: Sto
 
 const cuttingTransitions = (passes: Pass[]) =>
   passes.filter(
-    pass => pass.cuttingTransition && pass.clearLink && pass.pts[0].every((value, axis) => value === pass.cuttingTransition!.from[axis])
+    pass => pass.cuttingTransition && pass.clearLink && pass.pts[0]?.every((value, axis) => value === pass.cuttingTransition!.from[axis])
   ).length;
 
 /** Resolve stock decisions after final ordering. Blank means original material, never the finished silhouette. */
@@ -68,7 +68,7 @@ export function finalizePlan(cam: PartCam, settings: FinalizeSettings, blank?: P
       } finally {
         stock.rollback(checkpoint);
       }
-      const passes = prepared.cam.operations[0].passes;
+      const passes = prepared.cam.operations[0]!.passes;
       summary.retractedLinks += prepared.retractedLinks;
       summary.cuttingTransitions = (summary.cuttingTransitions ?? 0) + cuttingTransitions(passes);
       const resolved = limitRemovalRate(passes, operation.tool, stock, {
@@ -86,10 +86,11 @@ export function finalizePlan(cam: PartCam, settings: FinalizeSettings, blank?: P
       return { ...operation, passes: resolved.passes };
     }
     const resolved = certifyStockLinks({ ...cam, operations: [operation] }, { plungeFeed: settings.plungeFeed }, stock);
-    summary.cuttingTransitions = (summary.cuttingTransitions ?? 0) + cuttingTransitions(resolved.cam.operations[0].passes);
+    const resolvedOperation = resolved.cam.operations[0]!;
+    summary.cuttingTransitions = (summary.cuttingTransitions ?? 0) + cuttingTransitions(resolvedOperation.passes);
     summary.certifiedLinks += resolved.certificates.filter(proof => proof.certificate.clear).length;
     summary.retractedLinks += resolved.retractedLinks;
-    return resolved.cam.operations[0];
+    return resolvedOperation;
   });
   const warnings = [...cam.warnings];
   if (summary.descendingSegments)

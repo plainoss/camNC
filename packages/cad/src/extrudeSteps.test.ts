@@ -483,4 +483,34 @@ describe('another extrude of a sketch', () => {
     const moved = resolveExtrudeSteps({ ...plate, parts: [{ ...owner, drawnOn: { ...owner.drawnOn, offset: 30 } }, raised] });
     expect(moved.parts[1]!.drawnOn).toMatchObject({ offset: 130, start: 100 });
   });
+
+  it('preserves inward: true on a sketchOf part when its owner sits on the implicit Top plane, and clears placement when turned off', () => {
+    const plate = createPlateDocument({ width: 60, height: 40, thickness: 20 });
+    const owner = { ...plate.parts[0]!, id: 'owner' };
+    delete owner.drawnOn;
+    delete owner.placement;
+    const second = {
+      ...newExtrudeOf({ ...plate, parts: [owner] }, owner, 'Part 2'),
+      id: 'second',
+      drawnOn: { on: { plane: 'top' as const }, offset: 0, inward: true },
+    };
+    const resolved = resolveExtrudeSteps({ ...plate, parts: [owner, second] });
+    expect(resolved.parts[1]!.drawnOn).toEqual({ on: { plane: 'top' }, offset: 0, inward: true });
+
+    const withPlacement = {
+      ...resolved.parts[1]!,
+      drawnOn: { on: { plane: 'top' as const }, offset: 0 },
+      placement: { position: [0, 0, -20] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] },
+    };
+    const outward = resolveExtrudeSteps({ ...plate, parts: [owner, withPlacement] });
+    expect(outward.parts[1]!.drawnOn).toBeUndefined();
+    expect(outward.parts[1]!.placement).toBeUndefined();
+
+    // When the sketchOf part also carries `moved`, turning off `inward` keeps `drawnOn` anchored to Top so placement recomputes cleanly.
+    const movedOutward = resolveExtrudeSteps({
+      ...plate,
+      parts: [owner, { ...withPlacement, moved: { by: [50, 0, 0] } }],
+    });
+    expect(movedOutward.parts[1]!.drawnOn).toEqual({ on: { plane: 'top' }, offset: 0 });
+  });
 });

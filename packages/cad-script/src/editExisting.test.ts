@@ -138,6 +138,7 @@ describe('geometric queries after variable edits', () => {
         .close();
       // Trial B2 attempts 5–7 could only find the right corner where the old width put it.
       expect(sketch.regionAt(1085, 5).regionId).toContain(':region:');
+      expect(sketch.regionAt('width - 15', 5).regionId).toBe(sketch.regionAt(1085, 5).regionId);
     });
     expect(result.scriptError).toBeUndefined();
     expect(result.report.parts.find(part => part.name === 'Seat')!.outline!.size[0]).toBe(1080);

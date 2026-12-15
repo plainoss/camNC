@@ -43,7 +43,8 @@ const sample = (key: keyof typeof boards) => {
   return { b, spots };
 };
 const clamp = (side: 'left' | 'right' | 'bottom' | 'top', at: number): Fixture => ({ kind: 'clamp', side, at });
-const moved = (from: Spots, to: Spots) => Object.keys(from).filter(id => Math.hypot(from[id].x - to[id].x, from[id].y - to[id].y) > 0.5);
+const moved = (from: Spots, to: Spots) =>
+  Object.keys(from).filter(id => Math.hypot(from[id]!.x - to[id]!.x, from[id]!.y - to[id]!.y) > 0.5);
 const around = (b: SettleBoard, r: { spots: Spots; fixtures: Fixture[] }) => fixturesAround(b, workBox(b, r.spots), r.fixtures);
 /** What no suggestion may break: clear of every cut, off the XY zero, parts a gap apart and on the board, around the work's middle. */
 const expectHardRules = (b: SettleBoard, r: { spots: Spots; fixtures: Fixture[] }) => {
@@ -52,13 +53,13 @@ const expectHardRules = (b: SettleBoard, r: { spots: Spots; fixtures: Fixture[] 
     expect(reserved(f, b)).toBe(false);
   }
   b.parts.forEach((p, i) => {
-    const at = r.spots[p.id];
+    const at = r.spots[p.id]!;
     expect(at.x).toBeGreaterThanOrEqual(b.margin - 1e-6);
     expect(at.y).toBeGreaterThanOrEqual(b.margin - 1e-6);
     expect(at.x + p.w).toBeLessThanOrEqual(b.w - b.margin + 1e-6);
     expect(at.y + p.h).toBeLessThanOrEqual(b.h - b.margin + 1e-6);
     for (const q of b.parts.slice(i + 1)) {
-      const o = r.spots[q.id];
+      const o = r.spots[q.id]!;
       const g = b.gap - 1e-6;
       expect(at.x + p.w + g <= o.x || o.x + q.w + g <= at.x || at.y + p.h + g <= o.y || o.y + q.h + g <= at.y).toBe(true);
     }
@@ -131,13 +132,13 @@ function expectSuggestionSpeed<T>(label: string, work: () => T): T {
       i % 2 ? { reference: timed(referenceWork), suggestion: timed(work) } : { suggestion: timed(work), reference: timed(referenceWork) };
     return { ...run, ratio: run.suggestion.ms / run.reference.ms };
   });
-  const ratio = runs.map(r => r.ratio).sort((a, b) => a - b)[3];
+  const ratio = runs.map(r => r.ratio).sort((a, b) => a - b)[3]!;
   const samples = runs.map(
     (r, i) => `${i % 2 ? 'R first' : 'W first'}: W ${r.suggestion.ms.toFixed(1)}/R ${r.reference.ms.toFixed(1)} ms=${r.ratio.toFixed(2)}`
   );
   console.info(`${label}: median ratio ${ratio.toFixed(2)}, samples ${samples.join(', ')}`);
   expect(ratio).toBeLessThan(kSuggestRatio);
-  return runs[0].suggestion.out;
+  return runs[0]!.suggestion.out;
 }
 
 // Both boards from the sample models the user corrected the search on, with their real outlines.
@@ -146,7 +147,7 @@ describe('settle', () => {
     const { b, spots } = sample('kinderregal-standing');
     const r = settle(b, spots, [clamp('left', 380)], false)!;
     expect(moved(spots, r.spots).sort()).toEqual(['Part 1', 'Part 2', 'Part 3']);
-    for (const id of ['Part 1', 'Part 2', 'Part 3']) expect(r.spots[id].x - spots[id].x).toBe(15);
+    for (const id of ['Part 1', 'Part 2', 'Part 3']) expect(r.spots[id]!.x - spots[id]!.x).toBe(15);
     expect([r.w, r.h]).toEqual([574, 751]);
   });
 
@@ -162,7 +163,7 @@ describe('settle', () => {
     const before = largestOffcut(b, spots, [])!;
     const r = settle(b, spots, [clamp('left', 210), clamp('left', 365), clamp('right', 110), clamp('right', 405)], false)!;
     expect(moved(spots, r.spots).sort()).toEqual(['Part 5', 'Part 6', 'top split 1', 'vert2']);
-    expect(r.spots['vert2'].x - spots['vert2'].x).toBe(15);
+    expect(r.spots['vert2']!.x - spots['vert2']!.x).toBe(15);
     const after = largestOffcut(b, r.spots, [])!;
     expect(after.w * after.h).toBeGreaterThanOrEqual(0.85 * before.w * before.h);
   });
@@ -277,7 +278,7 @@ describe('suggestHolds', () => {
     const r = suggestHolds(b, spots, []);
     expect(r.fixtures.length).toBeGreaterThanOrEqual(3);
     expectHardRules(b, r);
-    const upper = ['Part 1', 'Part 2', 'Part 3'].map(id => r.spots[id].x);
+    const upper = ['Part 1', 'Part 2', 'Part 3'].map(id => r.spots[id]!.x);
     expect(new Set(upper).size).toBe(1);
   });
 
@@ -285,7 +286,7 @@ describe('suggestHolds', () => {
     const { b, spots } = sample('besteckkasten');
     const r = suggestHolds(b, spots, []);
     expectHardRules(b, r);
-    expect(r.spots['vert2'].x).toBeLessThan(40);
+    expect(r.spots['vert2']!.x).toBeLessThan(40);
   });
 
   // The owner's own layouts, which every rule has to accept; and what's suggested there has to keep to the same rules.
@@ -310,7 +311,7 @@ describe('suggestHolds', () => {
     expectHardRules(b, r);
     expect(new Set(r.fixtures.map(f => f.kind === 'clamp' && f.side)).size).toBeGreaterThanOrEqual(2);
     for (const id of Object.keys(spots))
-      expect(Math.hypot(r.spots[id].x - spots[id].x, r.spots[id].y - spots[id].y)).toBeLessThanOrEqual(40);
+      expect(Math.hypot(r.spots[id]!.x - spots[id]!.x, r.spots[id]!.y - spots[id]!.y)).toBeLessThanOrEqual(40);
   });
 
   it('keeps what is there, and adds nothing once it is enough', () => {
@@ -437,7 +438,7 @@ describe('suggestHolds', () => {
       const at = clampsOn(r.fixtures, side).map(c => c.at);
       const len = side === 'left' || side === 'right' ? 300 : 700;
       for (let i = 0; i < at.length; i++)
-        for (let j = i + 1; j < at.length; j++) expect(Math.abs(at[i] - at[j])).toBeGreaterThanOrEqual(0.25 * len);
+        for (let j = i + 1; j < at.length; j++) expect(Math.abs(at[i]! - at[j]!)).toBeGreaterThanOrEqual(0.25 * len);
     }
   });
 
@@ -445,7 +446,7 @@ describe('suggestHolds', () => {
     const b = open(800, 800, [square('p', 500, 500)]);
     const r = suggestHolds(b, { p: { x: 150, y: 150 } }, [clamp('left', 250), clamp('left', 550)], 3);
     expect(r.fixtures.length).toBe(3);
-    expect(clampsOn(r.fixtures, 'right')[0].at).toBeCloseTo(400, -1);
+    expect(clampsOn(r.fixtures, 'right')[0]!.at).toBeCloseTo(400, -1);
   });
 
   it('leaves no long stretch of long work without a clamp', () => {
@@ -455,7 +456,7 @@ describe('suggestHolds', () => {
     const xs = r.fixtures
       .map(f => (f.kind === 'clamp' ? (f.side === 'left' ? 0 : f.side === 'right' ? 2400 : f.at) : f.x))
       .sort((m, n) => m - n);
-    for (let i = 1; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeLessThanOrEqual(0.6 * 2300);
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeLessThanOrEqual(0.6 * 2300);
   });
 
   it('falls back to one clamp at a time when no pattern fits, and doesn’t claim to surround what it can’t', () => {
@@ -655,7 +656,7 @@ describe('suggestHoldsGrowing', () => {
     expect(r.grew).toBeGreaterThan(0);
     expect(r.fixtures.slice(0, 2)).toEqual([clamp('right', 200 + r.grew), { kind: 'screw', x: 300 + r.grew, y: 200 + r.grew }]);
     expect(r.fixtures.length).toBeGreaterThan(2);
-    expect(r.spots.back.x - 300 - r.grew).toBe(start.back.x - 300);
+    expect(r.spots.back!.x - 300 - r.grew).toBe(start.back!.x - 300);
   });
 
   it('stays inside the machine, either way round, and within 30 % more board', () => {
@@ -669,7 +670,7 @@ describe('suggestHoldsGrowing', () => {
       h: 74,
       parts: [
         {
-          ...tight.parts[0],
+          ...tight.parts[0]!,
           w: 60,
           h: 60,
           outer: [

@@ -1,4 +1,6 @@
 export * from './types';
+export * from './project';
+export * from './remapIds';
 export * from './holeName';
 export * from './document';
 export * from './partReferences';
@@ -100,3 +102,5 @@ export * from './copyOperationHistory';
 export { missingRegionProblem } from './regionProfile';
 export * from './featureDependencies';
 export { cadPartSplits, splitHalves, splitSides } from './partPieces';
+export * from './studioGeometry';
+export * from './designGeometry';

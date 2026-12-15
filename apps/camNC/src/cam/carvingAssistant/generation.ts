@@ -1,5 +1,5 @@
-import { requestAssistant, type AssistantMessage, type AssistantTool } from '@/cad/assistant/provider';
-import type { AssistantCredentials } from '@/cad/assistant/keyStore';
+import { requestAssistant, type AssistantMessage, type AssistantTool } from '@/lib/ai/provider';
+import type { AssistantCredentials } from '@/lib/ai/keyStore';
 import {
   assistantBudgetStop,
   createAssistantUsage,
@@ -8,7 +8,7 @@ import {
   type AssistantLimits,
   type AssistantPricing,
   type AssistantRunUsage,
-} from '@/cad/assistant/runBudget';
+} from '@/lib/ai/runBudget';
 
 export interface CarvingGenerationConstraints {
   widthMm: number;

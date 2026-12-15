@@ -1,17 +1,8 @@
-import {
-  addRectangle,
-  createCadDocument,
-  createCadPart,
-  createPlateDocument,
-  setCadConstruction,
-  type CadConstruction,
-  type CadDocument,
-} from '@wbcnc/cad';
+import { addRectangle, createCadPart, createPlateDocument, setCadConstruction, type CadConstruction, type CadDocument } from '@wbcnc/cad';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultProvider } from './keyStore';
+import { defaultProvider } from '@/lib/ai/keyStore';
 import { runDesignAssistant, type AssistantRunOptions } from './loop';
-import type { AssistantMessage } from './provider';
-import { seatingConstructionCheck, openRequests } from './seatingGate';
+import type { AssistantMessage } from '@/lib/ai/provider';
 
 const board = (name: string, z: number) => {
   const part = createCadPart(name, 18);
@@ -53,47 +44,7 @@ function planned(document: CadDocument, count = document.parts.length): CadDocum
   );
 }
 
-describe('seating construction gate', () => {
-  const base = createCadDocument('Empty');
-  it('refuses new chair or stool pieces that no construction plan joins', () => {
-    const check = seatingConstructionCheck(base, looseStool(base), ['Build a stool.']);
-    expect(check).toMatchObject({ passed: false, actual: ['Seat', 'Frame top'] });
-    expect(check?.message).toMatch(/frameStool or panelChair/);
-    // Planning only the frame still leaves the loose seat.
-    expect(seatingConstructionCheck(base, planned(looseStool(base), 1), ['A chair, please'])?.actual).toEqual(['Seat']);
-  });
-
-  it('accepts planned pieces, other requests and pieces already in the open design', () => {
-    expect(seatingConstructionCheck(base, planned(looseStool(base)), ['Build a stool.'])).toBeUndefined();
-    expect(seatingConstructionCheck(base, looseStool(base), ['Build a shelf.'])).toBeUndefined();
-    const existing = looseStool(base);
-    expect(seatingConstructionCheck(existing, existing, ['Make the stool taller.'])).toBeUndefined();
-    // Saying what a piece is not doesn't ask for seating.
-    expect(seatingConstructionCheck(base, looseStool(base), ["It's a plant stand, not a stool."])).toBeUndefined();
-    expect(seatingConstructionCheck(base, looseStool(base), ['A low table, no chair.'])).toBeUndefined();
-    expect(seatingConstructionCheck(base, looseStool(base), ['Not a chair: a stool, please.'])?.passed).toBe(false);
-  });
-
-  it('holds only the requests since the last applied proposal to the seating rule', () => {
-    const user = (text: string): AssistantMessage => ({ role: 'user', text });
-    const applied: AssistantMessage = { role: 'user', event: true, proposalOutcome: 'applied', text: 'Application event (data): applied.' };
-    const discarded: AssistantMessage = { ...applied, proposalOutcome: 'discarded' };
-    // A stool applied earlier doesn't make a later shelf a seating request.
-    const later = openRequests([
-      user('Build a stool.'),
-      { role: 'assistant', text: 'Proposal: a stool.' },
-      applied,
-      user('Now add a shelf.'),
-    ]);
-    expect(later).toEqual(['Now add a shelf.']);
-    expect(seatingConstructionCheck(base, looseStool(base), later)).toBeUndefined();
-    // While the stool is still being worked out, the answers to its questions stay part of it.
-    const open = openRequests([user('Build a stool.'), { role: 'assistant', text: 'Question: how tall?' }, user('650 mm.')]);
-    expect(seatingConstructionCheck(base, looseStool(base), open)?.passed).toBe(false);
-    // A discarded proposal leaves the request open.
-    expect(openRequests([user('Build a stool.'), discarded, user('Taller.')])).toEqual(['Build a stool.', 'Taller.']);
-  });
-
+describe('seating construction gate integration with assistant loop', () => {
   it('keeps the assistant from proposing a loose stool, and proposes it once a plan joins every piece', async () => {
     const plate = createPlateDocument();
     for (const [document, expected] of [
@@ -127,5 +78,76 @@ describe('seating construction gate', () => {
         expect(tool.text).toContain('seating construction');
       }
     }
+  });
+
+  it('allows an explicit glued flush blind-mortise modern chair request with a non-blocking unverified disclaimer', async () => {
+    const plate = createPlateDocument();
+    const document = looseStool(plate);
+    const replies: AssistantMessage[] = [
+      { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'custom-chair' } }] },
+      { role: 'assistant', text: 'Proposal: a glued modern chair with flush blind mortise-and-tenon joints.' },
+    ];
+    const report = { ok: true, status: 'valid', errors: [], warnings: [] as { code: string; message: string }[], parts: [] };
+    const options: AssistantRunOptions = {
+      base: plate,
+      config: { ...defaultProvider, model: 'recorded' },
+      key: 'private',
+      context: '',
+      guide: 'Guide',
+      examples: {},
+      signal: new AbortController().signal,
+      messages: [{ role: 'user', text: 'Build a glued modern chair with non-overlapping flush blind mortise-and-tenon joints.' }],
+      request: vi.fn(async () => replies.shift()!),
+      check: vi.fn(async () => ({ ok: true, document, report, trustedReport: report })),
+    };
+    const result = await runDesignAssistant(options);
+    expect(result.status).toBe('proposal');
+    expect(result.proposal).toBeDefined();
+    expect(result.report?.warnings.some(w => w.code === 'custom-seating-unverified')).toBe(true);
+  });
+
+  it('allows a custom chair after the assistant asks the user to confirm via ask_user and the user replies Yes', async () => {
+    const plate = createPlateDocument();
+    const document = looseStool(plate);
+    const messages: AssistantMessage[] = [
+      { role: 'user', text: 'Build a sleek minimalist chair.' },
+      {
+        role: 'assistant',
+        text: '',
+        calls: [
+          {
+            id: 'q1',
+            name: 'ask_user',
+            arguments: {
+              question: 'panelChair uses protruding keyed through-tenons. Would you like a custom unverified chair instead?',
+              choices: ['Yes, build a custom chair', 'Use panelChair'],
+            },
+          },
+        ],
+      },
+      { role: 'tool', callId: 'q1', text: 'Question shown to the user.' },
+      { role: 'user', text: 'Yes' },
+    ];
+    const replies: AssistantMessage[] = [
+      { role: 'assistant', text: '', calls: [{ id: 'c1', name: 'check_design', arguments: { source: 'custom-chair' } }] },
+      { role: 'assistant', text: 'Proposal: a custom minimalist chair (unverified by a load-bearing pattern).' },
+    ];
+    const report = { ok: true, status: 'valid', errors: [], warnings: [] as { code: string; message: string }[], parts: [] };
+    const options: AssistantRunOptions = {
+      base: plate,
+      config: { ...defaultProvider, model: 'recorded' },
+      key: 'private',
+      context: '',
+      guide: 'Guide',
+      examples: {},
+      signal: new AbortController().signal,
+      messages,
+      request: vi.fn(async () => replies.shift()!),
+      check: vi.fn(async () => ({ ok: true, document, report, trustedReport: report })),
+    };
+    const result = await runDesignAssistant(options);
+    expect(result.status).toBe('proposal');
+    expect(result.proposal).toBeDefined();
+    expect(result.report?.warnings.some(w => w.code === 'custom-seating-unverified')).toBe(true);
   });
 });

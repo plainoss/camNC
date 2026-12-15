@@ -450,6 +450,7 @@
   position: relative;
   flex: 1;
   min-height: 0;
+  touch-action: none;
   background: linear-gradient(#f4f1fa, #e8e5f0);
 }
 .cad-part-view:focus {

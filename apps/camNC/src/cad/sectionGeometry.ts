@@ -1,5 +1,5 @@
 import { ShapeUtils, Vector2 } from 'three';
-import type { BodyMesh } from '@/cam/camTypes';
+import type { BodyMesh } from '@/viewport/modelTypes';
 import {
   sectionContains,
   sectionContourArea,

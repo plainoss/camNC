@@ -189,8 +189,8 @@ function insideLoops(p: { x: number; y: number }, loops: { x: number; y: number 
   let c = false;
   for (const poly of loops)
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const a = poly[i],
-        b = poly[j];
+      const a = poly[i]!,
+        b = poly[j]!;
       if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
     }
   return c;
@@ -232,7 +232,7 @@ export function jobHoldClashes(
     const back = p.turned ? backB : backA;
     return {
       turned: !!p.turned,
-      cut: { r: p.diameter / 2, pts: moves.length ? [back(moves[0].from), ...moves.map(m => back(m.to))] : [] },
+      cut: { r: p.diameter / 2, pts: moves.length ? [back(moves[0]!.from), ...moves.map(m => back(m.to))] : [] },
     };
   });
   const asLaid = paths.filter(p => !p.turned).map(p => p.cut);
@@ -598,6 +598,7 @@ export function orderBoardQueue<T extends { bits: number[] }>(boards: T[], start
             left.findIndex(b => b.bits[0] === bit)
           );
     const [next] = left.splice(i, 1);
+    if (!next) continue;
     out.push(next);
     bit = next.bits.at(-1) ?? bit;
   }
@@ -613,7 +614,7 @@ export function splitByBit(cam: PartCam): PartCam[] {
   const out: PartCam[] = [];
   for (const op of cam.operations) {
     const last = out.at(-1);
-    if (last && toolProgramKey(last.operations[0].tool) === toolProgramKey(op.tool)) last.operations.push(op);
+    if (last && toolProgramKey(last.operations[0]!.tool) === toolProgramKey(op.tool)) last.operations.push(op);
     else
       out.push({
         stockTop: cam.stockTop,
@@ -628,3 +629,5 @@ export function splitByBit(cam: PartCam): PartCam[] {
   }
   return out;
 }
+
+export * from './boardModel';

@@ -33,7 +33,7 @@ describe('machine setup evidence', () => {
     const cam = camPart(machiningCases.rectangle());
     expect(planFingerprint(cam)).toBe(planFingerprint(Object.fromEntries(Object.entries(cam).reverse()) as unknown as typeof cam));
     const changed = structuredClone(cam);
-    changed.operations[0].passes[0].feeds[0] += 1;
+    changed.operations[0]!.passes[0]!.feeds[0]! += 1;
     expect(planFingerprint(changed)).not.toBe(planFingerprint(cam));
     expect(summarizeSetup({ stockTop: 12, operations: [], warnings: ['No reachable cut'] }).bounds).toBeNull();
   });
@@ -65,8 +65,8 @@ describe('machine setup evidence', () => {
     const record = machiningRecord(setup, details);
     expect(record.schemaVersion).toBe(1);
     expect(record.setup.planFingerprint).toBe(setup.planFingerprint);
-    record.setup.tools[0].tool.diameter = 10;
-    expect(setup.tools[0].tool.diameter).toBe(3.175);
+    record.setup.tools[0]!.tool.diameter = 10;
+    expect(setup.tools[0]!.tool.diameter).toBe(3.175);
     expect(() => machiningRecord(setup, { ...details, material: { name: 'plywood', measuredThickness: NaN } })).toThrow(/thickness/);
     const observed = machiningRecord(setup, {
       ...details,
@@ -75,7 +75,7 @@ describe('machine setup evidence', () => {
       observation: { kind: 'cut', cuttingSeconds: 95, dimensionalErrorsMm: [0.02, -0.01], chatter: false },
     });
     expect(observed.material.moisturePercent).toBe(9.5);
-    expect(observed.attachments![0].uri).toBe('measurements/corner.jpg');
+    expect(observed.attachments![0]!.uri).toBe('measurements/corner.jpg');
     expect(() => machiningRecord(setup, { ...details, material: { ...details.material, moisturePercent: 101 } })).toThrow(/moisture/);
   });
 });

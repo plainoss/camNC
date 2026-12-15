@@ -12,9 +12,9 @@ describe('a pocket kept inside its open edge', () => {
     const { warnings } = camPart(features, settings, { containedPockets: new Set([0]) });
     const edge = warnings.find(w => w.includes('left along the open edge'));
     expect(edge).toMatch(/^Pocket 1: [0-9.]+mm² left along the open edge with D=6: the path stays inside the pocket/);
-    expect(parseFloat(edge!.split(': ')[1])).toBeGreaterThan(1);
+    expect(parseFloat(edge!.split(': ')[1]!)).toBeGreaterThan(1);
     // What the open path would leave too isn't put on the fallback.
-    const corners = (list: string[]) => list.filter(w => w.includes('left in corners')).map(w => parseFloat(w.split(': ')[1]));
+    const corners = (list: string[]) => list.filter(w => w.includes('left in corners')).map(w => parseFloat(w.split(': ')[1]!));
     expect(corners(warnings).every(area => area <= Math.max(0, ...corners(open.warnings)) + 0.1)).toBe(true);
   });
 });

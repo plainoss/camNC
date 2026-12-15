@@ -58,21 +58,22 @@ export function fixtureBox(f: Fixture, b: Pick<SettleBoard, 'w' | 'h' | 'sizes'>
 export function simplifyLoops(loops: [number, number][][], eps = 0.5): [number, number][][] {
   const line = (pts: [number, number][]): [number, number][] => {
     if (pts.length < 3) return pts;
-    const [a, b] = [pts[0], pts[pts.length - 1]];
+    const [a, b] = [pts[0]!, pts[pts.length - 1]!];
     let far = 0,
       at = 0;
     for (let i = 1; i < pts.length - 1; i++) {
-      const d = ptSeg(pts[i][0], pts[i][1], a[0], a[1], b[0], b[1]);
+      const pt = pts[i]!;
+      const d = ptSeg(pt[0], pt[1], a[0], a[1], b[0], b[1]);
       if (d > far) [far, at] = [d, i];
     }
     return far <= eps ? [a, b] : [...line(pts.slice(0, at + 1)).slice(0, -1), ...line(pts.slice(at))];
   };
   return loops.map(loop => {
     if (loop.length < 8) return loop;
-    const start = loop[0];
+    const start = loop[0]!;
     const far = loop.reduce(
       (best, p, i) =>
-        Math.hypot(p[0] - start[0], p[1] - start[1]) > Math.hypot(loop[best][0] - start[0], loop[best][1] - start[1]) ? i : best,
+        Math.hypot(p[0] - start[0], p[1] - start[1]) > Math.hypot(loop[best]![0] - start[0], loop[best]![1] - start[1]) ? i : best,
       0
     );
     return [...line(loop.slice(0, far + 1)).slice(0, -1), ...line([...loop.slice(far), start]).slice(0, -1)];
@@ -108,8 +109,8 @@ function segHitsRect(ax: number, ay: number, bx: number, by: number, b: Rect) {
 function inLoop(x: number, y: number, loop: [number, number][]) {
   let c = false;
   for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
-    const a = loop[i],
-      b = loop[j];
+    const a = loop[i]!,
+      b = loop[j]!;
     if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
   }
   return c;
@@ -130,7 +131,7 @@ export function partDist(box: Rect & { r: number }, part: SettlePart, at: P2): n
   // In a through hole it's on the piece in its middle, not on the part: a screw can hold that down.
   if (part.outer.some(l => inLoop(cx, cy, l)) && !part.holes.some(l => inLoop(cx, cy, l))) return -1;
   let best = Infinity;
-  const corners = [
+  const corners: [number, number][] = [
     [box.x, box.y],
     [box.x + box.w, box.y],
     [box.x, box.y + box.h],
@@ -139,8 +140,8 @@ export function partDist(box: Rect & { r: number }, part: SettlePart, at: P2): n
   for (const loops of [part.outer, part.holes])
     for (const loop of loops)
       for (let i = 0; i < loop.length; i++) {
-        const a = loop[i],
-          b = loop[(i + 1) % loop.length];
+        const a = loop[i]!,
+          b = loop[(i + 1) % loop.length]!;
         const ax = a[0] + at.x,
           ay = a[1] + at.y,
           bx = b[0] + at.x,
@@ -172,9 +173,10 @@ const inRect = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.
 
 /** The largest rectangle left over, at least 60 mm on its short side: around the parts and any screw. */
 export function largestOffcut(b: SettleBoard, spots: Spots, fixtures: Fixture[]): Rect | null {
-  const used: Rect[] = b.parts.flatMap(p =>
-    spots[p.id] ? [{ x: spots[p.id].x - b.gap / 2, y: spots[p.id].y - b.gap / 2, w: p.w + b.gap, h: p.h + b.gap }] : []
-  );
+  const used: Rect[] = b.parts.flatMap(p => {
+    const at = spots[p.id];
+    return at ? [{ x: at.x - b.gap / 2, y: at.y - b.gap / 2, w: p.w + b.gap, h: p.h + b.gap }] : [];
+  });
   for (const f of fixtures) if (f.kind === 'screw') used.push({ x: f.x - 8, y: f.y - 8, w: 16, h: 16 });
   let free: Rect[] = [{ x: kOffcutTrim, y: kOffcutTrim, w: b.w - 2 * kOffcutTrim, h: b.h - 2 * kOffcutTrim }];
   for (const u of used) {
@@ -211,7 +213,10 @@ const keepOf = (b: Pick<SettleBoard, 'keep' | 'keepAt'>, f: Fixture) =>
 /** Is every part at its spot clear of this fixture? */
 export function fixtureFree(b: SettleBoard, spots: Spots, f: Fixture) {
   const box = fixtureBox(f, b);
-  return b.parts.every(p => !spots[p.id] || partDist(box, p, spots[p.id]) >= keepOf(b, f) - 1e-6);
+  return b.parts.every(p => {
+    const at = spots[p.id];
+    return !at || partDist(box, p, at) >= keepOf(b, f) - 1e-6;
+  });
 }
 
 export interface Settled {
@@ -250,18 +255,18 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
 
   const violation = (nd: Node): Why | null => {
     for (const p of parts) {
-      const at = nd.spots[p.id];
+      const at = nd.spots[p.id]!;
       if (at.x < b.margin - 1e-6 || at.y < b.margin - 1e-6 || at.x + p.w > nd.w - b.margin + 1e-6 || at.y + p.h > nd.h - b.margin + 1e-6)
         return { kind: 'edge', p };
     }
     for (const f of fixtures) {
       const box = fixtureBox(f, { ...b, w: nd.w, h: nd.h });
-      for (const p of parts) if (partDist(box, p, nd.spots[p.id]) < keepOf(b, f) - 1e-6) return { kind: 'fixture', f, p };
+      for (const p of parts) if (partDist(box, p, nd.spots[p.id]!) < keepOf(b, f) - 1e-6) return { kind: 'fixture', f, p };
     }
     for (let i = 0; i < parts.length; i++)
       for (let j = i + 1; j < parts.length; j++) {
-        const [x, y] = [parts[i], parts[j]];
-        if (!apart(x, nd.spots[x.id], y, nd.spots[y.id], b.gap))
+        const [x, y] = [parts[i]!, parts[j]!];
+        if (!apart(x, nd.spots[x.id]!, y, nd.spots[y.id]!, b.gap))
           return nd.last.includes(x.id) ? { kind: 'parts', mover: y, other: x } : { kind: 'parts', mover: x, other: y };
       }
     return null;
@@ -271,7 +276,8 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
     let { w, h } = nd;
     for (const id of ids) {
       const p = byId.get(id)!,
-        at = { x: spots[id].x + dx, y: spots[id].y + dy };
+        cur = spots[id]!,
+        at = { x: cur.x + dx, y: cur.y + dy };
       if ((dx < 0 && at.x < b.margin - 1e-6) || (dy < 0 && at.y < b.margin - 1e-6)) return null;
       if (at.x + p.w > w - b.margin + 1e-6) {
         if (!fit) return null;
@@ -288,17 +294,18 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
   /** The parts lined up with p that can slide with it: not off the board, nor into a part that stays. */
   const stack = (nd: Node, p: SettlePart, dx: number, dy: number) => {
     const edge = dx ? 'x' : 'y';
-    const at = nd.spots[p.id];
-    const mates = parts.filter(q => Math.abs(nd.spots[q.id][edge] - at[edge]) < 1);
+    const at = nd.spots[p.id]!;
+    const mates = parts.filter(q => Math.abs(nd.spots[q.id]![edge] - at[edge]) < 1);
     const moved = mates
       .filter(q => {
-        const n = { x: nd.spots[q.id].x + dx, y: nd.spots[q.id].y + dy };
+        const cur = nd.spots[q.id]!;
+        const n = { x: cur.x + dx, y: cur.y + dy };
         return (
           n.x >= b.margin &&
           n.y >= b.margin &&
           n.x + q.w <= nd.w - b.margin &&
           n.y + q.h <= nd.h - b.margin &&
-          parts.every(o => mates.includes(o) || apart(q, n, o, nd.spots[o.id], b.gap))
+          parts.every(o => mates.includes(o) || apart(q, n, o, nd.spots[o.id]!, b.gap))
         );
       })
       .map(q => q.id);
@@ -306,7 +313,7 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
   };
   const clearAfter = (nd: Node, p: SettlePart, f: Fixture, dir: readonly [number, number], need: number) => {
     const box = fixtureBox(f, { ...b, w: nd.w, h: nd.h }),
-      at = nd.spots[p.id];
+      at = nd.spots[p.id]!;
     for (let d = 2.5; d <= reach; d += 2.5) if (partDist(box, p, { x: at.x + dir[0] * d, y: at.y + dir[1] * d }) >= need) return d;
     return null;
   };
@@ -322,12 +329,12 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
           out.push(apply(nd, stack(nd, why.p, dx, dy), dx, dy), apply(nd, [why.p.id], dx, dy));
         }
       if (fit && why.f.kind === 'clamp' && (why.f.side === 'right' || why.f.side === 'top')) {
-        const miss = Math.ceil(keep + 2 - partDist(fixtureBox(why.f, { ...b, w: nd.w, h: nd.h }), why.p, nd.spots[why.p.id]));
+        const miss = Math.ceil(keep + 2 - partDist(fixtureBox(why.f, { ...b, w: nd.w, h: nd.h }), why.p, nd.spots[why.p.id]!));
         const right = why.f.side === 'right';
         out.push({ spots: nd.spots, w: nd.w + (right ? miss : 0), h: nd.h + (right ? 0 : miss), n: nd.n + 1, last: [] });
       }
     } else if (why.kind === 'parts') {
-      const [m, o] = [nd.spots[why.mover.id], nd.spots[why.other.id]];
+      const [m, o] = [nd.spots[why.mover.id]!, nd.spots[why.other.id]!];
       const needs: [number, number, number][] = [
         [1, 0, o.x + why.other.w + b.gap - m.x],
         [-1, 0, m.x + why.mover.w + b.gap - o.x],
@@ -336,9 +343,9 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
       ];
       for (const [dx, dy, d] of needs) if (d > 0) out.push(apply(nd, [why.mover.id], dx * d, dy * d));
     } else {
-      const at = nd.spots[why.p.id];
+      const at = nd.spots[why.p.id]!;
       // A wider margin: everything along that edge at once.
-      const along = (e: 'x' | 'y') => parts.filter(p => nd.spots[p.id][e] < b.margin - 1e-6).map(p => p.id);
+      const along = (e: 'x' | 'y') => parts.filter(p => nd.spots[p.id]![e] < b.margin - 1e-6).map(p => p.id);
       if (at.x < b.margin) out.push(apply(nd, along('x'), b.margin - at.x, 0));
       if (at.y < b.margin) out.push(apply(nd, along('y'), 0, b.margin - at.y));
       const [overX, overY] = [at.x + why.p.w + b.margin - nd.w, at.y + why.p.h + b.margin - nd.h];
@@ -350,8 +357,8 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
 
   const less = (x: number[], y: number[]) => {
     for (let i = 0; i < x.length; i++) {
-      if (x[i] < y[i] - 1e-9) return true;
-      if (x[i] > y[i] + 1e-9) return false;
+      if (x[i]! < y[i]! - 1e-9) return true;
+      if (x[i]! > y[i]! + 1e-9) return false;
     }
     return false;
   };
@@ -368,7 +375,7 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
     }
     if (nd.n >= 7) continue;
     for (const c of expand(nd, why)) {
-      const key = `${c.w}|${c.h}|` + parts.map(p => `${c.spots[p.id].x.toFixed(1)},${c.spots[p.id].y.toFixed(1)}`).join(';');
+      const key = `${c.w}|${c.h}|` + parts.map(p => `${c.spots[p.id]!.x.toFixed(1)},${c.spots[p.id]!.y.toFixed(1)}`).join(';');
       if (!seen.has(key)) {
         seen.add(key);
         queue.push(c);
@@ -379,7 +386,7 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
   /** Neighbours whose edges lined up before. */
   const lined = parts.flatMap((p, i) =>
     parts.slice(i + 1).flatMap(q => {
-      const [a, c] = [base[p.id], base[q.id]];
+      const [a, c] = [base[p.id]!, base[q.id]!];
       const stacked = Math.abs(a.y + p.h - c.y) <= b.gap + 1 || Math.abs(c.y + q.h - a.y) <= b.gap + 1;
       const row = Math.abs(a.x + p.w - c.x) <= b.gap + 1 || Math.abs(c.x + q.w - a.x) <= b.gap + 1;
       const edges: [string, string, 'x' | 'y', number, number][] = [];
@@ -395,17 +402,20 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
     // Of the fixtures something had to move for: one that was fine as it was says nothing about the ways to make room.
     let clear = kComfort;
     for (const f of crowded)
-      for (const p of parts) clear = Math.min(clear, partDist(fixtureBox(f, { ...b, w: nd.w, h: nd.h }), p, nd.spots[p.id]) - keepOf(b, f));
+      for (const p of parts)
+        clear = Math.min(clear, partDist(fixtureBox(f, { ...b, w: nd.w, h: nd.h }), p, nd.spots[p.id]!) - keepOf(b, f));
     let moved = 0,
       dist = 0;
     for (const p of parts) {
-      const d = Math.hypot(nd.spots[p.id].x - base[p.id].x, nd.spots[p.id].y - base[p.id].y);
+      const np = nd.spots[p.id]!,
+        bp = base[p.id]!;
+      const d = Math.hypot(np.x - bp.x, np.y - bp.y);
       if (d > 1e-6) moved++;
       dist += d;
     }
     return [
       -Math.floor(Math.max(0, clear) / 5),
-      lined.filter(([p, q, e, sp, sq]) => Math.abs(nd.spots[p][e] + sp - nd.spots[q][e] - sq) > 1).length,
+      lined.filter(([p, q, e, sp, sq]) => Math.abs(nd.spots[p]![e] + sp - nd.spots[q]![e] - sq) > 1).length,
       moved,
       dist,
     ];
@@ -431,7 +441,10 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
 function roomAt(b: SettleBoard, spots: Spots, x: number, y: number) {
   let d = Math.min(x, y, b.w - x, b.h - y);
   const box = { x, y, w: 0, h: 0, r: 0 };
-  for (const p of b.parts) if (spots[p.id]) d = Math.min(d, partDist(box, p, spots[p.id]));
+  for (const p of b.parts) {
+    const at = spots[p.id];
+    if (at) d = Math.min(d, partDist(box, p, at));
+  }
   return d;
 }
 
@@ -450,7 +463,7 @@ export function snapScrew(b: SettleBoard, spots: Spots, x: number, y: number): P
   let [bx, by] = [x, y];
   let room = roomAt(b, spots, x, y);
   if (room <= 0) return { x, y };
-  const steps = [
+  const steps: readonly [number, number][] = [
     [1, 0],
     [-1, 0],
     [0, 1],
@@ -521,7 +534,7 @@ export function surrounds(points: P2[], c: P2) {
   if (points.length < 3) return false;
   const s = [...points].sort((a, b) => Math.atan2(a.y - c.y, a.x - c.x) - Math.atan2(b.y - c.y, b.x - c.x));
   return s.every((a, i) => {
-    const b = s[(i + 1) % s.length];
+    const b = s[(i + 1) % s.length]!;
     return (a.x - c.x) * (b.y - c.y) - (a.y - c.y) * (b.x - c.x) > 0;
   });
 }
@@ -530,9 +543,9 @@ export function surrounds(points: P2[], c: P2) {
 export function workBox(b: { w: number; h: number; parts: Pick<SettlePart, 'id' | 'w' | 'h'>[] }, spots: Spots): Rect {
   const placed = b.parts.filter(p => spots[p.id]);
   if (!placed.length) return { x: 0, y: 0, w: b.w, h: b.h };
-  const x = Math.min(...placed.map(p => spots[p.id].x)),
-    y = Math.min(...placed.map(p => spots[p.id].y));
-  return { x, y, w: Math.max(...placed.map(p => spots[p.id].x + p.w)) - x, h: Math.max(...placed.map(p => spots[p.id].y + p.h)) - y };
+  const x = Math.min(...placed.map(p => spots[p.id]!.x)),
+    y = Math.min(...placed.map(p => spots[p.id]!.y));
+  return { x, y, w: Math.max(...placed.map(p => spots[p.id]!.x + p.w)) - x, h: Math.max(...placed.map(p => spots[p.id]!.y + p.h)) - y };
 }
 
 export const middleOf = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });

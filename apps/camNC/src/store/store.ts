@@ -1,6 +1,5 @@
 import { DepthBlendManager } from '@/depth/depthBlendManager';
-import { immerable } from 'immer';
-import { Box2, Matrix3, Texture, Vector2, Vector3 } from 'three';
+import { Box2, Matrix3, Vector2, Vector3 } from 'three';
 import { create } from 'zustand';
 import { combine, persist, subscribeWithSelector } from 'zustand/middleware';
 import { immer } from 'zustand/middleware/immer';
@@ -8,7 +7,7 @@ import { ParsedToolpath, parseGCode } from '../visualize/gcodeParsing';
 import { parseToolInfo } from '../visualize/guess-tools';
 import { guessStockHeight } from '../visualize/depthInspection';
 import { useMemo } from 'react';
-import { createStorage } from './store-storage';
+import { createStorage, registerMainSettingsStorage } from './store-storage';
 import type { FirmwareVariant } from '@wbcnc/fluidnc';
 import { kDefaultMacros, Macro } from '../lib/machine/macros';
 import { kSettingsVersion, migrateSettings } from './settings-migration';
@@ -90,8 +89,14 @@ export interface PnPResult {
   lastReprojectionError: number;
 }
 
-(Box2 as any)[immerable] = true;
-(Vector2 as any)[immerable] = true;
+const kDefaultDepthSettings: DepthSettings = {
+  frameRateLimit: 1, // default: one frame every 1s
+  bgMargin: 20,
+  renderMargin: 5,
+  minMaskVal: 0.1,
+  thresholdOffset: 0.2,
+};
+
 // Should we create slices? see https://github.com/pmndrs/zustand/discussions/2195#discussioncomment-7614103
 
 // biome-ignore format: keep the hand-aligned layout
@@ -127,16 +132,8 @@ export const useStore = create(subscribeWithSelector(persist(immer(combine(
     depthBlendEnabled: false,
     // Indicates first-run model load / worker warmup
     depthBlendInitializing: false,
-    depthMaskTexture: null as Texture | null,
-    depthBgTexture: null as Texture | null,
     // Runtime depth processing settings
-    depthSettings: {
-      frameRateLimit: 1, // default: one frame every 1s
-      bgMargin: 20,
-      renderMargin: 5,
-      minMaskVal: 0.1,
-      thresholdOffset: 0.2,
-    } as DepthSettings,
+    depthSettings: kDefaultDepthSettings,
     pnpResult: null as PnPResult | null,
   },
   (set) => ({
@@ -301,12 +298,6 @@ export const useStore = create(subscribeWithSelector(persist(immer(combine(
       set(state => {
         state.depthBlendInitializing = initializing;
       }),
-    setDepthMaskTexture: (tex: Texture | null) => set(state => {
-      state.depthMaskTexture = tex as any;
-    }),
-    setDepthBgTexture: (tex: Texture | null) => set(state => {
-      state.depthBgTexture = tex as any;
-    }),
     // Depth settings
     setDepthSettings: (settings: Partial<DepthSettings>) => set(state => {
       state.depthSettings = { ...state.depthSettings, ...settings } as DepthSettings;
@@ -343,6 +334,33 @@ export const useStore = create(subscribeWithSelector(persist(immer(combine(
     pnpResult: state.pnpResult,
   }),
 })));
+
+registerMainSettingsStorage({
+  read: () => {
+    const { partialize, version } = useStore.persist.getOptions();
+    const state = useStore.getState();
+    return {
+      state: (partialize ? partialize(state) : state) as Record<string, unknown>,
+      version: version ?? kSettingsVersion,
+    };
+  },
+  reset: () => {
+    useStore.setState({
+      toolDiameter: 3.0,
+      camSources: {},
+      activeCamId: null,
+      machineBounds: null,
+      machine: null,
+      macros: kDefaultMacros,
+      machinePrefs: kDefaultMachinePrefs,
+      machinePanelOpen: false,
+      depthBlendEnabled: false,
+      depthSettings: kDefaultDepthSettings,
+      toolpathOpacity: 1,
+      pnpResult: null,
+    });
+  },
+});
 
 export const useCamSource = () => useStore(state => (state.activeCamId ? state.camSources[state.activeCamId] : null));
 
@@ -443,10 +461,6 @@ export const useDepthBlendEnabled = () => useStore(state => state.depthBlendEnab
 export const useSetDepthBlendEnabled = () => useStore(state => state.setDepthBlendEnabled);
 export const useDepthBlendInitializing = () => useStore(state => state.depthBlendInitializing);
 export const useSetDepthBlendInitializing = () => useStore(state => state.setDepthBlendInitializing);
-export const useMaskTexture = () => useStore(state => state.depthMaskTexture as Texture | null);
-export const useBgTexture = () => useStore(state => state.depthBgTexture as Texture | null);
-export const useSetMaskTexture = () => useStore(state => state.setDepthMaskTexture);
-export const useSetBgTexture = () => useStore(state => state.setDepthBgTexture);
 
 // Depth runtime settings hooks
 export const useDepthSettings = () => useStore(state => state.depthSettings as DepthSettings);

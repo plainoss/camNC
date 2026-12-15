@@ -42,28 +42,28 @@ describe('stock-certified job links', () => {
     expect(code).toMatch(/G0 Z12\nY1\nZ11\nG1 Z5 F480/);
     const joined = cam([pass(0, 5), pass(5, 10, true)]);
     expect(toGcode(joined)).not.toContain('G0 Z12');
-    expect(source.operations[0].passes[1].link).toBe('direct');
+    expect(source.operations[0]!.passes[1]!.link).toBe('direct');
   });
   it('rejects an asserted clear link over material not yet cut and uses the plunge fallback', () => {
     const original = cam([pass(0, 5), pass(12, 20, true)]);
     const result = certifyStockLinks(original, { plungeFeed: 300 });
     expect(result.retractedLinks).toBe(1);
-    expect(result.cam.operations[0].passes[1]).toMatchObject({ link: 'retract', clearLink: false, feeds: [300, 1800] });
-    expect(original.operations[0].passes[1]).toMatchObject({ link: 'direct', clearLink: true, feeds: [1800, 1800] });
+    expect(result.cam.operations[0]!.passes[1]).toMatchObject({ link: 'retract', clearLink: false, feeds: [300, 1800] });
+    expect(original.operations[0]!.passes[1]).toMatchObject({ link: 'direct', clearLink: true, feeds: [1800, 1800] });
   });
 
   it('keeps a proven retrace even when the distance exceeds one diameter', () => {
     const result = certifyStockLinks(cam([pass(0, 20), pass(2, 10, true)]), { plungeFeed: 300 });
     expect(result.retractedLinks).toBe(0);
-    expect(result.cam.operations[0].passes[1]).toMatchObject({ link: 'direct', clearLink: true });
+    expect(result.cam.operations[0]!.passes[1]).toMatchObject({ link: 'direct', clearLink: true });
   });
 
   it('uses earlier operations but never future material removal as evidence', () => {
     const original = cam([pass(0, 20)]);
-    original.operations.push({ ...original.operations[0], tool: { number: 2, diameter: 2 }, passes: [pass(2, 4), pass(18, 19, true)] });
+    original.operations.push({ ...original.operations[0]!, tool: { number: 2, diameter: 2 }, passes: [pass(2, 4), pass(18, 19, true)] });
     const result = certifyStockLinks(original, { plungeFeed: 300 });
     expect(result.retractedLinks).toBe(0);
-    expect(result.cam.operations[1].passes[1].clearLink).toBe(true);
+    expect(result.cam.operations[1]!.passes[1]!.clearLink).toBe(true);
     expect(certifyStockLinks(cam([pass(0, 5), pass(12, 20, true), pass(5, 12)]), { plungeFeed: 300 }).retractedLinks).toBe(1);
   });
 
@@ -71,6 +71,6 @@ describe('stock-certified job links', () => {
     const original = cam([pass(0, 10), pass(10, 20, true)]);
     const result = certifyStockLinks(original, { plungeFeed: 300, pathTolerance: 0.01 });
     expect(result.retractedLinks).toBe(0);
-    expect(result.cam.operations[0].passes[1]).toMatchObject({ link: 'direct', clearLink: true });
+    expect(result.cam.operations[0]!.passes[1]).toMatchObject({ link: 'direct', clearLink: true });
   });
 });

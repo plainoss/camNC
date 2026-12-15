@@ -3,10 +3,10 @@ import { cadProposalRefusal } from '@wbcnc/cad-editor/proposal';
 import { cadSession } from '@wbcnc/cad-editor/session';
 import { afterEach, expect, it, vi } from 'vitest';
 import { documentSvgAssets, releaseSvgAssets, svgAssetsForDocument } from '../svg/svgAssets';
-import { defaultProvider } from './keyStore';
+import { defaultProvider } from '@/lib/ai/keyStore';
 import { runDesignAssistant, type AssistantCheck, type AssistantRunOptions } from './loop';
-import type { AssistantMessage } from './provider';
-import { finalizeBrowserCandidate } from './finalizeCandidate';
+import type { AssistantMessage } from '@/lib/ai/provider';
+import { finalizeBrowserCandidate } from '@wbcnc/cad-assistant-core';
 import { bindProposalRequirements, confirmRequirements, requirementProposalRefusal } from './requirementStore';
 import { checkAssistantSvg } from './svgCheck';
 

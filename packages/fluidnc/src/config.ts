@@ -1,5 +1,5 @@
 import { parse as parseYaml } from 'yaml';
-import { computeAxisBounds, FluidAxisConfig } from './parsers/axis-bounds';
+import { computeAxisBounds } from './parsers/axis-bounds';
 import { FluidncError, type FluidncProtocol } from './protocol';
 
 export interface MachineBounds {
@@ -48,19 +48,6 @@ export async function readMaxRateXY(protocol: FluidncProtocol): Promise<number |
 
 export function parseConfig(text: string): Record<string, unknown> {
   return (parseYaml(text) ?? {}) as Record<string, unknown>;
-}
-
-/** 4.x dumps axis keys as `X:`, 3.9.9 as `x:`. */
-function axis(config: Record<string, unknown>, name: string): FluidAxisConfig {
-  const axes = (config.axes ?? {}) as Record<string, FluidAxisConfig | undefined>;
-  return axes[name.toLowerCase()] ?? axes[name.toUpperCase()] ?? {};
-}
-
-export function computeMachineBounds(config: Record<string, unknown>): MachineBounds {
-  const x = computeAxisBounds(axis(config, 'x'));
-  const y = computeAxisBounds(axis(config, 'y'));
-  const z = computeAxisBounds(axis(config, 'z'));
-  return { xmin: x.min, xmax: x.max, ymin: y.min, ymax: y.max, zmin: z.min, zmax: z.max };
 }
 
 /** Travel of one axis in machine coordinates, and whether soft limits enforce it. */

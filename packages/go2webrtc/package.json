@@ -1,6 +1,18 @@
 {
   "name": "@wbcnc/go2webrtc",
   "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./go2rtc-ws": "./src/go2rtc-ws.ts",
+    "./rtsp-gateway": "./src/rtsp-gateway.ts",
+    "./signal-client": "./src/signal-client.ts",
+    "./url-helpers": "./src/url-helpers.ts",
+    "./use-video-source": "./src/use-video-source.tsx",
+    "./video-source": "./src/video-source.tsx"
+  },
   "description": "",
   "scripts": {
     "test": "vitest",
@@ -11,17 +23,15 @@
   "author": "",
   "license": "Apache-2.0",
   "dependencies": {
-    "@techstark/opencv-js": "catalog:",
     "@types/react": "catalog:",
-    "jotai": "catalog:",
     "react": "catalog:",
     "@wbcnc/webrtc-channel": "workspace:*",
     "comlink": "catalog:",
-    "loglevel": "catalog:",
-    "vitest": "catalog:"
+    "loglevel": "catalog:"
   },
   "devDependencies": {
     "@mergifyio/vitest": "catalog:",
-    "@wbcnc/typescript-config": "workspace:*"
+    "@wbcnc/typescript-config": "workspace:*",
+    "vitest": "catalog:"
   }
 }

@@ -1,4 +1,4 @@
-import type { AssistantRequirements } from './requirements';
+import type { AssistantRequirements } from '@wbcnc/cad-assistant-core';
 
 const mm = (value: unknown) => `${value} mm`;
 const plural = (value: unknown, one: string, many: string) => `${value} ${value === 1 ? one : many}`;

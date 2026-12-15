@@ -1,4 +1,4 @@
-import type { AssistantMessage, AssistantToolCall } from './provider';
+import type { AssistantMessage, AssistantToolCall } from '@/lib/ai/provider';
 import { checkWarningMessages } from './proposalWarnings';
 
 export interface AssistantWorkStep {

@@ -7,7 +7,7 @@ import type { BoardV1, StockBoardV1 } from './boards';
 import type { NestObjective } from './autoNest';
 import type { PartPrint } from './partMatch';
 import type { PlanSettingsV1 } from './planSettings';
-import { createCadDocument, createCadPart, type CadDocument } from '@wbcnc/cad';
+import { cloneCadDocumentWithFreshIds, createCadDocument, createCadPart, type CadDocument, type CamncProjectFileV1 } from '@wbcnc/cad';
 
 /**
  * CAM jobs live in IndexedDB, not in the persisted zustand store: model files are megabytes, and jobs are documents
@@ -22,23 +22,40 @@ export interface CamJobPartV1 {
   milled: boolean;
 }
 
+export interface PartStudioV1 {
+  /** Permanent Part Studio tab identity (equals `draft.id`). */
+  id: string;
+  name: string;
+  draft: CadDocument;
+  accepted?: CadDocument;
+  acceptedRevision: number;
+}
+
+export interface ProjectDesignV1 {
+  /** Ordered Part Studio tabs in this project (always >= 1). */
+  studios: PartStudioV1[];
+  /** Currently active Part Studio tab ID. */
+  activeStudioId: string;
+  /** Project-wide CAM revision (bumps whenever any studio's accepted geometry changes). */
+  acceptedRevision: number;
+  /** Evaluated geometry content of each accepted part across all studios by permanent part ID. */
+  partGeometryKeys: Record<string, string>;
+  /** Removed hole targets retain their choices for Undo, but never apply to another hole. */
+  holeChoiceIssues?: import('./holeChoices').MissingHoleChoice[];
+}
+
 export interface CamJobV1 {
   v: 1;
   /** Where a new job started; it remains a normal editable document. */
-  origin?: { kind: 'sample'; id: string; revision: number } | { kind: 'designFile'; fileName: string };
+  origin?:
+    | { kind: 'sample'; id: string; revision: number }
+    | { kind: 'designFile'; fileName: string }
+    | { kind: 'agent'; sessionId: string; draftId: string };
   id: string;
   name: string;
   fileName: string;
-  /** Native sketch drafts autosave independently of the geometry accepted by CAM. */
-  design?: {
-    draft: CadDocument;
-    accepted?: CadDocument;
-    acceptedRevision: number;
-    /** Evaluated geometry content of each accepted part by permanent part ID, independent of source annotations. */
-    partGeometryKeys: Record<string, string>;
-    /** Removed hole targets retain their choices for Undo, but never apply to another hole. */
-    holeChoiceIssues?: import('./holeChoices').MissingHoleChoice[];
-  };
+  /** Native sketch drafts across 1..N Part Studios, autosaved independently of accepted CAM geometry. */
+  design?: ProjectDesignV1;
   /** A carving job: artwork V-carved into one board, instead of parts (see `carving.ts`). */
   carving?: CarvingV1;
   /** Goes up with every replaced model file: a file of the same name can hold another model. */
@@ -268,12 +285,77 @@ export async function createJob(file: File, defaults: NewJobDefaults = {}): Prom
   );
 }
 
+/** Start a blank Part Studio tab with one starter part (`Part 1`, 18 mm) in `cm`. */
+export function createBlankPartStudio(name = 'Part Studio 1'): PartStudioV1 {
+  const draft = { ...createCadDocument(name), lengthUnit: 'cm' as const };
+  draft.parts.push(createCadPart('Part 1'));
+  return { id: draft.id, name, draft, acceptedRevision: 0 };
+}
+
+/** Active Part Studio tab of a `ProjectDesignV1` (falls back safely to the first tab). */
+export function activeStudioOf(design: ProjectDesignV1): PartStudioV1 {
+  return design.studios.find(studio => studio.id === design.activeStudioId) ?? design.studios[0]!;
+}
+
+/** Accepted Part Studio documents in tab order, skipping studios that have not been accepted yet. */
+export function acceptedStudiosOf(design: ProjectDesignV1): PartStudioV1[] {
+  return design.studios.filter(studio => Boolean(studio.accepted));
+}
+
+/** Finds the Part Studio tab owning `partId` (handling optional `:mirrored` / `:copyId` suffixes). */
+export function findStudioContainingPart(design: ProjectDesignV1, partId: string): PartStudioV1 | undefined {
+  const baseId = partId.split(':')[0]!;
+  return design.studios.find(studio => {
+    const doc = studio.accepted ?? studio.draft;
+    return doc.parts.some(p => p.id === baseId || p.id === partId);
+  });
+}
+
+type LegacyDesignShape = {
+  draft: CadDocument;
+  accepted?: CadDocument;
+  acceptedRevision: number;
+  partGeometryKeys: Record<string, string>;
+  holeChoiceIssues?: import('./holeChoices').MissingHoleChoice[];
+};
+
+/** Normalizes legacy single-doc `job.design` records on read into 1-studio `ProjectDesignV1`. */
+export function normalizeJobDesign(job: CamJobV1): CamJobV1 {
+  const rawDesign = job.design as ProjectDesignV1 | LegacyDesignShape | undefined;
+  if (!rawDesign || Array.isArray((rawDesign as ProjectDesignV1).studios)) return job;
+  const legacy = rawDesign as LegacyDesignShape;
+  const studio: PartStudioV1 = {
+    id: legacy.draft.id,
+    name: legacy.draft.name || job.name || 'Part Studio 1',
+    draft: legacy.draft,
+    ...(legacy.accepted && { accepted: legacy.accepted }),
+    acceptedRevision: legacy.acceptedRevision ?? 0,
+  };
+  return {
+    ...job,
+    design: {
+      studios: [studio],
+      activeStudioId: studio.id,
+      acceptedRevision: legacy.acceptedRevision ?? 0,
+      partGeometryKeys: legacy.partGeometryKeys ?? {},
+      ...(legacy.holeChoiceIssues && { holeChoiceIssues: legacy.holeChoiceIssues }),
+    },
+  };
+}
+
 /** Start a native flat-part design without an intermediate model file. */
 export async function createDesignJob(name = 'Untitled design'): Promise<CamJobV1> {
   return newJob(currentStore(), name, title => {
-    const draft = { ...createCadDocument(title), lengthUnit: 'cm' as const };
-    draft.parts.push(createCadPart('Part 1'));
-    return { fileName: title, design: { draft, acceptedRevision: 0, partGeometryKeys: {} } };
+    const studio = createBlankPartStudio(title);
+    return {
+      fileName: title,
+      design: {
+        studios: [studio],
+        activeStudioId: studio.id,
+        acceptedRevision: 0,
+        partGeometryKeys: {},
+      },
+    };
   });
 }
 
@@ -302,20 +384,65 @@ export async function createCarvingJob(name = 'Untitled carving', { lettering }:
  * Start a job from a design made outside the app, such as by a script. It's only ever a new job and a draft: new part
  * IDs in an existing job would mark its physical sheets out of date, and someone has to finish the sketch to use it.
  */
-export async function importDesignJob(document: CadDocument, fileName: string): Promise<CamJobV1> {
-  return newJob(currentStore(), document.name.trim() || fileName.replace(kDesignFile, ''), title => ({
-    origin: { kind: 'designFile', fileName },
-    fileName,
-    design: { draft: { ...structuredClone(document), name: title }, acceptedRevision: 0, partGeometryKeys: {} },
-  }));
+export async function importDesignJob(
+  document: CadDocument,
+  fileName: string,
+  origin: CamJobV1['origin'] = { kind: 'designFile', fileName }
+): Promise<CamJobV1> {
+  return newJob(currentStore(), document.name.trim() || fileName.replace(kDesignFile, ''), title => {
+    const draft = { ...structuredClone(document), name: title };
+    const studio: PartStudioV1 = { id: draft.id, name: draft.name, draft, acceptedRevision: 0 };
+    return {
+      origin,
+      fileName,
+      design: {
+        studios: [studio],
+        activeStudioId: studio.id,
+        acceptedRevision: 0,
+        partGeometryKeys: {},
+      },
+    };
+  });
+}
+
+/** Start a multi-studio project job from a parsed `CamncProjectFileV1`. */
+export async function importProjectJob(
+  project: CamncProjectFileV1,
+  fileName: string,
+  origin: CamJobV1['origin'] = { kind: 'designFile', fileName }
+): Promise<CamJobV1> {
+  return newJob(currentStore(), project.name.trim() || fileName.replace(kDesignFile, ''), title => {
+    const studios: PartStudioV1[] = [];
+    const usedIds = new Set<string>();
+    for (let i = 0; i < project.studios.length; i++) {
+      const raw = project.studios[i]!;
+      const doc = usedIds.has(raw.id) ? cloneCadDocumentWithFreshIds(raw) : structuredClone(raw);
+      usedIds.add(doc.id);
+      const studioName = doc.name.trim() || (project.studios.length === 1 ? title : `Part Studio ${i + 1}`);
+      doc.name = studioName;
+      studios.push({ id: doc.id, name: studioName, draft: doc, acceptedRevision: 0 });
+    }
+    const activeStudioId = studios.some(s => s.id === project.activeStudioId) ? project.activeStudioId! : studios[0]!.id;
+    return {
+      origin,
+      fileName,
+      design: {
+        studios,
+        activeStudioId,
+        acceptedRevision: 0,
+        partGeometryKeys: {},
+      },
+    };
+  });
 }
 
 export async function listJobs(): Promise<CamJobV1[]> {
-  return (await currentStore().list()).sort((a, b) => b.updatedAt - a.updatedAt);
+  return (await currentStore().list()).map(normalizeJobDesign).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export function getJob(id: string): Promise<CamJobV1 | null> {
-  return currentStore().get(id);
+export async function getJob(id: string): Promise<CamJobV1 | null> {
+  const job = await currentStore().get(id);
+  return job ? normalizeJobDesign(job) : null;
 }
 
 export function getModelBytes(id: string): Promise<Uint8Array | null> {
@@ -331,8 +458,10 @@ export const modelKey = (job: CamJobV1) =>
       : `${job.id}:${job.fileName}:${job.modelRevision ?? 0}`;
 
 const updateForModel = (store: JobStore, source: CamJobV1, update: (current: CamJobV1) => CamJobV1 | null) =>
-  store.update(source.id, current => {
-    if (!current || modelKey(current) !== modelKey(source)) return null;
+  store.update(source.id, raw => {
+    if (!raw) return null;
+    const current = normalizeJobDesign(raw);
+    if (modelKey(current) !== modelKey(source)) return null;
     const next = update(current);
     return next && { ...next, updatedAt: Date.now() };
   });

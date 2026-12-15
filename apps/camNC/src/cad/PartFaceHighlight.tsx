@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Matrix4, type BufferGeometry } from 'three';
-import { ModelFaceHighlight } from '@/cam/model/ModelFaceHighlight';
-import type { FacePlane } from '@/cam/model/faceHighlight';
+import { ModelFaceHighlight } from '@/viewport/ModelFaceHighlight';
+import type { FacePlane } from '@/viewport/faceHighlight';
 
 /** The per-part mesh is translated back from CAM's normalized stock coordinates. */
 export function PartFaceHighlight({ geometry, origin, face }: { geometry: BufferGeometry; origin: [number, number]; face: FacePlane }) {
