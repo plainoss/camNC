@@ -9,7 +9,7 @@ export default async function run(page, { baseURL, outputDir }) {
     checks.push(name);
   };
   await page.goto(new URL('/cam', baseURL).href);
-  await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('link', { name: 'About', exact: true }).click();
   await page.waitForURL('**/about');
   await page.getByRole('heading', { name: 'About camNC', level: 1, exact: true }).waitFor();
