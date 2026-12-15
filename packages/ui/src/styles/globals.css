@@ -329,6 +329,11 @@
     border: 2px solid ButtonText;
     background-color: ButtonFace;
   }
+  [data-slot='tab-indicator'],
+  [data-slot='tab-dirty-dot'] {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
 }
 
 .CollapsibleContent {
