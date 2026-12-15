@@ -1644,4 +1644,28 @@ describe('evaluateDesignStability', () => {
     expect(stability.blockingChecks).toEqual([]);
     expect(stability.warnings.some(w => w.code === 'bit-downgrade')).toBe(false);
   }, 30_000);
+
+  it('gives an actionable x=0 crossing hint when a half-lap joint produces 0 cuts', async () => {
+    const nonCrossing = await editCad(
+      createCadDocument(),
+      d => {
+        const a = d.newPart('Bell A', { thickness: 4 });
+        a.profile.rect({ at: [0, 0], w: 40, h: 60 });
+        a.drawOn('front', { offset: 2, inward: true });
+        const b = d.newPart('Bell B', { thickness: 4 });
+        b.profile.rect({ at: [0, 0], w: 40, h: 60 });
+        b.drawOn('right', { offset: -20 });
+        d.joint(a, b, { style: 'half', fit: 0.1 });
+      },
+      { toolpaths: false }
+    );
+    const stability = evaluateDesignStability({
+      document: nonCrossing.document,
+      report: nonCrossing.report,
+      parts: nonCrossing.parts,
+      stage: 'geometry-only',
+    });
+    const jointBlock = stability.blockingChecks.find(c => c.requirement === 'stability:joint-unresolved');
+    expect(jointBlock?.message).toContain('Center both solid profiles on x=0');
+  });
 });

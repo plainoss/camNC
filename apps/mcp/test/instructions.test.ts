@@ -141,6 +141,7 @@ describe('Remote MCP instructions latency & round-trip optimizations', () => {
     expect(byName.get('preview_design')).toContain('Only call when re-opening a preview');
     expect(byName.get('check_design')).toContain('project(');
     expect(byName.get('check_design')).toContain('p.existingStudio');
+    expect(byName.get('check_design')).toContain('one complete 3D assembled object');
     expect(checkTool?.inputSchema?.properties?.source?.description).toContain('p.studio(');
     expect(checkTool?.inputSchema?.properties?.source?.description).toContain('p.existingStudio(');
 
