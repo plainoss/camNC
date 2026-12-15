@@ -43,20 +43,23 @@ export function featuresFromCuts(
   for (const cut of cuts) {
     const floor = cut.through ? 0 : quantize(thickness - cut.to),
       start = quantize(thickness - cut.from);
-    let shape = intersect(difference([cut.outline], cut.islands), footprint);
+    const rawCut = difference([cut.outline], cut.islands);
+    let shape = intersect(rawCut, footprint);
     if (cut.from > 0) {
       const open = [...heights].filter(([z]) => z <= start + Z_TOL).flatMap(([, region]) => region);
       shape = intersect(shape, union(open, []));
     }
     if (polyArea(shape) <= 0) continue;
+    // Use unclipped rawCut when cut starts at the surface so Clipper grid rounding does not leave a hairline bridge along diagonal edges.
+    const cutMask = cut.from > 0 ? shape : rawCut;
     const removed: PathsD = [];
     for (const [z, region] of heights) {
       if (z <= floor + Z_TOL) continue;
-      removed.push(...intersect(region, shape));
-      heights.set(z, difference(region, shape));
+      removed.push(...intersect(region, cutMask));
+      heights.set(z, difference(region, cutMask));
     }
     if (cut.through) {
-      footprint = difference(footprint, shape);
+      footprint = difference(footprint, cutMask);
       holeCuts.push({ id: cut.id, region: shape });
     } else heights.set(floor, union(heights.get(floor) ?? [], removed));
   }

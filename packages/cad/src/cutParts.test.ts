@@ -887,9 +887,23 @@ describe('half-lap and finger joints', () => {
         solved.diagnostics.filter(d => d.code === 'part-cut-unresolved'),
         label
       ).toEqual([]);
-      expect(solved.parts[0]!.cuts?.length, label).toBeGreaterThanOrEqual(1);
-      expect(solved.parts[1]!.cuts?.length, label).toBeGreaterThanOrEqual(1);
+      expect(solved.parts[0]!.cuts?.length, label).toBe(1);
+      expect(solved.parts[1]!.cuts?.length, label).toBe(1);
       expect(assemblyReport(solved.document, solved.parts)!.collisions, label).toEqual([]);
+      if (label === 'bell-with-hole') {
+        const ys = (partIdx: 0 | 1) => {
+          const cut = solved.parts[partIdx]!.cuts![0]!;
+          const vals = cut.outline.map(p => p.y);
+          return [Math.min(...vals), Math.max(...vals)] as const;
+        };
+        const [aLo, aHi] = ys(0);
+        const [bLo, bHi] = ys(1);
+        expect(Math.min(aLo, bLo)).toBeLessThanOrEqual(0);
+        expect(Math.max(aHi, bHi)).toBeGreaterThanOrEqual(80);
+        // Each cut takes one continuous half around mid (y=40), cleanly overlapping/meeting without splitting at y=70.
+        expect(Math.min(aHi, bHi)).toBeGreaterThanOrEqual(39.8);
+        expect(Math.max(aLo, bLo)).toBeLessThanOrEqual(40.2);
+      }
     }
 
     // Pointed silhouettes still refuse kNotSquare for finger joints (including count: 2) and plain subtract.

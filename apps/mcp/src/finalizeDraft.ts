@@ -23,6 +23,19 @@ import {
 } from './projectSession';
 import { appendUniqueWarnings } from './sandbox';
 import { preserveStableIdsByName } from './stableIds';
+
+function remoteFailureNext(baseNext: string, checks: ReadonlyArray<{ passed: boolean; requirement: string }>): string {
+  const parts = [
+    baseNext.trim(),
+    'No draft or 3D preview was saved yet (the widget shows only an error). Fix this in CAD-Script using patches or source and call check_design again before replying to the user.',
+  ];
+  if (checks.some(c => !c.passed && c.requirement === 'stability:toolpath-missing')) {
+    parts.push(
+      'To fix unreachable corners without shrinking a user-specified bit: round sharp cutouts or notches with profile.fillet (r >= bit/2 + 0.5), widen narrow slots (> bit + 0.4), or add cornerRelief: { dogbone: "cutter" } on joints.'
+    );
+  }
+  return parts.filter(Boolean).join(' ');
+}
 import {
   getLatestAgentDraftMeta,
   saveAgentSession,
@@ -224,18 +237,21 @@ export async function finalizeAndPersistDraft(params: {
       ...(!full.scriptError && { report: full.report }),
       requirements: { ok: acceptance.ok, checks: acceptance.checks },
       ...(full.scriptError && { scriptError: full.scriptError }),
-      next: checkNextStep({
-        ok: false,
-        report: full.report,
-        scriptError: full.scriptError,
-        stage: 'complete',
-        requirements: acceptance.checks,
-        consecutiveStabilityFailures: nextSessionState.consecutiveStabilityFailures,
-      }),
+      next: remoteFailureNext(
+        checkNextStep({
+          ok: false,
+          report: full.report,
+          scriptError: full.scriptError,
+          stage: 'complete',
+          requirements: acceptance.checks,
+          consecutiveStabilityFailures: nextSessionState.consecutiveStabilityFailures,
+        }),
+        acceptance.checks
+      ),
     };
     return {
-      content: [{ type: 'text', text: JSON.stringify(failPayload) }, ...(extraImages ?? [])],
-      ...(full.scriptError && { isError: true }),
+      content: [{ type: 'text', text: JSON.stringify(failPayload) }],
+      isError: true,
     };
   }
 
@@ -503,18 +519,21 @@ async function finalizeProjectAndPersistDraft(params: {
         requirements: { ok: item.acceptance.ok, checks: item.acceptance.checks },
         ...(item.full.scriptError && { scriptError: item.full.scriptError }),
       })),
-      next: checkNextStep({
-        ok: false,
-        report: failed.full.report,
-        scriptError: failed.full.scriptError,
-        stage: 'complete',
-        requirements: failed.acceptance.checks,
-        consecutiveStabilityFailures: nextSessionState.consecutiveStabilityFailures,
-      }),
+      next: remoteFailureNext(
+        checkNextStep({
+          ok: false,
+          report: failed.full.report,
+          scriptError: failed.full.scriptError,
+          stage: 'complete',
+          requirements: failed.acceptance.checks,
+          consecutiveStabilityFailures: nextSessionState.consecutiveStabilityFailures,
+        }),
+        finalizedStudios.flatMap(item => item.acceptance.checks)
+      ),
     };
     return {
-      content: [{ type: 'text' as const, text: JSON.stringify(failPayload) }, ...(extraImages ?? [])],
-      ...(anyScriptError && { isError: true }),
+      content: [{ type: 'text' as const, text: JSON.stringify(failPayload) }],
+      isError: true,
     };
   }
 
