@@ -77,7 +77,9 @@ function JobStep() {
 /** Always in view while preparing: moving the bit is part of placing the board and zeroing. */
 function JogStep({ onEditMacros }: { onEditMacros: () => void }) {
   return (
-    <section aria-label="Jog" className="flex flex-col gap-2 rounded-lg border px-3 py-2">
+    <section
+      aria-label="Jog"
+      className="flex flex-col gap-2 rounded-[14px] border border-outline-variant/60 bg-surface-container-low px-3 py-2.5">
       <JogPanel />
       <MacroButtons onEdit={onEditMacros} />
     </section>

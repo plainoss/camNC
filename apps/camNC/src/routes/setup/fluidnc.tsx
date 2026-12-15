@@ -26,8 +26,8 @@ function RouteComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="Machine" />
-      <div className="flex justify-center p-1 flex-row">
-        <Card className="w-full max-w-xl">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4 pb-10">
+        <Card className="w-full">
           <CardHeader>
             <CardTitle>Connect to FluidNC</CardTitle>
             <CardDescription>
@@ -45,9 +45,7 @@ function RouteComponent() {
             </div>
           </CardContent>
         </Card>
-      </div>
-      <div className="flex justify-center p-1 flex-row">
-        <Card className="w-full max-w-xl">
+        <Card className="w-full">
           <CardHeader>
             <CardTitle>Spindle</CardTitle>
             <CardDescription>
@@ -59,9 +57,7 @@ function RouteComponent() {
             <SpindleSetting />
           </CardContent>
         </Card>
-      </div>
-      <div className="flex justify-center p-1 flex-row">
-        <Card className="w-full max-w-xl">
+        <Card className="w-full">
           <CardHeader>
             <CardTitle>Z Probe</CardTitle>
             <CardDescription>

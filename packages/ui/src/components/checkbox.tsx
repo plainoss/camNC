@@ -11,8 +11,8 @@ function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxP
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        // Unchecked border from muted-foreground, not --input (~1.2:1 on white): controls need >= 3:1 contrast.
-        'peer border-muted-foreground dark:bg-input/30 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary data-[state=checked]:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive size-4 shrink-0 rounded-[4px] border shadow-xs transition-shadow outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50',
+        // Unchecked border from on-surface-variant (>= 4.5:1 contrast), checked uses M3 primary fill.
+        'peer border-on-surface-variant bg-transparent data-[state=checked]:bg-primary data-[state=checked]:text-on-primary data-[state=checked]:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-invalid:border-error size-[18px] shrink-0 rounded-[2px] border-2 transition-[background-color,border-color] outline-none disabled:cursor-not-allowed disabled:opacity-38',
         className
       )}
       {...props}>

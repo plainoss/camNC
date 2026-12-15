@@ -19,7 +19,7 @@ function RouteComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="Machine Bounds" />
-      <div className="flex justify-center p-1 flex-row">
+      <div className="flex justify-center p-4 flex-row">
         <Card className="w-full max-w-xl">
           <CardHeader>
             <CardTitle>Machine Bounds</CardTitle>

@@ -101,7 +101,7 @@ export function SelectionBar<K extends string>({
       aria-label={title}
       data-selection-bar
       style={{ left: place?.left ?? at.x, top: place?.top ?? at.y, visibility: place ? 'visible' : 'hidden' }}
-      className="absolute z-20 flex w-max max-w-full flex-col gap-1.5 rounded-lg border bg-background px-2 py-1.5 shadow-lg">
+      className="absolute z-20 flex w-max max-w-full flex-col gap-1.5 rounded-[16px] border border-outline-variant/60 bg-surface-container-high px-2.5 py-1.5 shadow-elevation-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs font-semibold whitespace-nowrap">{title}</span>
         {note && <span className="text-[11px] whitespace-nowrap text-muted-foreground">{note}</span>}
@@ -131,14 +131,17 @@ export function SelectionBar<K extends string>({
             aria-label={deleteLabel}
             title={`${deleteLabel} (⌫)`}
             onClick={onDelete}
-            className="flex size-7 items-center justify-center rounded-md hover:bg-destructive/20 hover:text-destructive">
+            className="flex size-7 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-error-container hover:text-on-error-container">
             <Trash2 className="size-4" />
           </button>
         )}
         {menu.length > 0 && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <button type="button" aria-label="More" className="flex size-7 items-center justify-center rounded-md hover:bg-muted">
+              <button
+                type="button"
+                aria-label="More"
+                className="flex size-7 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface">
                 <MoreHorizontal className="size-4" />
               </button>
             </DropdownMenuTrigger>
@@ -165,7 +168,7 @@ export function SelectionBar<K extends string>({
                 onApply(s.id, offer.key, offer.value);
                 setOffer(null);
               }}
-              className="rounded border bg-muted/40 px-1.5 py-0.5 whitespace-nowrap text-primary hover:border-primary">
+              className="rounded-full bg-secondary-container/75 px-2.5 py-0.5 whitespace-nowrap text-on-secondary-container transition-colors hover:bg-secondary-container">
               {s.label}
             </button>
           ))}

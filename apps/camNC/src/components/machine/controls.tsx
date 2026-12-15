@@ -80,7 +80,7 @@ function StepPicker({ steps, value, onChange, label }: { steps: number[]; value:
       <span className="w-4 text-muted-foreground">{label}</span>
       <select
         aria-label={`${label} jog step`}
-        className="h-7 flex-1 rounded-md border bg-transparent px-1 text-xs"
+        className="h-7 flex-1 rounded-[8px] border border-outline/75 bg-surface-container-lowest px-1.5 text-xs text-on-surface outline-none focus-visible:border-primary dark:bg-surface-container-highest"
         value={value}
         onChange={e => onChange(Number(e.target.value))}>
         {steps.map(step => (
@@ -431,7 +431,7 @@ export function JogPanel() {
         </div>
       </div>
       {prefs.keyboardJog && (
-        <div className="rounded-md border bg-muted/30 px-2 py-1 text-xs text-muted-foreground">
+        <div className="rounded-[12px] border border-outline-variant/60 bg-surface-container px-2.5 py-1.5 text-xs text-on-surface-variant">
           <div>XY: ←↑↓→ / WASD · Z: R/F, Alt+↑↓, PgUp/Dn</div>
           <div>Shift: micro step · Esc / Space: stop</div>
         </div>
@@ -448,7 +448,10 @@ function KeyboardJogToggle() {
     <Button
       size="sm"
       variant="ghost"
-      className={cn('h-6 self-end px-1.5 text-xs font-normal text-muted-foreground', on && 'text-amber-700 dark:text-amber-400')}
+      className={cn(
+        'h-6 self-end px-2 text-xs font-normal text-on-surface-variant',
+        on && 'bg-tertiary-container text-on-tertiary-container font-medium hover:bg-tertiary-container/85'
+      )}
       aria-pressed={on}
       title="Arrows or WASD jog X/Y as in Top View; R/F, Alt+Up/Down or PgUp/PgDn jog Z. Hold to move, Shift for one micro step, Esc/Space to stop."
       onClick={e => {
@@ -496,7 +499,7 @@ export function SpindleSetting() {
     <Label className="text-sm flex flex-row gap-2 items-center">
       Spindle switched
       <select
-        className="rounded-md border bg-transparent px-1.5 py-0.5"
+        className="h-8 rounded-[8px] border border-outline/75 bg-surface-container-lowest px-2 text-sm text-on-surface outline-none focus-visible:border-primary dark:bg-surface-container-highest"
         value={spindle}
         onChange={e => setPrefs({ spindleSwitch: e.target.value as 'hand' | 'controller' })}>
         <option value="hand">by hand (a router)</option>
@@ -608,10 +611,10 @@ export function ProbeSettings() {
               setPrefs({ probePlateThickness: preset.value });
             }}
             className={cn(
-              'rounded border px-2 py-0.5 text-xs transition-colors',
+              'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
               prefs.probePlateThickness === preset.value
-                ? 'border-primary bg-primary/10 text-foreground'
-                : 'border-border bg-background text-muted-foreground hover:border-primary hover:text-foreground'
+                ? 'border-transparent bg-secondary-container font-medium text-on-secondary-container'
+                : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
             )}>
             {preset.label}
           </button>

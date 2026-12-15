@@ -1,5 +1,5 @@
 .cad-studio-features {
-  border-bottom: 1px solid #dde4ed;
+  border-bottom: 1px solid #e2dfea;
   padding-bottom: 8px;
 }
 .cad-studio-features ol {
@@ -23,16 +23,17 @@
   align-items: baseline;
   padding: 3px 6px;
   border: 0;
-  border-radius: 3px;
+  border-radius: 8px;
   background: none;
   font-size: 12px;
   user-select: none;
 }
 .cad-editor .cad-studio-features button:not(:where(.cad-feature-dialog *)):hover {
-  background: #eef2f7;
+  background: #e8e5f0;
 }
 .cad-editor .cad-studio-features button[aria-current='true']:not(:where(.cad-feature-dialog *)) {
-  background: #dbe8f8;
+  background: #e5dff9;
+  color: #1b192c;
 }
 /* The folder action belongs to the heading, so it must not take a full feature row's width. */
 .cad-editor .cad-studio-features .cad-panel-heading > button {
@@ -70,8 +71,8 @@
   width: calc(100% - 4px);
   margin: 1px 2px;
   padding: 2px 6px;
-  border: 1px solid #2c6fbf;
-  border-radius: 3px;
+  border: 1px solid var(--cad-accent);
+  border-radius: 6px;
   font-size: 12px;
 }
 .cad-feature-menu {
@@ -82,10 +83,10 @@
   width: max-content;
   min-width: 150px;
   padding: 4px 0;
-  border: 1px solid var(--cad-control-border);
-  border-radius: 4px;
-  background: #fff;
-  box-shadow: 0 6px 20px #24324733;
+  border: 1px solid #c8c5d0;
+  border-radius: 12px;
+  background: #f4f1fa;
+  box-shadow: var(--md-sys-elevation-2);
 }
 .cad-editor .cad-studio-features .cad-feature-menu button,
 .cad-editor .cad-feature-menu button {
@@ -103,7 +104,8 @@
 }
 .cad-editor .cad-feature-menu button:hover,
 .cad-editor .cad-feature-menu button:focus-visible {
-  background: #e8eef6;
+  background: #e5dff9;
+  color: #1b192c;
   outline: none;
 }
 .cad-editor .cad-feature-menu button[aria-disabled='true'] {
@@ -134,7 +136,8 @@
   padding: 0 7px;
 }
 .cad-editor .cad-default-geometry button[aria-pressed='true'] {
-  background: #dbe8f8;
+  background: #e5dff9;
+  color: #1b192c;
 }
 /** A suppressed step is struck through, as the reference shows it, and kept in the list to switch back on. */
 .cad-feature-suppressed button > span:nth-child(2) {
@@ -152,7 +155,7 @@
   background: var(--cad-accent);
 }
 .cad-rollback-bar[draggable='true']:focus-visible {
-  outline: 2px solid #2f80ed;
+  outline: 2px solid var(--cad-accent);
   outline-offset: 1px;
 }
 /** The list holds the keyboard after a row is deleted, without a ring around it. */
@@ -294,7 +297,7 @@
   list-style: none;
 }
 .cad-studio-features > ol > li.cad-feature-drop-before {
-  box-shadow: inset 0 2px 0 #2f80ed;
+  box-shadow: inset 0 2px 0 var(--cad-accent);
 }
 /**
  * A row the dragged step can't go to has a red line, and says why in a tip under it. The tip floats over the rows below
@@ -342,13 +345,13 @@
   z-index: 20;
   inset-inline: 7px;
   top: 100%;
-  border: 1px solid #cfd8e3;
-  border-radius: 4px;
+  border: 1px solid #c8c5d0;
+  border-radius: 12px;
   padding: 6px 8px;
-  background: #fff;
-  color: #2d3a4d;
+  background: #f4f1fa;
+  color: #1b1b21;
   font-size: 11px;
-  box-shadow: 0 3px 12px #24324720;
+  box-shadow: var(--md-sys-elevation-2);
 }
 .cad-feature-filter-help p {
   margin: 0 0 4px;
@@ -377,10 +380,10 @@
 /* What a feature builds on, the feature, and what builds on it. */
 .cad-feature-dependencies {
   margin: 6px 7px 0;
-  border: 1px solid #cfd8e3;
-  border-radius: 5px;
+  border: 1px solid #c8c5d0;
+  border-radius: 12px;
   padding: 6px 8px;
-  background: #fff;
+  background: #ffffff;
   font-size: 12px;
 }
 .cad-feature-dependencies header {
@@ -411,9 +414,10 @@
 }
 .cad-feature-dependencies-self {
   margin: 2px 0;
-  border-radius: 3px;
+  border-radius: 6px;
   padding: 2px 6px;
-  background: #e3eefb;
+  background: #e5dff9;
+  color: #1b192c;
 }
 .cad-feature-dependencies-none {
   color: var(--cad-disabled);

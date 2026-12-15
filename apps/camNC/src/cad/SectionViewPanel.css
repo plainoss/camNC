@@ -24,10 +24,10 @@
   min-width: 0;
   min-height: 26px;
   padding: 3px 5px;
-  border: 1px solid #9cc0e8;
-  border-radius: 3px;
-  background: #fff;
-  color: #243247;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1b1b21;
   font: inherit;
 }
 .cad-section-view-dialog .cad-section-offset {
@@ -48,10 +48,10 @@
   min-height: 28px;
   box-sizing: border-box;
   padding: 4px 27px 4px 6px;
-  border: 1px solid #9aa8b9;
-  border-radius: 3px;
-  background: #fff;
-  color: #243247;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1b1b21;
   font: inherit;
 }
 .cad-section-view-dialog .cad-section-value > span {
@@ -61,10 +61,10 @@
   pointer-events: none;
 }
 .cad-editor .cad-section-view-dialog .cad-section-value input[aria-invalid='true'] {
-  border-color: #ba3529;
+  border-color: #ba1a1a;
 }
 .cad-section-view-dialog .cad-section-problem {
-  color: #a32920;
+  color: #ba1a1a;
 }
 .cad-section-view-dialog .cad-section-actions {
   display: flex;
@@ -74,23 +74,23 @@
 .cad-editor .cad-section-view-dialog .cad-section-off {
   min-height: 28px;
   padding: 4px 7px;
-  border: 1px solid #b9c4cd;
-  border-radius: 3px;
-  background: #fff;
-  color: #243247;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1b1b21;
   font: inherit;
 }
 .cad-editor .cad-section-view-dialog .cad-section-actions button[aria-pressed='true'] {
-  border-color: #2762a8;
-  background: #e9f2ff;
-  color: #174f8f;
+  border-color: var(--cad-accent);
+  background: #e5dff9;
+  color: #1b192c;
 }
 .cad-editor .cad-section-view-dialog .cad-section-actions button:disabled {
   color: var(--cad-disabled);
   cursor: default;
 }
 .cad-section-view-dialog :is(button, input, select):focus-visible {
-  outline: 2px solid #2762a8;
+  outline: 2px solid var(--cad-accent);
   outline-offset: 2px;
 }
 /* The picked plane as a chip, with its flip arrow. */
@@ -98,10 +98,11 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  border: 1px solid #c9d4e2;
-  border-radius: 3px;
-  padding: 0 2px 0 4px;
-  background: #f4f7fb;
+  border: 1px solid #c8c5d0;
+  border-radius: 9999px;
+  padding: 0 4px 0 6px;
+  background: #e5dff9;
+  color: #1b192c;
 }
 .cad-section-plane-chip select {
   border: 0;

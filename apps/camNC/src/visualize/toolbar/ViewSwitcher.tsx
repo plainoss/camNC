@@ -31,7 +31,12 @@ function ViewButton({
             aria-pressed={active}
             disabled={disabled}
             onClick={() => onSelect(view)}
-            className={cn('h-7 min-w-0 rounded-md px-2.5 text-xs', active && 'bg-background font-semibold shadow-sm dark:bg-white/15')}>
+            className={cn(
+              'h-7 min-w-0 rounded-full px-3 text-xs font-medium transition-colors',
+              active
+                ? 'bg-surface-container-lowest text-primary shadow-elevation-1 hover:bg-surface-container-lowest dark:bg-secondary-container dark:text-on-secondary-container dark:shadow-none dark:hover:bg-secondary-container'
+                : 'text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface'
+            )}>
             {label}
           </Button>
         </span>
@@ -56,7 +61,10 @@ export function ViewSwitcher({
   onSelect: (view: ViewMode) => void;
 }) {
   return (
-    <div className="flex items-center gap-0.5 rounded-lg bg-black/5 p-0.5 dark:bg-white/10" role="group" aria-label="View">
+    <div
+      className="flex items-center gap-0.5 rounded-full border border-outline-variant/50 bg-surface-container-high p-0.5"
+      role="group"
+      aria-label="View">
       {kViewModes.map(v => (
         <ViewButton key={v} view={v} active={view === v} disabled={v !== 'top' && !hasToolpath} onSelect={onSelect} />
       ))}

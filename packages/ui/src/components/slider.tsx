@@ -1,122 +1,136 @@
 'use client';
 
-import { Label } from '@wbcnc/ui/components/label';
-import { cn } from '@wbcnc/ui/lib/utils';
 import * as SliderPrimitive from '@radix-ui/react-slider';
+import { cn } from '@wbcnc/ui/lib/utils';
 import * as React from 'react';
 
+export interface SliderClassNames {
+  base?: string;
+  labelWrapper?: string;
+  label?: string;
+  value?: string;
+  track?: string;
+  range?: string;
+  filler?: string;
+  thumb?: string;
+}
+
 export interface SliderProps {
+  id?: string;
+  label?: React.ReactNode;
   value: number;
-  onChange: (value: number) => void;
-  onChangeEnd?: (value: number | number[]) => void;
   minValue?: number;
   maxValue?: number;
   min?: number;
   max?: number;
   step?: number;
-  label?: string;
   size?: 'sm' | 'md';
   isDisabled?: boolean;
   disabled?: boolean;
+  showValue?: boolean;
   getValue?: (value: number) => string;
-  classNames?: {
-    base?: string;
-    labelWrapper?: string;
-    label?: string;
-    value?: string;
-    track?: string;
-    filler?: string;
-    thumb?: string;
-  };
-  'aria-label'?: string;
-  id?: string;
+  onChange: (value: number) => void;
+  onChangeEnd?: (value: number) => void;
   className?: string;
+  classNames?: SliderClassNames;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: React.AriaAttributes['aria-invalid'];
 }
 
 function Slider({
+  id,
+  label,
   value,
-  onChange,
-  onChangeEnd,
   minValue,
   maxValue,
   min,
   max,
   step = 1,
-  label,
   size = 'md',
   isDisabled,
   disabled,
+  showValue = true,
   getValue,
+  onChange,
+  onChangeEnd,
+  className,
   classNames,
   'aria-label': ariaLabel,
-  id,
-  className,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
 }: SliderProps) {
-  const generatedId = React.useId();
-  const sliderId = id ?? generatedId;
-  const labelId = `${sliderId}-label`;
+  const generatedLabelId = React.useId();
   const resolvedMin = minValue ?? min ?? 0;
   const resolvedMax = maxValue ?? max ?? 100;
-  const resolvedDisabled = Boolean(isDisabled ?? disabled);
-  const formattedValue = getValue ? getValue(value) : String(value);
+  const resolvedDisabled = isDisabled ?? disabled ?? false;
+  const numericValue = Number.isFinite(value) ? value : resolvedMin;
+  const formattedValue = getValue ? getValue(numericValue) : String(numericValue);
+  const labelId = label ? generatedLabelId : undefined;
 
   return (
-    <div className={cn('flex w-full flex-col gap-1.5', classNames?.base, className)}>
-      {(label || getValue) && (
+    <div
+      data-slot="slider"
+      data-disabled={resolvedDisabled ? '' : undefined}
+      className={cn('flex w-full flex-col gap-1.5', resolvedDisabled && 'opacity-50', className, classNames?.base)}>
+      {label !== undefined && (
         <div className={cn('flex items-center justify-between gap-2', classNames?.labelWrapper)}>
-          {label ? (
-            <Label
-              id={labelId}
-              htmlFor={sliderId}
-              className={cn(size === 'sm' ? 'text-xs' : 'text-sm', resolvedDisabled && 'opacity-50', classNames?.label)}>
-              {label}
-            </Label>
-          ) : (
-            <span />
+          <span id={labelId} className={cn(size === 'sm' ? 'text-xs' : 'text-sm', 'font-medium text-on-surface', classNames?.label)}>
+            {label}
+          </span>
+          {showValue && (
+            <span
+              className={cn(size === 'sm' ? 'text-xs' : 'text-sm', 'font-mono tabular-nums text-on-surface-variant', classNames?.value)}>
+              {formattedValue}
+            </span>
           )}
-          <output
-            htmlFor={sliderId}
-            className={cn(
-              'text-muted-foreground tabular-nums',
-              size === 'sm' ? 'text-xs' : 'text-sm',
-              resolvedDisabled && 'opacity-50',
-              classNames?.value
-            )}>
-            {formattedValue}
-          </output>
         </div>
       )}
       <SliderPrimitive.Root
-        id={sliderId}
+        id={id}
         min={resolvedMin}
         max={resolvedMax}
         step={step}
-        value={[value]}
         disabled={resolvedDisabled}
-        onValueChange={vals => {
-          if (vals[0] !== undefined) onChange(vals[0]);
+        value={[numericValue]}
+        onValueChange={([next]) => {
+          if (next !== undefined) onChange(next);
         }}
-        onValueCommit={vals => {
-          if (onChangeEnd && vals[0] !== undefined) onChangeEnd(vals[0]);
-        }}
+        onValueCommit={
+          onChangeEnd
+            ? ([next]) => {
+                if (next !== undefined) onChangeEnd(next);
+              }
+            : undefined
+        }
         className={cn(
-          'relative flex w-full touch-none select-none items-center data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
-          size === 'sm' ? 'py-1' : 'py-1.5'
+          'relative flex w-full touch-none items-center select-none',
+          size === 'sm' ? 'h-5' : 'h-6',
+          resolvedDisabled && 'pointer-events-none'
         )}>
         <SliderPrimitive.Track
+          data-slot="slider-track"
           className={cn(
-            'relative w-full grow overflow-hidden rounded-full bg-secondary',
-            size === 'sm' ? 'h-1.5' : 'h-2',
+            'relative w-full grow overflow-hidden rounded-full bg-secondary-container',
+            size === 'sm' ? 'h-1' : 'h-1.5',
             classNames?.track
           )}>
-          <SliderPrimitive.Range className={cn('absolute h-full bg-primary', classNames?.filler)} />
+          <SliderPrimitive.Range
+            data-slot="slider-range"
+            className={cn('absolute h-full rounded-full bg-primary', classNames?.filler, classNames?.range)}
+          />
         </SliderPrimitive.Track>
         <SliderPrimitive.Thumb
+          data-slot="slider-thumb"
           aria-label={ariaLabel}
-          aria-labelledby={!ariaLabel && label ? labelId : undefined}
+          aria-labelledby={!ariaLabel ? (ariaLabelledBy ?? labelId) : undefined}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
           className={cn(
-            'block rounded-full border-2 border-primary bg-background shadow-xs ring-ring/50 transition-[color,box-shadow] focus-visible:outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50',
-            size === 'sm' ? 'size-4' : 'size-5',
+            'block cursor-pointer rounded-full bg-primary shadow-elevation-1 ring-2 ring-surface transition-[transform,box-shadow] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:scale-110 hover:ring-4 hover:ring-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
+            size === 'sm' ? 'size-3.5' : 'size-4',
             classNames?.thumb
           )}
         />

@@ -232,7 +232,7 @@ function PlanStep() {
     <CamJobBar
       job={job}
       tools={
-        <div role="tablist" aria-label="Boards in cutting order" className="flex flex-wrap gap-1">
+        <div role="tablist" aria-label="Boards in cutting order" className="flex flex-wrap gap-1.5">
           {queue.map((e, i) => (
             <button
               key={e.board.id}
@@ -240,8 +240,10 @@ function PlanStep() {
               aria-selected={e === current}
               onClick={() => void navigate({ to: '.', search: { board: e.board.id }, replace: true })}
               className={cn(
-                'h-8 rounded-md px-3 text-sm',
-                e === current ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60'
+                'h-8 rounded-full px-3.5 text-sm transition-colors',
+                e === current
+                  ? 'bg-secondary-container font-medium text-on-secondary-container'
+                  : 'text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface'
               )}>
               {i + 1} · {e.board.name} {e.board.thickness} mm
               <CutBadge board={e.board} />
@@ -527,10 +529,14 @@ function PlanWorkspace({
       <aside
         aria-label="Operations and settings"
         className={cn(
-          'flex min-w-0 flex-col overflow-x-hidden border-t md:min-h-0 md:shrink-0 md:border-t-0 md:border-l',
+          'flex min-w-0 flex-col overflow-x-hidden border-t border-outline-variant/60 bg-surface-container-low md:min-h-0 md:shrink-0 md:border-t-0 md:border-l',
           tab === 'operations' && opsView === 'table' && playback ? 'md:w-[clamp(420px,52vw,760px)]' : 'md:w-[clamp(320px,27vw,380px)]'
         )}>
-        <div role="tablist" aria-label="Operations and settings" className="flex gap-1 border-b px-3" onKeyDown={onKeyDown}>
+        <div
+          role="tablist"
+          aria-label="Operations and settings"
+          className="flex gap-1 border-b border-outline-variant/60 px-3"
+          onKeyDown={onKeyDown}>
           {kTabs.map(([t, text]) => (
             <button
               key={t}
@@ -541,8 +547,8 @@ function PlanWorkspace({
               tabIndex={tab === t ? 0 : -1}
               onClick={() => setTab(t)}
               className={cn(
-                '-mb-px flex items-center gap-1.5 border-b-2 px-3 pt-3 pb-2 text-sm',
-                tab === t ? 'border-primary font-medium' : 'border-transparent text-muted-foreground hover:text-foreground'
+                'relative flex items-center gap-1.5 px-4 pt-3.5 pb-3 text-sm transition-colors',
+                tab === t ? 'font-medium text-primary' : 'text-on-surface-variant hover:text-on-surface'
               )}>
               {text}
               {t === 'operations' && mark && (
@@ -558,6 +564,7 @@ function PlanWorkspace({
                   <span className="sr-only">{mark === 'problem' ? '(a check failed)' : '(warnings)'}</span>
                 </>
               )}
+              {tab === t && <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-primary" />}
             </button>
           ))}
         </div>

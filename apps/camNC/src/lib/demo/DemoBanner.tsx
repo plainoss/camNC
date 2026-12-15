@@ -22,7 +22,10 @@ function SpeedControl() {
           key={value}
           type="button"
           aria-pressed={speed === value}
-          className={cn('rounded px-1.5 py-0.5', speed === value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+          className={cn(
+            'rounded-full px-2.5 py-0.5 font-medium transition-colors',
+            speed === value ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:bg-on-surface/8'
+          )}
           onClick={() => {
             const demo = getDemoMachine();
             if (demo) demo.speed = value;
@@ -50,22 +53,22 @@ export function DemoBanner() {
       <div
         role="region"
         aria-label="Demo mode"
-        className="fixed bottom-3 max-md:bottom-17 left-3 md:left-[calc(var(--app-rail,0rem)+0.75rem)] z-50 flex max-w-[calc(100vw-1.5rem)] flex-row flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-background/95 px-3 py-2 text-sm shadow-lg backdrop-blur">
+        className="dark scheme-dark fixed bottom-4 max-md:bottom-18 left-4 md:left-[calc(var(--app-rail,0rem)+1rem)] z-50 flex max-w-[calc(100vw-2rem)] flex-row flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-[24px] border border-outline-variant/60 bg-surface-container-high/95 px-4 py-2 text-sm text-on-surface shadow-elevation-3 backdrop-blur-md">
         <span className="flex flex-row items-center gap-1.5 font-medium">
-          <FlaskConical className="size-4" /> Demo machine
+          <FlaskConical className="size-4 text-primary" /> Demo machine
         </span>
         <SpeedControl />
-        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={openDemoTour}>
+        <Button size="sm" variant="ghost" className="h-7 px-2.5" onClick={openDemoTour}>
           <CircleHelp /> Tour
         </Button>
-        <Button size="sm" className="h-7 px-2" onClick={() => exitDemo('/start')}>
+        <Button size="sm" className="h-7 px-3.5" onClick={() => exitDemo('/start')}>
           <Wrench /> Set up my machine
         </Button>
-        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => exitDemo('/')}>
+        <Button size="sm" variant="ghost" className="h-7 px-2.5" onClick={() => exitDemo('/')}>
           <LogOut /> Exit
         </Button>
         {!hasToolpath && (
-          <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => navigate({ to: '/demo' })}>
+          <Button size="sm" variant="outline" className="h-7 px-3" onClick={() => navigate({ to: '/demo' })}>
             Reload demo job
           </Button>
         )}

@@ -108,13 +108,18 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
           <div className="flex flex-row flex-wrap items-center justify-between gap-2">
             {/* Labelled: Reset must be easy to find. */}
             <RealtimeButtons />
-            <div className="flex flex-row rounded-md border p-0.5 text-xs" role="tablist">
+            <div
+              className="flex flex-row rounded-full border border-outline-variant/60 bg-surface-container-high p-0.5 text-xs"
+              role="tablist">
               {(['setup', 'running'] as const).map(v => (
                 <button
                   key={v}
                   role="tab"
                   aria-selected={view === v}
-                  className={cn('px-2 py-1 rounded', view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
+                  className={cn(
+                    'rounded-full px-3 py-1 font-medium transition-colors',
+                    view === v ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:text-on-surface'
+                  )}
                   onClick={() => setView(v)}>
                   {v === 'setup' ? 'Setup' : 'Running'}
                 </button>

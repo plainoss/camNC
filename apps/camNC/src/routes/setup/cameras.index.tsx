@@ -15,7 +15,7 @@ export const Route = createFileRoute('/setup/cameras/')({
 function CameraCard({ id, camera, active }: { id: string; camera: ICamSource; active: boolean }) {
   const setActiveCam = useStore(state => state.setActiveCam);
   return (
-    <Card className={active ? 'border-primary py-3' : 'py-3'}>
+    <Card className={active ? 'border-primary bg-secondary-container/30 py-3' : 'py-3'}>
       <CardContent className="flex flex-row items-center gap-3 px-4">
         <Link to="/setup/cameras/$camId" params={{ camId: id }} className="flex min-w-0 flex-1 flex-col gap-1 hover:underline">
           <span className="flex flex-row items-center gap-2 font-medium">
@@ -52,7 +52,7 @@ function CamerasComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="Cameras" />
-      <div className="flex justify-center p-1 flex-row">
+      <div className="flex justify-center p-4 flex-row">
         <div className="max-w-xl gap-3 flex flex-1 flex-col pb-8">
           {cameras.length === 0 && <p className="text-sm px-1">No cameras yet.</p>}
           {cameras.map(([id, camera]) => (

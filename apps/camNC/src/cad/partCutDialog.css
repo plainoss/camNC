@@ -4,8 +4,8 @@
   gap: 0.25rem;
   margin: 0;
   padding: 0.25rem 0.5rem 0.5rem;
-  border: 1px solid #c8d3e1;
-  border-radius: 4px;
+  border: 1px solid #c8c5d0;
+  border-radius: 10px;
 }
 
 .cad-part-cut-dialog label {
@@ -27,12 +27,12 @@
 /* Above the shared selection box, so a box not taking clicks stays neutral. */
 .cad-editor .cad-part-cut-box {
   cursor: pointer;
-  border-color: #c8d3e1;
-  background: #f7f9fb;
+  border-color: var(--cad-control-border);
+  background: #eeecf5;
 }
 .cad-editor .cad-part-cut-box[data-active] {
-  border-color: #9cc0e8;
-  background: #eef5fd;
+  border-color: var(--cad-accent);
+  background: #e5deff;
 }
 .cad-part-cut-box ul {
   margin: 0;

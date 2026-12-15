@@ -1,4 +1,5 @@
 import { PageHeader } from '@/components/page-header';
+import { FontLicenses } from './FontLicenses';
 import { FullText, LicenseCard, linkClass } from './licenseParts';
 import { applicationDistribution, dependencyLicenses, solverDistribution } from './licenses';
 import { StepReaderLicenses } from './StepReaderLicenses';
@@ -69,6 +70,8 @@ export function AboutPage() {
           </section>
 
           <StepReaderLicenses />
+
+          <FontLicenses />
         </div>
       </main>
     </div>

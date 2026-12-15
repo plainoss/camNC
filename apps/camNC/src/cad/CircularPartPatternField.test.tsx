@@ -353,7 +353,7 @@ describe('circular part pattern controls', () => {
     expect(selectionStyle.display).toBe('grid');
     expect(selectionStyle.textAlign).toBe('left');
     expect(selectionStyle.borderTopWidth).toBe('1px');
-    expect(selectionStyle.borderTopColor).toBe('rgb(156, 192, 232)');
-    expect(selectionStyle.backgroundColor).toBe('rgb(238, 245, 253)');
+    expect(selectionStyle.borderTopColor).toBe('rgb(119, 118, 128)');
+    expect(selectionStyle.backgroundColor).toBe('rgb(238, 236, 245)');
   });
 });

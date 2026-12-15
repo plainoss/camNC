@@ -178,7 +178,9 @@ describe('the left panel', () => {
     await page.viewport(375, 812);
     show();
     const tabs = screen.getByRole('navigation', { name: 'Steps' });
-    expect(tabs.getBoundingClientRect().bottom).toBe(812);
+    const tabsRect = tabs.getBoundingClientRect();
+    expect(tabsRect.bottom).toBe(812);
+    expect(tabsRect.height).toBe(56);
     for (const name of ['Model', 'Boards', 'Plan', 'Machine', 'Menu']) {
       const { left, right } = within(tabs).getByText(name).getBoundingClientRect();
       expect(left).toBeGreaterThanOrEqual(0);
@@ -218,4 +220,55 @@ it('returns from the machine to the right design, board and part', () => {
   const edit = panel().getByRole('link', { name: 'Edit design' });
   expect(edit.getAttribute('href')).toContain('/cam/job/design');
   expect(JSON.parse(edit.getAttribute('data-search')!)).toEqual({ returnTo: 'machine', board: 'a', part: 'part' });
+});
+
+it('switches rail and mobile navigation bar between light and dark-canvas routes', async () => {
+  route.path = '/cam/job/plan';
+  let view = show();
+  let desktopRail = screen.getByRole('navigation', { name: 'Steps and app menu' });
+  expect(desktopRail.classList.contains('dark')).toBe(false);
+  expect(getComputedStyle(desktopRail).colorScheme).toBe('light');
+  view.unmount();
+
+  await page.viewport(375, 812);
+  view = show();
+  let mobileBar = screen.getByRole('navigation', { name: 'Steps' });
+  expect(mobileBar.classList.contains('dark')).toBe(false);
+  expect(getComputedStyle(mobileBar).colorScheme).toBe('light');
+  view.unmount();
+
+  for (const darkPath of ['/visualize/2DView', '/start']) {
+    route.path = darkPath;
+    await page.viewport(1100, 800);
+    view = show();
+    desktopRail = screen.getByRole('navigation', { name: 'Steps and app menu' });
+    expect(desktopRail.classList.contains('dark')).toBe(true);
+    expect(getComputedStyle(desktopRail).colorScheme).toBe('dark');
+    view.unmount();
+
+    await page.viewport(375, 812);
+    view = show();
+    mobileBar = screen.getByRole('navigation', { name: 'Steps' });
+    expect(mobileBar.classList.contains('dark')).toBe(true);
+    expect(getComputedStyle(mobileBar).colorScheme).toBe('dark');
+    view.unmount();
+  }
+});
+
+it('highlights Projects with the M3 active indicator pill only on /cam and /cam/', () => {
+  for (const activePath of ['/cam', '/cam/']) {
+    route.path = activePath;
+    const view = show();
+    const projectsLink = panel().getByRole('link', { name: 'Projects' });
+    const indicator = projectsLink.querySelector('span')!;
+    expect(indicator.className).toContain('bg-secondary-container');
+    expect(getComputedStyle(indicator).backgroundColor).toBe('rgb(229, 223, 249)');
+    view.unmount();
+  }
+
+  route.path = '/settings/bits';
+  show();
+  const projectsLink = panel().getByRole('link', { name: 'Projects' });
+  const indicator = projectsLink.querySelector('span')!;
+  expect(indicator.className).not.toContain('bg-secondary-container');
 });

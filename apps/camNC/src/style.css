@@ -34,19 +34,15 @@
 }
 
 /*
- * CAM pages (CamPage): contrast for their small text. White on the theme violet is 4.0:1 at 14 px, so the CAM primary
- * is one shade darker (violet-600, 5.4:1, the dark theme's own); grey meta text on the light muted cards gets a darker
- * grey (5.5:1). The dark theme's greys already pass.
+ * CAM pages (CamPage): M3 light primary (#5644B4, 6.8:1 on white) and on-surface-variant (#47464F, 8.7:1) already
+ * pass WCAG AA at 14px in both light and dark themes, so no contrast override is needed.
  */
 .cam-page {
-  --primary: oklch(0.541 0.281 293.009);
-  --ring: oklch(0.541 0.281 293.009);
-}
-html:not(.dark) .cam-page {
-  --muted-foreground: oklch(0.5 0.016 285.938);
+  background-color: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
 }
 
-/* A whole-screen page: the height there is above the tabs at the bottom of a phone. */
+/* A whole-screen page: the height there is above the tabs at the bottom of a phone (3.5rem matches AppRail h-14). */
 @utility h-app {
   height: 100dvh;
   @media (width < 48rem) {

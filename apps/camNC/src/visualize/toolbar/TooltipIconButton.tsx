@@ -30,16 +30,19 @@ export function TooltipIconButton({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button
-          type="button"
-          {...props}
-          onClick={onClick}
-          aria-label={label}
-          variant="ghost"
-          size="sm"
-          className={cn('min-w-8 h-10 [&_svg:not([class*=size-])]:size-4', className)}>
-          {icon}
-        </Button>
+        {/* Disabled buttons don't receive pointer events, so the wrapper keeps tooltips reachable if disabled. */}
+        <span className="inline-flex">
+          <Button
+            {...props}
+            type={props.type ?? 'button'}
+            onClick={onClick}
+            aria-label={label}
+            variant={props.variant ?? 'ghost'}
+            size={props.size ?? 'sm'}
+            className={cn('min-w-8 h-9 px-2.5 [&_svg:not([class*=size-])]:size-4', className)}>
+            {icon}
+          </Button>
+        </span>
       </TooltipTrigger>
       <TooltipContent>
         <div className="flex items-center gap-2">
