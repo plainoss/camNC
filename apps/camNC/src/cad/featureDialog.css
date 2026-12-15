@@ -8,30 +8,31 @@
   width: min(17rem, calc(100% - 16px));
   max-height: calc(100% - 16px);
   box-sizing: border-box;
-  border: 1px solid #b9c4cd;
-  border-radius: 4px;
-  background: #fff;
-  color: #243247;
-  box-shadow: 0 6px 24px #2432472b;
+  border: 1px solid #c8c5d0;
+  border-radius: 16px;
+  background: #f4f1fa;
+  color: #1b1b21;
+  box-shadow: var(--md-sys-elevation-2);
   font-size: 12px;
 }
 .cad-feature-dialog-head {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 6px 6px 10px;
-  border-bottom: 1px solid #e3e8ef;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid #e2dfea;
 }
 .cad-editor .cad-feature-dialog-head .cad-feature-final {
   width: auto;
-  padding: 0 7px;
+  padding: 0 8px;
+  border-radius: 9999px;
   font-size: 11px;
-  color: #52647d;
-  background: #eef2f6;
+  color: #47464f;
+  background: #e8e5f0;
 }
 .cad-editor .cad-feature-dialog-head .cad-feature-final[aria-pressed='true'] {
-  color: #fff;
-  background: #2762a8;
+  color: #ffffff;
+  background: var(--cad-accent);
 }
 /** A step whose preview can't be made: its name red, as its row is. */
 .cad-feature-dialog-failed .cad-feature-dialog-head h3 {
@@ -54,7 +55,7 @@
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: 9999px;
   cursor: pointer;
 }
 .cad-feature-dialog-head svg {
@@ -109,9 +110,9 @@
   width: 100%;
   min-height: 0;
   padding: 5px 7px;
-  border: 1px solid #6a8fbd;
-  border-radius: 3px;
-  background: #eef5fd;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 8px;
+  background: #eeecf5;
   color: inherit;
   text-align: left;
 }
@@ -129,7 +130,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: #1f6fc5;
+  color: var(--cad-accent);
   cursor: pointer;
   text-decoration: underline;
 }
@@ -157,7 +158,7 @@
 /** A step's kinds, as the reference's tabs across the top of a dialog: the chosen one underlined. */
 .cad-feature-tabs {
   display: flex;
-  border-bottom: 1px solid #e3e8ef;
+  border-bottom: 1px solid #e2dfea;
 }
 .cad-editor .cad-feature-tabs button {
   flex: 1;
@@ -170,14 +171,15 @@
   font-size: 12px;
 }
 .cad-editor .cad-feature-tabs button[aria-selected='true'] {
-  border-bottom-color: #2c6fbf;
-  color: #174f8f;
+  border-bottom-color: var(--cad-accent);
+  color: var(--cad-accent);
   font-weight: 600;
 }
 /** A selection box waiting to be filled, as the reference marks the one the next click goes to. */
 .cad-editor .cad-feature-selection[data-active] {
-  border-color: #2f80ed;
-  box-shadow: 0 0 0 1px #2f80ed;
+  border-color: var(--cad-accent);
+  background: #e5deff;
+  box-shadow: 0 0 0 1px var(--cad-accent);
 }
 .cad-feature-selection[data-active] span {
   color: var(--cad-caption);
@@ -198,10 +200,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid #c9d4e2;
-  border-radius: 3px;
-  padding: 0 2px 0 6px;
-  background: #f4f7fb;
+  border: 1px solid #c8c5d0;
+  border-radius: 9999px;
+  padding: 0 4px 0 8px;
+  background: #e5dff9;
+  color: #1b192c;
 }
 .cad-editor .cad-feature-chip button {
   border: 0;
@@ -225,8 +228,8 @@
   text-align: center;
 }
 .cad-static-tabs span[aria-selected='true'] {
-  border-bottom-color: #2c6fbf;
-  color: #174f8f;
+  border-bottom-color: var(--cad-accent);
+  color: var(--cad-accent);
   font-weight: 600;
 }
 .cad-static-tabs span[aria-disabled] {
@@ -234,17 +237,17 @@
 }
 /** A box that must be filled before the step can be made: red until it is, as the reference marks it. */
 .cad-editor .cad-feature-selection[data-missing]:not([data-active]) {
-  border-color: #d64545;
-  background: #fff1f1;
+  border-color: #ba1a1a;
+  background: #ffdad6;
 }
 
 /* A notice about the dialog's inputs, such as a typed size overriding a standard one. */
 .cad-dialog-note {
   margin: 0;
   padding: 4px 8px;
-  border-radius: 4px;
-  background: #e5effb;
-  color: #1d4f8c;
+  border-radius: 8px;
+  background: #e5deff;
+  color: #160067;
   font-size: 12px;
 }
 /* Make transparent: its sections as plain groups inside the dialog. */
@@ -286,25 +289,25 @@
   padding: 0 4px;
   border: 0;
   background: none;
-  color: #174f8f;
+  color: var(--cad-accent);
   font-size: 15px;
   line-height: 1.2;
   cursor: pointer;
 }
 .cad-editor .cad-feature-selection-clear:hover {
-  color: #b42318;
+  color: #ba1a1a;
 }
 /* A required box still empty, as a Revolve's axis once its regions are picked. */
 .cad-editor .cad-feature-selection[data-required] {
-  border-color: #c0392b;
-  background: #fdeeee;
+  border-color: #ba1a1a;
+  background: #ffdad6;
 }
-/* A dialog's blue note, as when a Boolean changes nothing or its parts miss each other. */
+/* A dialog's note, as when a Boolean changes nothing or its parts miss each other. */
 .cad-editor .cad-feature-banner {
   margin: 4px 0 0;
   padding: 6px 8px;
-  border-radius: 3px;
-  background: #e8f1fc;
-  color: #174f8f;
+  border-radius: 8px;
+  background: #e5deff;
+  color: #160067;
   font-size: 12px;
 }

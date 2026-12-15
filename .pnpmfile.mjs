@@ -16,8 +16,6 @@ const uses = (pkg, name) => Boolean(pkg.dependencies?.[name] || pkg.peerDependen
 function readPackage(pkg) {
   if (uses(pkg, 'react')) optionalPeers(pkg, ['@types/react']);
   if (uses(pkg, 'three')) optionalPeers(pkg, ['@types/three']);
-  // HeroUI components import types from these without declaring them.
-  if (pkg.name?.startsWith('@heroui/')) optionalPeers(pkg, ['tailwind-variants', '@react-types/shared']);
   return pkg;
 }
 

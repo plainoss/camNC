@@ -1,10 +1,10 @@
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { useComputed } from '@preact/signals-react';
 import { useShowMachinePosMarker, useStore, useToolDiameter, useIsCameraReady } from '@/store/store';
-import { Switch } from '@heroui/react';
 import { GizmoHelper, GizmoViewport, Line, OrbitControls } from '@react-three/drei';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Slider } from '@wbcnc/ui/components/slider';
+import { Switch } from '@wbcnc/ui/components/switch';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { ChevronDown, ChevronUp, CircleCheck, CircleDashed } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -584,15 +584,17 @@ function ZeroAtControl({
     <div className="grid gap-1 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span>Z0 at stock</span>
-        <div className="flex rounded-md bg-white/10 p-0.5" role="group" aria-label="Z0 at stock">
+        <div className="flex rounded-full bg-surface-container-highest p-0.5" role="group" aria-label="Z0 at stock">
           {(Object.keys(kZeroAtLabels) as ZeroAt[]).map(z => (
             <button
               key={z}
               type="button"
               aria-pressed={zeroAt === z}
               className={cn(
-                'rounded px-1.5 py-0.5',
-                zeroAt === z ? 'bg-white/90 font-semibold text-slate-900 shadow-sm' : 'text-muted-foreground'
+                'rounded-full px-2 py-0.5 transition-colors',
+                zeroAt === z
+                  ? 'bg-secondary-container font-medium text-on-secondary-container'
+                  : 'text-on-surface-variant hover:text-on-surface'
               )}
               onClick={() => onChange(z)}>
               {kZeroAtLabels[z]}
@@ -615,9 +617,9 @@ function ZeroAtControl({
 
 function Stat({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
-    <div className={cn('grid rounded-md bg-white/5 px-1.5 py-1', className)}>
-      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</span>
-      <span className="font-mono text-xs font-medium">{value}</span>
+    <div className={cn('grid rounded-[10px] bg-surface-container-high px-2 py-1.5', className)}>
+      <span className="text-[10px] uppercase tracking-wide text-on-surface-variant">{label}</span>
+      <span className="font-mono text-xs font-medium text-on-surface">{value}</span>
     </div>
   );
 }
@@ -734,28 +736,28 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
 
   return (
     <div
-      className="dark pointer-events-auto flex max-h-full w-56 flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-900/75 text-foreground shadow-xl shadow-black/30 backdrop-blur-md"
+      className="dark pointer-events-auto flex max-h-full w-56 flex-col overflow-hidden rounded-[16px] border border-outline-variant/50 bg-surface-container/90 text-on-surface shadow-elevation-2 backdrop-blur-md"
       role="region"
       aria-label="Depth Inspector">
       <button
         type="button"
-        className="flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium hover:bg-white/5"
+        className="flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium hover:bg-on-surface/8"
         aria-expanded={!collapsed}
         onClick={() => setCollapsed(c => !c)}>
         <span>
-          Depth <span className="font-mono text-muted-foreground">{formatMm(bounds.min.z)}</span>
+          Depth <span className="font-mono text-on-surface-variant">{formatMm(bounds.min.z)}</span>
         </span>
         {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
       </button>
       {/* Kept visible while collapsed until it is set and confirmed for this file. */}
       {(!collapsed || stockHeight === 0 || stockHeightCheck !== null || editingStock) && (
-        <div className="border-t border-white/10 px-2 py-2">
+        <div className="border-t border-outline-variant/40 px-2 py-2">
           <StockHeightItem onFocusChange={setEditingStock} />
         </div>
       )}
       {!collapsed && (
         <>
-          <div className="grid gap-2.5 border-t border-white/10 px-3 py-2.5">
+          <div className="grid gap-2.5 border-t border-outline-variant/40 px-3 py-2.5">
             <div className="grid gap-1">
               <Slider
                 aria-label="Z scale"
@@ -776,8 +778,8 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
                     type="button"
                     aria-pressed={zScale === preset}
                     className={cn(
-                      'flex-1 rounded px-1 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-white/10',
-                      zScale === preset && 'bg-white/15 text-foreground'
+                      'flex-1 rounded-full px-1 py-0.5 font-mono text-[10px] text-on-surface-variant transition-colors hover:bg-on-surface/8',
+                      zScale === preset && 'bg-secondary-container font-medium text-on-secondary-container'
                     )}
                     onClick={() => setZScale(preset)}>
                     {preset}×
@@ -786,11 +788,11 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
               </div>
             </div>
             <div className="grid gap-1">
-              <Switch size="sm" isSelected={simEnabled} onValueChange={setSimEnabled}>
+              <Switch size="sm" checked={simEnabled} onCheckedChange={setSimEnabled}>
                 <span className="text-xs">Material removal</span>
               </Switch>
               {simEnabled && (
-                <div className="flex gap-0.5 rounded-md bg-white/10 p-0.5" role="group" aria-label="Tool shape">
+                <div className="flex gap-0.5 rounded-full bg-surface-container-highest p-0.5" role="group" aria-label="Tool shape">
                   {kToolShapeChoices.map(choice => (
                     <button
                       key={choice.value}
@@ -798,8 +800,10 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
                       aria-pressed={toolShape === choice.value}
                       title={choice.value === 'auto' ? 'From the tool table in the file, flat otherwise' : undefined}
                       className={cn(
-                        'flex-1 whitespace-nowrap rounded px-0.5 py-0.5 text-[10px]',
-                        toolShape === choice.value ? 'bg-white/90 font-semibold text-slate-900 shadow-sm' : 'text-muted-foreground'
+                        'flex-1 whitespace-nowrap rounded-full px-1 py-0.5 text-[10px] transition-colors',
+                        toolShape === choice.value
+                          ? 'bg-secondary-container font-medium text-on-secondary-container'
+                          : 'text-on-surface-variant hover:text-on-surface'
                       )}
                       onClick={() => setToolShape(choice.value)}>
                       {choice.label}
@@ -808,17 +812,17 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
                 </div>
               )}
             </div>
-            <Switch size="sm" isSelected={showRapids} onValueChange={setShowRapids}>
+            <Switch size="sm" checked={showRapids} onCheckedChange={setShowRapids}>
               <span className="text-xs">Rapids</span>
             </Switch>
             {canShowVideo && (
-              <Switch size="sm" isSelected={videoEnabled} onValueChange={setVideoEnabled}>
+              <Switch size="sm" checked={videoEnabled} onCheckedChange={setVideoEnabled}>
                 <span className="text-xs">Stock video</span>
               </Switch>
             )}
             <ZeroAtControl zeroAt={zeroAt} guessed={guessed} isGuess={isGuess} onChange={setZeroAt} />
           </div>
-          <div className="grid gap-1.5 border-t border-white/10 px-3 py-2.5">
+          <div className="grid gap-1.5 border-t border-outline-variant/40 px-3 py-2.5">
             <div className="grid grid-cols-2 gap-1">
               <Stat label="Min Z" value={formatMm(bounds.min.z)} />
               <Stat label="Max Z" value={formatMm(bounds.max.z)} />
@@ -859,7 +863,7 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
 export function DepthHoverReadout({ toolpath }: { toolpath: ParsedToolpath }) {
   const hover = useHoverInfo(toolpath);
   return (
-    <div className="pointer-events-none flex items-center gap-3 rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 font-mono text-xs text-slate-300 shadow-lg shadow-black/30 backdrop-blur-md">
+    <div className="dark pointer-events-none flex items-center gap-3 rounded-full border border-outline-variant/50 bg-surface-container/90 px-3 py-1.5 font-mono text-xs text-on-surface shadow-elevation-2 backdrop-blur-md">
       {hover ? (
         <>
           <span>

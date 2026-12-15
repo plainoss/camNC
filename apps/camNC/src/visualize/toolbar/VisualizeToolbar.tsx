@@ -8,8 +8,8 @@ import {
   useStore,
   useToolpathOpacity,
 } from '@/store/store';
-import { NumberInput } from '@heroui/react';
 import { Button } from '@wbcnc/ui/components/button';
+import { NumberInput } from '@wbcnc/ui/components/number-input';
 import {
   Dialog,
   DialogContent,
@@ -113,17 +113,12 @@ function StockHeightDialogButton() {
           </DialogHeader>
 
           <NumberInput
-            formatOptions={{
-              style: 'unit',
-              unit: 'millimeter',
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            }}
             min={0}
             label="Stock Height"
+            unit="mm"
             value={stockHeight}
             step={0.1}
-            onValueChange={value => value !== undefined && setStockHeight(value)}
+            onValueChange={value => value !== undefined && value >= 0 && setStockHeight(value)}
           />
           <DialogFooter>
             <Button type="submit">OK</Button>
@@ -154,17 +149,12 @@ function ToolDiameterDialogButton() {
             <DialogDescription>Adjust the diameter of the tool.</DialogDescription>
           </DialogHeader>
           <NumberInput
-            formatOptions={{
-              style: 'unit',
-              unit: 'millimeter',
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            }}
             min={0}
             label="Tool Diameter"
+            unit="mm"
             value={toolDiameter}
             step={0.1}
-            onValueChange={value => value && setToolDiameter(value)}
+            onValueChange={value => value !== undefined && value > 0 && setToolDiameter(value)}
           />
           <DialogFooter>
             <Button type="submit">OK</Button>

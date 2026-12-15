@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { Button } from '@heroui/react';
+import { Button } from '@wbcnc/ui/components/button';
 import { allowCmdOnMac, Kbd } from '@wbcnc/ui/components/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@wbcnc/ui/components/tooltip';
 import { useHotkeys } from 'react-hotkeys-hook';
@@ -16,7 +16,7 @@ export function TooltipIconButton({
   icon: React.ReactNode;
   shortcut?: string;
   onClick: () => void;
-} & React.ComponentProps<typeof Button>) {
+} & Omit<React.ComponentProps<typeof Button>, 'onClick'>) {
   shortcut = allowCmdOnMac(shortcut ?? '');
   useHotkeys(
     shortcut,
@@ -29,18 +29,16 @@ export function TooltipIconButton({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        {/*
-          Wrap the HeroUI Button so Radix TooltipTrigger gets a real DOM element.
-          Some composite components don't forward refs/handlers Radix relies on.
-        */}
+        {/* Disabled buttons don't receive pointer events, so the wrapper keeps tooltips reachable if disabled. */}
         <span className="inline-flex">
           <Button
-            {...(props as any)}
-            onPress={onClick}
+            {...props}
+            type={props.type ?? 'button'}
+            onClick={onClick}
             aria-label={label}
-            variant="light"
-            size="sm"
-            className={cn('min-w-8 h-10 [&_svg:not([class*=size-])]:size-4', props.className)}>
+            variant={props.variant ?? 'ghost'}
+            size={props.size ?? 'sm'}
+            className={cn('min-w-8 h-9 px-2.5 [&_svg:not([class*=size-])]:size-4', props.className)}>
             {icon}
           </Button>
         </span>

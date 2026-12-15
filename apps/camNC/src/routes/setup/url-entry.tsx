@@ -111,7 +111,7 @@ function UrlEntryComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title={adding ? 'Add camera' : `Change source of "${currentCamSource.name}"`} />
-      <div className="flex justify-center p-1 flex-row">
+      <div className="flex justify-center p-4 flex-row">
         <div className="max-w-xl gap-4 flex flex-1 flex-col">
           {adding && <AddCameraSteps current="source" showReuse={Object.values(camSources).some(hasSetup)} />}
           {adding || !isCamCalibrated(currentCamSource) ? (

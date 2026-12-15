@@ -1,6 +1,7 @@
+/*! Bundled fonts: Roboto Flex & Roboto Mono (SIL OFL-1.1); see /licenses/fonts/ */
+@import '@fontsource-variable/roboto-flex';
+@import '@fontsource-variable/roboto-mono';
 @import 'tailwindcss';
-@plugin '../hero.ts';
-@source '../../../../node_modules/@heroui/theme/dist/**/*.{js,ts,jsx,tsx}';
 @custom-variant dark (&:is(.dark *));
 
 @source "../../../../apps/**/*.{ts,tsx}";
@@ -9,93 +10,246 @@
 
 @import 'tw-animate-css';
 
-@custom-variant dark (&:is(.dark *));
-
+/*
+ * Material Design 3 (M3) Color, Shape, Elevation, and Typography System
+ * Seed: CamNC Indigo-Violet (#5644B4) + Warm Workshop Amber Tertiary (#8A5000 / #FFB868)
+ * All foreground/background pairs meet WCAG AA (>= 4.5:1 text, >= 3:1 UI boundaries).
+ */
 :root {
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.606 0.25 292.717);
-  --primary-foreground: oklch(0.969 0.016 293.756);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.867 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.606 0.25 292.717);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-primary: oklch(0.606 0.25 292.717);
-  --sidebar-primary-foreground: oklch(0.969 0.016 293.756);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.606 0.25 292.717);
+  color-scheme: light;
+
+  /* M3 Shape Scale */
+  --radius: 0.75rem;
+  --md-sys-shape-corner-xs: 4px;
+  --md-sys-shape-corner-sm: 8px;
+  --md-sys-shape-corner-md: 12px;
+  --md-sys-shape-corner-lg: 16px;
+  --md-sys-shape-corner-xl: 28px;
+  --md-sys-shape-corner-full: 9999px;
+
+  /* M3 Motion (Emphasized Decelerate) */
+  --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* M3 Elevation Shadows (Light) */
+  --md-sys-elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.14), 0 1px 3px 1px rgb(0 0 0 / 0.08);
+  --md-sys-elevation-2: 0 1px 2px 0 rgb(0 0 0 / 0.16), 0 2px 6px 2px rgb(0 0 0 / 0.1);
+  --md-sys-elevation-3: 0 1px 3px 0 rgb(0 0 0 / 0.18), 0 4px 8px 3px rgb(0 0 0 / 0.12);
+
+  /* M3 Color Roles — Light Scheme */
+  --md-sys-color-primary: #5644b4;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #e5deff;
+  --md-sys-color-on-primary-container: #160067;
+
+  --md-sys-color-secondary: #5f5b71;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #e5dff9;
+  --md-sys-color-on-secondary-container: #1b192c;
+
+  --md-sys-color-tertiary: #8a5000;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #ffdcba;
+  --md-sys-color-on-tertiary-container: #2c1600;
+
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  /* M3 Tonal Surface Hierarchy — Light */
+  --md-sys-color-surface: #faf8ff;
+  --md-sys-color-surface-dim: #dad7e0;
+  --md-sys-color-surface-bright: #faf8ff;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f4f1fa;
+  --md-sys-color-surface-container: #eeecf5;
+  --md-sys-color-surface-container-high: #e8e5f0;
+  --md-sys-color-surface-container-highest: #e2dfea;
+  --md-sys-color-on-surface: #1b1b21;
+  --md-sys-color-on-surface-variant: #47464f;
+  --md-sys-color-outline: #777680;
+  --md-sys-color-outline-variant: #c8c5d0;
+  --md-sys-color-inverse-surface: #303036;
+  --md-sys-color-inverse-on-surface: #f2eff7;
+  --md-sys-color-inverse-primary: #c8bfff;
+  --md-sys-color-scrim: #000000;
+
+  /* Scrollbar tokens */
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #928f9a;
+
+  /* Semantic bridge for existing shadcn / Tailwind tokens */
+  --background: var(--md-sys-color-surface);
+  --foreground: var(--md-sys-color-on-surface);
+  --card: var(--md-sys-color-surface-container-low);
+  --card-foreground: var(--md-sys-color-on-surface);
+  --popover: var(--md-sys-color-surface-container-high);
+  --popover-foreground: var(--md-sys-color-on-surface);
+  --primary: var(--md-sys-color-primary);
+  --primary-foreground: var(--md-sys-color-on-primary);
+  --secondary: var(--md-sys-color-secondary-container);
+  --secondary-foreground: var(--md-sys-color-on-secondary-container);
+  --muted: var(--md-sys-color-surface-container);
+  --muted-foreground: var(--md-sys-color-on-surface-variant);
+  --accent: var(--md-sys-color-secondary-container);
+  --accent-foreground: var(--md-sys-color-on-secondary-container);
+  --destructive: var(--md-sys-color-error);
+  --destructive-foreground: var(--md-sys-color-on-error);
+  --border: var(--md-sys-color-outline-variant);
+  --input: var(--md-sys-color-outline);
+  --ring: var(--md-sys-color-primary);
+  --chart-1: #5644b4;
+  --chart-2: #006a6a;
+  --chart-3: #8a5000;
+  --chart-4: #7d5260;
+  --chart-5: #3f5aa9;
+  --sidebar: var(--md-sys-color-surface-container-low);
+  --sidebar-foreground: var(--md-sys-color-on-surface);
+  --sidebar-primary: var(--md-sys-color-primary);
+  --sidebar-primary-foreground: var(--md-sys-color-on-primary);
+  --sidebar-accent: var(--md-sys-color-secondary-container);
+  --sidebar-accent-foreground: var(--md-sys-color-on-secondary-container);
+  --sidebar-border: var(--md-sys-color-outline-variant);
+  --sidebar-ring: var(--md-sys-color-primary);
+
+  --warning: var(--md-sys-color-tertiary-container);
+  --warning-foreground: var(--md-sys-color-on-tertiary-container);
+
+  accent-color: var(--md-sys-color-primary);
 }
 
 .dark {
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.21 0.006 285.885);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.541 0.281 293.009);
-  --primary-foreground: oklch(0.969 0.016 293.756);
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.541 0.281 293.009);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.541 0.281 293.009);
-  --sidebar-primary-foreground: oklch(0.969 0.016 293.756);
-  --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.541 0.281 293.009);
-}
+  color-scheme: dark;
 
-:root {
-  --warning: oklch(0.84 0.16 84);
-  --warning-foreground: oklch(0.28 0.07 46);
-}
+  /* M3 Elevation Shadows (Dark — primarily tonal, softer ambient depth) */
+  --md-sys-elevation-1: 0 1px 3px 1px rgb(0 0 0 / 0.3), 0 1px 2px 0 rgb(0 0 0 / 0.45);
+  --md-sys-elevation-2: 0 2px 6px 2px rgb(0 0 0 / 0.34), 0 1px 2px 0 rgb(0 0 0 / 0.5);
+  --md-sys-elevation-3: 0 4px 8px 3px rgb(0 0 0 / 0.38), 0 1px 3px 0 rgb(0 0 0 / 0.55);
 
-.dark {
-  --warning: oklch(0.41 0.11 46);
-  --warning-foreground: oklch(0.99 0.02 95);
+  /* M3 Color Roles — Dark Scheme (Tone 80 Primary / Tone 30 Containers) */
+  --md-sys-color-primary: #c8bfff;
+  --md-sys-color-on-primary: #2a127f;
+  --md-sys-color-primary-container: #402e99;
+  --md-sys-color-on-primary-container: #e5deff;
+
+  --md-sys-color-secondary: #c9c3dc;
+  --md-sys-color-on-secondary: #312e41;
+  --md-sys-color-secondary-container: #474459;
+  --md-sys-color-on-secondary-container: #e5dff9;
+
+  --md-sys-color-tertiary: #ffb868;
+  --md-sys-color-on-tertiary: #4a2800;
+  --md-sys-color-tertiary-container: #693c00;
+  --md-sys-color-on-tertiary-container: #ffdcba;
+
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #93000a;
+  --md-sys-color-on-error-container: #ffdad6;
+
+  /* M3 Tonal Surface Hierarchy — Dark */
+  --md-sys-color-surface: #131318;
+  --md-sys-color-surface-dim: #131318;
+  --md-sys-color-surface-bright: #39383f;
+  --md-sys-color-surface-container-lowest: #0e0e13;
+  --md-sys-color-surface-container-low: #1b1b21;
+  --md-sys-color-surface-container: #1f1f25;
+  --md-sys-color-surface-container-high: #2a2930;
+  --md-sys-color-surface-container-highest: #35343b;
+  --md-sys-color-on-surface: #e4e1e9;
+  --md-sys-color-on-surface-variant: #c8c5d0;
+  --md-sys-color-outline: #928f9a;
+  --md-sys-color-outline-variant: #47464f;
+  --md-sys-color-inverse-surface: #e4e1e9;
+  --md-sys-color-inverse-on-surface: #303036;
+  --md-sys-color-inverse-primary: #5644b4;
+
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #605d68;
+
+  /* Re-bind semantic bridge in .dark so nested dark scopes (DarkScope, AppRail) compute correctly */
+  --background: var(--md-sys-color-surface);
+  --foreground: var(--md-sys-color-on-surface);
+  --card: var(--md-sys-color-surface-container-low);
+  --card-foreground: var(--md-sys-color-on-surface);
+  --popover: var(--md-sys-color-surface-container-high);
+  --popover-foreground: var(--md-sys-color-on-surface);
+  --primary: var(--md-sys-color-primary);
+  --primary-foreground: var(--md-sys-color-on-primary);
+  --secondary: var(--md-sys-color-secondary-container);
+  --secondary-foreground: var(--md-sys-color-on-secondary-container);
+  --muted: var(--md-sys-color-surface-container);
+  --muted-foreground: var(--md-sys-color-on-surface-variant);
+  --accent: var(--md-sys-color-secondary-container);
+  --accent-foreground: var(--md-sys-color-on-secondary-container);
+  --destructive: var(--md-sys-color-error);
+  --destructive-foreground: var(--md-sys-color-on-error);
+  --border: var(--md-sys-color-outline-variant);
+  --input: var(--md-sys-color-outline);
+  --ring: var(--md-sys-color-primary);
+  --chart-1: #c8bfff;
+  --chart-2: #6cd6d6;
+  --chart-3: #ffb868;
+  --chart-4: #efb8c8;
+  --chart-5: #b4c5ff;
+  --sidebar: var(--md-sys-color-surface-container-low);
+  --sidebar-foreground: var(--md-sys-color-on-surface);
+  --sidebar-primary: var(--md-sys-color-primary);
+  --sidebar-primary-foreground: var(--md-sys-color-on-primary);
+  --sidebar-accent: var(--md-sys-color-secondary-container);
+  --sidebar-accent-foreground: var(--md-sys-color-on-secondary-container);
+  --sidebar-border: var(--md-sys-color-outline-variant);
+  --sidebar-ring: var(--md-sys-color-primary);
+
+  --warning: var(--md-sys-color-tertiary-container);
+  --warning-foreground: var(--md-sys-color-on-tertiary-container);
+
+  accent-color: var(--md-sys-color-primary);
 }
 
 @theme inline {
+  /* Font families */
+  --font-sans: 'Roboto Flex Variable', 'Roboto Flex', 'Roboto', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Roboto Mono Variable', 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* M3 Elevation Utilities */
+  --shadow-elevation-1: var(--md-sys-elevation-1);
+  --shadow-elevation-2: var(--md-sys-elevation-2);
+  --shadow-elevation-3: var(--md-sys-elevation-3);
+
+  /* M3 Direct Color Role Utilities */
+  --color-on-primary: var(--md-sys-color-on-primary);
+  --color-primary-container: var(--md-sys-color-primary-container);
+  --color-on-primary-container: var(--md-sys-color-on-primary-container);
+  --color-secondary-container: var(--md-sys-color-secondary-container);
+  --color-on-secondary-container: var(--md-sys-color-on-secondary-container);
+  --color-tertiary: var(--md-sys-color-tertiary);
+  --color-on-tertiary: var(--md-sys-color-on-tertiary);
+  --color-tertiary-container: var(--md-sys-color-tertiary-container);
+  --color-on-tertiary-container: var(--md-sys-color-on-tertiary-container);
+  --color-error: var(--md-sys-color-error);
+  --color-on-error: var(--md-sys-color-on-error);
+  --color-error-container: var(--md-sys-color-error-container);
+  --color-on-error-container: var(--md-sys-color-on-error-container);
+  --color-surface: var(--md-sys-color-surface);
+  --color-surface-dim: var(--md-sys-color-surface-dim);
+  --color-surface-bright: var(--md-sys-color-surface-bright);
+  --color-surface-container-lowest: var(--md-sys-color-surface-container-lowest);
+  --color-surface-container-low: var(--md-sys-color-surface-container-low);
+  --color-surface-container: var(--md-sys-color-surface-container);
+  --color-surface-container-high: var(--md-sys-color-surface-container-high);
+  --color-surface-container-highest: var(--md-sys-color-surface-container-highest);
+  --color-on-surface: var(--md-sys-color-on-surface);
+  --color-on-surface-variant: var(--md-sys-color-on-surface-variant);
+  --color-outline: var(--md-sys-color-outline);
+  --color-outline-variant: var(--md-sys-color-outline-variant);
+  --color-inverse-surface: var(--md-sys-color-inverse-surface);
+  --color-inverse-on-surface: var(--md-sys-color-inverse-on-surface);
+  --color-inverse-primary: var(--md-sys-color-inverse-primary);
+
+  /* Existing Semantic Tokens */
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
-}
-
-@theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -120,10 +274,10 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: var(--md-sys-shape-corner-sm);
+  --radius-md: var(--md-sys-shape-corner-md);
+  --radius-lg: var(--md-sys-shape-corner-lg);
+  --radius-xl: var(--md-sys-shape-corner-xl);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -139,7 +293,41 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
+
+/* Forced Colors Mode resilience: restore visible borders where M3 uses tonal fills */
+@media (forced-colors: active) {
+  [data-slot='card'],
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='sheet-content'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='select-content'],
+  [data-slot='alert'],
+  [data-slot='tooltip-content'] {
+    border: 1px solid CanvasText;
+  }
+  [data-slot='button'] {
+    border: 1px solid ButtonBorder;
+  }
+  [data-slot='switch-thumb'] {
+    border: 2px solid ButtonText;
+  }
+  [data-slot='switch'][data-state='checked'] [data-slot='switch-thumb'] {
+    border-color: Highlight;
+  }
+  [data-slot='slider-track'] {
+    border: 1px solid CanvasText;
+  }
+  [data-slot='slider-range'] {
+    border: 2px solid Highlight;
+  }
+  [data-slot='slider-thumb'] {
+    border: 2px solid ButtonText;
+    background-color: ButtonFace;
   }
 }
 
@@ -147,10 +335,10 @@
   overflow: hidden;
 }
 .CollapsibleContent[data-state='open'] {
-  animation: slideDown 300ms ease-out;
+  animation: slideDown 300ms var(--md-sys-motion-easing-standard);
 }
 .CollapsibleContent[data-state='closed'] {
-  animation: slideUp 300ms ease-out;
+  animation: slideUp 300ms var(--md-sys-motion-easing-standard);
 }
 
 @keyframes slideDown {

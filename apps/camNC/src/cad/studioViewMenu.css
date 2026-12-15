@@ -13,9 +13,9 @@
   min-height: 0;
   padding: 0;
   border: 1px solid var(--cad-control-border);
-  border-radius: 3px;
-  background: #fff;
-  color: #34445d;
+  border-radius: 8px;
+  background: #f4f1fa;
+  color: #1b1b21;
   font-size: 14px;
   line-height: 1;
 }
@@ -27,10 +27,10 @@
   flex-direction: column;
   min-width: 220px;
   padding: 4px 0;
-  border: 1px solid #c3cedb;
-  border-radius: 4px;
-  background: #fff;
-  box-shadow: 0 4px 16px #24324722;
+  border: 1px solid #c8c5d0;
+  border-radius: 12px;
+  background: #f4f1fa;
+  box-shadow: var(--md-sys-elevation-2);
 }
 .cad-view-menu [role='menu'] button {
   display: flex;
@@ -47,7 +47,8 @@
   color: var(--cad-disabled);
 }
 .cad-view-menu [role='menu'] button:not(:disabled):hover {
-  background: #eef5fd;
+  background: #e5dff9;
+  color: #1b192c;
 }
 /** The Named views panel, beside the feature list. */
 .cad-named-views {
@@ -58,11 +59,11 @@
   display: grid;
   gap: 6px;
   width: 15rem;
-  padding: 8px 10px;
-  border: 1px solid #c3cedb;
-  border-radius: 5px;
-  background: #fff;
-  box-shadow: 0 4px 16px #24324722;
+  padding: 10px 12px;
+  border: 1px solid #c8c5d0;
+  border-radius: 14px;
+  background: #f4f1fa;
+  box-shadow: var(--md-sys-elevation-2);
   font-size: 13px;
 }
 .cad-named-views header,

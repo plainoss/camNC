@@ -78,17 +78,49 @@ async function verifyComponent(distDir, component, distributedHashes) {
   return { version: manifest.version, sourceFiles: members.length, licensedWasm: manifest.wasmSha256 };
 }
 
+const bundledFonts = [
+  { pkg: '@fontsource-variable/roboto-flex', file: 'Roboto-Flex-OFL-1.1.txt' },
+  { pkg: '@fontsource-variable/roboto-mono', file: 'Roboto-Mono-OFL-1.1.txt' },
+];
+
+/** Verify bundled SIL OFL-1.1 font notices and license texts in any app's public or dist directory. */
+export async function verifyFontLicenses(rootDir) {
+  const uiDir = fileURLToPath(new URL('../../../../packages/ui/', import.meta.url));
+  const uiRequire = createRequire(path.join(uiDir, 'package.json'));
+  const canonicalNotice = await readFile(path.join(uiDir, 'THIRD_PARTY_NOTICES.md'));
+  const shippedDir = path.join(rootDir, 'licenses/fonts');
+  assert.deepEqual(
+    await readFile(path.join(shippedDir, 'THIRD_PARTY_NOTICES.md')),
+    canonicalNotice,
+    'Distribution bundled font notices are missing or stale'
+  );
+  const noticeText = canonicalNotice.toString('utf8');
+  const versions = {};
+  for (const { pkg, file } of bundledFonts) {
+    const pkgMeta = JSON.parse(await readFile(uiRequire.resolve(`${pkg}/package.json`), 'utf8'));
+    assert(noticeText.includes(`${pkg}\` ${pkgMeta.version}`), `Bundled font notice version is stale for ${pkg}@${pkgMeta.version}`);
+    const installedLicense = await readFile(uiRequire.resolve(`${pkg}/LICENSE`));
+    const canonicalLicense = await readFile(path.join(uiDir, 'licenses', file));
+    assert.deepEqual(canonicalLicense, installedLicense, `Canonical ${file} does not match installed ${pkg}/LICENSE`);
+    assert.deepEqual(await readFile(path.join(shippedDir, file)), canonicalLicense, `Distribution ${file} is missing or stale`);
+    versions[pkg] = pkgMeta.version;
+  }
+  return versions;
+}
+
 /** Validate the actual deployable directory, rather than just repository notices. */
 export async function verifyDistribution(distDir = defaultDist) {
   assert.deepEqual(await readFile(path.join(distDir, 'licenses/camNC-Apache-2.0.txt')), await readFile(applicationLicensePath), 'Distribution application license is missing or stale');
   const distributedHashes = await Promise.all((await wasmFiles(distDir)).map(async file => sha256(await readFile(file))));
   const result = {};
   for (const component of components) result[component.id] = await verifyComponent(distDir, component, distributedHashes);
+  result.fonts = await verifyFontLicenses(distDir);
   return result;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const result = await verifyDistribution(process.argv[2] ? path.resolve(process.argv[2]) : defaultDist);
   const summary = components.map(({ id, name }) => `${name} ${result[id].version} (${result[id].sourceFiles} source files)`);
-  console.log(`Distribution licenses verified: ${summary.join(', ')}`);
+  const fontSummary = Object.entries(result.fonts).map(([pkg, version]) => `${pkg}@${version}`);
+  console.log(`Distribution licenses verified: ${summary.join(', ')}; fonts: ${fontSummary.join(', ')}`);
 }

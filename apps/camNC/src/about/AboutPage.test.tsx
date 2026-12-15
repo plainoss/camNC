@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AboutPage } from './AboutPage';
+import { fontDistribution, fontLicenses } from './fontLicenseData';
 import { applicationDistribution, dependencyLicenses, solverDistribution } from './licenses';
 import { stepReaderDistribution, stepReaderLicenses } from './stepReaderLicenseData';
 
@@ -12,7 +13,7 @@ describe('About licenses', () => {
   it('lets users read full shipped licenses without a network request or sign-in', () => {
     render(<AboutPage />);
     expect(screen.getByRole('heading', { name: 'About camNC', level: 1 })).toBeTruthy();
-    for (const dependency of [...dependencyLicenses, ...stepReaderLicenses]) {
+    for (const dependency of [...dependencyLicenses, ...stepReaderLicenses, ...fontLicenses]) {
       const section = screen.getByRole('region', { name: dependency.name });
       const disclosure = within(section).getByText(`Read ${dependency.name} license`);
       const details = disclosure.closest('details')!;
@@ -62,5 +63,17 @@ describe('About licenses', () => {
     expect(notices.textContent).toBe(stepReaderDistribution.notice);
     expect(notices.textContent).toContain('makes use of facilities provided by the Open CASCADE Technology software');
     expect(stepReaderLicenses.find(license => license.id === 'occt-exception')?.text).toContain('Open CASCADE exception');
+  });
+
+  it('exposes the bundled font notices and full SIL OFL-1.1 licenses from the page', () => {
+    render(<AboutPage />);
+    expect(screen.getByRole('link', { name: 'Download bundled font notices' }).getAttribute('href')).toBe(fontDistribution.noticeUrl);
+    fireEvent.click(screen.getByText('Read bundled font notices'));
+    const notices = screen.getByRole('region', { name: 'bundled font notices' });
+    expect(notices.textContent).toBe(fontDistribution.notice);
+    expect(notices.textContent).toContain('SIL Open Font License');
+    for (const font of fontLicenses) {
+      expect(font.text).toContain('SIL OPEN FONT LICENSE Version 1.1');
+    }
   });
 });

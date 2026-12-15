@@ -1,5 +1,5 @@
 .cad-variables {
-  border-bottom: 1px solid #dde4ed;
+  border-bottom: 1px solid #e2dfea;
   padding-bottom: 8px;
 }
 .cad-variables ul {
@@ -12,7 +12,7 @@
 }
 .cad-variables-hint {
   margin: 0 12px 4px;
-  color: #52647d;
+  color: var(--cad-muted);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -28,10 +28,10 @@
   padding: 3px 5px;
 }
 .cad-variable-name {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono, 'Roboto Mono Variable', ui-monospace, monospace);
 }
 .cad-variable input[aria-invalid='true'] {
-  border-color: #ac2929;
+  border-color: #ba1a1a;
 }
 .cad-variable > span {
   color: var(--cad-muted);

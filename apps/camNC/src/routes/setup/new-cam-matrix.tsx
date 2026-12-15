@@ -1,11 +1,11 @@
 import { PageHeader } from '@/components/page-header';
 import { cvToMatrix3, matrix3ToCV } from '@/lib/three-cv';
 import { useCalibrationData, useCamResolution, useStore } from '@/store/store';
-import { NumberInput } from '@heroui/react';
 import { createFileRoute } from '@tanstack/react-router';
 import { cv2, ensureOpenCvIsLoaded } from '@wbcnc/load-opencv';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent } from '@wbcnc/ui/components/card';
+import { NumberInput } from '@wbcnc/ui/components/number-input';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { use, useState } from 'react';
 import { prettyPrintThree } from '../../lib/prettyPrintThree';
@@ -53,16 +53,8 @@ function AlphaUpdateComponent() {
     } as CalibrationData);
   }
   return (
-    <div className="flex flex-col gap-2">
-      <NumberInput
-        label="alpha"
-        value={alpha}
-        onValueChange={v => setAlpha(v)}
-        min={0}
-        max={1}
-        step={0.05}
-        formatOptions={{ style: 'decimal', minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-      />
+    <div className="flex flex-col gap-3">
+      <NumberInput label="alpha" value={alpha} onValueChange={setAlpha} min={0} max={1} step={0.05} />
       <Button onClick={handleSave}>Save</Button>
     </div>
   );
@@ -72,7 +64,7 @@ function RouteComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="New Cam Matrix" />
-      <div className="flex justify-center p-1 flex-row">
+      <div className="flex justify-center p-4 flex-row">
         <Card className="w-full max-w-xl">
           <CardContent>
             <AlphaUpdateComponent />

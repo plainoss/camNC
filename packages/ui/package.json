@@ -8,6 +8,8 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/roboto-flex": "catalog:",
+    "@fontsource-variable/roboto-mono": "catalog:",
     "@hookform/resolvers": "catalog:",
     "@preact/signals-react": "catalog:",
     "@radix-ui/react-alert-dialog": "catalog:",
@@ -39,14 +41,12 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@heroui/react": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@turbo/gen": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@wbcnc/typescript-config": "workspace:*",
-    "framer-motion": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:"
   },

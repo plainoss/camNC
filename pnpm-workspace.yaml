@@ -3,8 +3,8 @@ packages:
   - packages/*
 
 catalog:
-  '@heroui/react': 2.8.1
-  '@heroui/theme': 2.4.18-beta.7
+  '@fontsource-variable/roboto-flex': ^5.3.2
+  '@fontsource-variable/roboto-mono': ^5.3.1
   '@hookform/devtools': ^4.4.0
   '@hookform/resolvers': ^5.1.1
   '@mergifyio/vitest': ^2026.11.7
@@ -58,7 +58,6 @@ catalog:
   cmdk: ^1.1.1
   colormap: ^2.3.2
   comlink: ^4.4.2
-  framer-motion: ^12.23.6
   gcode-toolpath: ^3.0.0
   immer: ^10.1.1
   jotai: ^2.12.5
@@ -108,12 +107,9 @@ catalog:
 
 # One virtual store per machine: every worktree's node_modules holds only symlinks into it (AGENTS.md).
 virtualStoreType: global
-publicHoistPattern:
-  - '*@heroui/*'
 # Dependencies that never ran their install scripts under pnpm 10, and don't need to.
 allowBuilds:
   '@clerk/shared': false
-  '@heroui/shared-utils': false
   core-js-pure: false
   esbuild: false
   onnxruntime-node: false

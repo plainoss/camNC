@@ -28,7 +28,7 @@ function ProbePlateDiagram({ thickness }: { thickness: number | null }) {
   const label = thickness === null ? '? mm' : `${thickness} mm`;
 
   return (
-    <div className="flex items-center justify-center rounded-lg border bg-muted/30 p-2">
+    <div className="flex items-center justify-center rounded-[14px] border border-outline-variant/60 bg-surface-container p-2">
       <svg viewBox="0 0 132 92" className="h-22 w-32 overflow-visible" aria-label="Touch plate thickness diagram">
         <rect x="6" y="70" width="84" height="18" rx="2" className="fill-card stroke-border" strokeWidth="1.2" />
         <text x="48" y="83" textAnchor="middle" fontSize="11" className="fill-muted-foreground">
@@ -185,10 +185,10 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
                     type="button"
                     onClick={() => selectPreset(preset.value)}
                     className={cn(
-                      'rounded border px-2 py-0.5 text-xs transition-colors',
+                      'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
                       validThickness === preset.value
-                        ? 'border-primary bg-primary/10 text-foreground'
-                        : 'border-border bg-background text-muted-foreground hover:border-primary hover:text-foreground'
+                        ? 'border-transparent bg-secondary-container font-medium text-on-secondary-container'
+                        : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                     )}>
                     {preset.label}
                   </button>
@@ -240,7 +240,7 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
         )}
 
         {validThickness === 0 && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-start gap-2 rounded-[12px] border border-tertiary/35 bg-tertiary-container px-3 py-2 text-xs text-on-tertiary-container">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span>
               <strong>0 mm plate:</strong> Only use when probing directly onto conductive metal stock with no touch plate.

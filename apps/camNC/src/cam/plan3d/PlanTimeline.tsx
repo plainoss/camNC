@@ -45,11 +45,11 @@ export function PlanTimeline({
   const step = model.total / 200;
 
   return (
-    <div className="flex items-center gap-3 border-t border-zinc-200 bg-white px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
+    <div className="flex items-center gap-3 border-t border-outline-variant/60 bg-surface-container-low px-3.5 py-2.5">
       <Hint text={playing ? 'Pause the simulated cut.' : 'Play the cut in the view, at the speed on the right.'}>
         <Button
           size="icon"
-          variant="outline"
+          variant="secondary"
           className="size-8 shrink-0"
           onClick={() => onPlaying(!playing)}
           aria-label={playing ? 'Pause' : 'Play'}>
@@ -76,7 +76,7 @@ export function PlanTimeline({
           if (group !== undefined) onSelect(Number(group));
           drag.current = null;
         }}>
-        <div className="absolute inset-x-0 top-1.5 h-4 rounded-sm bg-zinc-200 dark:bg-zinc-800" />
+        <div className="absolute inset-x-0 top-1.5 h-4 rounded-full bg-surface-container-highest" />
         {model.ops.map((op, i) => (
           <div
             key={op.index}
@@ -122,12 +122,12 @@ export function PlanTimeline({
           <span className="absolute -top-0.5 -left-1.5 size-3 rounded-full border-2 border-white bg-zinc-900 shadow dark:border-zinc-950 dark:bg-white" />
         </div>
       </div>
-      <div className="w-24 shrink-0 text-right text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+      <div className="w-24 shrink-0 text-right text-xs text-on-surface-variant tabular-nums">
         {formatDuration(time)} / {formatDuration(model.total)}
       </div>
       <Hint text="Simulation speed: 20× plays 20 seconds of cutting each second.">
         <select
-          className="h-8 rounded-md border border-zinc-200 bg-white px-1 text-xs dark:border-zinc-800 dark:bg-zinc-950"
+          className="h-8 rounded-full border border-outline/60 bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface dark:bg-surface-container-highest"
           value={speed}
           onChange={e => onSpeed(Number(e.target.value))}
           aria-label="Speed">

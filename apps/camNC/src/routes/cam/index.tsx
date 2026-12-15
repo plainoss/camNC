@@ -70,33 +70,43 @@ function CamIndex() {
   return (
     <CamPage className="h-app">
       <PageHeader title="Projects" />
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 overflow-y-auto p-6">
-        <button onClick={() => void design()} className="flex items-center gap-4 rounded-xl border p-6 text-left hover:bg-muted/50">
-          <PencilRuler className="size-9 shrink-0 text-primary" />
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 overflow-y-auto px-6 py-7">
+        <button
+          onClick={() => void design()}
+          className="group flex items-center gap-4 rounded-[20px] border border-outline-variant/50 bg-surface-container-low p-5 text-left shadow-elevation-1 transition-[background-color,box-shadow] duration-200 hover:bg-surface-container hover:shadow-elevation-2">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-[16px] bg-primary-container text-on-primary-container">
+            <PencilRuler className="size-6" />
+          </span>
           <span className="flex flex-col gap-1">
-            <span className="text-lg font-medium">New design</span>
-            <span className="text-sm text-muted-foreground">
+            <span className="text-[1.0625rem] font-medium text-on-surface">New design</span>
+            <span className="text-sm text-on-surface-variant">
               Sketch and dimension a flat part, then prepare its cuts and machining here.
             </span>
           </span>
         </button>
-        <button onClick={() => void carving()} className="flex items-center gap-4 rounded-xl border p-6 text-left hover:bg-muted/50">
-          <Type className="size-9 shrink-0 text-primary" />
+        <button
+          onClick={() => void carving()}
+          className="group flex items-center gap-4 rounded-[20px] border border-outline-variant/50 bg-surface-container-low p-5 text-left shadow-elevation-1 transition-[background-color,box-shadow] duration-200 hover:bg-surface-container hover:shadow-elevation-2">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-[16px] bg-tertiary-container text-on-tertiary-container">
+            <Type className="size-6" />
+          </span>
           <span className="flex flex-col gap-1">
-            <span className="text-lg font-medium">New carving</span>
-            <span className="text-sm text-muted-foreground">Type lettering or open an SVG, place it on a board, and V-carve it.</span>
+            <span className="text-[1.0625rem] font-medium text-on-surface">New carving</span>
+            <span className="text-sm text-on-surface-variant">Type lettering or open an SVG, place it on a board, and V-carve it.</span>
           </span>
         </button>
         <button
           onClick={open}
-          className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-10 text-center hover:bg-muted/50">
-          <Box className="size-10 text-muted-foreground" />
-          <span className="text-lg font-medium">Drop a STEP or STL file of your project</span>
-          <span className="max-w-md text-sm text-muted-foreground">
+          className="flex flex-col items-center gap-3 rounded-[24px] border-2 border-dashed border-outline-variant bg-surface-container-lowest/75 p-9 text-center transition-[background-color,border-color] duration-200 hover:border-primary/50 hover:bg-surface-container-low">
+          <span className="flex size-14 items-center justify-center rounded-[20px] bg-secondary-container text-on-secondary-container">
+            <Box className="size-7" />
+          </span>
+          <span className="text-[1.125rem] font-medium text-on-surface">Drop a STEP or STL file of your project</span>
+          <span className="max-w-md text-sm leading-relaxed text-on-surface-variant">
             Boards and panels are found and laid flat automatically. Pockets, holes and outlines become G-code for your machine. Everything
             stays in this browser.
           </span>
-          <span className="mt-2 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+          <span className="mt-1 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-medium text-on-primary shadow-elevation-1">
             <FileUp className="size-4" /> Open model…
           </span>
         </button>
@@ -109,23 +119,23 @@ function CamIndex() {
         <SampleProjectCard autoOpen={!!sample} />
 
         {!!jobs?.length && (
-          <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium text-muted-foreground">Recent projects</h2>
-            <ul className="divide-y rounded-lg border">
+          <section className="flex flex-col gap-2.5">
+            <h2 className="px-1 text-xs font-medium uppercase tracking-wider text-on-surface-variant">Recent projects</h2>
+            <ul className="divide-y divide-outline-variant/50 rounded-[16px] border border-outline-variant/50 bg-surface-container-low shadow-elevation-1">
               {jobs.map(job => {
                 const parts = job.parts.reduce((n, p) => n + (p.milled ? p.quantity : 0), 0);
                 return (
-                  <li key={job.id} className="flex items-center gap-3 px-4 py-3">
+                  <li key={job.id} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-container">
                     <Link to={firstStage(job)} params={{ jobId: job.id }} className="flex min-w-0 grow flex-col hover:underline">
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium">{job.name}</span>
+                        <span className="truncate font-medium text-on-surface">{job.name}</span>
                         {job.readError && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/10 px-2 py-px text-xs text-destructive">
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-error-container px-2.5 py-0.5 text-xs font-medium text-on-error-container">
                             <TriangleAlert className="size-3" /> Could not be read
                           </span>
                         )}
                       </span>
-                      <span className="truncate text-xs text-muted-foreground">
+                      <span className="truncate text-xs text-on-surface-variant">
                         {job.origin?.kind === 'sample' && 'Sample project · '}
                         {job.origin?.kind === 'designFile' && 'Imported design · '}
                         {job.carving ? 'Carving' : job.design ? 'Native design' : job.fileName}
@@ -148,8 +158,8 @@ function CamIndex() {
           </section>
         )}
 
-        <p className="rounded-lg bg-violet-500/10 px-4 py-3 text-sm leading-relaxed">
-          <span className="mr-2 rounded-full bg-violet-500/15 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
+        <p className="rounded-[16px] border border-tertiary/20 bg-tertiary-container/45 px-4 py-3.5 text-sm leading-relaxed text-on-surface">
+          <span className="mr-2 rounded-full bg-tertiary-container px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-on-tertiary-container">
             Beta
           </span>
           Making G-code here is new: check every program in the top view and the simulation before you cut, and keep a hand near the stop

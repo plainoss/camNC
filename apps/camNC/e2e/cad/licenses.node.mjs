@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { verifyDistribution } from './check-distribution.mjs';
+import { verifyDistribution, verifyFontLicenses } from './check-distribution.mjs';
 
 async function fixture(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'camnc-licenses-'));
@@ -62,4 +62,26 @@ test('a stale license or a replaced unrecorded native binary fails verification'
   await assert.rejects(verifyDistribution(dir), /missing the licensed PlaneGCS WASM/);
   await writeFile(path.join(dir, 'licenses/planegcs/PlaneGCS-LGPL-2.1.txt'), 'incomplete license');
   await assert.rejects(verifyDistribution(dir), /Distribution checksum mismatch/);
+});
+
+test('the shipped font assets include exact notices and full SIL OFL-1.1 licenses in all apps bundling @wbcnc/ui', async t => {
+  const result = await verifyDistribution(await fixture(t));
+  assert.equal(result.fonts['@fontsource-variable/roboto-flex'], '5.3.2');
+  assert.equal(result.fonts['@fontsource-variable/roboto-mono'], '5.3.1');
+  for (const sibling of ['../../../demos/public', '../../../webrtc-cam/public']) {
+    const siblingFonts = await verifyFontLicenses(fileURLToPath(new URL(sibling, import.meta.url)));
+    assert.deepEqual(siblingFonts, result.fonts);
+  }
+});
+
+test('a deployable build cannot silently omit or alter bundled font OFL-1.1 notices or licenses', async t => {
+  let dir = await fixture(t);
+  await rm(path.join(dir, 'licenses/fonts/THIRD_PARTY_NOTICES.md'));
+  await assert.rejects(verifyDistribution(dir), /ENOENT/);
+  dir = await fixture(t);
+  await rm(path.join(dir, 'licenses/fonts/Roboto-Flex-OFL-1.1.txt'));
+  await assert.rejects(verifyDistribution(dir), /ENOENT/);
+  dir = await fixture(t);
+  await writeFile(path.join(dir, 'licenses/fonts/Roboto-Mono-OFL-1.1.txt'), 'incomplete font license');
+  await assert.rejects(verifyDistribution(dir), /Distribution Roboto-Mono-OFL-1.1.txt is missing or stale/);
 });

@@ -33,7 +33,7 @@ function BitForm({
   const ok = Number.isFinite(diameter) && diameter > 0 && diameter <= 25;
   return (
     <form
-      className="grid grid-cols-[90px_70px_80px_1fr_auto_auto] items-center gap-2"
+      className="grid grid-cols-[90px_70px_96px_1fr_auto_auto] items-center gap-2"
       aria-label={bit ? `Edit ${bit.name}` : 'New bit'}
       onSubmit={e => {
         e.preventDefault();
@@ -67,7 +67,7 @@ function BitForm({
       />
       <select
         aria-label="Shape"
-        className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+        className="h-8 rounded-[8px] border border-outline/75 bg-surface-container-lowest px-2.5 text-sm text-on-surface outline-none transition-[border-color,box-shadow] focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary dark:bg-surface-container-highest"
         value={ball ? 'ball' : 'flat'}
         onChange={e => setBall(e.target.value === 'ball')}>
         <option value="flat">Flat</option>
@@ -105,8 +105,8 @@ function BitsPage() {
   return (
     <div className="h-full w-full">
       <PageHeader title="Bits" />
-      <div className="flex flex-row justify-center p-1">
-        <div className="flex max-w-xl flex-1 flex-col gap-4 pb-8">
+      <div className="flex flex-row justify-center px-4 py-6">
+        <div className="flex max-w-xl flex-1 flex-col gap-5 pb-8">
           <Card>
             <CardHeader>
               <CardTitle>Your bits</CardTitle>
@@ -119,7 +119,7 @@ function BitsPage() {
             <CardContent className="flex flex-col gap-2">
               <div className="flex flex-wrap gap-2">
                 <ImportToolLibrary onImport={importLibrary} />
-                <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
+                <Button size="sm" variant="secondary" onClick={() => setEditing('new')}>
                   <Plus /> Custom bit
                 </Button>
               </div>

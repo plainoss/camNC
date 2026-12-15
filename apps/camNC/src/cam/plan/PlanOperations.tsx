@@ -71,7 +71,10 @@ export function PlanOperations({
     <div className="flex flex-col gap-3">
       <BitsLine plan={plan} />
       <div className="flex items-center gap-2">
-        <div role="group" aria-label="Show operations as" className="flex rounded-md border p-0.5 text-xs">
+        <div
+          role="group"
+          aria-label="Show operations as"
+          className="flex rounded-full border border-outline-variant/80 bg-surface-container p-0.5 text-xs">
           {(
             [
               ['list', 'List', 'One row per operation: select one to see and change its numbers.'],
@@ -82,7 +85,12 @@ export function PlanOperations({
               <button
                 aria-pressed={opsView === v}
                 onClick={() => setOpsView(v)}
-                className={cn('rounded px-2.5 py-1', opsView === v ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60')}>
+                className={cn(
+                  'rounded-full px-3 py-1 transition-colors',
+                  opsView === v
+                    ? 'bg-secondary-container font-medium text-on-secondary-container'
+                    : 'text-on-surface-variant hover:bg-on-surface/8'
+                )}>
                 {text}
               </button>
             </Hint>
@@ -146,17 +154,17 @@ function BitsLine({ plan }: { plan: PlanResult }) {
       : [];
   const rounds = plan.programs.some(p => p.shape === 'ball' || p.shape === 'roundover');
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted/40 px-3 py-2 text-[13px]">
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[14px] border border-outline-variant/50 bg-surface-container px-3.5 py-2.5 text-[13px]">
       {plan.bits.map((d, i) => (
         <span key={i} className="flex items-center gap-2">
-          {i > 0 && <span className="text-muted-foreground">→ next program: swap bit, zero Z →</span>}
-          <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+          {i > 0 && <span className="text-on-surface-variant">→ next program: swap bit, zero Z →</span>}
+          <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary-container text-xs font-semibold text-on-primary-container">
             ⌀
           </span>
-          <span className="font-medium">{named[i] ?? `${d} mm flat`}</span>
+          <span className="font-medium text-on-surface">{named[i] ?? `${d} mm flat`}</span>
         </span>
       ))}
-      <span className="text-muted-foreground">
+      <span className="text-on-surface-variant">
         {plan.programs.some(p => p.name && /V-bit/.test(p.name))
           ? '· flat bottoms first, then the V-bit'
           : '· smallest bit first, inner features before outlines'}

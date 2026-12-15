@@ -24,7 +24,7 @@ export function BoundsInfo() {
       <h3 className="text-sm font-medium">Toolpath Bounds</h3>
       {bounds ? (
         <>
-          <div className="grid gap-0.5 text-xs text-gray-600">
+          <div className="grid gap-0.5 font-mono text-xs text-on-surface-variant">
             <div>
               X: [{bounds.min.x.toFixed(2)}, {bounds.max.x.toFixed(2)}]
             </div>
@@ -37,7 +37,7 @@ export function BoundsInfo() {
           </div>
         </>
       ) : (
-        <div className="text-xs text-gray-600">No program loaded</div>
+        <div className="text-xs text-on-surface-variant">No program loaded</div>
       )}
       {pnpResult && (
         <>
@@ -52,7 +52,7 @@ export function BoundsInfo() {
               </div>
             </ClientOnly>
             {pnpResult.lastReprojectionError !== undefined && (
-              <div className={pnpResult.lastReprojectionError > 2 ? 'text-red-600' : ''}>
+              <div className={pnpResult.lastReprojectionError > 2 ? 'text-error' : ''}>
                 Reprojection error: {pnpResult.lastReprojectionError.toFixed(2)}px
               </div>
             )}

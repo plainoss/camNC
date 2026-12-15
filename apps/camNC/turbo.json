@@ -25,7 +25,12 @@
         "$TURBO_ROOT$/packages/cad/licenses/**",
         "$TURBO_ROOT$/packages/cad/THIRD_PARTY_NOTICES.md",
         "$TURBO_ROOT$/packages/cam/licenses/**",
-        "$TURBO_ROOT$/packages/cam/THIRD_PARTY_NOTICES.md"
+        "$TURBO_ROOT$/packages/cam/THIRD_PARTY_NOTICES.md",
+        "$TURBO_ROOT$/packages/ui/licenses/**",
+        "$TURBO_ROOT$/packages/ui/THIRD_PARTY_NOTICES.md",
+        "$TURBO_ROOT$/packages/ui/package.json",
+        "$TURBO_ROOT$/apps/demos/public/licenses/**",
+        "$TURBO_ROOT$/apps/webrtc-cam/public/licenses/**"
       ]
     },
     "test:browser": {

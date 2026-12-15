@@ -70,7 +70,7 @@ export function PlanView3D({
     <section
       aria-label={`3D view of board ${board.name}`}
       data-mode={mode}
-      className={cn('flex flex-col overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800', className)}>
+      className={cn('flex flex-col overflow-hidden rounded-[16px] border border-outline-variant/60 shadow-elevation-1', className)}>
       <div className="flex h-[420px] min-w-0 flex-col md:h-auto md:min-h-0 md:flex-1">
         <div className="relative min-h-0 flex-1" style={{ background: kViewBackground }}>
           <Canvas dpr={[1, 2]} frameloop="demand" className="absolute! inset-0">
@@ -325,7 +325,7 @@ function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhea
 }
 
 const kChip =
-  'inline-flex h-7 items-center rounded-md border border-white/15 bg-zinc-950/70 text-xs text-zinc-300 backdrop-blur hover:text-white';
+  'inline-flex h-8 items-center rounded-full border border-white/14 bg-[#1f1f25]/85 text-xs font-medium text-[#e4e1e9] backdrop-blur-md transition-colors hover:text-white';
 
 function Segmented<T extends string>({
   label,
@@ -346,7 +346,10 @@ function Segmented<T extends string>({
           <button
             aria-pressed={v === value}
             onClick={() => onChange(v)}
-            className={cn('h-full rounded px-2.5', v === value ? 'bg-white text-zinc-900' : 'hover:bg-white/10')}>
+            className={cn(
+              'h-full rounded-full px-3 transition-colors',
+              v === value ? 'bg-[#e5dff9] text-[#1b192c] font-medium' : 'hover:bg-white/10'
+            )}>
             {text}
           </button>
         </Hint>
@@ -371,7 +374,7 @@ function Toggle({
       <button
         aria-pressed={pressed}
         onClick={() => onChange(!pressed)}
-        className={cn(kChip, 'px-2.5', pressed && 'bg-white text-zinc-900 hover:text-zinc-900')}>
+        className={cn(kChip, 'px-3', pressed && 'bg-[#e5dff9] text-[#1b192c] hover:text-[#1b192c]')}>
         {children}
       </button>
     </Hint>

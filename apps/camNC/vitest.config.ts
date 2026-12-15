@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { cadSandboxPlugin } from './cadSandboxPlugin';
 import { BalancedBrowserSequencer } from './vitest.browser-sequencer';
 import nodeFiles from './vitest.node-files.json';
@@ -5,8 +7,15 @@ import TimingReporter from '../../scripts/test-timings.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { searchForWorkspaceRoot } from 'vite';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
+
+// Self-hosted Fontsource font packages resolve through pnpm's global virtual store outside the workspace root.
+const uiRequire = createRequire(new URL('../../packages/ui/package.json', import.meta.url));
+const fontDirs = ['@fontsource-variable/roboto-flex/package.json', '@fontsource-variable/roboto-mono/package.json'].map(spec =>
+  path.dirname(realpathSync(uiRequire.resolve(spec)))
+);
 export default defineConfig({
   // Vitest 3 still types plugins against Vite 7. Drop the cast with Vitest 4.
   // Tailwind: layout tests import the app's CSS (src/style.css).
@@ -34,7 +43,6 @@ export default defineConfig({
       'zustand/middleware/immer',
       'immer',
       '@testing-library/react',
-      '@heroui/react',
       '@hookform/resolvers/zod',
       '@preact/signals-react',
       '@radix-ui/react-collapsible',
@@ -63,6 +71,7 @@ export default defineConfig({
       // Include lazy UI and renderer imports before browser test pages begin.
       '@radix-ui/react-dialog',
       '@wbcnc/ui > @radix-ui/react-select',
+      '@wbcnc/ui > @radix-ui/react-slider',
       '@radix-ui/react-label',
       '@react-three/fiber',
       '@react-three/drei',
@@ -110,6 +119,7 @@ export default defineConfig({
   },
 
   server: {
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), ...fontDirs] },
     preTransformRequests: false,
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',

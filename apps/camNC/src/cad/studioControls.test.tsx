@@ -26,7 +26,7 @@ it('keeps native checkboxes light, square and on the studio accent under a dark 
   const box = screen.getByRole('checkbox', { name: 'Bone corners' });
   const style = getComputedStyle(box);
   expect(style.colorScheme).toBe('light');
-  expect(style.accentColor).toBe('rgb(39, 98, 168)');
+  expect(style.accentColor).toBe('rgb(86, 68, 180)');
   expect(box.getBoundingClientRect().height).toBe(14);
 });
 
@@ -42,8 +42,8 @@ it('greys a disabled checkbox label instead of dimming the whole control', () =>
     </div>
   );
   const label = screen.getByRole('checkbox', { name: 'Partial fillet' }).parentElement!;
-  expect(getComputedStyle(label).color).toBe('rgb(119, 133, 154)');
+  expect(getComputedStyle(label).color).toBe('rgb(119, 118, 128)');
   const button = screen.getByRole('button', { name: 'Measure' });
   expect(getComputedStyle(button).opacity).toBe('1');
-  expect(getComputedStyle(button).color).toBe('rgb(119, 133, 154)');
+  expect(getComputedStyle(button).color).toBe('rgb(119, 118, 128)');
 });
