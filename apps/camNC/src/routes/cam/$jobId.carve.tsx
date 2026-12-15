@@ -538,7 +538,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
         }
       />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div ref={view} className="relative min-h-[320px] flex-1 bg-muted/40">
+        <div ref={view} className="relative min-h-[320px] flex-1 bg-surface-container/50">
           <svg
             ref={svg}
             role="img"
@@ -817,7 +817,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
                 )
               );
             })()}
-          <div className="absolute top-3 right-3 flex gap-1 rounded-md border bg-background/90 p-0.5 shadow-sm">
+          <div className="absolute top-3 right-3 flex gap-1 rounded-full border border-outline-variant/60 bg-surface-container-low/95 p-0.5 shadow-elevation-1">
             <button type="button" aria-label="Undo" title="Undo (⌘Z)" disabled={!undo} onClick={undo} className={kToolButton}>
               <Undo2 className="size-[18px]" />
             </button>
@@ -826,7 +826,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
             </button>
           </div>
           {outlining && (
-            <div className="absolute top-3 left-3 flex items-center gap-2 rounded bg-background/80 px-2 py-1 text-xs text-muted-foreground">
+            <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full border border-outline-variant/50 bg-surface-container-low/90 px-3 py-1 text-xs text-on-surface-variant shadow-elevation-1">
               <LoadingSpinner className="size-3" /> Outlining…
             </div>
           )}
@@ -837,7 +837,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
           {((problem && problem !== kEmptyCarving) || off || cutOff || addError) && (
             <p
               role="alert"
-              className="absolute bottom-3 left-16 z-10 flex max-w-md gap-2 rounded-md border bg-background/95 px-3 py-2 text-sm text-amber-600 shadow-sm">
+              className="absolute bottom-3 left-16 z-10 flex max-w-md gap-2 rounded-[14px] border border-tertiary/35 bg-tertiary-container px-3.5 py-2 text-sm text-on-tertiary-container shadow-elevation-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               {(problem !== kEmptyCarving && problem) ||
                 addError ||
@@ -878,7 +878,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
           <aside
             ref={panelRef}
             aria-label={kPanelNames[shownPanel]}
-            className="flex w-full shrink-0 flex-col gap-4 overflow-auto border-t p-4 text-sm md:w-80 md:border-t-0 md:border-l">
+            className="flex w-full shrink-0 flex-col gap-4 overflow-auto border-t border-outline-variant/60 bg-surface-container-low p-4 text-sm md:w-80 md:border-t-0 md:border-l">
             {shownPanel === 'assistant' && <CarvingAssistant job={job} session={assistant} onClose={() => togglePanel('assistant')} />}
             {shownPanel === 'items' && (
               <CarveItemsPanel
@@ -911,7 +911,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
 
 /** As the Boards step's tool buttons (`HoldTools`). */
 const kToolButton =
-  'flex size-8 items-center justify-center rounded-md text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35';
+  'flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface disabled:pointer-events-none disabled:opacity-38';
 
 const kPanelNames: Record<CarvePanel, string> = { items: 'Items', settings: 'Board and bit', assistant: 'AI artwork' };
 

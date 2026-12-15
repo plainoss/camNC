@@ -36,8 +36,8 @@
  * takes the item's colour here too, over the menu's muted icon colour.
  */
 .cad-studio-more-menu [role='menuitem'][data-active] {
-  background: #dfeaf8;
-  color: #174f8f;
+  background: #e5dff9;
+  color: #1b192c;
 }
 .cad-studio-more-menu [role='menuitem'][aria-disabled='true'] {
   color: var(--cad-disabled);
@@ -57,12 +57,12 @@
 }
 /* More holds the open command's place when that command is in its menu. */
 .cad-editor .cad-studio-more[data-active] {
-  background: #dfeaf8;
-  color: #174f8f;
+  background: #e5dff9;
+  color: #1b192c;
 }
 /* Search marks a command; the ring stays inside the strip's clip and the menu's scroll box. */
 .cad-editor .cad-studio-toolbar [data-command-highlight='true'],
 .cad-studio-more-menu [role='menuitem'][data-command-highlight='true'] {
-  outline: 2px solid #2979df;
+  outline: 2px solid var(--cad-accent);
   outline-offset: -2px;
 }

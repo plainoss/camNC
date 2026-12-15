@@ -58,8 +58,8 @@ export function LayoutPanel({
           </p>
           <div
             className={cn(
-              'flex flex-col gap-2 rounded-md border p-2.5 text-xs',
-              differs ? 'border-primary/50 bg-primary/5' : 'border-border bg-muted/20'
+              'flex flex-col gap-2 rounded-[14px] border p-3 text-xs',
+              differs ? 'border-primary/40 bg-primary-container/25' : 'border-outline-variant/60 bg-surface-container'
             )}>
             {differs && (
               <p className="font-medium text-foreground">
@@ -110,15 +110,17 @@ export function LayoutPanel({
           role="group"
           aria-label="Auto-fill optimizes for"
           aria-describedby="nest-objective-label"
-          className="flex self-start rounded-md border p-0.5 text-xs">
+          className="flex self-start rounded-full border border-outline-variant/60 bg-surface-container-high p-0.5 text-xs">
           {kObjectives.map(([value, label, hint]) => (
             <Hint key={value} text={hint}>
               <button
                 aria-pressed={objective === value}
                 onClick={() => onObjective(value)}
                 className={cn(
-                  'rounded px-2 py-1',
-                  objective === value ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60'
+                  'rounded-full px-2.5 py-1 transition-colors',
+                  objective === value
+                    ? 'bg-surface-container-lowest font-medium text-primary shadow-elevation-1 dark:bg-secondary-container dark:text-on-secondary-container dark:shadow-none'
+                    : 'text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface'
                 )}>
                 {label}
               </button>

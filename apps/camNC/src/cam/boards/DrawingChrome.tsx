@@ -53,8 +53,8 @@ export function BoardRail({
           showAll();
         }}
         className={cn(
-          'flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs whitespace-nowrap hover:bg-muted',
-          allShown && 'border-primary/60 bg-muted'
+          'flex items-center gap-1.5 rounded-full border border-outline-variant/60 px-2.5 py-1 text-xs whitespace-nowrap transition-colors hover:bg-surface-container-high',
+          allShown && 'border-transparent bg-secondary-container font-medium text-on-secondary-container'
         )}>
         <LayoutGrid className="size-3.5 shrink-0" /> All boards
       </button>
@@ -74,11 +74,11 @@ export function BoardRail({
               showBoard(board.id);
             }}
             className={cn(
-              'flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs whitespace-nowrap hover:bg-muted',
-              board.id === selectedId && !allShown && 'border-primary/60 bg-muted',
+              'flex items-center gap-1.5 rounded-full border border-outline-variant/60 px-2.5 py-1 text-xs whitespace-nowrap transition-colors hover:bg-surface-container-high',
+              board.id === selectedId && !allShown && 'border-transparent bg-secondary-container font-medium text-on-secondary-container',
               dragging && 'border-dashed border-primary/60',
-              over?.ok && 'border-solid border-primary bg-primary/10 ring-1 ring-primary',
-              over && !over.ok && 'border-solid border-red-500 ring-1 ring-red-500'
+              over?.ok && 'border-solid border-primary bg-primary-container/60 ring-1 ring-primary',
+              over && !over.ok && 'border-solid border-error ring-1 ring-error'
             )}>
             <span
               aria-hidden
@@ -97,8 +97,8 @@ export function BoardRail({
           data-new-board-drop
           aria-label="New board"
           className={cn(
-            'flex items-center gap-1 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground',
-            overRail === 'new' && 'border-primary bg-primary/5 text-foreground'
+            'flex items-center gap-1 rounded-full border border-dashed border-outline-variant px-2.5 py-1 text-xs text-on-surface-variant',
+            overRail === 'new' && 'border-primary bg-primary-container/40 text-on-surface'
           )}>
           <Plus className="size-3" /> New board
         </div>
@@ -123,7 +123,9 @@ export function SelectedBoardHead({
   onBoardChange: (board: JobBoard['board']) => void;
 }) {
   return (
-    <div data-board-head className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 border-b bg-background px-3 py-0.5 text-sm">
+    <div
+      data-board-head
+      className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 border-b border-outline-variant/60 bg-surface-container-low px-3 py-0.5 text-sm">
       <span className="font-medium">{boardLabel(selJob.board)}</span>
       {isCut(selJob.board) && <CutBadge board={selJob.board} />}
       {selHere ? (
@@ -159,7 +161,7 @@ export function ArmedToolBar({
   return (
     <div
       data-armed-bar
-      className="absolute top-24 left-1/2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-background px-3 py-1.5 text-xs shadow-lg">
+      className="absolute top-24 left-1/2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-1 rounded-[16px] border border-outline-variant/60 bg-surface-container-high px-3.5 py-1.5 text-xs shadow-elevation-2">
       <span className="whitespace-nowrap">
         {tool === 'clamp' ? 'Click near an edge.' : tool === 'screw' ? 'Click in the waste.' : 'Click on a part’s outline.'} Esc to stop.
       </span>
@@ -226,7 +228,7 @@ export function DrawingControls({
             type="button"
             aria-label="What the drawing shows"
             title="What the drawing shows"
-            className="rounded-md border bg-background/90 p-1.5 text-muted-foreground shadow-sm hover:bg-muted hover:text-foreground">
+            className="rounded-full border border-outline-variant/60 bg-surface-container-low/95 p-1.5 text-on-surface-variant shadow-elevation-1 transition-colors hover:bg-surface-container-high hover:text-on-surface">
             <CircleHelp className="size-3.5" />
           </button>
         </PopoverTrigger>
@@ -254,16 +256,16 @@ export function DrawingControls({
           )}
         </PopoverContent>
       </Popover>
-      <div className="flex items-center gap-0.5 rounded-md border bg-background/90 p-0.5 shadow-sm">
+      <div className="flex items-center gap-0.5 rounded-full border border-outline-variant/60 bg-surface-container-low/95 p-0.5 shadow-elevation-1">
         <button
           type="button"
           aria-label="Zoom out"
           title="Zoom out (Ctrl/⌘ + wheel)"
           onClick={() => zoomTo(pxPerMm / 1.25)}
-          className="rounded p-1 hover:bg-muted disabled:opacity-40">
+          className="rounded-full p-1 transition-colors hover:bg-on-surface/8 disabled:opacity-38">
           <Minus className="size-3.5" />
         </button>
-        <span className="w-10 text-center font-mono text-[11px] text-muted-foreground" aria-live="polite">
+        <span className="w-10 text-center font-mono text-[11px] text-on-surface-variant" aria-live="polite">
           {Math.round((pxPerMm / fitAll) * 100)} %
         </span>
         <button
@@ -272,10 +274,15 @@ export function DrawingControls({
           title="Zoom in (Ctrl/⌘ + wheel)"
           onClick={() => zoomTo(pxPerMm * 1.25)}
           disabled={pxPerMm >= kMaxScale}
-          className="rounded p-1 hover:bg-muted disabled:opacity-40">
+          className="rounded-full p-1 transition-colors hover:bg-on-surface/8 disabled:opacity-38">
           <Plus className="size-3.5" />
         </button>
-        <button type="button" aria-label="Fit boards to view" title="Fit to view" onClick={showAll} className="rounded p-1 hover:bg-muted">
+        <button
+          type="button"
+          aria-label="Fit boards to view"
+          title="Fit to view"
+          onClick={showAll}
+          className="rounded-full p-1 transition-colors hover:bg-on-surface/8">
           <Maximize className="size-3.5" />
         </button>
       </div>

@@ -24,7 +24,7 @@ const TabIcon = () => (
 );
 
 const kButton =
-  'relative flex items-center justify-center rounded-md text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35 aria-pressed:bg-primary aria-pressed:text-primary-foreground';
+  'relative flex items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface disabled:pointer-events-none disabled:opacity-38 aria-pressed:bg-secondary-container aria-pressed:text-on-secondary-container';
 
 /** The tools for the selected board, in a row above the table, as in a drawing app: select, what to place, Suggest holds, Undo and Redo. */
 export function HoldTools({ holds, onUndo, onRedo }: { holds: HoldEditing; onUndo?: () => void; onRedo?: () => void }) {

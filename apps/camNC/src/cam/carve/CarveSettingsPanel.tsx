@@ -59,7 +59,7 @@ export function CarveSettingsPanel({
         <Field label="V-bit" id="carve-bit">
           <select
             id="carve-bit"
-            className="h-9 rounded-md border bg-background px-2"
+            className="h-9 rounded-[8px] border border-outline/75 bg-surface-container-lowest px-2.5 text-sm text-on-surface outline-none focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary dark:bg-surface-container-highest"
             value={carving.vBit.number}
             onChange={e => onCarving({ ...carving, vBit: kVBits.find(b => b.number === Number(e.target.value)) ?? carving.vBit })}>
             {kVBits.map(b => (

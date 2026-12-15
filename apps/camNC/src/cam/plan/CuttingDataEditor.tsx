@@ -151,7 +151,7 @@ export function CuttingDataEditor({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            className="mt-1 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-[13px] hover:bg-muted/60">
+            className="mt-1 flex items-center gap-2 rounded-[12px] border border-outline-variant/70 bg-surface-container px-3 py-2 text-left text-[13px] font-medium text-on-surface transition-colors hover:bg-surface-container-high">
             <ChevronRight aria-hidden className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
             Advanced · {advanced.length} values
             {changedInAdvanced > 0 && <span className="text-amber-600 dark:text-amber-400">· {changedInAdvanced} changed</span>}

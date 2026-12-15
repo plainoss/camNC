@@ -21,6 +21,7 @@ import { isDemoMode } from '@/lib/demo/demo-mode';
 import { isDesktopApp } from '@/lib/desktop/is-desktop';
 
 import { useLocation } from '@tanstack/react-router';
+import { DarkScope } from '@wbcnc/ui/components/dark-scope';
 import {
   Sidebar,
   SidebarContent,
@@ -129,16 +130,11 @@ function NavRoutes({ routes, label }: { routes: NavRoute[]; label?: string }) {
         {routes.map(route => (
           <SidebarMenuItem key={route.to}>
             <SidebarMenuButton asChild tooltip={route.title}>
-              <Link
-                to={route.to}
-                activeProps={{
-                  className: 'font-bold',
-                }}
-                activeOptions={{ exact: route.exact }}>
+              <Link to={route.to} activeProps={{ 'data-active': 'true' }} activeOptions={{ exact: route.exact }}>
                 <route.icon className="size-4" />
                 <span>{route.title}</span>
                 {route.badge && (
-                  <span className="ml-auto rounded-full bg-violet-500/15 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
+                  <span className="ml-auto rounded-full bg-tertiary-container px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-on-tertiary-container">
                     {route.badge}
                   </span>
                 )}
@@ -189,8 +185,9 @@ export function AppSidebar({ className, pinned = false, ...props }: AppSidebarPr
   useEffect(() => {
     setOpen(false);
   }, [location, setOpen]);
-  return (
-    <Sidebar variant="floating" className={cn('dark scheme-dark text-sidebar-foreground', className)} {...props}>
+  const darkCanvas = location.startsWith('/start') || location.startsWith('/visualize');
+  const sidebar = (
+    <Sidebar variant="floating" className={cn('text-sidebar-foreground', darkCanvas && 'dark scheme-dark', className)} {...props}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -234,4 +231,5 @@ export function AppSidebar({ className, pinned = false, ...props }: AppSidebarPr
       <SidebarAuthStatus />
     </Sidebar>
   );
+  return darkCanvas ? <DarkScope>{sidebar}</DarkScope> : sidebar;
 }

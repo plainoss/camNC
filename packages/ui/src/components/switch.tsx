@@ -1,56 +1,83 @@
 'use client';
 
 import { cn } from '@wbcnc/ui/lib/utils';
-import * as SwitchPrimitive from '@radix-ui/react-switch';
 import * as React from 'react';
 
-export type SwitchProps = React.ComponentProps<typeof SwitchPrimitive.Root> & {
+export interface SwitchProps {
+  id?: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
   size?: 'sm' | 'md';
+  className?: string;
   children?: React.ReactNode;
-};
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+}
 
-function Switch({ className, size = 'md', children, id, disabled, ...props }: SwitchProps) {
-  const generatedId = React.useId();
-  const switchId = id ?? generatedId;
+/**
+ * Material Design 3 Switch: tonal outline track with smaller handle when off,
+ * primary filled track with expanded on-primary handle when on.
+ */
+function Switch({
+  id,
+  checked,
+  onCheckedChange,
+  disabled = false,
+  size = 'md',
+  className,
+  children,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+}: SwitchProps) {
+  const autoId = React.useId();
+  const labelId = React.useId();
+  const switchId = id ?? autoId;
 
-  const control = (
-    <SwitchPrimitive.Root
-      id={switchId}
-      data-slot="switch"
-      disabled={disabled}
-      className={cn(
-        'peer data-[state=checked]:bg-primary data-[state=unchecked]:bg-input focus-visible:border-ring focus-visible:ring-ring/50 dark:data-[state=unchecked]:bg-input/80 inline-flex shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50',
-        size === 'sm' ? 'h-4 w-7' : 'h-[1.15rem] w-8',
-        !children && className
-      )}
-      {...props}>
-      <SwitchPrimitive.Thumb
-        data-slot="switch-thumb"
-        className={cn(
-          'bg-background dark:data-[state=unchecked]:bg-foreground dark:data-[state=checked]:bg-primary-foreground pointer-events-none block rounded-full ring-0 transition-transform',
-          size === 'sm'
-            ? 'size-3 data-[state=checked]:translate-x-3 data-[state=unchecked]:translate-x-0.5'
-            : 'size-4 data-[state=checked]:translate-x-[calc(100%-2px)] data-[state=unchecked]:translate-x-0'
-        )}
-      />
-    </SwitchPrimitive.Root>
-  );
-
-  if (!children) {
-    return control;
-  }
+  const hasLabel = children !== undefined && children !== null && children !== false && children !== '';
 
   return (
-    <label
-      htmlFor={switchId}
-      className={cn(
-        'inline-flex items-center gap-2 select-none',
-        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-        className
-      )}>
-      {control}
-      <span>{children}</span>
-    </label>
+    <div data-slot="switch-wrapper" className={cn('inline-flex items-center gap-2', disabled && 'opacity-38', className)}>
+      <button
+        id={switchId}
+        type="button"
+        role="switch"
+        data-slot="switch"
+        data-state={checked ? 'checked' : 'unchecked'}
+        aria-checked={checked}
+        aria-label={ariaLabel}
+        aria-labelledby={!ariaLabel && hasLabel ? labelId : ariaLabelledBy}
+        disabled={disabled}
+        onClick={() => onCheckedChange(!checked)}
+        className={cn(
+          'relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 transition-[background-color,border-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
+          size === 'sm' ? 'h-5 w-9' : 'h-6 w-11',
+          checked ? 'border-primary bg-primary' : 'border-outline bg-surface-container-highest'
+        )}>
+        <span
+          data-slot="switch-thumb"
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none block rounded-full transition-[transform,width,height,background-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
+            size === 'sm'
+              ? checked
+                ? 'size-3.5 translate-x-[17px] bg-on-primary'
+                : 'size-2.5 translate-x-[3px] bg-outline'
+              : checked
+                ? 'size-4 translate-x-[21px] bg-on-primary'
+                : 'size-3 translate-x-[4px] bg-outline'
+          )}
+        />
+      </button>
+      {hasLabel && (
+        <label
+          id={labelId}
+          htmlFor={switchId}
+          className={cn('cursor-pointer select-none text-on-surface', disabled && 'pointer-events-none')}>
+          {children}
+        </label>
+      )}
+    </div>
   );
 }
 
