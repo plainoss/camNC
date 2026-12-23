@@ -78,7 +78,14 @@ export interface ProviderRequest {
 export type AssistantRequestOptions = ProviderRequest;
 
 export function providerUrl(config: ProviderConfig): string {
-  const url = new URL(config.endpoint);
+  const raw = config.endpoint.trim();
+  if (!raw) throw new Error('Enter a full endpoint URL starting with https:// or http://.');
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('Enter a full endpoint URL starting with https:// or http://.');
+  }
   if (url.username || url.password || url.search || url.hash) throw new Error('Use an API address without credentials, query or fragment.');
   const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) throw new Error('Use HTTPS, or a local provider on localhost.');

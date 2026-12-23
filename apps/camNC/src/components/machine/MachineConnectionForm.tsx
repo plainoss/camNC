@@ -78,16 +78,17 @@ export function MachineConnectionForm() {
       <form onSubmit={connect} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="machine-host">Controller IP address</Label>
-          <div className="flex flex-row gap-2">
+          <div className="flex flex-row flex-wrap gap-2">
             <Input
               id="machine-host"
+              className="min-w-[140px] flex-1"
               placeholder="192.168.1.20"
               value={host}
               onChange={e => setHost(e.target.value)}
               autoComplete="off"
               spellCheck={false}
             />
-            <Button type="submit" disabled={!host.trim() || !!blocked}>
+            <Button type="submit" variant={connection === 'connected' ? 'outline' : 'default'} disabled={!host.trim() || !!blocked}>
               Connect
             </Button>
             {machine && (

@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { exitDemo, isDemoWithoutCamera } from './demo-mode';
+import { exitDemo, isDemoWithoutCamera, isLocalPreviewDemo } from './demo-mode';
 import { kOpenTourEvent } from './tour-events';
 
 interface TourStep {
@@ -82,6 +82,7 @@ export function DemoTour() {
 
   if (step === null) return null;
   const current = kSteps[step]!;
+  const localPreview = isLocalPreviewDemo();
   const close = () => {
     setStep(null);
   };
@@ -96,7 +97,11 @@ export function DemoTour() {
           <X className="size-4" />
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">{current.body}</p>
+      <p className="text-sm text-muted-foreground">
+        {current.final && localPreview
+          ? 'This local preview runs a simulated FluidNC without sign-in. Open Demo options to switch camera modes or try a sample project. Real machine setup requires configured sign-in or the desktop build.'
+          : current.body}
+      </p>
       <div className="flex flex-row items-center justify-between pt-1">
         <span className="text-xs text-muted-foreground">
           {step + 1} / {kSteps.length}
@@ -112,9 +117,20 @@ export function DemoTour() {
               <Button size="sm" variant="outline" onClick={close}>
                 Keep exploring
               </Button>
-              <Button size="sm" onClick={() => exitDemo('/start')}>
-                Set up my machine
-              </Button>
+              {localPreview ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    close();
+                    void navigate({ to: '/demo' });
+                  }}>
+                  Demo options
+                </Button>
+              ) : (
+                <Button size="sm" onClick={() => exitDemo('/start')}>
+                  Set up my machine
+                </Button>
+              )}
             </>
           ) : (
             <Button size="sm" onClick={() => setStep(step + 1)}>

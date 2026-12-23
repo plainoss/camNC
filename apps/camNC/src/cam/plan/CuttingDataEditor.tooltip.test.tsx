@@ -46,4 +46,14 @@ describe('cutting data tooltips', () => {
     renderEditor({ marginLeft: 600, width: 320 });
     expect((await openTooltip()).dataset.side).toBe('left');
   });
+
+  it('spans validation errors across the full row instead of squeezing them into the 96px input cell', async () => {
+    await page.viewport(390, 844);
+    renderEditor({ padding: 8, width: 358 });
+    const field = screen.getByRole('textbox', { name: /Stepdown/ });
+    fireEvent.change(field, { target: { value: '0' } });
+    const errorEl = document.getElementById(`${field.id}-error`)!;
+    expect(errorEl).toBeTruthy();
+    expect(errorEl.getBoundingClientRect().width).toBeGreaterThan(180);
+  });
 });

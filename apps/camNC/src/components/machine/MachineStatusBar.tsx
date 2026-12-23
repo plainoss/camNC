@@ -145,7 +145,7 @@ export function MachineStatusBar() {
     <div className="flex flex-row gap-2 items-center pl-2" data-testid="machine-status-bar">
       <button
         type="button"
-        className="flex flex-row gap-2 items-center rounded-md px-1 hover:bg-accent"
+        className="flex min-h-7 flex-row gap-2 items-center rounded-md px-2 py-0.5 hover:bg-accent"
         title="Machine panel (J)"
         onClick={() => useStore.getState().setMachinePanelOpen(!useStore.getState().machinePanelOpen)}>
         <ConnectionBadge />

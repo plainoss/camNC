@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ProviderSettings } from './ProviderSettings';
+import { ProviderDraftProvider, ProviderSettings } from './ProviderSettings';
 import type { ProviderConfig } from './provider';
 import { ASSISTANT_KEY_STORAGE, readAssistantCredentials, rememberAssistantCredentials } from './keyStore';
 
@@ -109,4 +109,30 @@ it("shows a connection saved elsewhere, such as the dock's first-run form", () =
   expect(screen.getByRole('radio', { name: 'Other…' })).toHaveProperty('ariaChecked', 'true');
   expect(screen.getByLabelText('API address')).toHaveProperty('value', 'http://localhost:59999/v1');
   expect(screen.getByLabelText('Model ID')).toHaveProperty('value', 'mock-text');
+});
+
+it('shows a clear endpoint validation error instead of raw URL TypeError', async () => {
+  render(<ProviderSettings value={null} onSave={() => {}} test={vi.fn()} />);
+  await userEvent.click(screen.getByRole('radio', { name: 'Other…' }));
+  await userEvent.type(screen.getByLabelText('API key'), 'sk-test');
+  await userEvent.fill(screen.getByLabelText('API address'), 'not-a-url');
+  await userEvent.click(screen.getByRole('button', { name: 'Test and connect' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Enter a full endpoint URL starting with https:// or http://.');
+});
+
+it('shares unsaved draft edits across sibling ProviderSettings inside ProviderDraftProvider', async () => {
+  render(
+    <ProviderDraftProvider initialValue={null}>
+      <div data-testid="dock-form">
+        <ProviderSettings value={null} onSave={() => {}} test={vi.fn()} />
+      </div>
+      <div data-testid="dialog-form">
+        <ProviderSettings value={null} onSave={() => {}} test={vi.fn()} />
+      </div>
+    </ProviderDraftProvider>
+  );
+  const [dockKey, dialogKey] = screen.getAllByLabelText('API key') as HTMLInputElement[];
+  await userEvent.type(dockKey!, 'sk-proj-shared');
+  expect(dialogKey!.value).toBe('sk-proj-shared');
+  expect(screen.getAllByRole('radio', { name: 'OpenAI' }).every(el => el.getAttribute('aria-checked') === 'true')).toBe(true);
 });

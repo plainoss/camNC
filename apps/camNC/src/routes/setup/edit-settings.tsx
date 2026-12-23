@@ -105,16 +105,31 @@ function CalibrationSettingsForm() {
     },
   });
   function onSubmit({ json }: z.infer<typeof schema>) {
-    console.log('updating calibration data to ', json);
     if (camSource) {
       setCalibration({ name: camSource.name, url: camSource.url, maxResolution: camSource.maxResolution, ...json });
+      toast.success('Camera settings saved.');
     } else {
       toast.error('No camera source configured yet, cannot save');
     }
   }
+  if (!camSource) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">Select or connect a camera source first to inspect its settings.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/setup/url-entry">Set up a camera</Link>
+          </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/settings/backup">Backup &amp; restore</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
         <p className="text-sm text-muted-foreground">
           The active camera&apos;s calibration as JSON. To move your setup to another computer or app, use{' '}
           <Link to="/settings/backup" className="underline">
@@ -129,7 +144,11 @@ function CalibrationSettingsForm() {
             <FormItem>
               <FormLabel>Camera Source Configuration</FormLabel>
               <FormControl>
-                <Textarea {...field} />
+                <Textarea
+                  {...field}
+                  className="min-h-48 font-mono text-xs"
+                  placeholder="Select or connect a camera source first to inspect its settings."
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -145,8 +164,8 @@ function CalibrationSettingsForm() {
 function RouteComponent() {
   return (
     <div className="w-full h-full">
-      <PageHeader title="Edit Settings" />
-      <div className="flex justify-center p-1 flex-row">
+      <PageHeader title="Advanced settings" />
+      <div className="flex flex-row justify-center px-4 py-6 pb-24 md:pb-8">
         <Card className="w-full max-w-xl">
           <CardContent>
             <CalibrationSettingsForm />

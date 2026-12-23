@@ -8,7 +8,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 const urlSchema = z.object({
-  url: z.string().url(),
+  url: z.string().trim().min(1, 'Enter a valid https:// or http:// camera URL.').url('Enter a valid https:// or http:// camera URL.'),
   type: z.literal('url'),
 });
 export function UrlTab({ defaults, onConnect }: { defaults: UrlConnectionParams; onConnect: (params: UrlConnectionParams) => void }) {

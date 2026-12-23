@@ -141,13 +141,15 @@ export function RunningView({ onShowConsole }: { onShowConsole?: () => void } = 
   const time = useTimeLeft(job?.percent, api.jobStartedAt.value);
   const title = runningJobTitle(job?.file, runningJobName.value);
 
+  const active = !!job || state === 'Run' || holding;
+
   return (
     <div className="flex flex-col gap-5">
       <AlarmCard onShowConsole={onShowConsole} />
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-row justify-between items-baseline gap-2">
           <span className="font-medium truncate" title={job?.file}>
-            {title ?? 'Running'}
+            {title ?? (active ? 'Running' : 'No active job')}
           </span>
           {job && <span className="text-2xl font-semibold tabular-nums">{job.percent.toFixed(1)}%</span>}
         </div>
@@ -155,7 +157,11 @@ export function RunningView({ onShowConsole }: { onShowConsole?: () => void } = 
           <div className="h-full bg-primary transition-[width]" style={{ width: `${job?.percent ?? 0}%` }} />
         </div>
         <div className="text-xs text-muted-foreground">
-          {time ? `${formatDuration(time.elapsed)} elapsed · about ${formatDuration(time.left)} left` : holding ? '' : 'Estimating…'}
+          {time
+            ? `${formatDuration(time.elapsed)} elapsed · about ${formatDuration(time.left)} left`
+            : holding || !active
+              ? ''
+              : 'Estimating…'}
         </div>
       </div>
 

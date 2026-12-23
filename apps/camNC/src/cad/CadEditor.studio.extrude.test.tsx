@@ -12,12 +12,13 @@ import {
   sketchRegions,
   type CadDocument,
 } from '@wbcnc/cad';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
+import { createRef } from 'react';
 import { expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { settled } from '@/test/settled';
-import { CadEditor } from './CadEditor';
+import { CadEditor, type CadEditorController } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import { editExtrude, registerStudioTestHarness, studio, trackStudioSession } from './studioTestHarness';
 import { closeStudioMenu, studioCommand } from './studioToolbarTesting';
@@ -614,4 +615,60 @@ it('resizes a part drawn against an edge used from another, when that other’s 
   await userEvent.click(within(dialog).getByRole('button', { name: /Finish sketch/ }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sketch · Side' })).toBeNull());
   await waitFor(() => expect(backHeight()).toBeCloseTo(600, 6));
+});
+
+it('keeps an unpicked Extrude dialog title non-red, surfaces zero-thickness errors inline, and blocks finishing while a feature dialog is open', async () => {
+  const { latest, narrow } = await splitShelf();
+  const controller = createRef<CadEditorController>();
+  const finish = vi.fn();
+  const blocked = vi.fn();
+  const source = latest();
+  cleanup();
+  sessions.push(source.id);
+  render(
+    <div style={{ height: 700, display: 'flex' }}>
+      <CadEditor
+        document={source}
+        controller={controller}
+        startIn3D
+        onDraftChange={() => {}}
+        onFinish={finish}
+        onCancel={() => {}}
+        onFinishBlocked={blocked}
+      />
+    </div>
+  );
+  await settled();
+  const toolbar = within(screen.getByRole('toolbar', { name: 'Part Studio toolbar' }));
+  await userEvent.click(toolbar.getByRole('button', { name: /Extrude/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Extrude 2' });
+  await settled();
+  // Initial profile prompt is non-alarmist (title not marked failing).
+  expect(within(dialog).getByRole('heading', { name: 'Extrude 2' }).classList.contains('cad-feature-dialog-failing')).toBe(false);
+  expect(within(dialog).getByText('Pick a region of the sketch in the view.')).toBeDefined();
+
+  // Navigating away while Extrude 2 is open blocks finishing with an explicit notice.
+  expect(await controller.current!.finish()).toBe(false);
+  expect(finish).not.toHaveBeenCalled();
+  expect(blocked).toHaveBeenCalledWith('Finish or cancel the open feature dialog before leaving Design.');
+
+  // Pick a region, then set Thickness = 0: surfaces inline error + failing header + disabled OK; -10 recovers.
+  const shelf = source.parts[0]!.id;
+  const features = screen.getByRole('region', { name: 'Features' });
+  await userEvent.click(within(features).getByTitle('Show Sketch · Shelf in the view'));
+  await settled();
+  const props = vi.mocked(ModelViewport).mock.calls.at(-1)![0];
+  act(() => props.onPickRegion!(JSON.stringify([shelf, narrow])));
+  const thickness = within(dialog).getByRole('textbox', { name: /Thickness/ });
+  await userEvent.clear(thickness);
+  await userEvent.type(thickness, '0');
+  await userEvent.tab();
+  await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe('Failed to extrude selections, check input.'));
+  expect(within(dialog).getByRole('button', { name: 'OK' })).toBeDisabled();
+  expect(within(dialog).getByRole('heading', { name: 'Extrude 2' }).classList.contains('cad-feature-dialog-failing')).toBe(true);
+  await userEvent.clear(thickness);
+  await userEvent.type(thickness, '-10');
+  await userEvent.tab();
+  await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
+  expect(within(dialog).getByRole('button', { name: 'OK' })).toBeEnabled();
 });

@@ -1,5 +1,5 @@
 import { lengthUnitScale, useDesignUnits } from './designUnits';
-import { CAD_MIN_THICKNESS, type CadLengthUnit, type CadValueScope } from '@wbcnc/cad';
+import { CAD_MIN_THICKNESS, cadValueHasUnit, type CadLengthUnit, type CadValueScope } from '@wbcnc/cad';
 import { useEffect, useId, useRef, useState } from 'react';
 import { CadValueInput } from './CadValueInput';
 import { variableDefinition } from './variableFields';
@@ -31,6 +31,13 @@ function minimumText(lengthUnit: CadLengthUnit) {
   return `${+(Math.ceil(value * step - 1e-9) / step).toFixed(decimals)} ${lengthUnit}`;
 }
 
+function displayThicknessExpression(expression: string | undefined, lengthUnit: CadLengthUnit): string | undefined {
+  if (!expression) return expression;
+  const match = /^\(([^()]+)\)\s*(mm|cm|m|in|ft)$/.exec(expression.trim());
+  if (!match || match[2] !== lengthUnit || cadValueHasUnit(match[1]!)) return expression;
+  return match[1]!.trim();
+}
+
 function thicknessValue(
   text: string,
   variables: CadValueScope | undefined,
@@ -59,7 +66,7 @@ export function CadThicknessField({
   const units = useDesignUnits();
   const { lengthText, lengthUnit } = units;
   const id = useId();
-  const typed = expression ?? lengthText(value);
+  const typed = displayThicknessExpression(expression, lengthUnit) ?? lengthText(value);
   const [text, setText] = useState(typed);
   const [error, setError] = useState<string | null>(null);
   const dirty = useRef(false);
@@ -98,7 +105,7 @@ export function CadThicknessField({
       return false;
     }
     dirty.current = false;
-    setText(parsed.expression ?? lengthText(parsed.value));
+    setText(displayThicknessExpression(parsed.expression, lengthUnit) ?? lengthText(parsed.value));
     setError(null);
     if (parsed.value !== value || parsed.expression !== expression) onCommit(parsed.value, parsed.expression);
     return true;
@@ -120,10 +127,11 @@ export function CadThicknessField({
               const next = event.target.value;
               dirty.current = true;
               setText(next);
-              const parsed = thicknessValue(next, variables, units, allowNegative);
-              if (error) setError('error' in parsed ? parsed.error : null);
+              const nextDef = variableDefinition(next);
+              const parsed = thicknessValue(nextDef ? nextDef.expression : next, variables, units, allowNegative);
+              setError('error' in parsed ? parsed.error : null);
               // Keep the literal draft while previewing; normalizing it here would interrupt units and expressions.
-              if (livePreview && !('error' in parsed) && (parsed.value !== value || parsed.expression !== expression))
+              if (livePreview && !nextDef && !('error' in parsed) && (parsed.value !== value || parsed.expression !== expression))
                 onCommit(parsed.value, parsed.expression);
             }}
             onBlur={() => {

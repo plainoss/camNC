@@ -1,8 +1,8 @@
 import { cn } from '@wbcnc/ui/lib/utils';
 import type { HoleChoice, HoleMiddle } from '@wbcnc/cam';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
-import { MoreHorizontal, Plus, Ruler, Trash2, WandSparkles } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Plus, Ruler, Trash2, WandSparkles } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { clampPlay, largestOffcut, reserved, screwPlay } from '@wbcnc/cam/settle';
 import {
   boardLabel,
@@ -11,7 +11,6 @@ import {
   isCut,
   layoutChange,
   nestBoard,
-  placedRect,
   settleBoard,
   settleInputOf,
   tightestSide,
@@ -29,7 +28,9 @@ import { ArmedToolBar, BoardRail, DrawingControls, SelectedBoardHead } from './D
 import { BoardOverlay } from './BoardOverlay';
 import { SelectionBar } from './SelectionBar';
 import { bestColumns, fitScale, kBoardPad, kMaxScale, kMinScale, kTableGap, layoutTable, type TableBoard, type TableRect } from './table';
-import { PartBadges, PartMenuContent, type PartMenuProps } from './PartMenu';
+import type { PartMenuProps } from './PartMenu';
+import { PartMarksOverlay } from './PartMarksOverlay';
+import { SelectedBoardErrorRow } from './SelectedBoardErrorRow';
 import { NestView } from './NestView';
 import { OffBoardPart } from './OffBoardPart';
 import { onBoardOnly } from './placement';
@@ -446,6 +447,21 @@ export function BoardDrawings({
   const selEditing = edit?.board === selectedId ? edit : null;
   const selNest = selJob && (selEditing ? onBoardOnly(selEditing.nest) : nestOf(selJob));
   const selHere = !!selJob && !isCut(selJob.board);
+  const [headErrors, setHeadErrors] = useState<Record<string, string>>({});
+  const onFieldError = useCallback((errorId: string, problem: string | null) => {
+    setHeadErrors(prev => {
+      if (problem === null) {
+        if (!(errorId in prev)) return prev;
+        const next = { ...prev };
+        delete next[errorId];
+        return next;
+      }
+      if (prev[errorId] === problem) return prev;
+      return { ...prev, [errorId]: problem };
+    });
+  }, []);
+  useEffect(() => setHeadErrors({}), [selectedId, selHere]);
+  const headingErrorList = Object.entries(headErrors).map(([errorId, text]) => ({ errorId, text }));
   const selInput = selJob && selNest ? settleInputOf(sizing?.board ?? selJob.board, selNest, instances, bit, nestOptions) : null;
   const selFixtures = selEditing?.fixtures ?? sizing?.board.fixtures ?? selJob?.board.fixtures ?? [];
   const selOffcut = selInput && largestOffcut(selInput.input, selInput.spots, selFixtures);
@@ -471,499 +487,493 @@ export function BoardDrawings({
           />
         </div>
         {selJob && selNest && (
-          <SelectedBoardHead selJob={selJob} selNest={selNest} selHere={selHere} selOffcut={selOffcut} onBoardChange={onBoardChange} />
+          <SelectedBoardHead
+            selJob={selJob}
+            selNest={selNest}
+            selHere={selHere}
+            selOffcut={selOffcut}
+            onBoardChange={onBoardChange}
+            onFieldError={onFieldError}
+          />
         )}
         {tool && <ArmedToolBar tool={tool} nestOptions={nestOptions} holds={holds} onHoldSizes={onHoldSizes} />}
-        <div
-          ref={scroller}
-          data-board-scroller
-          className="relative min-h-0 flex-1 overflow-auto"
-          onPointerDown={onBackgroundDown}
-          onPointerMove={onBackgroundMove}
-          onPointerUp={onBackgroundUp}
-          onPointerCancel={onBackgroundUp}
-          onClickCapture={e => {
-            // The end of a pan is not a click on the board under the pointer.
-            if (panned.current) {
-              panned.current = false;
-              e.stopPropagation();
-            }
-          }}>
-          <div className="relative" style={{ width: contentW, height: contentH }}>
-            {boards.map((b, i) => {
-              const { board } = b;
-              const selected = board.id === selectedId;
-              const editing = edit?.board === board.id ? edit : null;
-              const nest = editing ? onBoardOnly(editing.nest) : nestOf(b);
-              const here = selected && !isCut(board);
-              const held = selectedHold?.board === board.id ? selectedHold.i : null;
-              const shownFixtures = (selected && selFixtures) || (editing?.fixtures ?? board.fixtures ?? []);
-              const pointed = editing ? (editing.i ?? shownFixtures.length - 1) : held;
-              // Measured on what's shown, on the selected board only: these are a little work per pointer move.
-              const input = selected ? selInput : null;
-              const pointedAt = pointed === null ? undefined : shownFixtures[pointed];
-              const offcut = selected ? selOffcut : null;
-              const play =
-                !input || !pointedAt || editing?.settled === null
-                  ? null
-                  : pointedAt.kind === 'clamp'
-                    ? { kind: 'clamp' as const, side: pointedAt.side, ...clampPlay(input.input, input.spots, pointedAt) }
-                    : { kind: 'screw' as const, x: pointedAt.x, y: pointedAt.y, r: screwPlay(input.input, input.spots, pointedAt) };
-              const target = dragging?.target?.kind === 'drawing' && dragging.target.board === board.id ? dragging.target : null;
-              const fits = dragInst && sameThickness(dragInst.thickness, board.thickness);
-              const tabHeight = board.retention === 'tabs' ? board.tabs.height : undefined;
-              // Only on tab boards: the badges are about parts whose tabs can't hold.
-              const holdingOf = (id: string) => (board.retention === 'tabs' ? plans[i]?.holding?.find(h => h.id === id)?.how : undefined);
-              const unheld = new Set(nest.placements.filter(p => holdingOf(p.id) === 'unheld').map(p => p.id));
-              const nutHits = nest.nutAbove < 0;
-              const padPx = kBoardPad * pxPerMm;
-              const spot = toPx(table.boards.get(board.id)!);
-              return (
-                <section
-                  key={board.id}
-                  aria-label={`${boardLabel(board)} drawing`}
-                  data-board-drop={board.id}
-                  data-board-drawing
-                  title={selected ? undefined : `Edit ${boardLabel(board)}`}
-                  style={{ left: spot.x - padPx, top: spot.y - padPx }}
-                  onClick={e => {
-                    // Not what's on it, nor a menu of it (React brings a portal's clicks here too).
-                    const on = e.target as Element;
-                    if (!e.currentTarget.contains(on) || on.closest('button,input,[data-part-marks],[data-unplaced]')) return;
-                    onOpen(board.id);
-                  }}
-                  onDoubleClick={e => {
-                    if (!(e.target as Element).closest('[data-item],[data-hold],button,input')) showBoard(board.id);
-                  }}
-                  className={cn(
-                    'absolute rounded-lg border border-transparent transition-colors',
-                    !selected && 'cursor-pointer hover:border-primary/40',
-                    selected && 'z-10 border-primary/60',
-                    dragging && fits && 'border-dashed border-primary/60',
-                    dragging && !fits && 'opacity-50',
-                    target && fits && 'border-solid border-primary bg-primary/5 ring-2 ring-primary',
-                    target && !target.drop?.at && 'border-red-500 ring-red-500'
-                  )}>
-                  <BoardLabel
-                    board={board}
-                    sized={sizing?.board.id === board.id ? sizing.board : board}
-                    nest={nest}
-                    unheld={unheld.size}
-                    nutHits={nutHits}
-                    fetching={!!fetching[i]}
-                    left={padPx}
-                    bottom={`calc(100% - ${padPx}px + 12px)`}
-                    maxWidth={(nest.board.w + 0.7 * kTableGap) * pxPerMm}>
-                    <DropStatus dragging={!!dragging} fits={!!fits} target={target} from={dragging?.from === board.id} />
-                  </BoardLabel>
-                  <div className="relative shrink-0">
-                    <NestView
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <SelectedBoardErrorRow errors={headingErrorList} />
+          <div
+            ref={scroller}
+            data-board-scroller
+            className="relative min-h-0 flex-1 overflow-auto"
+            onPointerDown={onBackgroundDown}
+            onPointerMove={onBackgroundMove}
+            onPointerUp={onBackgroundUp}
+            onPointerCancel={onBackgroundUp}
+            onClickCapture={e => {
+              // The end of a pan is not a click on the board under the pointer.
+              if (panned.current) {
+                panned.current = false;
+                e.stopPropagation();
+              }
+            }}>
+            <div className="relative" style={{ width: contentW, height: contentH }}>
+              {boards.map((b, i) => {
+                const { board } = b;
+                const selected = board.id === selectedId;
+                const editing = edit?.board === board.id ? edit : null;
+                const nest = editing ? onBoardOnly(editing.nest) : nestOf(b);
+                const here = selected && !isCut(board);
+                const held = selectedHold?.board === board.id ? selectedHold.i : null;
+                const shownFixtures = (selected && selFixtures) || (editing?.fixtures ?? board.fixtures ?? []);
+                const pointed = editing ? (editing.i ?? shownFixtures.length - 1) : held;
+                // Measured on what's shown, on the selected board only: these are a little work per pointer move.
+                const input = selected ? selInput : null;
+                const pointedAt = pointed === null ? undefined : shownFixtures[pointed];
+                const offcut = selected ? selOffcut : null;
+                const play =
+                  !input || !pointedAt || editing?.settled === null
+                    ? null
+                    : pointedAt.kind === 'clamp'
+                      ? { kind: 'clamp' as const, side: pointedAt.side, ...clampPlay(input.input, input.spots, pointedAt) }
+                      : { kind: 'screw' as const, x: pointedAt.x, y: pointedAt.y, r: screwPlay(input.input, input.spots, pointedAt) };
+                const target = dragging?.target?.kind === 'drawing' && dragging.target.board === board.id ? dragging.target : null;
+                const fits = dragInst && sameThickness(dragInst.thickness, board.thickness);
+                const tabHeight = board.retention === 'tabs' ? board.tabs.height : undefined;
+                // Only on tab boards: the badges are about parts whose tabs can't hold.
+                const holdingOf = (id: string) => (board.retention === 'tabs' ? plans[i]?.holding?.find(h => h.id === id)?.how : undefined);
+                const unheld = new Set(nest.placements.filter(p => holdingOf(p.id) === 'unheld').map(p => p.id));
+                const nutHits = nest.nutAbove < 0;
+                const padPx = kBoardPad * pxPerMm;
+                const spot = toPx(table.boards.get(board.id)!);
+                return (
+                  <section
+                    key={board.id}
+                    aria-label={`${boardLabel(board)} drawing`}
+                    data-board-drop={board.id}
+                    data-board-drawing
+                    title={selected ? undefined : `Edit ${boardLabel(board)}`}
+                    style={{ left: spot.x - padPx, top: spot.y - padPx }}
+                    onClick={e => {
+                      // Not what's on it, nor a menu of it (React brings a portal's clicks here too).
+                      const on = e.target as Element;
+                      if (!e.currentTarget.contains(on) || on.closest('button,input,[data-part-marks],[data-unplaced]')) return;
+                      onOpen(board.id);
+                    }}
+                    onDoubleClick={e => {
+                      if (!(e.target as Element).closest('[data-item],[data-hold],button,input')) showBoard(board.id);
+                    }}
+                    className={cn(
+                      'absolute rounded-lg border border-transparent transition-colors',
+                      !selected && 'cursor-pointer hover:border-primary/40',
+                      selected && 'z-10 border-primary/60',
+                      dragging && fits && 'border-dashed border-primary/60',
+                      dragging && !fits && 'opacity-50',
+                      target && fits && 'border-solid border-primary bg-primary/5 ring-2 ring-primary',
+                      target && !target.drop?.at && 'border-red-500 ring-red-500'
+                    )}>
+                    <BoardLabel
+                      board={board}
+                      sized={sizing?.board.id === board.id ? sizing.board : board}
                       nest={nest}
-                      instances={instances}
-                      parts={parts}
-                      // Its tabs are for the layout it had: not over the one being dragged to.
-                      plan={sizing?.board.id === board.id ? undefined : plans[i]}
-                      tabHeight={tabHeight}
-                      unit={kUnitPx / pxPerMm}
-                      pxPerMm={pxPerMm}
-                      padMm={kBoardPad}
-                      quiet={!here}
-                      label={
-                        boardSizeLabel(board, nest) === '–'
-                          ? `${boardLabel(board)}, empty`
-                          : `${boardLabel(board)}, ${fmt(nest.board.w)} by ${fmt(nest.board.h)} mm, with ${nest.placements.length} parts`
-                      }
-                      className={cn(
-                        'block shrink-0 touch-none overflow-visible transition-opacity',
-                        fetching[i] && plans[i] && 'opacity-70'
-                      )}
-                      dragging={dragging?.from === board.id ? dragging.item : null}
-                      preview={
-                        target && dragging
-                          ? target.drop?.at
-                            ? { item: dragging.item, at: target.drop.at, fits: true }
-                            : { item: dragging.item, at: target.at, fits: false }
-                          : null
-                      }
-                      onPartPointerDown={(item, e) => startDrag(b, item, e)}
-                      onPartKeyDown={(item, e) => nudge(b, item, e)}
-                      onPartFocus={item => {
-                        onSelect(board.id);
-                        setActive(item);
-                      }}
-                      onPartContextMenu={(item, e) => {
-                        e.preventDefault();
-                        onSelect(board.id);
-                        setActive(item);
-                        setMenu(true);
-                      }}
-                      unheld={unheld}
-                      fixtures={
-                        here
-                          ? {
-                              tool: holdTool,
-                              preview: editing && editing.i === null ? pointed : null,
-                              moving: editing?.i ?? null,
-                              refused: editing?.settled === null,
-                              selected: held,
-                              bands,
-                              offcut,
-                              play,
-                              onHover: p => {
-                                if (p && holdTool) preview(b, holdTool, p, null);
-                                else if (edit?.i === null) setEdit(null);
-                              },
-                              onPlace: p => {
-                                if (!holdTool) return;
-                                onSelect(board.id);
-                                // A click without hovering first (a finger): where it landed.
-                                const f = {
-                                  ...fixtureAt(holdTool, p, board, b.nest, instances, bit, {
-                                    ...nestOptions,
-                                    clampWidth: holds.newSizes.clamp.w,
-                                  }),
-                                  ...holds.newSizes[holdTool],
-                                };
-                                const fixtures = [...(board.fixtures ?? []), f];
-                                const settled = settleBoard(board, instances, bit, fixtures, nestOptions);
-                                setEdit(null);
-                                if (!settled) {
-                                  onNote(
-                                    reserved(f, settleInputOf(board, b.nest, instances, bit, nestOptions).input)
-                                      ? 'That spot is kept clear: the XY zero corner is where you probe.'
-                                      : `No room here on a ${b.nest.board.w} × ${b.nest.board.h} board. Slide along the edge, or use a bigger board.`
-                                  );
-                                  return;
-                                }
-                                setSelectedHold({ board: board.id, i: fixtures.length - 1 });
-                                onBoardEdit(settled, layoutChange(b.nest, nestBoard(settled, instances, bit, nestOptions), instances));
-                              },
-                              onSelect: k => {
-                                onSelect(board.id);
-                                setSelectedHold(k === null ? null : { board: board.id, i: k });
-                              },
-                              onDrag: (k, p) => {
-                                const f = board.fixtures?.[k];
-                                if (f) preview(b, f.kind, p, k);
-                              },
-                              onDrop: () => commit(b),
-                              onMenu: setHoldMenu,
-                              onRemove: k => {
-                                setSelectedHold(null);
-                                onBoardEdit(
-                                  { ...board, fixtures: (board.fixtures ?? []).filter((_, j) => j !== k) },
-                                  'Removed. Parts stay where they are; Tighten layout closes the gaps.'
-                                );
-                              },
-                            }
-                          : undefined
-                      }
-                      tabTool={here && tool === 'tab'}
-                      selectedTab={selectedTab?.board === board.id ? selectedTab : null}
-                      onTabSelect={(part, k) => setSelectedTab({ board: board.id, part, i: k })}
-                      onTabsChange={
-                        onTabsMove && selected && board.retention === 'tabs' && !holdTool
-                          ? (item, tabs) => onTabsMove(board.id, item, tabs)
-                          : undefined
-                      }
-                      onHole={
-                        here && onHoleChoice && !fetching[i] ? (middle, at) => setHoleMenu({ middle, at, plan: plans[i] }) : undefined
-                      }
-                    />
-                    {here && !tool && !dragging && !editing && (
-                      <BoardOverlay
+                      unheld={unheld.size}
+                      nutHits={nutHits}
+                      fetching={!!fetching[i]}
+                      left={padPx}
+                      bottom={`calc(100% - ${padPx}px + ${Math.round(Math.max(3, Math.min(8, kTableGap * pxPerMm - 34)))}px)`}
+                      maxWidth={
+                        (i + 1) % cols === 0 || i === boards.length - 1
+                          ? Math.max((nest.board.w + 0.7 * kTableGap) * pxPerMm, 280)
+                          : (nest.board.w + 0.7 * kTableGap) * pxPerMm
+                      }>
+                      <DropStatus dragging={!!dragging} fits={!!fits} target={target} from={dragging?.from === board.id} />
+                    </BoardLabel>
+                    <div className="relative shrink-0">
+                      <NestView
                         nest={nest}
                         instances={instances}
+                        parts={parts}
+                        // Its tabs are for the layout it had: not over the one being dragged to.
+                        plan={sizing?.board.id === board.id ? undefined : plans[i]}
+                        tabHeight={tabHeight}
+                        unit={kUnitPx / pxPerMm}
                         pxPerMm={pxPerMm}
-                        padPx={padPx}
-                        bit={bit}
-                        machine={machine}
-                        compact={nest.board.w * pxPerMm < kLabelsFrom}
-                        tight={grip => {
-                          const most = (other: number) => {
-                            if (!machine) return 3000;
-                            return Math.max(machine.w, machine.h) === other
-                              ? Math.min(machine.w, machine.h)
-                              : Math.max(machine.w, machine.h);
-                          };
-                          const of = (side: 'w' | 'h') =>
-                            tightestSide(board, b.nest, side, most(b.nest.board[side === 'w' ? 'h' : 'w']), instances, bit, nestOptions);
-                          return { w: grip !== 'h' ? of('w') : undefined, h: grip !== 'w' ? of('h') : undefined };
+                        padMm={kBoardPad}
+                        quiet={!here}
+                        label={
+                          boardSizeLabel(board, nest) === '–'
+                            ? `${boardLabel(board)}, empty`
+                            : `${boardLabel(board)}, ${fmt(nest.board.w)} by ${fmt(nest.board.h)} mm, with ${nest.placements.length} parts`
+                        }
+                        className={cn(
+                          'block shrink-0 touch-none overflow-visible transition-opacity',
+                          fetching[i] && plans[i] && 'opacity-70'
+                        )}
+                        dragging={dragging?.from === board.id ? dragging.item : null}
+                        preview={
+                          target && dragging
+                            ? target.drop?.at
+                              ? { item: dragging.item, at: target.drop.at, fits: true }
+                              : { item: dragging.item, at: target.at, fits: false }
+                            : null
+                        }
+                        onPartPointerDown={(item, e) => startDrag(b, item, e)}
+                        onPartKeyDown={(item, e) => nudge(b, item, e)}
+                        onPartFocus={item => {
+                          onSelect(board.id);
+                          setActive(item);
                         }}
-                        onDraft={size => {
-                          if (!size) return setSizing(null);
-                          const next = resizedTo(size.w, size.h);
-                          const nested = nestBoard(next, instances, bit, nestOptions);
-                          setSizing({ board: next, nest: nested });
-                          const off = nested.unplaced.filter(id => !next.setAside?.[id]).map(id => byId.get(id)?.name ?? id);
-                          onNote(
-                            `${nested.board.w} × ${nested.board.h} mm · ${((nested.board.w * nested.board.h) / 1e6).toFixed(2)} m² · ${Math.round(nested.yield * 100)} % yield` +
-                              (off.length
-                                ? ` · ${off.join(', ')} ${off.length === 1 ? 'goes' : 'go'} off the board. Drag back to keep ${off.length === 1 ? 'it' : 'them'}.`
-                                : '')
-                          );
+                        onPartContextMenu={(item, e) => {
+                          e.preventDefault();
+                          onSelect(board.id);
+                          setActive(item);
+                          setMenu(true);
                         }}
-                        onResize={onResize}
-                        onMargin={margin => onBoardChange({ ...board, margin })}
-                        onGap={gap => onBoardChange({ ...board, gap })}
-                        onApplyAll={onApplyAll}
-                      />
-                    )}
-                    {here &&
-                      !tool &&
-                      !dragging &&
-                      !editing &&
-                      held !== null &&
-                      nest.holds[held] &&
-                      (() => {
-                        const hp = nest.holds[held];
-                        const kind = hp.kind;
-                        const name = kind === 'clamp' ? 'clamp' : 'screw';
-                        const onBoard = holds.countOf(kind, false);
-                        const onAllBoards = holds.countOf(kind, true);
-                        const remove = () => {
-                          setSelectedHold(null);
-                          onBoardEdit(
-                            { ...board, fixtures: (board.fixtures ?? []).filter((_, j) => j !== held) },
-                            'Removed. Parts stay where they are; Tighten layout closes the gaps.'
-                          );
-                        };
-                        deleteSelected.current = remove;
-                        return (
-                          <SelectionBar<HoldSizeKey>
-                            key={`hold-${held}`}
-                            id={`hold-${held}`}
-                            title={
-                              kind === 'clamp'
-                                ? `Clamp · ${shownFixtures[held]?.kind === 'clamp' ? (shownFixtures[held] as { side: string }).side : ''} edge`
-                                : 'Screw'
-                            }
-                            at={{ x: hp.x * pxPerMm + padPx, y: (nest.board.h - hp.y) * pxPerMm + padPx }}
-                            fields={
-                              kind === 'clamp'
-                                ? [
-                                    { key: 'w', label: 'Width', value: hp.w ?? 0 },
-                                    { key: 'd', label: 'Reach', value: hp.d },
-                                    { key: 'height', label: 'Height', value: hp.height ?? 0 },
-                                  ]
-                                : [
-                                    { key: 'd', label: 'Head ⌀', value: hp.d },
-                                    { key: 'height', label: 'Height', value: hp.height ?? 0 },
-                                  ]
-                            }
-                            onField={(key, value) => holds.setHoldSize(held, key, value)}
-                            scopes={[
-                              ...(onBoard > 1 ? [{ id: 'board', label: `all ${onBoard} on this board` }] : []),
-                              ...(onAllBoards > onBoard ? [{ id: 'all', label: `all ${onAllBoards} on all boards` }] : []),
-                            ]}
-                            onApply={(scope, key, value) => holds.applyHoldSize(kind, key, value, scope === 'all')}
-                            onDelete={remove}
-                            deleteLabel={`Delete this ${name}`}
-                            menu={[
-                              {
-                                label: `Delete all ${name}s on this board`,
-                                icon: <Trash2 className="size-4" />,
-                                onSelect: () => holds.removeAllHolds(kind),
-                              },
-                              { label: 'Clamp and screw sizes…', icon: <Ruler className="size-4" />, onSelect: onHoldSizes },
-                            ]}
-                          />
-                        );
-                      })()}
-                    {here &&
-                      !tool &&
-                      !dragging &&
-                      !editing &&
-                      selectedTab?.board === board.id &&
-                      (() => {
-                        const hold = plans[i]?.hold?.find(h => h.id === selectedTab.part);
-                        const tab = hold?.tabs[selectedTab.i];
-                        const p = nest.placements.find(q => q.id === selectedTab.part);
-                        const inst = p && byId.get(p.id);
-                        if (!hold || !tab || !p || !inst) return null;
-                        const spots = tabSpots(hold.tabs);
-                        const remove =
-                          spots.length > 1 && onTabsMove
-                            ? () => {
-                                const rest = spots.filter(q => Math.hypot(q.x - tab.at.x, q.y - tab.at.y) >= 1);
-                                setSelectedTab(null);
-                                onTabsMove(
-                                  board.id,
-                                  p.id,
-                                  rest.map(q => toPartFrame(p, inst.size, q))
-                                );
+                        unheld={unheld}
+                        fixtures={
+                          here
+                            ? {
+                                tool: holdTool,
+                                preview: editing && editing.i === null ? pointed : null,
+                                moving: editing?.i ?? null,
+                                refused: editing?.settled === null,
+                                selected: held,
+                                bands,
+                                offcut,
+                                play,
+                                onHover: p => {
+                                  if (p && holdTool) preview(b, holdTool, p, null);
+                                  else if (edit?.i === null) setEdit(null);
+                                },
+                                onPlace: p => {
+                                  if (!holdTool) return;
+                                  onSelect(board.id);
+                                  // A click without hovering first (a finger): where it landed.
+                                  const f = {
+                                    ...fixtureAt(holdTool, p, board, b.nest, instances, bit, {
+                                      ...nestOptions,
+                                      clampWidth: holds.newSizes.clamp.w,
+                                    }),
+                                    ...holds.newSizes[holdTool],
+                                  };
+                                  const fixtures = [...(board.fixtures ?? []), f];
+                                  const settled = settleBoard(board, instances, bit, fixtures, nestOptions);
+                                  setEdit(null);
+                                  if (!settled) {
+                                    onNote(
+                                      reserved(f, settleInputOf(board, b.nest, instances, bit, nestOptions).input)
+                                        ? 'That spot is kept clear: the XY zero corner is where you probe.'
+                                        : `No room here on a ${b.nest.board.w} × ${b.nest.board.h} board. Slide along the edge, or use a bigger board.`
+                                    );
+                                    return;
+                                  }
+                                  setSelectedHold({ board: board.id, i: fixtures.length - 1 });
+                                  onBoardEdit(settled, layoutChange(b.nest, nestBoard(settled, instances, bit, nestOptions), instances));
+                                },
+                                onSelect: k => {
+                                  onSelect(board.id);
+                                  setSelectedHold(k === null ? null : { board: board.id, i: k });
+                                },
+                                onDrag: (k, p) => {
+                                  const f = board.fixtures?.[k];
+                                  if (f) preview(b, f.kind, p, k);
+                                },
+                                onDrop: () => commit(b),
+                                onMenu: setHoldMenu,
+                                onRemove: k => {
+                                  setSelectedHold(null);
+                                  onBoardEdit(
+                                    { ...board, fixtures: (board.fixtures ?? []).filter((_, j) => j !== k) },
+                                    'Removed. Parts stay where they are; Tighten layout closes the gaps.'
+                                  );
+                                },
                               }
-                            : undefined;
-                        deleteSelected.current = remove;
-                        const reset = partMenu(b, p.id).onTabsReset;
-                        const others = boards.filter(x => x.board.retention === 'tabs' && !isCut(x.board)).length;
-                        return (
-                          <SelectionBar<'width' | 'height'>
-                            key={`tab-${selectedTab.part}-${selectedTab.i}`}
-                            id="tab"
-                            title={`Tab · ${inst.name}`}
-                            note="Size: all tabs on this board"
-                            at={{ x: tab.at.x * pxPerMm + padPx, y: (nest.board.h - tab.at.y) * pxPerMm + padPx }}
-                            fields={[
-                              { key: 'width', label: 'Length', value: board.tabs.width },
-                              { key: 'height', label: 'Height', value: board.tabs.height },
-                            ]}
-                            onField={onTabSize}
-                            scopes={others > 1 ? [{ id: 'all', label: `tabs on all ${others} boards` }] : []}
-                            onApply={(_, key, value) => holds.setTabSize(key, value, true)}
-                            onDelete={remove}
-                            deleteLabel="Delete this tab"
-                            menu={
-                              reset
-                                ? [
-                                    {
-                                      label: 'Place this part’s tabs automatically',
-                                      icon: <WandSparkles className="size-4" />,
-                                      onSelect: () => {
-                                        setSelectedTab(null);
-                                        reset();
-                                      },
-                                    },
-                                  ]
-                                : []
-                            }
-                          />
-                        );
-                      })()}
-                    {here && holeMenu && onHoleChoice && !fetching[i] && holeMenu.plan === plans[i] && (
-                      <HoleMenu
-                        {...holeMenu}
-                        left={holeMenu.at.x * pxPerMm + padPx}
-                        top={(nest.board.h - holeMenu.at.y) * pxPerMm + padPx}
-                        onClose={() => setHoleMenu(null)}
-                        onChoose={choice => {
-                          if (fetching[i] || holeMenu.plan !== plans[i]) return;
-                          const partId = instances.find(i => i.id === holeMenu.middle.part)?.partId;
-                          if (partId) onHoleChoice(partId, holeMenu.middle.hole, choice);
-                        }}
+                            : undefined
+                        }
+                        tabTool={here && tool === 'tab'}
+                        selectedTab={selectedTab?.board === board.id ? selectedTab : null}
+                        onTabSelect={(part, k) => setSelectedTab({ board: board.id, part, i: k })}
+                        onTabsChange={
+                          onTabsMove && selected && board.retention === 'tabs' && !holdTool
+                            ? (item, tabs) => onTabsMove(board.id, item, tabs)
+                            : undefined
+                        }
+                        onHole={
+                          here && onHoleChoice && !fetching[i] ? (middle, at) => setHoleMenu({ middle, at, plan: plans[i] }) : undefined
+                        }
                       />
-                    )}
-                    {here && holdMenu !== null && nest.holds[holdMenu] && (
-                      <DropdownMenu modal={false} open onOpenChange={open => !open && setHoldMenu(null)}>
-                        <DropdownMenuTrigger asChild>
-                          <span
-                            aria-hidden
-                            className="absolute"
-                            style={{
-                              left: nest.holds[holdMenu].x * pxPerMm + padPx,
-                              top: (nest.board.h - nest.holds[holdMenu].y) * pxPerMm + padPx,
-                            }}
-                          />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                          <DropdownMenuItem onSelect={onHoldSizes}>Clamp and screw sizes…</DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              const fixtures = (board.fixtures ?? []).filter((_, j) => j !== holdMenu);
-                              setSelectedHold(null);
-                              onBoardEdit({ ...board, fixtures }, 'Removed. Parts stay where they are; Tighten layout closes the gaps.');
-                            }}>
-                            Remove this {nest.holds[holdMenu].kind}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                    {/* On each part's upper right corner: its pin and holding badges, and the ⋯ menu of the part last touched. */}
-                    {!dragging &&
-                      !tool &&
-                      nest.placements.map(p => {
-                        const inst = byId.get(p.id);
-                        if (!inst) return null;
-                        const r = placedRect(p, inst);
-                        const pinned = !!board.pinned?.includes(p.id);
-                        const holding = holdingOf(p.id);
-                        const mine = active === p.id;
-                        if (!pinned && (!holding || holding === 'placed') && !mine) return null;
-                        return (
-                          <div
-                            key={p.id}
-                            data-part-marks={inst.name}
-                            className="pointer-events-none absolute flex -translate-x-full items-center gap-0.5 p-0.5 *:pointer-events-auto"
-                            style={{ left: (r.x + r.w) * pxPerMm + padPx, top: (nest.board.h - r.y - r.h) * pxPerMm + padPx }}>
-                            <PartBadges pinned={pinned} holding={holding} />
-                            {mine && (
-                              <DropdownMenu modal={false} open={menu} onOpenChange={setMenu}>
-                                <DropdownMenuTrigger asChild>
-                                  <button
-                                    aria-label={`${inst.name} menu`}
-                                    title="Move it to another board, or unpin it"
-                                    className="rounded-full border bg-background px-1 text-muted-foreground shadow-sm hover:text-foreground">
-                                    <MoreHorizontal className="size-3.5" />
-                                  </button>
-                                </DropdownMenuTrigger>
-                                <PartMenuContent {...partMenu(b, p.id)} />
-                              </DropdownMenu>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-                </section>
-              );
-            })}
-            {boards.flatMap(b =>
-              nestOf(b).unplaced.map(id => {
-                const inst = byId.get(id);
-                const part = inst && byPart.get(inst.partId);
-                const at = table.off.get(id);
-                if (!inst || !part || !at) return null;
-                const spot = toPx(at);
-                const rotated = !!b.board.setAside?.[id]?.rotated;
-                return (
-                  <OffBoardPart
-                    key={id}
-                    inst={inst}
-                    part={part}
-                    rotated={rotated}
-                    left={spot.x}
-                    top={spot.y}
-                    pxPerMm={pxPerMm}
-                    faint={dragging?.item === id}
-                    menuOpen={active === id && menu}
-                    onMenuOpen={open => {
-                      setActive(id);
-                      setMenu(open);
-                    }}
-                    menuProps={partMenu(b, id)}
-                    pinned={!!b.board.pinned?.includes(id)}
-                    onPointerDown={e => startDrag(b, id, e)}
-                  />
+                      {here && !tool && !dragging && !editing && (
+                        <BoardOverlay
+                          nest={nest}
+                          instances={instances}
+                          pxPerMm={pxPerMm}
+                          padPx={padPx}
+                          bit={bit}
+                          machine={machine}
+                          compact={nest.board.w * pxPerMm < kLabelsFrom}
+                          tight={grip => {
+                            const most = (other: number) => {
+                              if (!machine) return 3000;
+                              return Math.max(machine.w, machine.h) === other
+                                ? Math.min(machine.w, machine.h)
+                                : Math.max(machine.w, machine.h);
+                            };
+                            const of = (side: 'w' | 'h') =>
+                              tightestSide(board, b.nest, side, most(b.nest.board[side === 'w' ? 'h' : 'w']), instances, bit, nestOptions);
+                            return { w: grip !== 'h' ? of('w') : undefined, h: grip !== 'w' ? of('h') : undefined };
+                          }}
+                          onDraft={size => {
+                            if (!size) return setSizing(null);
+                            const next = resizedTo(size.w, size.h);
+                            const nested = nestBoard(next, instances, bit, nestOptions);
+                            setSizing({ board: next, nest: nested });
+                            const off = nested.unplaced.filter(id => !next.setAside?.[id]).map(id => byId.get(id)?.name ?? id);
+                            onNote(
+                              `${nested.board.w} × ${nested.board.h} mm · ${((nested.board.w * nested.board.h) / 1e6).toFixed(2)} m² · ${Math.round(nested.yield * 100)} % yield` +
+                                (off.length
+                                  ? ` · ${off.join(', ')} ${off.length === 1 ? 'goes' : 'go'} off the board. Drag back to keep ${off.length === 1 ? 'it' : 'them'}.`
+                                  : '')
+                            );
+                          }}
+                          onResize={onResize}
+                          onMargin={margin => onBoardChange({ ...board, margin })}
+                          onGap={gap => onBoardChange({ ...board, gap })}
+                          onApplyAll={onApplyAll}
+                        />
+                      )}
+                      {here &&
+                        !tool &&
+                        !dragging &&
+                        !editing &&
+                        held !== null &&
+                        nest.holds[held] &&
+                        (() => {
+                          const hp = nest.holds[held];
+                          const kind = hp.kind;
+                          const name = kind === 'clamp' ? 'clamp' : 'screw';
+                          const onBoard = holds.countOf(kind, false);
+                          const onAllBoards = holds.countOf(kind, true);
+                          const remove = () => {
+                            setSelectedHold(null);
+                            onBoardEdit(
+                              { ...board, fixtures: (board.fixtures ?? []).filter((_, j) => j !== held) },
+                              'Removed. Parts stay where they are; Tighten layout closes the gaps.'
+                            );
+                          };
+                          deleteSelected.current = remove;
+                          return (
+                            <SelectionBar<HoldSizeKey>
+                              key={`hold-${held}`}
+                              id={`hold-${held}`}
+                              title={
+                                kind === 'clamp'
+                                  ? `Clamp · ${shownFixtures[held]?.kind === 'clamp' ? (shownFixtures[held] as { side: string }).side : ''} edge`
+                                  : 'Screw'
+                              }
+                              at={{ x: hp.x * pxPerMm + padPx, y: (nest.board.h - hp.y) * pxPerMm + padPx }}
+                              fields={
+                                kind === 'clamp'
+                                  ? [
+                                      { key: 'w', label: 'Width', value: hp.w ?? 0 },
+                                      { key: 'd', label: 'Reach', value: hp.d },
+                                      { key: 'height', label: 'Height', value: hp.height ?? 0 },
+                                    ]
+                                  : [
+                                      { key: 'd', label: 'Head ⌀', value: hp.d },
+                                      { key: 'height', label: 'Height', value: hp.height ?? 0 },
+                                    ]
+                              }
+                              onField={(key, value) => holds.setHoldSize(held, key, value)}
+                              scopes={[
+                                ...(onBoard > 1 ? [{ id: 'board', label: `all ${onBoard} on this board` }] : []),
+                                ...(onAllBoards > onBoard ? [{ id: 'all', label: `all ${onAllBoards} on all boards` }] : []),
+                              ]}
+                              onApply={(scope, key, value) => holds.applyHoldSize(kind, key, value, scope === 'all')}
+                              onDelete={remove}
+                              deleteLabel={`Delete this ${name}`}
+                              menu={[
+                                {
+                                  label: `Delete all ${name}s on this board`,
+                                  icon: <Trash2 className="size-4" />,
+                                  onSelect: () => holds.removeAllHolds(kind),
+                                },
+                                { label: 'Clamp and screw sizes…', icon: <Ruler className="size-4" />, onSelect: onHoldSizes },
+                              ]}
+                            />
+                          );
+                        })()}
+                      {here &&
+                        !tool &&
+                        !dragging &&
+                        !editing &&
+                        selectedTab?.board === board.id &&
+                        (() => {
+                          const hold = plans[i]?.hold?.find(h => h.id === selectedTab.part);
+                          const tab = hold?.tabs[selectedTab.i];
+                          const p = nest.placements.find(q => q.id === selectedTab.part);
+                          const inst = p && byId.get(p.id);
+                          if (!hold || !tab || !p || !inst) return null;
+                          const spots = tabSpots(hold.tabs);
+                          const remove =
+                            spots.length > 1 && onTabsMove
+                              ? () => {
+                                  const rest = spots.filter(q => Math.hypot(q.x - tab.at.x, q.y - tab.at.y) >= 1);
+                                  setSelectedTab(null);
+                                  onTabsMove(
+                                    board.id,
+                                    p.id,
+                                    rest.map(q => toPartFrame(p, inst.size, q))
+                                  );
+                                }
+                              : undefined;
+                          deleteSelected.current = remove;
+                          const reset = partMenu(b, p.id).onTabsReset;
+                          const others = boards.filter(x => x.board.retention === 'tabs' && !isCut(x.board)).length;
+                          return (
+                            <SelectionBar<'width' | 'height'>
+                              key={`tab-${selectedTab.part}-${selectedTab.i}`}
+                              id="tab"
+                              title={`Tab · ${inst.name}`}
+                              note="Size: all tabs on this board"
+                              at={{ x: tab.at.x * pxPerMm + padPx, y: (nest.board.h - tab.at.y) * pxPerMm + padPx }}
+                              fields={[
+                                { key: 'width', label: 'Length', value: board.tabs.width },
+                                { key: 'height', label: 'Height', value: board.tabs.height },
+                              ]}
+                              onField={onTabSize}
+                              scopes={others > 1 ? [{ id: 'all', label: `tabs on all ${others} boards` }] : []}
+                              onApply={(_, key, value) => holds.setTabSize(key, value, true)}
+                              onDelete={remove}
+                              deleteLabel="Delete this tab"
+                              menu={
+                                reset
+                                  ? [
+                                      {
+                                        label: 'Place this part’s tabs automatically',
+                                        icon: <WandSparkles className="size-4" />,
+                                        onSelect: () => {
+                                          setSelectedTab(null);
+                                          reset();
+                                        },
+                                      },
+                                    ]
+                                  : []
+                              }
+                            />
+                          );
+                        })()}
+                      {here && holeMenu && onHoleChoice && !fetching[i] && holeMenu.plan === plans[i] && (
+                        <HoleMenu
+                          {...holeMenu}
+                          left={holeMenu.at.x * pxPerMm + padPx}
+                          top={(nest.board.h - holeMenu.at.y) * pxPerMm + padPx}
+                          onClose={() => setHoleMenu(null)}
+                          onChoose={choice => {
+                            if (fetching[i] || holeMenu.plan !== plans[i]) return;
+                            const partId = instances.find(i => i.id === holeMenu.middle.part)?.partId;
+                            if (partId) onHoleChoice(partId, holeMenu.middle.hole, choice);
+                          }}
+                        />
+                      )}
+                      {here && holdMenu !== null && nest.holds[holdMenu] && (
+                        <DropdownMenu modal={false} open onOpenChange={open => !open && setHoldMenu(null)}>
+                          <DropdownMenuTrigger asChild>
+                            <span
+                              aria-hidden
+                              className="absolute"
+                              style={{
+                                left: nest.holds[holdMenu].x * pxPerMm + padPx,
+                                top: (nest.board.h - nest.holds[holdMenu].y) * pxPerMm + padPx,
+                              }}
+                            />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start">
+                            <DropdownMenuItem onSelect={onHoldSizes}>Clamp and screw sizes…</DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                const fixtures = (board.fixtures ?? []).filter((_, j) => j !== holdMenu);
+                                setSelectedHold(null);
+                                onBoardEdit({ ...board, fixtures }, 'Removed. Parts stay where they are; Tighten layout closes the gaps.');
+                              }}>
+                              Remove this {nest.holds[holdMenu].kind}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                      {!dragging && !tool && (
+                        <PartMarksOverlay
+                          jobBoard={b}
+                          nest={nest}
+                          byId={byId}
+                          pxPerMm={pxPerMm}
+                          padPx={padPx}
+                          active={active}
+                          menu={menu}
+                          onMenuChange={setMenu}
+                          holdingOf={holdingOf}
+                          partMenu={partMenu}
+                        />
+                      )}
+                    </div>
+                  </section>
                 );
-              })
-            )}
-            {dragging && (
-              <div
-                data-new-board-drop
-                aria-label="New board"
-                style={{
-                  left: toPx(table.newBoard).x,
-                  top: toPx(table.newBoard).y,
-                  width: table.newBoard.w * pxPerMm,
-                  height: table.newBoard.h * pxPerMm,
-                }}
-                className={cn(
-                  'absolute flex items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-background/60 text-center text-sm text-muted-foreground',
-                  dragging.target?.kind === 'new' && 'border-primary bg-primary/5 text-foreground'
-                )}>
-                <Plus className="size-4 shrink-0" /> New board
-              </div>
+              })}
+              {boards.flatMap(b =>
+                nestOf(b).unplaced.map(id => {
+                  const inst = byId.get(id);
+                  const part = inst && byPart.get(inst.partId);
+                  const at = table.off.get(id);
+                  if (!inst || !part || !at) return null;
+                  const spot = toPx(at);
+                  const rotated = !!b.board.setAside?.[id]?.rotated;
+                  return (
+                    <OffBoardPart
+                      key={id}
+                      inst={inst}
+                      part={part}
+                      rotated={rotated}
+                      left={spot.x}
+                      top={spot.y}
+                      pxPerMm={pxPerMm}
+                      faint={dragging?.item === id}
+                      menuOpen={active === id && menu}
+                      onMenuOpen={open => {
+                        setActive(id);
+                        setMenu(open);
+                      }}
+                      menuProps={partMenu(b, id)}
+                      pinned={!!b.board.pinned?.includes(id)}
+                      onPointerDown={e => startDrag(b, id, e)}
+                    />
+                  );
+                })
+              )}
+              {dragging && (
+                <div
+                  data-new-board-drop
+                  aria-label="New board"
+                  style={{
+                    left: toPx(table.newBoard).x,
+                    top: toPx(table.newBoard).y,
+                    width: table.newBoard.w * pxPerMm,
+                    height: table.newBoard.h * pxPerMm,
+                  }}
+                  className={cn(
+                    'absolute flex items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-background/60 text-center text-sm text-muted-foreground',
+                    dragging.target?.kind === 'new' && 'border-primary bg-primary/5 text-foreground'
+                  )}>
+                  <Plus className="size-4 shrink-0" /> New board
+                </div>
+              )}
+            </div>
+            {dragging && dragInst && (
+              <Ghost
+                inst={dragInst}
+                part={byPart.get(dragInst.partId)}
+                drag={dragging}
+                pxPerMm={pxPerMm}
+                bad={(dragging.target?.kind === 'drawing' || dragging.target?.kind === 'rail') && !dragging.target.drop?.at}
+                offBoard={dragging.target?.kind === 'table'}
+              />
             )}
           </div>
-          {dragging && dragInst && (
-            <Ghost
-              inst={dragInst}
-              part={byPart.get(dragInst.partId)}
-              drag={dragging}
-              pxPerMm={pxPerMm}
-              bad={(dragging.target?.kind === 'drawing' || dragging.target?.kind === 'rail') && !dragging.target.drop?.at}
-              offBoard={dragging.target?.kind === 'table'}
-            />
-          )}
         </div>
         {status}
         <DrawingControls boards={boards} anyHolds={anyHolds} pxPerMm={pxPerMm} fitAll={fitAll} zoomTo={zoomTo} showAll={showAll} />

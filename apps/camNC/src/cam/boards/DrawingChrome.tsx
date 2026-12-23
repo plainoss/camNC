@@ -114,6 +114,7 @@ export function SelectedBoardHead({
   selHere,
   selOffcut,
   onBoardChange,
+  onFieldError,
 }: {
   selJob: JobBoard;
   selNest: BoardNest;
@@ -121,6 +122,7 @@ export function SelectedBoardHead({
   selHere: boolean;
   selOffcut: Rect | null | undefined;
   onBoardChange: (board: JobBoard['board']) => void;
+  onFieldError?: (errorId: string, problem: string | null) => void;
 }) {
   return (
     <div
@@ -129,7 +131,7 @@ export function SelectedBoardHead({
       <span className="font-medium">{boardLabel(selJob.board)}</span>
       {isCut(selJob.board) && <CutBadge board={selJob.board} />}
       {selHere ? (
-        <BoardHeadingFields board={selJob.board} nest={selNest} onChange={onBoardChange} />
+        <BoardHeadingFields board={selJob.board} nest={selNest} onChange={onBoardChange} onError={onFieldError} />
       ) : (
         <span className="whitespace-nowrap text-muted-foreground">
           {MATERIALS[selJob.board.material].name[0].toUpperCase() + MATERIALS[selJob.board.material].name.slice(1)} parts{' '}
@@ -228,7 +230,7 @@ export function DrawingControls({
             type="button"
             aria-label="What the drawing shows"
             title="What the drawing shows"
-            className="rounded-full border border-outline-variant/60 bg-surface-container-low/95 p-1.5 text-on-surface-variant shadow-elevation-1 transition-colors hover:bg-surface-container-high hover:text-on-surface">
+            className="flex size-7 items-center justify-center rounded-full border border-outline-variant/60 bg-surface-container-low/95 text-on-surface-variant shadow-elevation-1 transition-colors hover:bg-surface-container-high hover:text-on-surface">
             <CircleHelp className="size-3.5" />
           </button>
         </PopoverTrigger>
@@ -262,7 +264,7 @@ export function DrawingControls({
           aria-label="Zoom out"
           title="Zoom out (Ctrl/⌘ + wheel)"
           onClick={() => zoomTo(pxPerMm / 1.25)}
-          className="rounded-full p-1 transition-colors hover:bg-on-surface/8 disabled:opacity-38">
+          className="flex size-6 items-center justify-center rounded-full transition-colors hover:bg-on-surface/8 disabled:opacity-38">
           <Minus className="size-3.5" />
         </button>
         <span className="w-10 text-center font-mono text-[11px] text-on-surface-variant" aria-live="polite">
@@ -274,7 +276,7 @@ export function DrawingControls({
           title="Zoom in (Ctrl/⌘ + wheel)"
           onClick={() => zoomTo(pxPerMm * 1.25)}
           disabled={pxPerMm >= kMaxScale}
-          className="rounded-full p-1 transition-colors hover:bg-on-surface/8 disabled:opacity-38">
+          className="flex size-6 items-center justify-center rounded-full transition-colors hover:bg-on-surface/8 disabled:opacity-38">
           <Plus className="size-3.5" />
         </button>
         <button
@@ -282,7 +284,7 @@ export function DrawingControls({
           aria-label="Fit boards to view"
           title="Fit to view"
           onClick={showAll}
-          className="rounded-full p-1 transition-colors hover:bg-on-surface/8">
+          className="flex size-6 items-center justify-center rounded-full transition-colors hover:bg-on-surface/8">
           <Maximize className="size-3.5" />
         </button>
       </div>

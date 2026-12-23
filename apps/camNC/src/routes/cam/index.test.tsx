@@ -154,4 +154,24 @@ describe('CAM job list', () => {
     const second = await createJob(new File(['x'], `${name}.step`));
     expect([first.name, second.name]).toEqual([name, `${name} (2)`]);
   });
+
+  it('places Recent projects above secondary sample cards and renames a project', async () => {
+    const job = await saveProject();
+    renderIndex();
+    const recentHeading = await screen.findByRole('heading', { name: 'Recent projects' });
+    const sampleHeading = screen.getByRole('heading', { name: 'Standing shelf' });
+    expect(recentHeading.compareDocumentPosition(sampleHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const row = screen.getByText(job.name).closest('li')!;
+    fireEvent.click(within(row).getByRole('button', { name: `Rename ${job.name}` }));
+    const input = await screen.findByLabelText('Project name');
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: 'Workshop shelf' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect((await getJob(job.id))?.name).toBe('Workshop shelf'));
+    expect(await screen.findByText('Workshop shelf')).toBeTruthy();
+  });
 });

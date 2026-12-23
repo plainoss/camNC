@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Button } from '@wbcnc/ui/components/button';
 import { LoadingSpinner } from '@wbcnc/ui/components/loading-spinner';
 import { cn } from '@wbcnc/ui/lib/utils';
@@ -8,7 +8,7 @@ import { Image, Layers, SlidersHorizontal, Sparkles, Type, X } from 'lucide-reac
 export type CarvePanel = 'items' | 'settings' | 'assistant';
 
 const kTool =
-  'group relative flex size-10 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface aria-pressed:bg-secondary-container aria-pressed:text-on-secondary-container';
+  'group relative flex size-9 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface aria-pressed:bg-secondary-container aria-pressed:text-on-secondary-container md:size-10';
 
 function Tool({
   label,
@@ -41,12 +41,14 @@ function Tool({
 
 /** Adds lettering, a file or AI artwork, and opens the Items or Board and bit panel. */
 export function CarveToolbar({
+  toolbarRef,
   panel,
   choosing,
   onText,
   onFile,
   onPanel,
 }: {
+  toolbarRef?: Ref<HTMLDivElement>;
   panel: CarvePanel | null;
   choosing: boolean;
   onText: () => void;
@@ -55,9 +57,10 @@ export function CarveToolbar({
 }) {
   return (
     <div
+      ref={toolbarRef}
       role="group"
       aria-label="Carve tools"
-      className="absolute top-1/2 left-3 z-10 grid -translate-y-1/2 gap-1 rounded-[16px] border border-outline-variant/60 bg-surface-container-low/95 p-1.5 shadow-elevation-2 backdrop-blur-md">
+      className="absolute top-3 left-3 z-10 flex items-center gap-0.5 rounded-[16px] border border-outline-variant/60 bg-surface-container-low/95 p-1 shadow-elevation-2 backdrop-blur-md md:top-1/2 md:grid md:-translate-y-1/2 md:gap-1 md:p-1.5">
       <Tool label="Lettering" onClick={onText}>
         <Type className="size-[19px]" />
       </Tool>
@@ -67,7 +70,7 @@ export function CarveToolbar({
       <Tool label="AI artwork" pressed={panel === 'assistant'} className="text-primary" onClick={() => onPanel('assistant')}>
         <Sparkles className="size-[19px]" />
       </Tool>
-      <hr className="mx-1 border-outline-variant/60" />
+      <div role="separator" className="mx-0.5 h-5 w-px bg-outline-variant/60 md:mx-1 md:my-0.5 md:h-px md:w-auto" />
       <Tool label="Items" pressed={panel === 'items'} onClick={() => onPanel('items')}>
         <Layers className="size-[19px]" />
       </Tool>

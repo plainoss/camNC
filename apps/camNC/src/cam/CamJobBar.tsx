@@ -68,8 +68,8 @@ export function CamJobBar({
           className
         )}>
         <RailButtonSlot />
-        {/* A fixed width, for the tools to start at the same place whatever the name and board. */}
-        <div className="flex w-full min-w-0 flex-col leading-tight md:w-28 min-[1680px]:w-44" title={job?.fileName}>
+        {/* A fixed desktop width keeps tools aligned regardless of name/board length while fitting status notes. */}
+        <div className="flex w-full min-w-0 flex-col leading-tight md:w-52" title={job?.fileName}>
           <span className="flex min-w-0 gap-1 text-sm text-muted-foreground">
             {title ?? <span className="truncate">{job?.name ?? 'CAM job'}</span>}
             {board && <span className="shrink-0 whitespace-nowrap text-foreground">· Board {board}</span>}

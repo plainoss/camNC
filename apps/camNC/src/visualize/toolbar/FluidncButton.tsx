@@ -91,7 +91,7 @@ export function FluidncButton() {
             <CircleOff /> Set machine XY zero
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!isFluidAvailable} onClick={() => setXYZeroFromToolpath(true)}>
-            <CircleArrowRight /> Set XY zero and move to it.
+            <CircleArrowRight /> Set XY zero and move there
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setShowMachinePosMarker(!showMachinePosMarker)}>

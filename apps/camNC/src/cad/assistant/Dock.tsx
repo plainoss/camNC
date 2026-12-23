@@ -13,9 +13,9 @@ import {
   summarizeAssistantReport,
   type AssistantRequirements,
 } from '@wbcnc/cad-assistant-core';
-import { readAssistantCredentials, redactAssistantText, type AssistantCredentials } from '@/lib/ai/keyStore';
+import { ASSISTANT_KEY_STORAGE, readAssistantCredentials, redactAssistantText, type AssistantCredentials } from '@/lib/ai/keyStore';
 import type { AssistantImage, AssistantMessage } from '@/lib/ai/provider';
-import { ProviderSettings } from '@/lib/ai/ProviderSettings';
+import { ProviderDraftProvider, ProviderSettings } from '@/lib/ai/ProviderSettings';
 import { rasterizeAssistantView } from './images';
 import { assistantQuestion, resumeAssistantMessages, runDesignAssistant, type AssistantRunOptions } from './loop';
 import { BriefChips } from './BriefChips';
@@ -64,6 +64,18 @@ export function AssistantDock({
   onClose: () => void;
 }) {
   const [credentials, setCredentials] = useState<AssistantCredentials | null>(() => readAssistantCredentials());
+  useEffect(() => {
+    const sync = () => setCredentials(readAssistantCredentials());
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === ASSISTANT_KEY_STORAGE) sync();
+    };
+    window.addEventListener('camnc:assistant-credentials', sync);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('camnc:assistant-credentials', sync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
   const settingsDialog = useAssistantSettings();
   const [messages, setMessages] = useState<AssistantMessage[]>(() => readConversation(document.id));
   const [runSettings, setRunSettings] = useState<AssistantRunSettings>({ limits: {} });
@@ -386,119 +398,121 @@ export function AssistantDock({
           ✕
         </button>
       </header>
-      <AssistantSettingsDialog
-        open={settingsDialog.open}
-        section={settingsDialog.section}
-        onSection={settingsDialog.setSection}
-        onClose={settingsDialog.close}
-        sections={[
-          {
-            id: 'connection',
-            label: 'Connection',
-            content: (
-              <>
-                <ProviderSettings
-                  value={credentials}
-                  onSave={value => {
-                    setCredentials(value);
-                    if (value) settingsDialog.close();
-                  }}
-                />
-                {canChatLink && (
-                  <div className="cad-assistant-promo">
-                    <button type="button" className="cad-assistant-promo-btn" onClick={() => settingsDialog.setSection('chat-agents')}>
-                      Prefer no API key? Use Claude, ChatGPT, or Gemini with Chat link →
-                    </button>
-                  </div>
-                )}
-              </>
-            ),
-          },
-          ...(canChatLink
-            ? [
-                {
-                  id: 'chat-agents',
-                  label: 'Chat link',
-                  content: <ChatLinkSetup documentId={document.id} />,
-                },
-              ]
-            : []),
-          {
-            id: 'brief',
-            label: 'Brief',
-            content: <Requirements value={confirmed.requirements} disabled={running} onConfirm={confirmBrief} />,
-          },
-          {
-            id: 'usage',
-            label: 'Cost and limits',
-            content: <RunSettings value={runSettings} usage={usage} disabled={running} onChange={setRunSettings} />,
-          },
-        ]}
-      />
-      {!credentials ? (
-        // First run: Chat link is the recommended zero-key entry point, with BYO API key behind a disclosure.
-        <AssistantSetup documentId={document.id} value={credentials} onSave={setCredentials} />
-      ) : (
-        <>
-          <BriefChips
-            value={confirmed.requirements}
-            disabled={running}
-            onRemove={removeRequirement}
-            onEdit={() => settingsDialog.show('brief')}
-          />
-          <Transcript
-            messages={messages}
-            running={running}
-            streamText={streamText}
-            activity={activity}
-            readingImage={readingImage}
-            proposal={proposal}
-            staleProposal={staleProposal}
-            disabled={disabled}
-            replyAnchor={replyAnchor}
-            transcriptEnd={transcriptEnd}
-            onStarter={prompt => {
-              setText(prompt);
-              composer.current?.focus();
-            }}
-            onReply={(reply, requirements) => {
-              // Confirm the brief only together with a message that actually goes out.
-              if (!canSend(reply)) return;
-              if (requirements && Object.keys(requirements).length)
-                confirmBrief({ ...readRequirements(document.id).requirements, ...requirements });
-              void send(reply);
-            }}
-            onReview={() => proposal && onProposal(proposal)}
-            onDiscard={onDiscardProposal}
-          />
-          {error && <p role="alert">{error}</p>}
-          <Composer
-            composer={composer}
-            text={text}
-            onText={setText}
-            images={images}
-            onImages={update => {
-              if (mounted.current) setImages(update);
-            }}
-            imagesSupported={!!credentials?.config.images}
-            readingImage={readingImage}
-            onReadingImage={value => {
-              if (mounted.current) setReadingImage(value);
-            }}
-            context={`Working on: ${selection ? selection.name : 'whole studio'}`}
-            running={running}
-            canSend={!readingImage && !!credentials && (!!text.trim() || !!images.length)}
-            onSend={() => void send()}
-            onStop={() => {
-              controller.current?.abort();
-              setActivity('Stopping…');
-            }}
-            onError={message => {
-              if (mounted.current) setError(message);
-            }}
-          />
-        </>
-      )}
+      <ProviderDraftProvider initialValue={credentials}>
+        <AssistantSettingsDialog
+          open={settingsDialog.open}
+          section={settingsDialog.section}
+          onSection={settingsDialog.setSection}
+          onClose={settingsDialog.close}
+          sections={[
+            {
+              id: 'connection',
+              label: 'Connection',
+              content: (
+                <>
+                  <ProviderSettings
+                    value={credentials}
+                    onSave={value => {
+                      setCredentials(value);
+                      if (value) settingsDialog.close();
+                    }}
+                  />
+                  {canChatLink && (
+                    <div className="cad-assistant-promo">
+                      <button type="button" className="cad-assistant-promo-btn" onClick={() => settingsDialog.setSection('chat-agents')}>
+                        Prefer no API key? Use Claude, ChatGPT, or Gemini with Chat link →
+                      </button>
+                    </div>
+                  )}
+                </>
+              ),
+            },
+            ...(canChatLink
+              ? [
+                  {
+                    id: 'chat-agents',
+                    label: 'Chat link',
+                    content: <ChatLinkSetup documentId={document.id} />,
+                  },
+                ]
+              : []),
+            {
+              id: 'brief',
+              label: 'Brief',
+              content: <Requirements value={confirmed.requirements} disabled={running} onConfirm={confirmBrief} />,
+            },
+            {
+              id: 'usage',
+              label: 'Cost and limits',
+              content: <RunSettings value={runSettings} usage={usage} disabled={running} onChange={setRunSettings} />,
+            },
+          ]}
+        />
+        {!credentials ? (
+          // First run: Chat link is the recommended zero-key entry point, with BYO API key behind a disclosure.
+          <AssistantSetup documentId={document.id} value={credentials} onSave={setCredentials} />
+        ) : (
+          <>
+            <BriefChips
+              value={confirmed.requirements}
+              disabled={running}
+              onRemove={removeRequirement}
+              onEdit={() => settingsDialog.show('brief')}
+            />
+            <Transcript
+              messages={messages}
+              running={running}
+              streamText={streamText}
+              activity={activity}
+              readingImage={readingImage}
+              proposal={proposal}
+              staleProposal={staleProposal}
+              disabled={disabled}
+              replyAnchor={replyAnchor}
+              transcriptEnd={transcriptEnd}
+              onStarter={prompt => {
+                setText(prompt);
+                composer.current?.focus();
+              }}
+              onReply={(reply, requirements) => {
+                // Confirm the brief only together with a message that actually goes out.
+                if (!canSend(reply)) return;
+                if (requirements && Object.keys(requirements).length)
+                  confirmBrief({ ...readRequirements(document.id).requirements, ...requirements });
+                void send(reply);
+              }}
+              onReview={() => proposal && onProposal(proposal)}
+              onDiscard={onDiscardProposal}
+            />
+            {error && <p role="alert">{error}</p>}
+            <Composer
+              composer={composer}
+              text={text}
+              onText={setText}
+              images={images}
+              onImages={update => {
+                if (mounted.current) setImages(update);
+              }}
+              imagesSupported={!!credentials?.config.images}
+              readingImage={readingImage}
+              onReadingImage={value => {
+                if (mounted.current) setReadingImage(value);
+              }}
+              context={`Working on: ${selection ? selection.name : 'whole studio'}`}
+              running={running}
+              canSend={!readingImage && !!credentials && (!!text.trim() || !!images.length)}
+              onSend={() => void send()}
+              onStop={() => {
+                controller.current?.abort();
+                setActivity('Stopping…');
+              }}
+              onError={message => {
+                if (mounted.current) setError(message);
+              }}
+            />
+          </>
+        )}
+      </ProviderDraftProvider>
     </aside>
   );
 }

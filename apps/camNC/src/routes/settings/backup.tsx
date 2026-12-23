@@ -152,7 +152,7 @@ function RestoreCard() {
           </div>
         )}
         <div className="flex flex-row flex-wrap gap-2">
-          <Button variant={backup ? 'outline' : 'default'} onClick={chooseFile}>
+          <Button variant="outline" onClick={chooseFile}>
             <Upload className="size-4" /> {backup ? 'Choose another file…' : 'Choose backup file…'}
           </Button>
           {backup && !replaces && <Button onClick={restore}>{backup.kind === 'camera' ? 'Add camera' : 'Restore'}</Button>}
@@ -186,8 +186,8 @@ function BackupComponent() {
   return (
     <div className="w-full h-full">
       <PageHeader title="Backup & restore" />
-      <div className="flex justify-center p-1 flex-row">
-        <div className="max-w-xl gap-4 flex flex-1 flex-col pb-8">
+      <div className="flex flex-row justify-center px-4 py-6 pb-24 md:pb-8">
+        <div className="flex min-w-0 max-w-xl flex-1 flex-col gap-4">
           <Card>
             <CardHeader>
               <CardTitle>Back up</CardTitle>

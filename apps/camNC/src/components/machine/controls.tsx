@@ -13,6 +13,7 @@ import { Checkbox } from '@wbcnc/ui/components/checkbox';
 import { Input } from '@wbcnc/ui/components/input';
 import { Label } from '@wbcnc/ui/components/label';
 import { Popover, PopoverAnchor, PopoverContent } from '@wbcnc/ui/components/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
 import { Slider } from '@wbcnc/ui/components/slider';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { cn } from '@wbcnc/ui/lib/utils';
@@ -496,17 +497,53 @@ export function SpindleSetting() {
   const spindle = useStore(s => s.machinePrefs.spindleSwitch ?? 'hand');
   const setPrefs = useStore(s => s.setMachinePrefs);
   return (
-    <Label className="text-sm flex flex-row gap-2 items-center">
-      Spindle switched
-      <select
-        className="h-8 rounded-[8px] border border-outline/75 bg-surface-container-lowest px-2 text-sm text-on-surface outline-none focus-visible:border-primary dark:bg-surface-container-highest"
-        value={spindle}
-        onChange={e => setPrefs({ spindleSwitch: e.target.value as 'hand' | 'controller' })}>
-        <option value="hand">by hand (a router)</option>
-        <option value="controller">by the controller (M3/M5)</option>
-      </select>
-    </Label>
+    <div className="flex flex-row flex-wrap items-center gap-2">
+      <Label htmlFor="spindle-switch" className="text-sm">
+        Spindle switched
+      </Label>
+      <Select value={spindle} onValueChange={v => setPrefs({ spindleSwitch: v as 'hand' | 'controller' })}>
+        <SelectTrigger id="spindle-switch" size="sm" className="min-w-52">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="hand">by hand (a router)</SelectItem>
+          <SelectItem value="controller">by the controller (M3/M5)</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
   );
+}
+
+const kMaxProbePlate = 200;
+const kMaxProbeTravel = 500;
+const kMaxProbeFeed = 5000;
+
+function probePlateProblem(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0 || value > kMaxProbePlate) {
+    return `Plate thickness must be between 0 and ${kMaxProbePlate} mm.`;
+  }
+  return null;
+}
+
+function probeTravelProblem(raw: string): string | null {
+  const trimmed = raw.trim();
+  const value = Number(trimmed);
+  if (trimmed === '' || !Number.isFinite(value) || value < 1 || value > kMaxProbeTravel) {
+    return `Travel must be between 1 and ${kMaxProbeTravel} mm.`;
+  }
+  return null;
+}
+
+function probeFeedProblem(raw: string): string | null {
+  const trimmed = raw.trim();
+  const value = Number(trimmed);
+  if (trimmed === '' || !Number.isFinite(value) || value < 1 || value > kMaxProbeFeed) {
+    return `Probe feed must be between 1 and ${kMaxProbeFeed} mm/min.`;
+  }
+  return null;
 }
 
 /** Touch plate thickness, how far to probe down and how fast. */
@@ -523,6 +560,7 @@ export function ProbeSettings() {
   useEffect(() => {
     if (document.activeElement === plateRef.current) return;
     setPlateDraft(prev => {
+      if (probePlateProblem(prev)) return prev;
       if (prefs.probePlateThickness === null) return '';
       if (prev.trim() !== '' && Number(prev) === prefs.probePlateThickness) return prev;
       return String(prefs.probePlateThickness);
@@ -530,12 +568,19 @@ export function ProbeSettings() {
   }, [prefs.probePlateThickness]);
 
   useEffect(() => {
-    if (document.activeElement !== travelRef.current) setTravelDraft(String(prefs.probeMaxTravel));
+    if (document.activeElement === travelRef.current) return;
+    setTravelDraft(prev => (probeTravelProblem(prev) ? prev : String(prefs.probeMaxTravel)));
   }, [prefs.probeMaxTravel]);
 
   useEffect(() => {
-    if (document.activeElement !== feedRef.current) setFeedDraft(String(prefs.probeFeed));
+    if (document.activeElement === feedRef.current) return;
+    setFeedDraft(prev => (probeFeedProblem(prev) ? prev : String(prefs.probeFeed)));
   }, [prefs.probeFeed]);
+
+  const plateError = probePlateProblem(plateDraft);
+  const travelError = probeTravelProblem(travelDraft);
+  const feedError = probeFeedProblem(feedDraft);
+  const errors = [plateError, travelError, feedError].filter((e): e is string => Boolean(e));
 
   return (
     <div className="flex flex-col gap-2">
@@ -547,6 +592,7 @@ export function ProbeSettings() {
             type="text"
             inputMode="decimal"
             placeholder="Not set"
+            aria-invalid={plateError ? true : undefined}
             className="h-7 w-20 font-mono tabular-nums"
             value={plateDraft}
             onChange={e => {
@@ -557,10 +603,10 @@ export function ProbeSettings() {
                 setPrefs({ probePlateThickness: null });
                 return;
               }
-              const value = Number(trimmed);
-              if (Number.isFinite(value) && value >= 0) setPrefs({ probePlateThickness: value });
+              if (!probePlateProblem(raw)) setPrefs({ probePlateThickness: Number(trimmed) });
             }}
             onBlur={() => {
+              if (probePlateProblem(plateDraft)) return;
               const stored = useStore.getState().machinePrefs.probePlateThickness;
               setPlateDraft(stored === null ? '' : String(stored));
             }}
@@ -572,36 +618,49 @@ export function ProbeSettings() {
             ref={travelRef}
             type="text"
             inputMode="decimal"
+            aria-invalid={travelError ? true : undefined}
             className="h-7 w-16 font-mono tabular-nums"
             value={travelDraft}
             onChange={e => {
               const raw = e.target.value;
               setTravelDraft(raw);
-              const value = Number(raw);
-              if (raw.trim() !== '' && Number.isFinite(value) && value >= 1) setPrefs({ probeMaxTravel: value });
+              if (!probeTravelProblem(raw)) setPrefs({ probeMaxTravel: Number(raw.trim()) });
             }}
-            onBlur={() => setTravelDraft(String(useStore.getState().machinePrefs.probeMaxTravel))}
+            onBlur={() => {
+              if (probeTravelProblem(travelDraft)) return;
+              setTravelDraft(String(useStore.getState().machinePrefs.probeMaxTravel));
+            }}
           />
         </Label>
         <Label className="text-xs flex flex-col items-start gap-1">
-          Feed
+          Feed (mm/min)
           <Input
             ref={feedRef}
             type="text"
             inputMode="decimal"
-            className="h-7 w-16 font-mono tabular-nums"
+            aria-invalid={feedError ? true : undefined}
+            className="h-7 w-20 font-mono tabular-nums"
             value={feedDraft}
             onChange={e => {
               const raw = e.target.value;
               setFeedDraft(raw);
-              const value = Number(raw);
-              if (raw.trim() !== '' && Number.isFinite(value) && value >= 1) setPrefs({ probeFeed: value });
+              if (!probeFeedProblem(raw)) setPrefs({ probeFeed: Number(raw.trim()) });
             }}
-            onBlur={() => setFeedDraft(String(useStore.getState().machinePrefs.probeFeed))}
+            onBlur={() => {
+              if (probeFeedProblem(feedDraft)) return;
+              setFeedDraft(String(useStore.getState().machinePrefs.probeFeed));
+            }}
           />
         </Label>
       </div>
-      <div className="flex flex-wrap gap-1">
+      {errors.length > 0 && (
+        <div role="alert" className="flex flex-col gap-0.5 text-xs text-destructive">
+          {errors.map(err => (
+            <p key={err}>{err}</p>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5">
         {kProbePlatePresets.map(preset => (
           <button
             key={preset.value}
@@ -611,7 +670,7 @@ export function ProbeSettings() {
               setPrefs({ probePlateThickness: preset.value });
             }}
             className={cn(
-              'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+              'min-h-7 rounded-full border px-2.5 py-1 text-xs transition-colors',
               prefs.probePlateThickness === preset.value
                 ? 'border-transparent bg-secondary-container font-medium text-on-secondary-container'
                 : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'

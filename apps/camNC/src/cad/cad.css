@@ -340,17 +340,47 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 5px;
 }
 .cad-number-field > span {
   display: flex;
   align-items: center;
-  gap: 5px;
-  max-width: 115px;
+  gap: 4px;
+  flex: 1 1 90px;
+  min-width: 0;
+  max-width: 124px;
 }
 .cad-number-field input {
-  width: 116px;
+  width: 100%;
+  min-width: 60px;
+}
+.cad-number-field select {
+  min-width: 0;
+  max-width: 146px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--cad-control-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1b1b21;
+  font: inherit;
+}
+.cad-number-field select:disabled {
+  color: var(--cad-muted);
+  background: #eeecf5;
+  opacity: 0.85;
+}
+.cad-thickness-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.cad-thickness-row-main {
+  flex: 1;
+  min-width: 0;
 }
 .cad-divider {
   border-bottom: 1px solid #e2dfea;
@@ -402,9 +432,12 @@
 }
 .cad-notice {
   position: absolute;
-  inset-block-start: 48px;
+  inset-block-start: 52px;
   inset-inline: 12px;
-  z-index: 4;
+  z-index: 8;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   width: fit-content;
   max-width: calc(100% - 24px);
   margin: 0 auto;
@@ -414,11 +447,40 @@
   background: #ffdad6;
   color: #410002;
   box-shadow: var(--md-sys-elevation-1);
-  pointer-events: none;
+  pointer-events: auto;
+}
+/* In 3D views, sit clear below the top-right view-mode toolbar. */
+.cad-drawing:has(.cad-part-view-tools) .cad-notice:not(.cad-studio-refusal, .cad-view-info) {
+  inset-block-start: 96px;
+}
+.cad-notice > p {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.cad-editor .cad-notice > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+}
+.cad-editor .cad-notice > button:hover {
+  background: rgb(65 0 2 / 0.1);
+}
+.cad-notice > button svg {
+  width: 14px;
+  height: 14px;
 }
 /* Refusal guidance takes its own row so wrapping text cannot collide with the workspace's floating controls. */
 .cad-studio-refusal {
   position: static;
+  display: block;
   flex: 0 0 auto;
   width: auto;
   max-width: none;
@@ -529,6 +591,8 @@
   position: absolute;
   bottom: 8px;
   left: 12px;
+  z-index: 6;
+  max-width: calc(100% - 24px);
   margin: 0;
   padding: 2px 8px;
   border-radius: 10px;
@@ -536,6 +600,7 @@
   background: #ffffffcc;
   color: var(--cad-muted);
   font-size: 12px;
+  line-height: 1.35;
   pointer-events: none;
 }
 .cad-canvas {
@@ -622,7 +687,7 @@
 .cad-creation-value-edit {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .cad-editor .cad-creation-value-edit input {
   min-height: 20px;
@@ -631,6 +696,9 @@
   width: 80px;
   border: 0;
   padding: 1px 2px;
+}
+.cad-editor .cad-creation-value-edit input:focus-visible {
+  outline-offset: 1px;
 }
 .cad-editor .cad-creation-value-edit button {
   min-height: 20px;
@@ -683,7 +751,7 @@
 }
 .cad-dimension-editor > div {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
 }
 .cad-dimension-editor > label {
@@ -701,11 +769,16 @@
   width: 100px;
   flex: 1;
 }
+.cad-dimension-editor input:focus-visible {
+  outline-offset: 1px;
+}
 .cad-dimension-editor button {
   min-width: 26px;
   padding: 3px;
 }
 .cad-dimension-unit {
+  flex: none;
+  margin-inline: 1px 2px;
   color: var(--cad-muted);
   font-size: 11px;
 }
@@ -868,6 +941,70 @@
   .cad-session-actions .cad-insert-menu summary {
     font-size: 11px;
     padding-inline: 6px;
+  }
+}
+@container cad-editor (max-width: 1000px) {
+  /* Keep workspace tools in a single top strip above ViewCube instead of wrapping down into it. */
+  .cad-assembly-tools {
+    inset-inline: 8px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    max-width: calc(100% - 16px);
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cad-assembly-tools::-webkit-scrollbar {
+    display: none;
+  }
+  .cad-assembly-tools > * {
+    flex-shrink: 0;
+  }
+  .cad-assembly-tools [role='group'] {
+    flex-wrap: nowrap;
+  }
+  /* Leave vertical clearance below the single-row top bar and above the bottom status pill. */
+  .cad-drawing > .cad-feature-dialog:not(.cad-sketch-dialog, .cad-make-transparent),
+  .cad-part-view > .cad-feature-dialog:not(.cad-sketch-dialog, .cad-make-transparent) {
+    top: 92px;
+    max-height: calc(100% - 138px);
+  }
+}
+@container cad-editor (max-width: 600px) {
+  /* On narrow mobile panes, dock the feature dialog along the bottom with a stable height so ViewCube stays clear. */
+  .cad-drawing > .cad-feature-dialog:not(.cad-sketch-dialog, .cad-make-transparent),
+  .cad-part-view > .cad-feature-dialog:not(.cad-sketch-dialog, .cad-make-transparent) {
+    top: auto;
+    bottom: 36px;
+    left: 6px;
+    right: 6px;
+    width: auto;
+    height: min(46%, 270px);
+    max-height: calc(100% - 96px);
+  }
+  .cad-part-view > p {
+    left: 6px;
+    bottom: 6px;
+    max-width: calc(100% - 12px);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@container cad-editor (max-width: 375px) {
+  /* At 320px viewports (~170px drawing pane), keep tools in a horizontal strip while wrapping the view switch inside bounds. */
+  .cad-assembly-tools {
+    align-items: flex-start;
+  }
+  .cad-assembly-tools > [role='group'] {
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .cad-editor .cad-view-switch button {
+    padding: 3px 6px;
+    font-size: 10.5px;
   }
 }
 .cad-constraint-list {
@@ -1416,12 +1553,14 @@
 }
 /** The Extrude dialog's flip, an arrow each way, pressed while the extrude goes the other way. */
 .cad-editor .cad-flip-direction {
-  float: right;
+  flex: none;
   display: grid;
   place-items: center;
   width: 26px;
-  height: 24px;
-  min-height: 0;
+  height: 26px;
+  min-height: 26px;
+  margin-top: 5px;
+  margin-inline-start: auto;
   padding: 0;
   color: var(--cad-muted);
 }

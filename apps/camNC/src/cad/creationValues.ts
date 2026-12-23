@@ -117,14 +117,16 @@ export function advanceCreationValue(state: CreationValues): CreationValues | nu
 export function creationValueAnchor(state: CreationValues, sketch: CadSketch, index: number, pixelScale: number): CadPoint | null {
   const value = creationValueAt(state, sketch, index),
     step = state.steps[index],
-    offset = 20 / Math.max(pixelScale, 1e-9);
+    scale = Math.max(pixelScale, 1e-9),
+    editing = state.editing && index === state.index,
+    offset = (editing ? 34 : 24) / scale;
   if (!value || !step) return null;
   const pair = dimensionWitnessPoints(sketch, value.constraint);
   if (pair) {
     const [a, b] = pair,
       mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     if (step.mode === 'distanceX') return { x: mid.x, y: Math.max(a.y, b.y) + offset };
-    if (step.mode === 'distanceY') return { x: Math.min(a.x, b.x) - offset, y: mid.y };
+    if (step.mode === 'distanceY') return { x: Math.min(a.x, b.x) - offset - (editing ? 56 / scale : 12 / scale), y: mid.y };
     const ellipse = step.pointIds ? sketch.entities.find(e => e.id === step.entityId && e.type === 'ellipse') : undefined;
     let normalOffset = offset;
     if (ellipse?.type === 'ellipse') {
@@ -144,5 +146,6 @@ export function creationValueAnchor(state: CreationValues, sketch: CadSketch, in
   const center = sketch.entities.find(entityPoint => entityPoint.id === entity.centerId);
   if (center?.type !== 'point') return null;
   const angle = state.pointer ? Math.atan2(center.y - state.pointer.y, center.x - state.pointer.x) : Math.PI;
-  return { x: center.x + Math.cos(angle) * (entity.radius + offset), y: center.y + Math.sin(angle) * (entity.radius + offset) };
+  const radialOffset = offset + (editing ? 28 / scale : 0);
+  return { x: center.x + Math.cos(angle) * (entity.radius + radialOffset), y: center.y + Math.sin(angle) * (entity.radius + radialOffset) };
 }

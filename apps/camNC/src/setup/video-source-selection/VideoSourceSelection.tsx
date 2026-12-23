@@ -98,7 +98,7 @@ export function VideoSourceSelection({ value = '', onChange }: { value?: string;
             href="https://makerworld.com/en/models/1461605-reolink-e1-zoom-ceiling-down-mount-looking-down#profileId-1524062"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-500 hover:underline mx-1">
+            className="text-blue-500 hover:underline ml-1">
             (mount)
           </a>
           {isDesktopApp() ? (
@@ -129,30 +129,30 @@ export function VideoSourceSelection({ value = '', onChange }: { value?: string;
         )}
       </Hint>
 
-      <Tabs className="w-full" value={sourceType} onValueChange={setSourceType}>
-        <TabsList className="w-full">
+      <Tabs className="w-full min-w-0" value={sourceType} onValueChange={setSourceType}>
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-[20px] p-1 sm:justify-center md:rounded-full">
           {isDesktopApp() && (
-            <TabsTrigger value="rtsp" className="flex-auto whitespace-normal">
+            <TabsTrigger value="rtsp" className="h-8 flex-auto whitespace-nowrap px-3 py-1">
               Network camera
             </TabsTrigger>
           )}
-          <TabsTrigger value="webcam" className="flex-auto whitespace-normal">
+          <TabsTrigger value="webcam" className="h-8 flex-auto whitespace-nowrap px-3 py-1">
             Webcam
           </TabsTrigger>
-          <TabsTrigger value="webrtc" className="flex-auto whitespace-normal">
+          <TabsTrigger value="webrtc" className="h-8 flex-auto whitespace-nowrap px-3 py-1">
             Phone
           </TabsTrigger>
           {showGo2rtc && (
-            <TabsTrigger value="go2rtc" className="flex-auto whitespace-normal">
+            <TabsTrigger value="go2rtc" className="h-8 flex-auto whitespace-nowrap px-3 py-1">
               go2rtc (local)
             </TabsTrigger>
           )}
           {showWebtorrent && (
-            <TabsTrigger value="webtorrent" className="flex-auto whitespace-normal">
+            <TabsTrigger value="webtorrent" className="h-8 flex-auto whitespace-nowrap px-3 py-1">
               go2rtc (webtorrent)
             </TabsTrigger>
           )}
-          <TabsTrigger value="url" className="flex-auto whitespace-normal">
+          <TabsTrigger value="url" className="h-8 flex-auto whitespace-nowrap px-3 py-1">
             URL
           </TabsTrigger>
         </TabsList>

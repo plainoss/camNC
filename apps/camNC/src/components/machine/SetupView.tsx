@@ -122,16 +122,18 @@ export function SetupView({ onEditMacros, onShowConsole }: { onEditMacros: () =>
   const camJob = !!useCamMachine(s => s.jobId);
   return (
     <div className="flex min-h-full flex-col gap-3">
-      <AlarmCard onShowConsole={onShowConsole} />
-      <ResumeJobCard />
-      {camJob ? <CamQueueCard /> : <JobStep />}
-      {connected && (
-        <>
-          <JogStep onEditMacros={onEditMacros} />
-          <ToolsDrawer />
-          <RunFooter />
-        </>
-      )}
+      <div className="flex flex-col gap-3 pb-6">
+        <AlarmCard onShowConsole={onShowConsole} />
+        <ResumeJobCard />
+        {camJob ? <CamQueueCard /> : <JobStep />}
+        {connected && (
+          <>
+            <JogStep onEditMacros={onEditMacros} />
+            <ToolsDrawer />
+          </>
+        )}
+      </div>
+      {connected && <RunFooter />}
     </div>
   );
 }

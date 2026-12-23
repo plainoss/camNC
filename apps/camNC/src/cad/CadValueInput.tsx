@@ -1,4 +1,5 @@
 import { shownLengthText, useDesignUnits } from './designUnits';
+import type { CadLengthUnit } from '@wbcnc/cad';
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent, type Ref } from 'react';
 import { cadValueHasUnit } from './valueExpressions';
 import { CreateVariablePopup } from './CreateVariablePopup';
@@ -12,6 +13,14 @@ type Props = ComponentPropsWithoutRef<'input'> & {
   /** Leaves out the unit beside the field, where its label already says it. */
   bare?: boolean;
 };
+
+/** Strips redundant outer `(...) <unit>` only for display when it matches the active length unit suffix. */
+function displayExpression(text: string, unit: 'mm' | 'deg' | 'scalar', lengthUnit: CadLengthUnit): string {
+  if (unit !== 'mm') return text;
+  const match = /^\(([^()]+)\)\s*(mm|cm|m|in|ft)$/.exec(text.trim());
+  if (!match || match[2] !== lengthUnit || cadValueHasUnit(match[1]!)) return text;
+  return match[1]!.trim();
+}
 
 export function CadUnitSuffix({ text, unit = 'mm', className }: { text: string; unit?: 'mm' | 'deg' | 'scalar'; className?: string }) {
   const { lengthUnit } = useDesignUnits();
@@ -57,9 +66,10 @@ export function CadValueInput({
   const given = useRef<{ exact: string; shown: string } | null>(null);
   const typed = useRef<string | null>(null);
   if (unit === 'mm' && typeof value === 'string' && value !== typed.current && value !== given.current?.exact)
-    given.current = { exact: value, shown: shownLengthText(value, lengthUnit) };
+    given.current = { exact: value, shown: shownLengthText(displayExpression(value, unit, lengthUnit), lengthUnit) };
   const shownValue = typeof value === 'string' && value === given.current?.exact ? given.current.shown : value;
-  const [draft, setDraft] = useState(() => String(defaultValue ?? ''));
+  const initialDefault = typeof defaultValue === 'string' ? displayExpression(defaultValue, unit, lengthUnit) : defaultValue;
+  const [draft, setDraft] = useState(() => String(initialDefault ?? ''));
   const text = String(value ?? draft);
   const parsed = text.trim() ? parseCadValue(text, { unit, variables: fields?.scope }) : null;
   const evaluated = parsed && !('error' in parsed) ? String(parsed.value) : undefined;
@@ -158,7 +168,7 @@ export function CadValueInput({
         {...props}
         ref={setRefs}
         value={shownValue}
-        defaultValue={defaultValue}
+        defaultValue={initialDefault}
         data-exact-length={shownValue !== value ? value : undefined}
         // What the text comes to, in mm, degrees or as a plain number, for checks that read a dialog's fields.
         data-value={evaluated}
@@ -308,7 +318,7 @@ export function CadValueInput({
           {problem}
         </span>
       )}
-      {!bare && <CadUnitSuffix text={value === undefined ? draft : String(value)} unit={unit} className={unitClassName} />}
+      {!bare && <CadUnitSuffix text={value === undefined ? draft : String(shownValue)} unit={unit} className={unitClassName} />}
     </>
   );
 }

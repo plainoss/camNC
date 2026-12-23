@@ -18,6 +18,8 @@ interface EditorAcceptanceInput {
   finishing: RefObject<boolean>;
   preparingDimension: RefObject<boolean>;
   thicknessValid: boolean;
+  /** An open feature dialog blocks leaving Design until it is applied or cancelled. */
+  openDialog?: boolean;
   /** Why what's being drawn or picked keeps the sketch from finishing, if it does. */
   pendingFinishReason: string | null;
   /** Applies what's still being typed or previewed; returns why it couldn't be applied, if it couldn't. */
@@ -49,6 +51,7 @@ export function useEditorAcceptance({
   finishing,
   preparingDimension,
   thicknessValid,
+  openDialog = false,
   pendingFinishReason,
   applyPendingValues,
   lineContinuation,
@@ -68,6 +71,7 @@ export function useEditorAcceptance({
       callbacks.current.onFinishBlocked?.(reason);
       return null;
     };
+    if (!finishing.current && openDialog) return blocked('Finish or cancel the open feature dialog before leaving Design.');
     if (busy || solving || finishing.current || preparingDimension.current) return blocked('Wait for the current sketch check to finish.');
     const reason = !thicknessValid ? 'Enter a valid part thickness before finishing the sketch.' : pendingFinishReason;
     if (reason) {

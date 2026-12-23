@@ -11,7 +11,7 @@ import { isDesktopApp } from '../desktop/is-desktop';
 
 // This must be decided before store imports hydrate settings or auth consumers mount.
 // Browser unit tests explicitly control their demo context through setDemoModeForTest.
-const localPreview =
+let localPreview =
   typeof location !== 'undefined' &&
   // MODE is supplied by Vite from the command mode, not a process environment input.
   // eslint-disable-next-line turbo/no-undeclared-env-vars
@@ -20,7 +20,13 @@ const localPreview =
     publishableKey: import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
     desktop: isDesktopApp(),
   });
-export const isLocalPreviewDemo = () => localPreview;
+export const isLocalPreviewDemo = () => localPreview && demoMode;
+
+/** Switch local-preview demo mode on or off without a page load. For tests. */
+export function setLocalPreviewDemoForTest(value: boolean) {
+  localPreview = value;
+  if (value) demoMode = true;
+}
 
 const context =
   typeof location === 'undefined'
@@ -51,6 +57,7 @@ export function isDemoWithoutCamera() {
 /** Switch demo mode on or off without a page load. For tests. */
 export function setDemoModeForTest(value: boolean) {
   demoMode = value;
+  if (!value) localPreview = false;
 }
 
 /** Leave the demo and reload with the visitor's own settings, which the demo never touched. */

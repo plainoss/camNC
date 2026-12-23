@@ -12,8 +12,12 @@ import { kMinChromeVersion } from '@/lib/fluidnc/machine-support';
 import { DesktopAppHint } from './DesktopAppHint';
 
 const schema = z.object({
-  host: z.string().min(1).url(),
-  src: z.string().min(1),
+  host: z
+    .string()
+    .trim()
+    .min(1, 'Enter a valid http:// or https:// go2rtc server URL.')
+    .url('Enter a valid http:// or https:// go2rtc server URL.'),
+  src: z.string().trim().min(1, 'Enter a stream name.'),
   type: z.literal('go2rtc'),
 });
 
@@ -73,7 +77,7 @@ export function Go2RtcLocalTab({
                 </FormItem>
               )}
             />
-            <div className="grid w-full items-center gap-1.5">
+            <div className="grid w-full min-w-0 items-center gap-1.5">
               <div className="text-sm text-muted-foreground">
                 Example config (
                 <a
@@ -87,24 +91,24 @@ export function Go2RtcLocalTab({
                 )
               </div>
               <Textarea readOnly className="h-20" value={'api:\n  origin: "*"'} />
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground break-words">
                 Running go2rtc on <code>localhost</code>? You can stick to plain HTTP without any extra setup.
               </p>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground break-words">
                 On another machine in your network, plain HTTP also works in Chrome or Edge {kMinChromeVersion}+ if you enter its local IP
-                address or <code>.local</code> name (e.g.&nbsp;<code>http://192.168.1.20:1984</code>). Chrome asks once for permission to
-                access devices on your local network; allow it.
+                address or <code>.local</code> name (e.g.&nbsp;<code className="break-all">http://192.168.1.20:1984</code>). Chrome asks
+                once for permission to access devices on your local network; allow it.
               </p>
-              <p className="text-sm text-muted-foreground">
-                Other host names (e.g.&nbsp;<code>go2rtc.fritz.box</code>) and other browsers need HTTPS. Generate a certificate for the
-                host using{' '}
+              <p className="text-sm text-muted-foreground break-words">
+                Other host names (e.g.&nbsp;<code className="break-all">go2rtc.fritz.box</code>) and other browsers need HTTPS. Generate a
+                certificate for the host using{' '}
                 <a className="text-blue-500 hover:underline" href="https://github.com/FiloSottile/mkcert" target="_blank" rel="noreferrer">
                   mkcert
                   <ExternalLink className="size-4 inline-block" />
                 </a>{' '}
-                (e.g.&nbsp;<code>mkcert mygortc-raspberrypi.local</code>). Then add <code>tls_listen</code>, <code>tls_cert</code>, and{' '}
-                <code>tls_key</code> under the <code>api:</code> section in your go2rtc config and paste the generated certificate/key to
-                enable SSL.
+                (e.g.&nbsp;<code className="break-all">mkcert mygortc-raspberrypi.local</code>). Then add <code>tls_listen</code>,{' '}
+                <code>tls_cert</code>, and <code>tls_key</code> under the <code>api:</code> section in your go2rtc config and paste the
+                generated certificate/key to enable SSL.
               </p>
             </div>
             <Button type="submit">Connect</Button>

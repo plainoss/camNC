@@ -69,3 +69,12 @@ M30
     expect(toolpath.pathPoints.some(p => p.z === -5)).toBe(false);
   });
 });
+
+describe('parseGCode validation', () => {
+  it.each(['', '   \n\n  ', '; only comments\n(more comments)', 'NOT VALID GCODE !@#', 'G21 G90\nM30\n'])(
+    'rejects G-code without motion segments: %j',
+    bad => {
+      expect(() => parseGCode(bad)).toThrow(/No toolpath motion/i);
+    }
+  );
+});

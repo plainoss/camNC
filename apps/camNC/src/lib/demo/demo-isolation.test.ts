@@ -69,8 +69,11 @@ describe('demo preset', () => {
     expect(state.toolpathName).toMatch(/demo/);
     expect(state.toolDiameter).toBe(6);
     expect(state.machinePrefs.probePlateThickness).toBe(0.5);
+    expect(state.toolpathOffset.toArray()).toEqual([20, 30, 0]);
     const bounds = state.toolpath!.getBounds();
     expect(bounds.max.x - bounds.min.x).toBeGreaterThan(190);
+    expect(bounds.min.x + state.toolpathOffset.x).toBeGreaterThanOrEqual(getMachineBounds()!.min.x);
+    expect(bounds.min.y + state.toolpathOffset.y).toBeGreaterThanOrEqual(getMachineBounds()!.min.y);
   });
 
   it('leaves out the camera for the camera-free demo, keeping the machine bounds', () => {

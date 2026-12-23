@@ -34,6 +34,7 @@ function ModelStep() {
   const navigate = useNavigate();
   const [selected, setSelected] = useState<string | null>(null);
   const [chosenView, setView] = useState<ModelView | null>(null);
+  const [mobilePanel, setMobilePanel] = useState<'model' | 'parts'>('model');
   const view = chosenView ?? (job?.origin?.kind === 'sample' && job.origin.id === 'standing-shelf' ? 'assembled' : 'flat');
 
   const explosion = useExplodedView(view, setView);
@@ -142,16 +143,58 @@ function ModelStep() {
           </Button>
         </div>
       )}
+      <div className="flex items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-container-low px-3 py-1.5 md:hidden">
+        <div role="group" aria-label="Workspace view" className="inline-flex rounded-lg border border-outline-variant bg-surface p-0.5">
+          <button
+            type="button"
+            aria-pressed={mobilePanel === 'model'}
+            onClick={() => setMobilePanel('model')}
+            className={cn(
+              'min-h-7 rounded-md px-3 text-xs font-medium transition-colors',
+              mobilePanel === 'model'
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'text-on-surface-variant hover:text-on-surface'
+            )}>
+            3D Model
+          </button>
+          <button
+            type="button"
+            aria-pressed={mobilePanel === 'parts'}
+            onClick={() => setMobilePanel('parts')}
+            className={cn(
+              'min-h-7 rounded-md px-3 text-xs font-medium transition-colors',
+              mobilePanel === 'parts'
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'text-on-surface-variant hover:text-on-surface'
+            )}>
+            Parts ({parts.length})
+          </button>
+        </div>
+        {part && (
+          <button
+            type="button"
+            onClick={() => setMobilePanel(mobilePanel === 'parts' ? 'model' : 'parts')}
+            className="min-h-7 min-w-0 truncate rounded-full bg-surface-container px-2.5 text-xs text-on-surface-variant hover:text-on-surface">
+            {part.name}
+          </button>
+        )}
+      </div>
       <div className="grid flex-1 grid-cols-1 md:min-h-0 md:grid-cols-[320px_1fr_300px]">
-        <PartList
-          parts={parts}
-          selectedId={part?.id ?? null}
-          milled={milled}
-          onSelect={setSelected}
-          onMilledChange={setMilled}
-          onRename={rename}
-        />
-        <main className="relative flex min-h-[320px] flex-col bg-muted/30">
+        <div className={cn('flex min-h-0 flex-col md:order-none md:contents', mobilePanel === 'parts' ? 'order-1' : 'order-2')}>
+          <PartList
+            parts={parts}
+            selectedId={part?.id ?? null}
+            milled={milled}
+            onSelect={setSelected}
+            onMilledChange={setMilled}
+            onRename={rename}
+          />
+        </div>
+        <main
+          className={cn(
+            'relative order-1 flex h-[56dvh] min-h-[320px] flex-col bg-muted/30 md:order-none md:h-auto',
+            mobilePanel !== 'model' && 'hidden md:flex'
+          )}>
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
             <div role="group" aria-label="View" className="flex shrink-0 overflow-hidden rounded-md border">
               {(['assembled', 'exploded', 'flat'] as ModelView[]).map(v => (
@@ -171,7 +214,7 @@ function ModelStep() {
               {view === 'flat' ? 'Each part is turned so its machined side faces up. ' : ''}Right-drag to turn, middle-drag to pan.
             </span>
           </div>
-          <div className="min-h-0 flex-1">
+          <div className="min-h-[260px] flex-1 md:min-h-0">
             <ModelViewport
               meshes={meshes}
               parts={parts}
@@ -184,12 +227,14 @@ function ModelStep() {
           </div>
         </main>
         {part && (
-          <PartInspector
-            part={part}
-            milled={milled(part.id)}
-            onMilledChange={v => setMilled(part.id, v)}
-            onRename={name => rename(part.id, name)}
-          />
+          <div className="order-3 flex min-h-0 flex-col md:order-none md:contents">
+            <PartInspector
+              part={part}
+              milled={milled(part.id)}
+              onMilledChange={v => setMilled(part.id, v)}
+              onRename={name => rename(part.id, name)}
+            />
+          </div>
         )}
       </div>
     </Shell>
@@ -205,7 +250,7 @@ const kViewHints: Record<ModelView, string> = {
 
 function Shell({ bar, message, children }: { bar?: React.ReactNode; message?: string; children?: React.ReactNode }) {
   return (
-    <CamPage className="min-h-dvh md:h-dvh">
+    <CamPage className="min-h-full flex-1 md:h-dvh">
       {bar ?? <PageHeader title="Projects" />}
       {message && <p className="m-8 text-muted-foreground">{message}</p>}
       {children}

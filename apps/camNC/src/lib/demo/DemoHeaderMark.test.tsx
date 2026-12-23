@@ -4,6 +4,7 @@ import { DemoHeaderMark } from './DemoHeaderMark';
 
 const action = vi.hoisted(() => ({
   demo: true,
+  localPreview: false,
   rehearsalId: null as string | null,
   exitDemo: vi.fn(),
   leaveRehearsal: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock('./demo-mode', () => ({
   exitDemo: action.exitDemo,
   getRehearsalId: () => action.rehearsalId,
   isDemoMode: () => action.demo,
+  isLocalPreviewDemo: () => action.localPreview,
 }));
 vi.mock('../rehearsal/rehearsal', () => ({ leaveRehearsal: action.leaveRehearsal }));
 
@@ -20,6 +22,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   action.demo = true;
+  action.localPreview = false;
   action.rehearsalId = null;
 });
 
@@ -44,5 +47,13 @@ describe('DemoHeaderMark', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Return to CAM' }));
     expect(action.leaveRehearsal).toHaveBeenCalledOnce();
     expect(action.exitDemo).not.toHaveBeenCalled();
+  });
+
+  it('replaces Exit with Demo options in local preview mode', () => {
+    action.localPreview = true;
+    render(<DemoHeaderMark />);
+    expect(screen.getByText(/Local preview/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Exit' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Demo options' }).getAttribute('href')).toBe('/demo');
   });
 });

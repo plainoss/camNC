@@ -60,4 +60,34 @@ describe('phone source pairing', () => {
     await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
     expect(getPairingUrl()).toBe(originalPairingUrl);
   });
+
+  it('shows friendly URL validation messages and handles webcam permission denial without console.error', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const originalMediaDevices = navigator.mediaDevices;
+    const getUserMedia = vi.fn().mockRejectedValue(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia, enumerateDevices: vi.fn() },
+    });
+    try {
+      const screen = await render(<VideoSourceSelection onChange={vi.fn()} />);
+
+      await screen.getByRole('tab', { name: 'Webcam' }).click();
+      await expect.element(screen.getByText(/Camera permission was denied/i)).toBeVisible();
+      await expect.element(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+      expect(errorSpy).not.toHaveBeenCalled();
+
+      await screen.getByRole('tab', { name: 'URL' }).click();
+      await screen.getByRole('button', { name: 'Connect' }).click();
+      await expect.element(screen.getByText('Enter a valid https:// or http:// camera URL.')).toBeVisible();
+
+      await screen.getByRole('tab', { name: 'go2rtc (local)' }).click();
+      await screen.getByLabelText('go2rtc Host').fill('not a url');
+      await screen.getByRole('button', { name: 'Connect' }).click();
+      await expect.element(screen.getByText('Enter a valid http:// or https:// go2rtc server URL.')).toBeVisible();
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices });
+      errorSpy.mockRestore();
+    }
+  });
 });

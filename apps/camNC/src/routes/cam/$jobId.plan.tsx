@@ -231,6 +231,7 @@ function PlanStep() {
   const bar = (
     <CamJobBar
       job={job}
+      className="px-3 py-1 md:px-4"
       tools={
         <div role="tablist" aria-label="Boards in cutting order" className="flex flex-wrap gap-1.5">
           {queue.map((e, i) => (
@@ -240,7 +241,7 @@ function PlanStep() {
               aria-selected={e === current}
               onClick={() => void navigate({ to: '.', search: { board: e.board.id }, replace: true })}
               className={cn(
-                'h-8 rounded-full px-3.5 text-sm transition-colors',
+                'h-7 rounded-full px-2.5 text-xs transition-colors md:h-8 md:px-3.5 md:text-sm',
                 e === current
                   ? 'bg-secondary-container font-medium text-on-secondary-container'
                   : 'text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface'
@@ -272,7 +273,7 @@ function PlanStep() {
           <DropdownMenu>
             <Hint text={`More actions for board ${current.board.name}: show it on the machine on its own, download its G-code.`}>
               <DropdownMenuTrigger asChild>
-                <Button size="icon" variant="ghost" className="size-8" aria-label="More actions">
+                <Button size="icon" variant="ghost" className="size-7 md:size-8" aria-label="More actions">
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
@@ -310,7 +311,7 @@ function PlanStep() {
                 ? 'Opens the machine view with every board in cutting order: place, align, zero and cut each one, with the bit swaps in between.'
                 : 'Opens the machine view with every board in cutting order, once every board has toolpaths that pass the checks.'
             }>
-            <Button size="sm" disabled={!allReady} onClick={takeToMachine}>
+            <Button size="sm" disabled={!allReady} onClick={takeToMachine} className="h-7 px-2.5 text-xs md:h-8 md:px-3 md:text-sm">
               <Factory /> Take the job to the machine
             </Button>
           </Hint>
@@ -502,7 +503,7 @@ function PlanWorkspace({
   };
   return (
     <div className="flex flex-1 flex-col md:min-h-0 md:flex-row">
-      <main className="flex min-w-0 flex-col gap-3 p-3 md:min-h-0 md:flex-1 md:p-4">
+      <main className="flex min-w-0 flex-col gap-2 p-2 md:min-h-0 md:flex-1 md:gap-3 md:p-4">
         {above}
         {plan && playback ? (
           <div className="relative flex flex-col md:min-h-0 md:flex-1">
@@ -529,7 +530,7 @@ function PlanWorkspace({
       <aside
         aria-label="Operations and settings"
         className={cn(
-          'flex min-w-0 flex-col overflow-x-hidden border-t border-outline-variant/60 bg-surface-container-low md:min-h-0 md:shrink-0 md:border-t-0 md:border-l',
+          'flex min-w-0 flex-col border-t border-outline-variant/60 bg-surface-container-low pb-16 md:min-h-0 md:shrink-0 md:border-t-0 md:border-l md:pb-0',
           tab === 'operations' && opsView === 'table' && playback ? 'md:w-[clamp(420px,52vw,760px)]' : 'md:w-[clamp(320px,27vw,380px)]'
         )}>
         <div
@@ -547,7 +548,7 @@ function PlanWorkspace({
               tabIndex={tab === t ? 0 : -1}
               onClick={() => setTab(t)}
               className={cn(
-                'relative flex items-center gap-1.5 px-4 pt-3.5 pb-3 text-sm transition-colors',
+                'relative flex items-center gap-1.5 px-3 pt-2.5 pb-2 text-sm transition-colors md:px-4 md:pt-3.5 md:pb-3',
                 tab === t ? 'font-medium text-primary' : 'text-on-surface-variant hover:text-on-surface'
               )}>
               {text}
@@ -572,7 +573,7 @@ function PlanWorkspace({
           role="tabpanel"
           id={panelId(tab)}
           aria-labelledby={tabId(tab)}
-          className="flex flex-col gap-4 p-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
+          className="flex min-w-0 flex-col gap-2.5 p-2.5 md:min-h-0 md:flex-1 md:gap-4 md:overflow-y-auto md:p-4">
           {tab === 'settings' ? (
             settings
           ) : plan && playback ? (

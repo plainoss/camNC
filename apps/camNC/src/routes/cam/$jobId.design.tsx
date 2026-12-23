@@ -512,12 +512,19 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
     setTabBusy(true);
     try {
       if (!(await flushActiveDraft())) return;
-      const parsed = JSON.parse(await file.text()) as unknown;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(await file.text()) as unknown;
+      } catch {
+        setError('Could not import tab: please choose a valid Part Studio JSON file.');
+        return;
+      }
       const { job, added } = await importPartStudioTabs(persisted.current, parsed);
       show(job);
       if (added[0]) mountStudio(added[0], { clearPartParam: true });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setError(message.startsWith('This project changed') ? message : 'Could not import tab: please choose a valid Part Studio JSON file.');
     } finally {
       setTabBusy(false);
     }
@@ -729,6 +736,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
               }}
               saveStatus={status}
               notice={conflicted ? null : error}
+              onDismissNotice={() => setError(null)}
               controller={editor}
             />
           ) : (
@@ -751,6 +759,7 @@ function DesignSession({ initialJob, context }: { initialJob: CamJobV1; context:
               onFinishBlocked={reason => setError(draftKeptNotice(reason))}
               saveStatus={status}
               notice={conflicted ? null : error}
+              onDismissNotice={() => setError(null)}
               controller={editor}
             />
           )}

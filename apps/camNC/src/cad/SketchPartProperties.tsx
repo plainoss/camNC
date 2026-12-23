@@ -19,6 +19,7 @@ import { CadThicknessField } from './CadThicknessField';
 import { replacePart } from './editorHelpers';
 import type { faceSketchHost } from './faceSketchHost';
 import { PartFeatureList } from './PartFeatureList';
+import { builtStudioParts } from './studioParts';
 import type { useEditorVariableFields } from './useEditorVariableFields';
 
 type CadPart = CadDocument['parts'][number];
@@ -74,31 +75,37 @@ export function SketchPartProperties({
   onEditConic: (id: string, rho: number) => void;
 }) {
   const sketch = part.sketch;
+  const blankSketch = sketch.entities.every(entity => entity.type === 'point' && entity.fixed);
+  const blankStudioPlaceholder = studio && builtStudioParts(doc).length === 0 && blankSketch;
   return (
     <div className="cad-properties">
-      <h3>{part.name} · Sketch</h3>
-      <label htmlFor="cad-part-name">Part name</label>
-      <input
-        id="cad-part-name"
-        key={`${part.id}:${part.name}`}
-        defaultValue={part.name}
-        onKeyDown={event => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
-            event.preventDefault();
-            event.currentTarget.blur();
-            focusCanvas();
-          }
-          if (event.key === 'Escape') {
-            event.currentTarget.value = part.name;
-            event.currentTarget.blur();
-            focusCanvas();
-          }
-        }}
-        onBlur={event => {
-          const name = event.currentTarget.value.trim();
-          if (name && name !== part.name) commit(replacePart(doc, part.id, p => ({ ...p, name })));
-        }}
-      />
+      {!blankStudioPlaceholder && (
+        <>
+          <h3>{part.name} · Sketch</h3>
+          <label htmlFor="cad-part-name">Part name</label>
+          <input
+            id="cad-part-name"
+            key={`${part.id}:${part.name}`}
+            defaultValue={part.name}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                event.preventDefault();
+                event.currentTarget.blur();
+                focusCanvas();
+              }
+              if (event.key === 'Escape') {
+                event.currentTarget.value = part.name;
+                event.currentTarget.blur();
+                focusCanvas();
+              }
+            }}
+            onBlur={event => {
+              const name = event.currentTarget.value.trim();
+              if (name && name !== part.name) commit(replacePart(doc, part.id, p => ({ ...p, name })));
+            }}
+          />
+        </>
+      )}
       {!studio && (
         <>
           <CadThicknessField
@@ -162,18 +169,20 @@ export function SketchPartProperties({
             Can’t follow the variables, so this part keeps its last good shape. {problem.message}
           </p>
         ))}
-      <button
-        type="button"
-        className="cad-delete-part"
-        onClick={() => {
-          const parts = doc.parts.filter(p => p.id !== part.id);
-          commit({ ...doc, parts });
-          setPartId(parts[0]?.id ?? '');
-          setSelected([]);
-          chooseTool('select');
-        }}>
-        Delete part
-      </button>
+      {!blankStudioPlaceholder && (
+        <button
+          type="button"
+          className="cad-delete-part"
+          onClick={() => {
+            const parts = doc.parts.filter(p => p.id !== part.id);
+            commit({ ...doc, parts });
+            setPartId(parts[0]?.id ?? '');
+            setSelected([]);
+            chooseTool('select');
+          }}>
+          Delete part
+        </button>
+      )}
       {(!!part.features?.length || (faceEditor && part.extrude !== false)) && (
         <PartFeatureList
           part={part}

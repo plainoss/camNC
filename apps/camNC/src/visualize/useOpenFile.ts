@@ -50,10 +50,15 @@ export function useOpenFile() {
         toast.error(wrongFileMessage(window.location.pathname));
         return;
       }
-      const gcode = await file.text();
-      if (isManufacturingLocked()) return;
-      useStore.getState().updateToolpath(gcode, file.name);
-      toast.success(isDemoMode() ? `Loaded ${file.name}. It stays in your browser.` : `Loaded ${file.name}`);
+      try {
+        const gcode = await file.text();
+        if (isManufacturingLocked()) return;
+        useStore.getState().updateToolpath(gcode, file.name);
+        toast.success(isDemoMode() ? `Loaded ${file.name}. It stays in your browser.` : `Loaded ${file.name}`);
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        toast.error(`Could not load ${file.name}: ${reason}`);
+      }
     },
     [navigate, queryClient]
   );
