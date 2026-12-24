@@ -53,6 +53,7 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   const orbitRef = useRef<OrbitControlsImpl>(null);
   const userInteracted = useRef(false);
   const lastApplied = useRef<{ targetX: number; targetY: number; zoom: number } | null>(null);
+  const initialPose = useRef<{ targetX: number; targetY: number; zoom: number } | null>(null);
 
   const targetX = worldScale === 'machine' ? machineCenter.x : videoSize[0] / 2;
   const targetY = worldScale === 'machine' ? machineCenter.y : videoSize[1] / 2;
@@ -62,7 +63,9 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   useEffect(() => {
     userInteracted.current = false;
     lastApplied.current = null;
-  }, [worldScale]);
+    const controls = orbitRef.current;
+    initialPose.current = controls ? { targetX: controls.target.x, targetY: controls.target.y, zoom: camera.zoom } : null;
+  }, [worldScale, camera]);
 
   useEffect(() => {
     const controls = orbitRef.current;
@@ -84,7 +87,11 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   // unless the user (or TopCameraMemory) has already moved/zoomed away from the fitted view.
   useEffect(() => {
     const controls = orbitRef.current;
-    if (!controls || size.width <= 0 || size.height <= 0 || !Number.isFinite(minZoom) || minZoom <= 0) return;
+    if (!controls) return;
+    if (!initialPose.current) {
+      initialPose.current = { targetX: controls.target.x, targetY: controls.target.y, zoom: camera.zoom };
+    }
+    if (size.width <= 0 || size.height <= 0 || !Number.isFinite(minZoom) || minZoom <= 0) return;
 
     const prev = lastApplied.current;
     if (prev) {
@@ -92,6 +99,15 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
       const targetMoved = Math.abs(controls.target.x - prev.targetX) > 1e-2 || Math.abs(controls.target.y - prev.targetY) > 1e-2;
       const zoomMoved = Math.abs(camera.zoom - prev.zoom) > 1e-4;
       if (targetMoved || zoomMoved) return;
+    } else if (initialPose.current) {
+      // If a sibling (e.g. TopCameraMemory) restored a saved pose before layout first gave a non-zero size, keep it.
+      const base = initialPose.current;
+      const targetMoved = Math.abs(controls.target.x - base.targetX) > 1e-2 || Math.abs(controls.target.y - base.targetY) > 1e-2;
+      const zoomMoved = Math.abs(camera.zoom - base.zoom) > 1e-4;
+      if (targetMoved || zoomMoved) {
+        userInteracted.current = true;
+        return;
+      }
     }
 
     THREE.Object3D.DEFAULT_UP.set(0, 0, 1);

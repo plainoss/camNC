@@ -58,10 +58,9 @@ export function PartStudioTabs({
   const updateScrollEdges = useCallback(() => {
     const el = tablistRef.current;
     if (!el) return;
-    setScrollEdge({
-      left: el.scrollLeft > 2,
-      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
-    });
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setScrollEdge(prev => (prev.left === left && prev.right === right ? prev : { left, right }));
   }, []);
 
   useEffect(() => {

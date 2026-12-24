@@ -131,7 +131,7 @@ export function SelectedBoardHead({
       <span className="font-medium">{boardLabel(selJob.board)}</span>
       {isCut(selJob.board) && <CutBadge board={selJob.board} />}
       {selHere ? (
-        <BoardHeadingFields board={selJob.board} nest={selNest} onChange={onBoardChange} onError={onFieldError} />
+        <BoardHeadingFields key={selJob.board.id} board={selJob.board} nest={selNest} onChange={onBoardChange} onError={onFieldError} />
       ) : (
         <span className="whitespace-nowrap text-muted-foreground">
           {MATERIALS[selJob.board.material].name[0].toUpperCase() + MATERIALS[selJob.board.material].name.slice(1)} parts{' '}

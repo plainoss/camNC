@@ -10,6 +10,9 @@ const action = vi.hoisted(() => ({
   leaveRehearsal: vi.fn(),
 }));
 
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+}));
 vi.mock('./demo-mode', () => ({
   exitDemo: action.exitDemo,
   getRehearsalId: () => action.rehearsalId,

@@ -79,7 +79,7 @@ export function ProviderSettings({
     if (shown.current === value) return;
     shown.current = value;
     if (!value) {
-      setDraft(prev => ({ ...prev, key: '' }));
+      setDraft(prev => ({ ...prev, key: '', picked: false }));
       setError('');
       setNotes([]);
       return;

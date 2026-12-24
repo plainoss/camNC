@@ -535,4 +535,31 @@ describe('CAM boards layout', () => {
     fireEvent.click(within(tabs).getByRole('tab', { name: /Board A settings/ }));
     expect(screen.getByRole('button', { name: 'Tighten layout' }).getBoundingClientRect().height).toBeGreaterThan(20);
   }, 90_000);
+
+  it('clears an invalid heading draft when switching to another board with the same dimensions', async () => {
+    const job = await open();
+    await waitFor(async () => expect((await saved(job.id, 'B')).layout).toBeTruthy(), { timeout: 10_000 });
+    const full = (await getJob(job.id))!;
+    await saveJob({
+      ...full,
+      boards: full.boards!.map(b => ({ ...b, size: { fit: false as const, w: 500, h: 400 } })),
+    });
+    cleanup();
+    params.jobId = job.id;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BoardsStep />
+      </QueryClientProvider>
+    );
+    await screen.findByRole('region', { name: 'Board A drawing' }, { timeout: 60_000 });
+    const width = document.getElementById('board-w') as HTMLInputElement;
+    expect(width.value).toBe('500');
+    fireEvent.change(width, { target: { value: 'abc' } });
+    fireEvent.blur(width);
+    await waitFor(() => expect(document.querySelector('[data-board-head-errors]')?.textContent).toMatch(/Enter a number/));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Boards' })).getByRole('button', { name: 'Board B' }));
+    await waitFor(() => expect((document.getElementById('board-w') as HTMLInputElement).value).toBe('500'));
+    expect(document.querySelector('[data-board-head-errors]')).toBeNull();
+    expect((document.getElementById('board-w') as HTMLInputElement).hasAttribute('aria-invalid')).toBe(false);
+  }, 90_000);
 });

@@ -254,6 +254,22 @@ export function useCadEditorControllers(args: CadEditorControllersArgs) {
   const { shownDocument, pastRollback, solveFeedback, apartIds, userRollback, rolledBack } = featurePreview;
 
   const baseSketchHandlers = sketchEditorHandlers(() => sketchEditorInput());
+  const collapsesLineToPoint = (
+    dim: { type: string; driven?: boolean; sourceEntityId?: string; pointAId?: string; pointBId?: string },
+    value: number
+  ) => {
+    if (value !== 0 || dim.driven || !dim.sourceEntityId || !sketch) return false;
+    if (dim.type !== 'distance' && dim.type !== 'distanceX' && dim.type !== 'distanceY') return false;
+    if (dimensionValueError(dim as { type: 'distance' | 'distanceX' | 'distanceY'; driven?: boolean }, 0) !== null) return false;
+    if (dim.type === 'distance') return true;
+    // A zero distanceX/distanceY on a diagonal line rotates it onto the axis; it only collapses a line already along that axis.
+    const axisType = dim.type === 'distanceX' ? 'horizontal' : 'vertical';
+    if (sketch.constraints.some(c => c.type === axisType && c.entityId === dim.sourceEntityId)) return true;
+    const a = sketch.entities.find(e => e.type === 'point' && e.id === dim.pointAId);
+    const b = sketch.entities.find(e => e.type === 'point' && e.id === dim.pointBId);
+    if (!a || !b || a.type !== 'point' || b.type !== 'point') return false;
+    return dim.type === 'distanceX' ? Math.abs(a.y - b.y) <= 1e-3 : Math.abs(a.x - b.x) <= 1e-3;
+  };
   const sketchHandlers = {
     ...baseSketchHandlers,
     applyCreationValue: (options?: { advance?: boolean }) => {
@@ -265,13 +281,7 @@ export function useCadEditorControllers(args: CadEditorControllersArgs) {
           ? lengthText(current.constraint.value)
           : '';
       const parsed = current ? parseCadValue(raw, { unit: 'mm', variables: variableScope }) : null;
-      const collapsedZero =
-        !!current &&
-        !!parsed &&
-        !('error' in parsed) &&
-        parsed.value === 0 &&
-        (current.constraint.type === 'distance' || current.constraint.type === 'distanceX' || current.constraint.type === 'distanceY') &&
-        dimensionValueError(current.constraint, 0) === null;
+      const collapsedZero = !!current && !!parsed && !('error' in parsed) && collapsesLineToPoint(current.constraint, parsed.value);
       const error = baseSketchHandlers.applyCreationValue(options);
       if (!error && collapsedZero) setMessage('Line length 0 collapses the line to a point.');
       return error;
@@ -283,15 +293,7 @@ export function useCadEditorControllers(args: CadEditorControllersArgs) {
         dim && numeric(dim) && !dim.driven && raw.trim()
           ? parseCadValue(raw, { unit: dim.type === 'angle' ? 'deg' : 'mm', variables: variableScope })
           : null;
-      const collapsedZero =
-        !!dim &&
-        numeric(dim) &&
-        !dim.driven &&
-        !!parsed &&
-        !('error' in parsed) &&
-        parsed.value === 0 &&
-        (dim.type === 'distance' || dim.type === 'distanceX' || dim.type === 'distanceY') &&
-        dimensionValueError(dim, 0) === null;
+      const collapsedZero = !!dim && numeric(dim) && !!parsed && !('error' in parsed) && collapsesLineToPoint(dim, parsed.value);
       const error = baseSketchHandlers.applyDimensionValue();
       if (!error && collapsedZero) setMessage('Line length 0 collapses the line to a point.');
       return error;

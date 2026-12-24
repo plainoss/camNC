@@ -246,14 +246,6 @@ export const useStore = create(subscribeWithSelector(persist(immer(combine(
     // Update Toolpath from GCode
     updateToolpath: (gcode: string, name?: string) => {
       const toolpath = parseGCode(gcode);
-      const bounds = toolpath.getBounds();
-      if (
-        toolpath.pathPoints.length === 0 ||
-        bounds.isEmpty() ||
-        ![bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z].every(Number.isFinite)
-      ) {
-        throw new Error('No toolpath motion found in G-code.');
-      }
       set(state => {
         state.toolpath = toolpath;
         state.toolpathName = name ?? null;

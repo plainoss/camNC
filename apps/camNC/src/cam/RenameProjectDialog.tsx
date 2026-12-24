@@ -17,13 +17,16 @@ export function RenameProjectDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
+  const projectId = project?.id;
+  const projectName = project?.name;
+
   useEffect(() => {
-    if (project) {
-      setName(project.name);
+    if (projectId !== undefined && projectName !== undefined) {
+      setName(projectName);
       setError(null);
       setPending(false);
     }
-  }, [project]);
+  }, [projectId, projectName]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -58,6 +61,8 @@ export function RenameProjectDialog({
             <Input
               id="rename-project-input"
               value={name}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'rename-project-error' : undefined}
               onChange={e => {
                 setName(e.target.value);
                 if (error) setError(null);
@@ -65,7 +70,7 @@ export function RenameProjectDialog({
               autoFocus
             />
             {error && (
-              <p role="alert" className="text-xs text-destructive">
+              <p id="rename-project-error" role="alert" className="text-xs text-destructive">
                 {error}
               </p>
             )}

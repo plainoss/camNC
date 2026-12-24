@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { FlaskConical } from 'lucide-react';
 import { leaveRehearsal } from '../rehearsal/rehearsal';
@@ -31,7 +32,7 @@ export function DemoHeaderMark() {
       </span>
       {localPreview ? (
         <Button asChild size="sm" variant="ghost" className="h-7 px-2">
-          <a href="/demo">Demo options</a>
+          <Link to="/demo">Demo options</Link>
         </Button>
       ) : (
         <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => (rehearsal ? void leaveRehearsal() : exitDemo('/'))}>
