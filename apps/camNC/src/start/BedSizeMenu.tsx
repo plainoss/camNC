@@ -47,7 +47,7 @@ export function BedSizeMenu({
         </Button>
         {custom && (
           <div className="p-2">
-            <MachineBoundsForm initial={bounds} submitLabel="Open workspace" onConfirmed={onCustomConfirmed} />
+            <MachineBoundsForm initial={bounds} submitLabel="Apply" onConfirmed={onCustomConfirmed} />
           </div>
         )}
       </PopoverContent>

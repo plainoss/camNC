@@ -1,7 +1,7 @@
 /** The view cube's menu, just under the cube. */
 .cad-view-menu {
   position: absolute;
-  z-index: 6;
+  z-index: 7;
   top: 150px;
   right: 54px;
 }
@@ -81,4 +81,18 @@
 .cad-named-views p {
   margin: 0;
   color: var(--cad-muted);
+}
+@container cad-editor (max-width: 600px) {
+  .cad-view-menu {
+    right: 12px;
+  }
+  .cad-view-menu [role='menu'] {
+    min-width: 190px;
+    max-width: calc(100vw - 24px);
+    max-height: 55dvh;
+    overflow-y: auto;
+  }
+  .cad-named-views {
+    width: min(15rem, calc(100% - 24px));
+  }
 }

@@ -1,7 +1,7 @@
 import { CamJobRehearsal } from '@/start/CamJobRehearsal';
 import { PageHeader } from '@/components/page-header';
 import { useOpenSample } from '@/cam/samples/useOpenSample';
-import { isDemoMode } from '@/lib/demo/demo-mode';
+import { isDemoMode, isLocalPreviewDemo } from '@/lib/demo/demo-mode';
 import type { MachineBoundsValues } from '@/setup/MachineBoundsForm';
 import { BedSizeMenu } from '@/start/BedSizeMenu';
 import { ConnectMachineButton } from '@/start/ConnectMachineButton';
@@ -95,6 +95,15 @@ function StartComponent() {
             </div>
             {/* On a phone the landscape bed is short: below it, so that resizing it stays visible. */}
             <div className="m-auto flex w-full max-w-sm max-sm:mb-0 flex-col items-center gap-4 rounded-[28px] border border-outline-variant/50 bg-surface-container-high/95 p-7 text-center shadow-elevation-3 backdrop-blur-md">
+              {isLocalPreviewDemo() && (
+                <div className="w-full rounded-xl border border-outline-variant/60 bg-surface-container px-3.5 py-2.5 text-left text-xs leading-relaxed text-on-surface-variant">
+                  <span className="font-medium text-on-surface">Demo mode active:</span> machine controls use the local simulator. Real
+                  machine setup and saved settings require configured sign-in or the desktop build.{' '}
+                  <Link to="/demo" className="font-medium text-primary underline underline-offset-2">
+                    Demo options
+                  </Link>
+                </div>
+              )}
               {fromCam ? (
                 <>
                   <p role="status" className="text-sm">
@@ -130,7 +139,7 @@ function StartComponent() {
                       }}>
                       <FileUp aria-hidden /> Choose file
                     </Button>
-                    <Button variant="secondary" disabled={sample.pending} onClick={() => void sample.open()}>
+                    <Button variant="outline" disabled={sample.pending} onClick={() => void sample.open()}>
                       {sample.pending ? 'Opening sample…' : 'Use a sample'}
                     </Button>
                     {(picked || savedBed || readBed) && (

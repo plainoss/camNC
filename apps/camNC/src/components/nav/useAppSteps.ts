@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { useStageNavigation } from './stageNavigation';
 import { useCamJob } from '@/cam/camQueries';
+import { carvingProblem } from '@/cam/carving';
 import { useCamMachine } from '@/cam/machine/camMachine';
 import { openAtMachine } from '@/cam/machine/openAtMachine';
 import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
@@ -11,8 +12,10 @@ export interface AppStep {
   label: string;
   icon: LucideIcon;
   current: boolean;
-  /** No job to go to this step of. */
+  /** No job to go to this step of, or a prerequisite on the current step is missing. */
   disabled: boolean;
+  /** Tooltip shown when `disabled` is true. */
+  disabledTitle?: string;
   /** A route to link to, or something to do first. */
   link?: {
     to: '/cam/$jobId/design' | '/cam/$jobId/model' | '/cam/$jobId/carve' | '/cam/$jobId/boards' | '/cam/$jobId/plan' | '/visualize/2DView';
@@ -59,27 +62,39 @@ export function useAppSteps() {
             });
         }
       : undefined;
-  const prepareStep = (key: 'design' | 'model' | 'carve' | 'boards' | 'plan', label: string, icon: LucideIcon): AppStep => ({
-    key,
-    label,
-    icon,
-    current: prepare?.[2] === key,
-    disabled: !jobId,
-    link: jobId
-      ? {
-          to: `/cam/$jobId/${key}`,
-          params: { jobId },
-          search:
-            key === 'design'
-              ? { returnTo: atMachine ? 'machine' : prepare?.[2] === 'plan' ? 'plan' : 'boards', board: selectedBoard, part }
-              : key !== 'model' && key !== 'carve' && selectedBoard
-                ? { board: selectedBoard }
-                : undefined,
-        }
-      : undefined,
-    onClick: key === 'boards' || key === 'plan' ? guarded(key) : undefined,
-    pending: !!stageGuard?.pending,
-  });
+  const prepareStep = (key: 'design' | 'model' | 'carve' | 'boards' | 'plan', label: string, icon: LucideIcon): AppStep => {
+    const carvingBlocked =
+      key === 'plan' &&
+      !!job?.carving &&
+      (!job.carving.items?.length || !job.carving.region?.length || (!!job.boards?.[0] && !!carvingProblem(job.carving, job.boards[0])));
+    const disabledTitle = carvingBlocked
+      ? job?.carving?.items?.length && job?.boards?.[0]
+        ? (carvingProblem(job.carving, job.boards[0]) ?? 'Add text or an SVG to carve first')
+        : 'Add text or an SVG to carve first'
+      : undefined;
+    return {
+      key,
+      label,
+      icon,
+      current: prepare?.[2] === key,
+      disabled: !jobId || carvingBlocked,
+      ...(disabledTitle && { disabledTitle }),
+      link: jobId
+        ? {
+            to: `/cam/$jobId/${key}`,
+            params: { jobId },
+            search:
+              key === 'design'
+                ? { returnTo: atMachine ? 'machine' : prepare?.[2] === 'plan' ? 'plan' : 'boards', board: selectedBoard, part }
+                : key !== 'model' && key !== 'carve' && selectedBoard
+                  ? { board: selectedBoard }
+                  : undefined,
+          }
+        : undefined,
+      onClick: key === 'boards' || key === 'plan' ? guarded(key) : undefined,
+      pending: !!stageGuard?.pending,
+    };
+  };
   // A carving is edited, board and all, on one step.
   const carving = !!job?.carving || prepare?.[2] === 'carve';
   const steps: AppStep[] = [

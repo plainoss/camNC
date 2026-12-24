@@ -764,23 +764,28 @@ export function NestView({
             textAnchor="middle"
             dominantBaseline="middle"
             // On a small part at a small scale, as big as still fits it.
-            fontSize={Math.min(u / 45, (1.6 * pw) / Math.max(1, inst.name.length))}
+            fontSize={Math.min(u / 45, (1.35 * pw) / Math.max(1, inst.name.length), ph * 0.65)}
             className={cn('pointer-events-none fill-foreground', dragging === p.id && 'opacity-30')}>
             {inst.name}
           </text>
         );
       })}
-      {fixtures?.offcut && (
-        <text
-          x={fixtures.offcut.x + fixtures.offcut.w / 2}
-          y={-(fixtures.offcut.y + fixtures.offcut.h / 2)}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          fontSize={u / 50}
-          className="pointer-events-none fill-emerald-600 font-mono dark:fill-emerald-400">
-          {Math.round(fixtures.offcut.w)} × {Math.round(fixtures.offcut.h)}
-        </text>
-      )}
+      {fixtures?.offcut &&
+        (() => {
+          const labelText = `${Math.round(fixtures.offcut.w)} × ${Math.round(fixtures.offcut.h)}`;
+          const fontSize = Math.min(u / 50, (fixtures.offcut.w * 0.86) / (0.64 * labelText.length), fixtures.offcut.h * 0.45);
+          return (
+            <text
+              x={fixtures.offcut.x + fixtures.offcut.w / 2}
+              y={-(fixtures.offcut.y + fixtures.offcut.h / 2)}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fontSize={fontSize}
+              className="pointer-events-none fill-emerald-600 font-mono dark:fill-emerald-400">
+              {labelText}
+            </text>
+          );
+        })()}
       {fixtures?.play?.kind === 'screw' && fixtures.play.r > 0 && (
         <text
           x={fixtures.play.x}
@@ -791,11 +796,12 @@ export function NestView({
           ±{Math.round(fixtures.play.r)} mm
         </text>
       )}
-      {!quiet && (
+      {!quiet && (pxPerMm === undefined || padMm === undefined || padMm * 3 * pxPerMm >= 44) && (
         <text
-          x={0}
-          y={padMm === undefined ? pad * 0.8 : u / 22}
-          fontSize={u / 50}
+          x={padMm === undefined ? 0 : stroke * 9}
+          y={padMm === undefined ? pad * 0.8 : stroke * 4}
+          dominantBaseline={padMm === undefined ? undefined : 'hanging'}
+          fontSize={padMm === undefined ? u / 50 : u / 60}
           className="pointer-events-none fill-emerald-700 dark:fill-emerald-400">
           XY zero · lower left
         </text>

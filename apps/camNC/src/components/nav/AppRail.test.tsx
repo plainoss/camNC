@@ -108,13 +108,42 @@ describe('the left panel', () => {
   });
 
   it('gives a carving one Carve step instead of Model and Boards', () => {
-    route.job = { id: 'job', name: 'Sign', carving: {} } as CamJobV1;
+    route.job = {
+      id: 'job',
+      name: 'Sign',
+      carving: {
+        items: [{ id: '1', art: { kind: 'text', text: 'Sign', font: 'sans' } }],
+        region: [
+          [
+            { x: 0, y: 0 },
+            { x: 10, y: 0 },
+            { x: 10, y: 10 },
+          ],
+        ],
+        maxDepth: 3,
+      },
+      boards: [{ id: 'carving-board', thickness: 18, items: [] }],
+    } as unknown as CamJobV1;
     route.path = '/cam/job/carve';
     show();
     expect(panel().getByText('Carve').getAttribute('aria-current')).toBe('step');
     expect(panel().getByText('Plan').getAttribute('href')).toBe('/cam/job/plan');
     expect(panel().queryByText('Boards')).toBeNull();
     expect(panel().queryByText('Model')).toBeNull();
+  });
+
+  it('disables Plan on an empty carving with an explanatory title', () => {
+    route.job = {
+      id: 'job',
+      name: 'Sign',
+      carving: { items: [], region: [], maxDepth: 3 },
+      boards: [{ id: 'carving-board', thickness: 18, items: [] }],
+    } as unknown as CamJobV1;
+    route.path = '/cam/job/carve';
+    show();
+    const plan = panel().getByText<HTMLButtonElement>('Plan');
+    expect(plan.disabled).toBe(true);
+    expect(plan.getAttribute('title')).toBe('Add text or an SVG to carve first');
   });
 
   it('without a job, leaves only the machine to go to', () => {
@@ -271,4 +300,26 @@ it('highlights Projects with the M3 active indicator pill only on /cam and /cam/
   const projectsLink = panel().getByRole('link', { name: 'Projects' });
   const indicator = projectsLink.querySelector('span')!;
   expect(indicator.className).not.toContain('bg-secondary-container');
+});
+
+it('highlights Menu on mobile non-step routes without marking Machine as current', async () => {
+  await page.viewport(390, 844);
+  for (const path of ['/cam', '/settings/bits', '/about']) {
+    route.path = path;
+    const view = show();
+    const tabs = screen.getByRole('navigation', { name: 'Steps' });
+    const machine = within(tabs).getByText('Machine');
+    expect(machine.getAttribute('aria-current')).toBeNull();
+    const menuBtn = within(tabs).getByRole('button', { name: 'Menu' });
+    expect(menuBtn.querySelector('span')!.className).toContain('bg-secondary-container');
+    view.unmount();
+  }
+
+  route.path = '/cam/job/plan';
+  show();
+  const tabs = screen.getByRole('navigation', { name: 'Steps' });
+  const menuBtn = within(tabs).getByRole('button', { name: 'Menu' });
+  expect(menuBtn.querySelector('span')!.className).not.toContain('bg-secondary-container');
+  fireEvent.click(menuBtn);
+  expect(menuBtn.querySelector('span')!.className).toContain('bg-secondary-container');
 });

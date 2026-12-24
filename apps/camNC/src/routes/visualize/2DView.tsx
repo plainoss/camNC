@@ -270,7 +270,7 @@ function VisualizeComponent() {
           </div>
 
           {isTop && cameraReady && (videoError || videoLoading) && (
-            <div className="dark pointer-events-none absolute inset-0 h-app text-foreground">
+            <div className="dark pointer-events-none absolute inset-0 z-10 h-app text-foreground">
               {videoError ? (
                 <div className="flex h-full items-center justify-center p-4 text-center text-red-500">
                   Error loading video: {videoError.message || 'unknown error'}
@@ -281,7 +281,7 @@ function VisualizeComponent() {
             </div>
           )}
 
-          <div className="pointer-events-none absolute inset-0 flex h-app flex-col">
+          <div className="pointer-events-none absolute inset-0 z-20 flex h-app flex-col">
             <CamMachineHeader
               title={viewModeTitle(view)}
               tools={
@@ -306,11 +306,19 @@ function VisualizeComponent() {
                 )}
                 {simEnabled ? (
                   // Leaves room for the axis gizmo in the bottom right corner, and for the demo banner.
-                  <div className={cn('absolute left-2 right-36', getRehearsalId() ? 'bottom-36' : isDemoMode() ? 'bottom-16' : 'bottom-2')}>
+                  <div
+                    className={cn(
+                      'absolute left-2 right-36',
+                      getRehearsalId() ? 'bottom-36' : isDemoMode() ? 'bottom-18 max-md:bottom-28' : 'bottom-2'
+                    )}>
                     <SimTimeline toolpath={toolpath} />
                   </div>
                 ) : (
-                  <div className="absolute bottom-2 left-2">
+                  <div
+                    className={cn(
+                      'absolute left-2 max-w-[calc(100%-8rem)]',
+                      getRehearsalId() ? 'bottom-36' : isDemoMode() ? 'bottom-18 max-md:bottom-28' : 'bottom-2'
+                    )}>
                     <DepthHoverReadout toolpath={toolpath} />
                   </div>
                 )}

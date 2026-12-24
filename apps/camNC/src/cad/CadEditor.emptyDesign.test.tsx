@@ -1,5 +1,6 @@
 import { addLine, createCadDocument, createCadPart } from '@wbcnc/cad';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import { userEvent } from '@vitest/browser/context';
 import { afterEach, describe, expect, it } from 'vitest';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { settled } from '@/test/settled';
@@ -48,5 +49,17 @@ describe('sketch progress card (#934)', () => {
     open(true);
     await screen.findByText('Sketch in progress', undefined, { timeout: 20_000 });
     expect(screen.queryByText('Finish is blocked')).toBeNull();
+  }, 30_000);
+
+  it('hides Part 1 · Sketch and Delete part on a blank studio placeholder sketch', async () => {
+    open(false, true);
+    await screen.findByText('Draw a part to start.', undefined, { timeout: 20_000 });
+    await settled({ timeout: 20_000 });
+    await screen.findByRole('button', { name: 'Top' });
+    await userEvent.click(screen.getByRole('button', { name: 'Top' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Sketch/ }));
+    await screen.findByRole('dialog', { name: 'Sketch 1' });
+    expect(screen.queryByText(/Part 1 · Sketch/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete part' })).toBeNull();
   }, 30_000);
 });

@@ -14,8 +14,8 @@ import {
 import { Button } from '@wbcnc/ui/components/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { MoreHorizontal, Plus, Upload } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, MoreHorizontal, Plus, Upload } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface PartStudioTabsProps {
   studios: readonly PartStudioV1[];
@@ -49,9 +49,39 @@ export function PartStudioTabs({
   const [editingText, setEditingText] = useState('');
   const [pendingDelete, setPendingDelete] = useState<PartStudioV1 | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tablistRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const skipCloseFocusRef = useRef(false);
   const restoreFocusIdRef = useRef<string | null>(null);
+  const [scrollEdge, setScrollEdge] = useState({ left: false, right: false });
+
+  const updateScrollEdges = useCallback(() => {
+    const el = tablistRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setScrollEdge(prev => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    const el = tablistRef.current;
+    if (!el) return;
+    updateScrollEdges();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScrollEdges) : null;
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [studios.length, updateScrollEdges]);
+
+  useEffect(() => {
+    tabRefs.current.get(activeStudioId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    updateScrollEdges();
+  }, [activeStudioId, updateScrollEdges]);
+
+  const scrollTabsBy = (delta: number) => {
+    const el = tablistRef.current;
+    if (!el) return;
+    el.scrollBy?.({ left: delta, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     if (editingId !== null || !restoreFocusIdRef.current) return;
@@ -98,11 +128,25 @@ export function PartStudioTabs({
     <>
       <div
         data-slot="part-studio-tabs-bar"
-        className="flex h-10 shrink-0 items-center gap-1 border-b border-outline-variant/60 bg-surface-container-low px-3 text-on-surface">
+        className="flex h-10 shrink-0 items-center gap-1 border-b border-outline-variant/60 bg-surface-container-low px-2 text-on-surface sm:px-3">
+        {scrollEdge.left && (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Scroll tabs left"
+            title="Scroll tabs left"
+            onClick={() => scrollTabsBy(-160)}
+            className="size-7 shrink-0 text-on-surface-variant hover:text-on-surface">
+            <ChevronLeft className="size-3.5" />
+          </Button>
+        )}
         <div
+          ref={tablistRef}
           role="tablist"
           aria-label="Part Studios"
-          className="flex h-full min-w-0 items-stretch overflow-x-auto [&::-webkit-scrollbar]:h-1">
+          onScroll={updateScrollEdges}
+          className="flex h-full min-w-0 flex-1 items-stretch overflow-x-auto [&::-webkit-scrollbar]:h-1">
           {studios.map((studio, index) => {
             const active = studio.id === activeStudioId;
             const dirty = hasVisibleChanges(studio);
@@ -178,6 +222,18 @@ export function PartStudioTabs({
             );
           })}
         </div>
+        {scrollEdge.right && (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Scroll tabs right"
+            title="Scroll tabs right"
+            onClick={() => scrollTabsBy(160)}
+            className="size-7 shrink-0 text-on-surface-variant hover:text-on-surface">
+            <ChevronRight className="size-3.5" />
+          </Button>
+        )}
 
         <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-outline-variant/60" />
 
@@ -220,25 +276,25 @@ export function PartStudioTabs({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 gap-1 px-2 has-[>svg]:px-2 text-xs text-on-surface-variant hover:text-on-surface"
+            className="size-7 justify-center px-0 has-[>svg]:px-0 text-xs text-on-surface-variant hover:text-on-surface lg:w-auto lg:gap-1 lg:px-2 lg:has-[>svg]:px-2"
             disabled={disabled}
             aria-label="New Part Studio"
             title="New Part Studio"
             onClick={onAdd}>
             <Plus className="size-3.5" />
-            <span>New Part Studio</span>
+            <span className="hidden lg:inline">New Part Studio</span>
           </Button>
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 gap-1 px-2 has-[>svg]:px-2 text-xs text-on-surface-variant hover:text-on-surface"
+            className="size-7 justify-center px-0 has-[>svg]:px-0 text-xs text-on-surface-variant hover:text-on-surface lg:w-auto lg:gap-1 lg:px-2 lg:has-[>svg]:px-2"
             disabled={disabled}
             aria-label="Import .json as tab"
             title="Import a .json design or project as Part Studio tab(s)"
             onClick={() => fileInputRef.current?.click()}>
             <Upload className="size-3.5" />
-            <span>Import tab</span>
+            <span className="hidden lg:inline">Import tab</span>
           </Button>
           <input
             ref={fileInputRef}

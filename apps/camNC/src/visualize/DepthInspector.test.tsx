@@ -1,7 +1,8 @@
 import { Canvas } from '@react-three/fiber';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { page } from '@vitest/browser/context';
 import { Box2, Vector2 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DepthHoverReadout, DepthPanel, DepthScene, DepthViewPreset } from './DepthInspector';
 import { useDepthView } from './depthViewStore';
 import { parseGCode } from './gcodeParsing';
@@ -54,6 +55,10 @@ function renderPanel(code: string) {
   return render(<DepthPanel toolpath={parseGCode(code)} />);
 }
 
+beforeEach(async () => {
+  await page.viewport(1280, 800);
+});
+
 afterEach(() => {
   cleanup();
   store.stockHeight = 0;
@@ -81,6 +86,13 @@ describe('DepthPanel', () => {
   it('collapses to the depth summary', () => {
     renderPanel(gcode);
     fireEvent.click(screen.getByRole('button', { name: /Depth\s*-2\.50/ }));
+    expect(screen.queryByRole('button', { name: /-1\.00\s*60mm/ })).toBeNull();
+  });
+
+  it('starts collapsed on narrow mobile viewports', async () => {
+    await page.viewport(390, 844);
+    renderPanel(gcode);
+    expect(screen.getByRole('button', { expanded: false })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /-1\.00\s*60mm/ })).toBeNull();
   });
 

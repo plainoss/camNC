@@ -243,7 +243,8 @@ it('invalidates accepted suitability and a pending proposal after tool and board
     expect(changed.carving!.vBit.number).toBe(changedBit.number);
     expect(changed.boards![0].thickness).toBe(20);
   });
-  expect(screen.getByRole('link', { name: /Next: Plan/ }).hasAttribute('disabled')).toBe(true);
+  expect((screen.getByRole('button', { name: /Next: Plan/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('link', { name: /Next: Plan/ })).toBeNull();
   expect(screen.getByText(/Generated artwork changed size, placement or cutting settings/)).toBeTruthy();
   // Back in the assistant, it prepares again for the new tool and board by itself, running CAM in a worker.
   openPanel('AI artwork');

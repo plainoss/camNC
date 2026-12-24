@@ -6,8 +6,10 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 import { Input } from '@wbcnc/ui/components/input';
+import { Label } from '@wbcnc/ui/components/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 export const Route = createFileRoute('/settings/bits')({
   component: BitsPage,
@@ -25,18 +27,29 @@ function BitForm({
   onSave: (b: Pick<StoredBit, 'diameter' | 'flutes' | 'name' | 'shape'>) => void;
   onCancel: () => void;
 }) {
+  const uid = useId();
   const [d, setD] = useState(bit ? String(bit.diameter) : '');
   const [flutes, setFlutes] = useState(bit?.flutes ? String(bit.flutes) : '2');
   const [name, setName] = useState(bit?.name ?? '');
   const [ball, setBall] = useState(!!bit && isBallBit(bit));
-  const diameter = parseFloat(d);
+  const [submitted, setSubmitted] = useState(false);
+  const dTrimmed = d.trim();
+  const diameter = parseFloat(dTrimmed);
   const ok = Number.isFinite(diameter) && diameter > 0 && diameter <= 25;
+  const showDiameterError = !ok && (submitted || dTrimmed !== '');
+  const diameterId = `${uid}-diameter`;
+  const flutesId = `${uid}-flutes`;
+  const shapeId = `${uid}-shape`;
+  const nameId = `${uid}-name`;
+  const errorId = `${uid}-diameter-error`;
+
   return (
     <form
-      className="grid grid-cols-[90px_70px_96px_1fr_auto_auto] items-center gap-2"
+      className="flex w-full flex-col gap-3 rounded-[12px] border border-outline-variant/50 bg-surface-container p-3"
       aria-label={bit ? `Edit ${bit.name}` : 'New bit'}
       onSubmit={e => {
         e.preventDefault();
+        setSubmitted(true);
         if (ok)
           onSave({
             diameter,
@@ -46,40 +59,71 @@ function BitForm({
             shape: ball ? 'ball' : undefined,
           });
       }}>
-      <Input
-        aria-label="Diameter (mm)"
-        type="number"
-        min={0.1}
-        step={0.1}
-        placeholder="⌀ mm"
-        className="h-8 font-mono"
-        value={d}
-        onChange={e => setD(e.target.value)}
-      />
-      <Input
-        aria-label="Flutes"
-        type="number"
-        min={1}
-        step={1}
-        className="h-8 font-mono"
-        value={flutes}
-        onChange={e => setFlutes(e.target.value)}
-      />
-      <select
-        aria-label="Shape"
-        className="h-8 rounded-[8px] border border-outline/75 bg-surface-container-lowest px-2.5 text-sm text-on-surface outline-none transition-[border-color,box-shadow] focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary dark:bg-surface-container-highest"
-        value={ball ? 'ball' : 'flat'}
-        onChange={e => setBall(e.target.value === 'ball')}>
-        <option value="flat">Flat</option>
-        <option value="ball">Ball end</option>
-      </select>
-      <Input aria-label="Name" placeholder="Name" className="h-8" value={name} onChange={e => setName(e.target.value)} />
-      <Button size="sm" type="submit" disabled={!ok}>
-        Save
-      </Button>
-      <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
-        Cancel
-      </Button>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[104px_76px_112px_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={diameterId} className="text-xs">
+            Diameter (mm)
+          </Label>
+          <Input
+            id={diameterId}
+            type="number"
+            step="any"
+            placeholder="0.1–25"
+            aria-invalid={showDiameterError ? true : undefined}
+            aria-describedby={showDiameterError ? errorId : undefined}
+            className="h-8 font-mono"
+            value={d}
+            onChange={e => setD(e.target.value)}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={flutesId} className="text-xs">
+            Flutes
+          </Label>
+          <Input
+            id={flutesId}
+            type="number"
+            min={1}
+            step={1}
+            className="h-8 font-mono"
+            value={flutes}
+            onChange={e => setFlutes(e.target.value)}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={shapeId} className="text-xs">
+            Shape
+          </Label>
+          <Select value={ball ? 'ball' : 'flat'} onValueChange={v => setBall(v === 'ball')}>
+            <SelectTrigger id={shapeId} size="sm" className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="flat">Flat</SelectItem>
+              <SelectItem value="ball">Ball end</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
+          <Label htmlFor={nameId} className="text-xs">
+            Name
+          </Label>
+          <Input id={nameId} placeholder="e.g. 6 mm downcut" className="h-8" value={name} onChange={e => setName(e.target.value)} />
+        </div>
+      </div>
+      {showDiameterError && (
+        <p id={errorId} role="alert" className="text-xs text-destructive">
+          Enter a diameter greater than 0 and at most 25 mm.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" type="submit" disabled={!ok && dTrimmed !== ''}>
+          Save
+        </Button>
+      </div>
     </form>
   );
 }
@@ -105,8 +149,8 @@ function BitsPage() {
   return (
     <div className="h-full w-full">
       <PageHeader title="Bits" />
-      <div className="flex flex-row justify-center px-4 py-6">
-        <div className="flex max-w-xl flex-1 flex-col gap-5 pb-8">
+      <div className="flex flex-row justify-center px-4 py-6 pb-24 md:pb-8">
+        <div className="flex min-w-0 max-w-xl flex-1 flex-col gap-5">
           <Card>
             <CardHeader>
               <CardTitle>Your bits</CardTitle>

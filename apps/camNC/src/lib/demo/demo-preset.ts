@@ -69,5 +69,10 @@ export function applyDemoPreset(origin = location.origin, { camera = true } = {}
     machinePrefs: { ...useStore.getInitialState().machinePrefs, probePlateThickness: 0.5 },
   });
   useStore.getState().updateToolpath(demoGcode(), kDemoGcodeName);
-  useStore.setState({ toolDiameter: 6, stockHeight: kDemoStockHeight, stockHeightCheck: null });
+  useStore.setState({
+    toolDiameter: 6,
+    stockHeight: kDemoStockHeight,
+    stockHeightCheck: null,
+    toolpathOffset: new Vector3(20, 30, 0),
+  });
 }

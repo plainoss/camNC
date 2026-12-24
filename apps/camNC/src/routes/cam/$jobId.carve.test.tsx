@@ -1,3 +1,5 @@
+import '@/style.css';
+import { page } from '@vitest/browser/context';
 import { createCarvingJob, getJob, type CamJobV1 } from '@/cam/jobDb';
 import { carvingRegion, placeItem } from '@/cam/carving';
 import { outlineArt } from '@/cam/carvingOutline';
@@ -697,5 +699,32 @@ describe('the Carve step', () => {
     fireEvent.change(screen.getByLabelText('Deepest (mm)'), { target: { value: '6' } });
     fireEvent.blur(screen.getByLabelText('Deepest (mm)'));
     expect(await screen.findByText(/cone is only 5\.2 mm deep/)).toBeTruthy();
+  });
+
+  it('renders Next: Plan as a real disabled button while empty and keeps SelectionBar clear of CarveToolbar on 390×844', async () => {
+    const job = await createCarvingJob();
+    params.jobId = job.id;
+    await page.viewport(390, 844);
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <CarveStep />
+        </QueryClientProvider>
+      );
+      const start = await screen.findByRole('group', { name: 'Start your carving' });
+      const nextBtn = screen.getByRole('button', { name: /Next: Plan/ }) as HTMLButtonElement;
+      expect(nextBtn.disabled).toBe(true);
+      expect(screen.queryByRole('link', { name: /Next: Plan/ })).toBeNull();
+
+      fireEvent.click(within(start).getByRole('button', { name: 'Add lettering' }));
+      await screen.findByRole('link', { name: /Next: Plan/ });
+      const bar = (await screen.findByRole('toolbar', { name: 'Lettering' })).getBoundingClientRect();
+      const tools = screen.getByRole('group', { name: 'Carve tools' }).getBoundingClientRect();
+      const overlapX = Math.max(0, Math.min(bar.right, tools.right) - Math.max(bar.left, tools.left));
+      const overlapY = Math.max(0, Math.min(bar.bottom, tools.bottom) - Math.max(bar.top, tools.top));
+      expect(overlapX * overlapY).toBe(0);
+    } finally {
+      await page.viewport(1280, 800);
+    }
   });
 });

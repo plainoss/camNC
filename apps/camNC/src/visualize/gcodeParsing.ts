@@ -48,6 +48,14 @@ export function parseGCode(gcode: string): ParsedToolpath {
     parsed.feeds = raw.feeds;
     parsed.lines = raw.lines;
     parsed.gcode = raw.gcode;
+    const bounds = parsed.getBounds();
+    if (
+      parsed.pathPoints.length === 0 ||
+      bounds.isEmpty() ||
+      ![bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z].every(Number.isFinite)
+    ) {
+      throw new Error('No toolpath motion found in G-code.');
+    }
     return parsed;
   } catch (error) {
     console.error('Error parsing GCode:', error);

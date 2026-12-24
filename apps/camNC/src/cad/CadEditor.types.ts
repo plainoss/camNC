@@ -16,6 +16,7 @@ export interface CadEditorProps {
   onFinishBlocked?: (reason: string) => void;
   saveStatus?: string;
   notice?: string | null;
+  onDismissNotice?: () => void;
   preferredPartId?: string;
   controller?: Ref<CadEditorController>;
   /**

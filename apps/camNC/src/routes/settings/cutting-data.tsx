@@ -34,8 +34,8 @@ function CuttingDataPage() {
   return (
     <div className="h-full w-full">
       <PageHeader title="Cutting data" />
-      <div className="flex flex-row justify-center px-4 py-6">
-        <div className="flex max-w-xl flex-1 flex-col gap-5 pb-8">
+      <div className="flex flex-row justify-center px-4 py-6 pb-24 md:pb-8">
+        <div className="flex min-w-0 max-w-xl flex-1 flex-col gap-5">
           <Card>
             <CardHeader>
               <CardTitle>Bit and material</CardTitle>
@@ -45,11 +45,11 @@ function CuttingDataPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+                <div className="flex min-w-0 flex-col gap-1.5">
                   <Label htmlFor="cd-bit">Bit</Label>
                   <Select value={bitKey(bit)} onValueChange={k => setBit(bits.find(b => bitKey(b) === k)!)}>
-                    <SelectTrigger id="cd-bit" className="w-full">
+                    <SelectTrigger id="cd-bit" className="w-full min-w-0" title={`⌀ ${bit.diameter} · ${bit.name}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -61,10 +61,10 @@ function CuttingDataPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="flex flex-col gap-1.5">
+                <div className="flex min-w-0 flex-col gap-1.5">
                   <Label htmlFor="cd-material">Material</Label>
                   <Select value={material} onValueChange={m => setMaterial(m as MaterialKey)}>
-                    <SelectTrigger id="cd-material" className="w-full">
+                    <SelectTrigger id="cd-material" className="w-full min-w-0">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

@@ -1,4 +1,5 @@
 import { getCncApi } from '@/lib/fluidnc/machine';
+import { getRehearsalId, isDemoMode } from '@/lib/demo/demo-mode';
 import { useComputed } from '@preact/signals-react';
 import { useShowMachinePosMarker, useStore, useToolDiameter, useIsCameraReady } from '@/store/store';
 import { GizmoHelper, GizmoViewport, Line, OrbitControls } from '@react-three/drei';
@@ -110,8 +111,7 @@ function FatSegments({
         // Always in the transparent pass, so renderOrder puts colors above their outline.
         transparent: true,
         dashed: dashSize !== undefined,
-        dashSize,
-        gapSize: dashSize,
+        ...(dashSize !== undefined ? { dashSize, gapSize: dashSize } : {}),
         depthTest: false,
       }),
     [hasColors, color, lineWidth, dashSize]
@@ -411,11 +411,17 @@ export function DepthScene({ toolpath, view, fitKey }: { toolpath: ParsedToolpat
   const bedZ = Math.min(-stockHeight, bounds.min.z + shift) * zScale;
   const bedCenter = useMemo(() => new Vector3(center.x, center.y, 0), [center]);
 
+  const size = useThree(s => s.size);
+  const gizmoMargin: [number, number] = [
+    size.width < 768 ? 48 : 64,
+    getRehearsalId() ? 180 : isDemoMode() ? (size.width < 768 ? 152 : 104) : 64,
+  ];
+
   return (
     <>
       <OrbitControls makeDefault enableDamping dampingFactor={kOrbitDamping} />
       <CameraRig box={fitBox} view={view} fitKey={fitKey} toolpath={toolpath} workOrigin={workOrigin} />
-      <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
+      <GizmoHelper alignment="bottom-right" margin={gizmoMargin}>
         <GizmoViewport axisColors={['#ef4444', '#22c55e', '#3b82f6']} labelColor="white" axisHeadScale={0.9} hideNegativeAxes />
       </GizmoHelper>
 
@@ -718,7 +724,7 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
   const setToolShape = useDepthView(s => s.setToolShape);
   const setSelected = useDepthView(s => s.setSelected);
   const selectedLevel = useSelectedLevel(toolpath);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [editingStock, setEditingStock] = useState(false);
 
   const setZeroAt = useDepthView(s => s.setZeroAt);
@@ -736,7 +742,7 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
 
   return (
     <div
-      className="dark pointer-events-auto flex max-h-full w-56 flex-col overflow-hidden rounded-[16px] border border-outline-variant/50 bg-surface-container/90 text-on-surface shadow-elevation-2 backdrop-blur-md"
+      className="dark pointer-events-auto flex max-h-[55dvh] md:max-h-full w-56 flex-col overflow-hidden rounded-[16px] border border-outline-variant/50 bg-surface-container/90 text-on-surface shadow-elevation-2 backdrop-blur-md"
       role="region"
       aria-label="Depth Inspector">
       <button
@@ -756,7 +762,7 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
         </div>
       )}
       {!collapsed && (
-        <>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="grid gap-2.5 border-t border-outline-variant/40 px-3 py-2.5">
             <div className="grid gap-1">
               <Slider
@@ -850,10 +856,10 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
             <span>Cut levels</span>
             <span className="text-[10px] font-normal text-muted-foreground">Z · length</span>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto pb-1.5">
+          <div className="min-h-0 shrink-0 pb-1.5 md:flex-1 md:overflow-auto">
             <LevelList levels={levels} range={range} selected={selectedLevel} onSelect={z => setSelected(toolpath, z)} />
           </div>
-        </>
+        </div>
       )}
     </div>
   );

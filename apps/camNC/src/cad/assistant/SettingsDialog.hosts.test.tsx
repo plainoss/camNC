@@ -70,4 +70,19 @@ describe.each(Object.entries(hosts))('assistant settings opened from the %s (#91
     expect(within(section).getByLabelText(field).checkVisibility()).toBe(true);
     expect(getComputedStyle(section.firstElementChild!).borderTopWidth).toBe('0px');
   });
+
+  it('keeps checkbox labels inline with unified #176c61 accent color', () => {
+    render(host('brief'));
+    const briefCheckbox = within(shown('Brief')).getByLabelText('Keep all existing entity IDs');
+    const briefLabel = briefCheckbox.closest('label')!;
+    expect(getComputedStyle(briefLabel).flexDirection).toBe('row');
+    expect(getComputedStyle(briefCheckbox).accentColor).toBe('rgb(23, 108, 97)');
+
+    cleanup();
+    render(host('usage'));
+    const usageCheckbox = within(shown('Cost and limits')).getByLabelText('Use my provider prices (USD per million tokens)');
+    const usageLabel = usageCheckbox.closest('label')!;
+    expect(getComputedStyle(usageLabel).flexDirection).toBe('row');
+    expect(getComputedStyle(usageCheckbox).accentColor).toBe('rgb(23, 108, 97)');
+  });
 });

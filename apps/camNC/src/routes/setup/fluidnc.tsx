@@ -1,6 +1,7 @@
 import { MachineConnectionForm } from '@/components/machine/MachineConnectionForm';
 import { ProbeSettings, SpindleSetting } from '@/components/machine/controls';
 import { PageHeader } from '@/components/page-header';
+import { getCncApi } from '@/lib/fluidnc/machine';
 import { ICamSource, isCameraReady, useCamSource, useMachineBoundsOrNull } from '@/store/store';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
@@ -21,12 +22,14 @@ function nextStep(camSource: ICamSource | null, hasBounds: boolean) {
 }
 
 function RouteComponent() {
+  'use no memo';
   const navigate = useNavigate();
   const next = nextStep(useCamSource(), !!useMachineBoundsOrNull());
+  const connected = getCncApi().connection.value === 'connected';
   return (
     <div className="w-full h-full">
       <PageHeader title="Machine" />
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4 pb-10">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4 pb-24 md:pb-10">
         <Card className="w-full">
           <CardHeader>
             <CardTitle>Connect to FluidNC</CardTitle>
@@ -40,7 +43,9 @@ function RouteComponent() {
               <MachineConnectionForm />
               <div className="flex flex-row gap-2 justify-end">
                 {/* Connecting a machine should not walk through steps that are already done. */}
-                <Button onClick={() => navigate({ to: next })}>{next === '/visualize/2DView' ? 'Continue to top view' : 'Continue'}</Button>
+                <Button variant={connected ? 'default' : 'outline'} onClick={() => navigate({ to: next })}>
+                  {next === '/visualize/2DView' ? 'Continue to top view' : 'Continue'}
+                </Button>
               </div>
             </div>
           </CardContent>

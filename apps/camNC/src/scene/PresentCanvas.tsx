@@ -47,16 +47,35 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
   const zoomOutFactor = worldScale === 'video' ? 1 : 0.9;
 
   const camera = useThree(state => state.camera);
+  const size = useThree(state => state.size);
+  const invalidate = useThree(state => state.invalidate);
   const rotation = useDefaultCameraRotation(worldScale);
   const orbitRef = useRef<OrbitControlsImpl>(null);
+  const userInteracted = useRef(false);
+  const lastApplied = useRef<{ targetX: number; targetY: number; zoom: number } | null>(null);
+  const initialPose = useRef<{ targetX: number; targetY: number; zoom: number } | null>(null);
+
+  const targetX = worldScale === 'machine' ? machineCenter.x : videoSize[0] / 2;
+  const targetY = worldScale === 'machine' ? machineCenter.y : videoSize[1] / 2;
+  const cameraZ = worldScale === 'machine' ? 1500 : -1500;
+  const safeMinZoom = Number.isFinite(minZoom) && minZoom > 0 ? minZoom : 1;
 
   useEffect(() => {
-    if (worldScale === 'machine') {
-      camera.position.set(machineCenter.x, machineCenter.y, 1500);
-    } else if (worldScale === 'video') {
-      camera.position.set(videoSize[0] / 2, videoSize[1] / 2, -1500);
-    }
-  }, [camera, machineCenter, worldScale, videoSize]);
+    userInteracted.current = false;
+    lastApplied.current = null;
+    const controls = orbitRef.current;
+    initialPose.current = controls ? { targetX: controls.target.x, targetY: controls.target.y, zoom: camera.zoom } : null;
+  }, [worldScale, camera]);
+
+  useEffect(() => {
+    const controls = orbitRef.current;
+    if (!controls) return;
+    const onStart = () => {
+      userInteracted.current = true;
+    };
+    controls.addEventListener('start', onStart);
+    return () => controls.removeEventListener('start', onStart);
+  }, []);
 
   // Hack, override orbit controls camera rotation. It'll always set it back to
   // the default rotation otherwise.
@@ -64,15 +83,44 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
     camera.rotation.copy(rotation);
   });
 
+  // Fit the camera and OrbitControls target when layout first settles or the viewport resizes,
+  // unless the user (or TopCameraMemory) has already moved/zoomed away from the fitted view.
   useEffect(() => {
-    camera.zoom = minZoom;
+    const controls = orbitRef.current;
+    if (!controls) return;
+    if (!initialPose.current) {
+      initialPose.current = { targetX: controls.target.x, targetY: controls.target.y, zoom: camera.zoom };
+    }
+    if (size.width <= 0 || size.height <= 0 || !Number.isFinite(minZoom) || minZoom <= 0) return;
+
+    const prev = lastApplied.current;
+    if (prev) {
+      if (userInteracted.current) return;
+      const targetMoved = Math.abs(controls.target.x - prev.targetX) > 1e-2 || Math.abs(controls.target.y - prev.targetY) > 1e-2;
+      const zoomMoved = Math.abs(camera.zoom - prev.zoom) > 1e-4;
+      if (targetMoved || zoomMoved) return;
+    } else if (initialPose.current) {
+      // If a sibling (e.g. TopCameraMemory) restored a saved pose before layout first gave a non-zero size, keep it.
+      const base = initialPose.current;
+      const targetMoved = Math.abs(controls.target.x - base.targetX) > 1e-2 || Math.abs(controls.target.y - base.targetY) > 1e-2;
+      const zoomMoved = Math.abs(camera.zoom - base.zoom) > 1e-4;
+      if (targetMoved || zoomMoved) {
+        userInteracted.current = true;
+        return;
+      }
+    }
+
     THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+    camera.position.set(targetX, targetY, cameraZ);
+    camera.zoom = minZoom;
     camera.rotation.copy(rotation);
     camera.updateProjectionMatrix();
-
-    // only set initial zoom once
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    controls.target.set(targetX, targetY, 0);
+    controls.update();
+    camera.rotation.copy(rotation);
+    lastApplied.current = { targetX, targetY, zoom: minZoom };
+    invalidate();
+  }, [camera, invalidate, minZoom, rotation, size.width, size.height, targetX, targetY, cameraZ]);
 
   useEffect(() => {
     if (!orbitRef.current) return;
@@ -96,8 +144,8 @@ function DefaultControls({ worldScale }: { worldScale: IWorldScale }) {
       enableRotate={false}
       enablePan={true}
       enableZoom={true}
-      minZoom={minZoom * zoomOutFactor}
-      maxZoom={minZoom * maxZoomFactor}
+      minZoom={safeMinZoom * zoomOutFactor}
+      maxZoom={safeMinZoom * maxZoomFactor}
     />
   );
 }

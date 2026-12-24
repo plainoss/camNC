@@ -15,6 +15,13 @@ export interface SelectionField<K extends string> {
   name?: string;
 }
 
+export interface AvoidRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /**
  * What can be done to the one thing selected on the drawing, floating beside it: its sizes, any controls of its own
  * (`children`), delete, and a menu with the rest.
@@ -52,8 +59,8 @@ export function SelectionBar<K extends string>({
   menu: { label: string; icon?: ReactNode; onSelect: () => void }[];
   /** Controls of its own, after the fields. */
   children?: ReactNode;
-  /** Another box on the drawing to keep clear of, px: the bar moves beside or above it rather than covering it. */
-  avoid?: { left: number; top: number; right: number; bottom: number } | null;
+  /** Other boxes on the drawing to keep clear of, px: the bar moves beside or above/below them rather than covering them. */
+  avoid?: AvoidRect | (AvoidRect | null | undefined)[] | null;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const [offer, setOffer] = useState<{ key: K; label: string; value: number } | null>(null);
@@ -67,7 +74,8 @@ export function SelectionBar<K extends string>({
     document.addEventListener('pointerdown', down, true);
     return () => document.removeEventListener('pointerdown', down, true);
   }, []);
-  const [avoidLeft, avoidTop, avoidRight, avoidBottom] = avoid ? [avoid.left, avoid.top, avoid.right, avoid.bottom] : [];
+  const avoids = (Array.isArray(avoid) ? avoid : [avoid]).filter((r): r is AvoidRect => !!r);
+  const avoidKey = avoids.map(r => `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`).join('|');
   // Above it, or below when there's no room there, and always within the drawing.
   useLayoutEffect(() => {
     const el = bar.current,
@@ -75,25 +83,45 @@ export function SelectionBar<K extends string>({
     if (!el || !parent) return;
     const [w, h] = [el.offsetWidth, el.offsetHeight];
     const gap = 16;
-    const clampLeft = (left: number) => Math.max(0, Math.min(parent.clientWidth - w, left));
-    const usual = { left: clampLeft(at.x - w / 2), top: at.y - h - gap >= 0 ? at.y - h - gap : at.y + gap };
-    if (avoidLeft === undefined || avoidTop === undefined || avoidRight === undefined || avoidBottom === undefined) return setPlace(usual);
-    const avoid = { left: avoidLeft, top: avoidTop, right: avoidRight, bottom: avoidBottom };
-    const clear = (p: { left: number; top: number }) =>
-      p.top >= 0 &&
-      p.top + h <= parent.clientHeight &&
-      p.left >= 0 &&
-      p.left + w <= parent.clientWidth &&
-      (p.left + w <= avoid.left || p.left >= avoid.right || p.top + h <= avoid.top || p.top >= avoid.bottom);
-    const candidates = [
-      usual,
-      { left: avoid.right + 8, top: usual.top },
-      { left: avoid.left - 8 - w, top: usual.top },
-      { left: usual.left, top: avoid.top - h - 8 },
-      { left: usual.left, top: Math.max(at.y + gap, avoid.bottom + 8) },
-    ];
-    setPlace(candidates.find(clear) ?? usual);
-  }, [at.x, at.y, offer, title, avoidLeft, avoidTop, avoidRight, avoidBottom]);
+    const pad = 8;
+    const clampLeft = (left: number) => Math.max(pad, Math.min(Math.max(pad, parent.clientWidth - w - pad), left));
+    const clampTop = (top: number) => Math.max(pad, Math.min(Math.max(pad, parent.clientHeight - h - pad), top));
+    const usual = { left: clampLeft(at.x - w / 2), top: clampTop(at.y - h - gap >= pad ? at.y - h - gap : at.y + gap) };
+    if (!avoids.length) return setPlace(usual);
+    const fitsParent = (p: { left: number; top: number }) =>
+      p.top >= pad && p.top + h <= parent.clientHeight - pad && p.left >= pad && p.left + w <= parent.clientWidth - pad;
+    const overlaps = (p: { left: number; top: number }, r: AvoidRect) => {
+      const ox = Math.max(0, Math.min(p.left + w, r.right) - Math.max(p.left, r.left));
+      const oy = Math.max(0, Math.min(p.top + h, r.bottom) - Math.max(p.top, r.top));
+      return ox * oy;
+    };
+    const clear = (p: { left: number; top: number }) => fitsParent(p) && avoids.every(r => overlaps(p, r) === 0);
+    const candidates: { left: number; top: number }[] = [usual];
+    for (const r of avoids) {
+      candidates.push(
+        { left: clampLeft(r.right + 8), top: usual.top },
+        { left: clampLeft(r.left - 8 - w), top: usual.top },
+        { left: usual.left, top: clampTop(r.top - h - 8) },
+        { left: usual.left, top: clampTop(Math.max(at.y + gap, r.bottom + 8)) },
+        { left: usual.left, top: clampTop(r.bottom + 8) }
+      );
+    }
+    const found = candidates.find(clear);
+    if (found) return setPlace(found);
+    // Fallback: pick the in-bounds candidate with the least overlap against avoided boxes.
+    let best = usual;
+    let bestScore = Infinity;
+    for (const c of candidates) {
+      const clamped = { left: clampLeft(c.left), top: clampTop(c.top) };
+      const score = avoids.reduce((s, r) => s + overlaps(clamped, r), 0);
+      if (score < bestScore) {
+        best = clamped;
+        bestScore = score;
+      }
+    }
+    setPlace(best);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at.x, at.y, offer, title, avoidKey]);
   return (
     <div
       ref={bar}
@@ -101,7 +129,7 @@ export function SelectionBar<K extends string>({
       aria-label={title}
       data-selection-bar
       style={{ left: place?.left ?? at.x, top: place?.top ?? at.y, visibility: place ? 'visible' : 'hidden' }}
-      className="absolute z-20 flex w-max max-w-full flex-col gap-1.5 rounded-[16px] border border-outline-variant/60 bg-surface-container-high px-2.5 py-1.5 shadow-elevation-2">
+      className="absolute z-20 flex w-max max-w-[calc(100%-1rem)] flex-col gap-1.5 rounded-[16px] border border-outline-variant/60 bg-surface-container-high px-2.5 py-1.5 shadow-elevation-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs font-semibold whitespace-nowrap">{title}</span>
         {note && <span className="text-[11px] whitespace-nowrap text-muted-foreground">{note}</span>}

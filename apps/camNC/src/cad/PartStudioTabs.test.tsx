@@ -1,7 +1,7 @@
 import '@/style.css';
 import { createBlankPartStudio, type PartStudioV1 } from '@/cam/jobDb';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { userEvent } from '@vitest/browser/context';
+import { userEvent, page } from '@vitest/browser/context';
 import { createPlateDocument } from '@wbcnc/cad';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PartStudioTabs } from './PartStudioTabs';
@@ -228,5 +228,34 @@ describe('PartStudioTabs', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     expect((screen.getByRole('button', { name: 'New Part Studio' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Import .json as tab' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps tabs legible and horizontally scrollable with overflow cue on narrow viewports (390×844 & 840×768)', async () => {
+    const original = { width: window.innerWidth, height: window.innerHeight };
+    const studios = ['Christmas Tree', 'Snowflake Star', 'Shelf Bracket', 'Tray Divider', 'Cable Clip'].map(name =>
+      createBlankPartStudio(name)
+    );
+    try {
+      await page.viewport(390, 844);
+      render(<PartStudioTabs {...defaultProps(studios, studios[0]!.id)} />);
+      const tablist = screen.getByRole('tablist', { name: 'Part Studios' });
+      await waitFor(() => {
+        expect(tablist.getBoundingClientRect().width).toBeGreaterThan(180);
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+        expect(screen.getByRole('button', { name: 'Scroll tabs right' })).toBeTruthy();
+      });
+      const firstTab = screen.getByRole('tab', { name: 'Christmas Tree' });
+      expect(firstTab.getBoundingClientRect().width).toBeGreaterThan(80);
+      await userEvent.click(screen.getByRole('button', { name: 'Scroll tabs right' }));
+      await waitFor(() => expect(tablist.scrollLeft).toBeGreaterThan(0));
+
+      await page.viewport(840, 768);
+      await waitFor(() => {
+        expect(tablist.getBoundingClientRect().width).toBeGreaterThan(500);
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(840);
+      });
+    } finally {
+      await page.viewport(original.width, original.height);
+    }
   });
 });

@@ -1,7 +1,7 @@
-import { cadCopyName, setPartPattern, type CadDocument } from '@wbcnc/cad';
+import { cadCopyName, createCadPart, setPartPattern, type CadDocument } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
 import cupboard from '../../../../packages/cad-script/fixtures/designs/cupboard.json';
-import { builtStudioParts } from './studioParts';
+import { builtStudioParts, disabledStudioCommands } from './studioParts';
 
 const cabinet = () => structuredClone(cupboard) as CadDocument;
 
@@ -40,4 +40,26 @@ it('lists a different-sketch Extrude Add under its host instead of counting anot
   expect(back.sketch.id).not.toBe(side.sketch.id);
   back.addTo = side.id;
   expect(builtStudioParts(document).map(part => part.name)).toEqual(['Side', 'Bottom', 'Top', 'Shelf']);
+});
+
+it('disables part-only studio commands when there are zero physical parts', () => {
+  const sketch = { ...createCadPart('Sketch 1'), extrude: false as const };
+  const disabled = disabledStudioCommands(sketch, true, 0);
+  for (const command of [
+    'joint',
+    'hole',
+    'fillet',
+    'chamfer',
+    'draft',
+    'split',
+    'linearPattern',
+    'pattern',
+    'transform',
+    'mirror',
+    'boolean',
+  ] as const) {
+    expect(disabled[command]).toBeTruthy();
+  }
+  expect(disabled.extrude).toBeUndefined();
+  expect(disabled.revolve).toBeUndefined();
 });

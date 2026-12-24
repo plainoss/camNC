@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { setDemoModeForTest, setLocalPreviewDemoForTest } from '@/lib/demo/demo-mode';
 import { page } from '@vitest/browser/context';
 import type { ComponentType, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -59,6 +60,7 @@ function pickSize(name: RegExp) {
 
 afterEach(() => {
   cleanup();
+  setDemoModeForTest(false);
   router.navigate.mockReset();
   router.search = {};
   toastInfo.mockReset();
@@ -206,5 +208,12 @@ describe('getting started', () => {
     } finally {
       await page.viewport(1280, 800);
     }
+  });
+
+  it('explains local preview mode on /start instead of pretending real machine setup exited demo', () => {
+    setLocalPreviewDemoForTest(true);
+    render(<Start />);
+    expect(screen.getByText(/Demo mode active:/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Demo options' }).getAttribute('href')).toBe('/demo');
   });
 });

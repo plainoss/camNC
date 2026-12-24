@@ -202,7 +202,7 @@ export function RunFooter() {
   return (
     <section
       aria-label="Run"
-      className="sticky bottom-0 z-10 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background px-3 py-3 shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.25)]">
+      className="sticky bottom-0 z-10 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t border-outline-variant/70 bg-surface-container px-3 py-3 shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.25)]">
       {warnings.length > 0 && (
         <ul className="flex flex-col gap-0.5" data-testid="job-checklist">
           {warnings.map(item => (

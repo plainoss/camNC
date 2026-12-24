@@ -509,6 +509,17 @@ export async function replaceModel(job: CamJobV1, file: File): Promise<CamJobV1>
   return saved;
 }
 
+export async function renameCamJob(id: string, name: string): Promise<CamJobV1 | null> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Enter a project name.');
+  return currentStore().update(id, current => {
+    if (!current) return null;
+    const next = normalizeJobDesign(current);
+    if (next.name === trimmed) return next;
+    return { ...next, name: trimmed, updatedAt: Date.now() };
+  });
+}
+
 export function deleteJob(id: string): Promise<void> {
   return currentStore().remove(id);
 }

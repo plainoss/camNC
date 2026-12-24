@@ -55,7 +55,7 @@ export function Requirements({
             />
           </label>
         ))}
-        <label>
+        <label className="cad-assistant-check">
           <input
             type="checkbox"
             checked={!!draft.preserveExistingIds}
@@ -63,31 +63,33 @@ export function Requirements({
           />
           Keep all existing entity IDs
         </label>
-        {error && <p role="alert">{error}</p>}
-        <button
-          type="button"
-          disabled={!dirty}
-          onClick={() => {
-            try {
-              onConfirm(validateAssistantRequirements(draft));
+        <div className="cad-assistant-actions">
+          {error && <p role="alert">{error}</p>}
+          <button
+            type="button"
+            disabled={!dirty}
+            onClick={() => {
+              try {
+                onConfirm(validateAssistantRequirements(draft));
+                setError('');
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : 'Invalid requirements.');
+              }
+            }}>
+            Confirm requirements
+          </button>
+          <button
+            type="button"
+            disabled={!Object.keys(draft).length}
+            onClick={() => {
+              setDraft({});
               setError('');
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : 'Invalid requirements.');
-            }
-          }}>
-          Confirm requirements
-        </button>
-        <button
-          type="button"
-          disabled={!Object.keys(draft).length}
-          onClick={() => {
-            setDraft({});
-            setError('');
-          }}>
-          Clear fields
-        </button>
+            }}>
+            Clear fields
+          </button>
+          {dirty && <p>Unconfirmed changes are not used by the assistant.</p>}
+        </div>
       </fieldset>
-      {dirty && <p>Unconfirmed changes are not used by the assistant.</p>}
     </div>
   );
 }

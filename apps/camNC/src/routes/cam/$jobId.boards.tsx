@@ -32,6 +32,7 @@ import {
 } from '@/cam/boards';
 import { BoardDrawings } from '@/cam/boards/BoardDrawings';
 import { BoardInspector } from '@/cam/boards/BoardInspector';
+import { BoardsMobileTabs, type BoardsMobileView } from '@/cam/boards/BoardsMobileTabs';
 import { HoldSizesDialog } from '@/cam/boards/HoldSizesDialog';
 import { HoldTools } from '@/cam/boards/HoldTools';
 import { LayoutPanel } from '@/cam/boards/LayoutPanel';
@@ -196,6 +197,7 @@ function BoardsEditor({
   const [selectedId, setSelectedId] = useState<string | null>(firstBoard ?? null);
   // What the sidebar is about.
   const [panel, setPanel] = useState<'board' | 'all'>('board');
+  const [mobileView, setMobileView] = useState<BoardsMobileView>('drawing');
   const [holdSizes, setHoldSizes] = useState(false);
   const hardware = useHoldHardware(s => s.hardware);
   // The machine's work area, when it is set up: no board comes out bigger (stock cut down, fitted boards and borders).
@@ -734,144 +736,154 @@ function BoardsEditor({
   );
 
   return (
-    <div className="grid flex-1 grid-cols-1 md:min-h-0 md:grid-cols-[1fr_300px]">
-      {/* A height of its own when stacked: the drawing scales to it, so it can't follow the drawing's content. */}
-      <main className="flex h-[70dvh] min-h-[320px] min-w-0 flex-col bg-surface-container/50 md:h-auto">
-        {isCut(sel) && (
-          <div
-            role="note"
-            aria-label={`${boardLabel(sel)} is cut`}
-            className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-[14px] border border-tertiary/30 bg-tertiary-container/60 px-3.5 py-2 text-sm text-on-tertiary-container">
-            <span className="font-medium">
-              {boardLabel(sel)}: {cutLabel(sel).toLowerCase()}
-            </span>
-            <span className="text-muted-foreground">
-              {sel.cut!.keys.length} {sel.cut!.keys.length === 1 ? 'program' : 'programs'} ran at the machine, since{' '}
-              {new Date(sel.cut!.at).toLocaleString()}. Its parts and holds stay as they were cut.
-            </span>
-            <span className="grow" />
-            <Hint text="Unlocks the board's layout and holds, and forgets what was cut: for a new sheet of the same parts.">
-              <Button size="sm" variant="outline" onClick={() => startOver(sel)}>
-                Start over
-              </Button>
-            </Hint>
-          </div>
-        )}
-        <BoardDrawings
-          holds={holds}
-          status={status}
-          onOpen={open}
-          allShown={panel === 'all'}
-          onAll={() => setPanel('all')}
-          tools={<HoldTools holds={holds} onUndo={undo} onRedo={redo} />}
-          onTabSize={(key, value) => holds.setTabSize(key, value, false)}
-          onBoardChange={respaced}
-          resizedTo={resizedTo}
-          onResize={resize}
-          onSetAside={setAside}
-          startOnBoard={!!firstBoard}
-          onHoldSizes={() => setHoldSizes(true)}
-          nestOptions={nestOptions}
-          machine={machine}
-          onNote={setNote}
-          onBoardEdit={(b, text) => {
-            setNote(text);
-            updateBoard(b);
-          }}
-          boards={boards}
-          instances={instances}
-          parts={parts}
-          plans={plans.map(p => p.data)}
-          fetching={plans.map(p => p.isFetching || !!p.isPlaceholderData)}
-          bit={plan.bit.diameter}
-          onHoleChoice={(partId, hole, choice) => {
-            const pending = boards.some(
-              (b, index) =>
-                b.request.parts.some(part => part.partId === partId) && (plans[index].isFetching || plans[index].isPlaceholderData)
-            );
-            if (pending) return setNote('Wait for the current hole toolpaths before changing this setting.');
-            const cut = cutBoardWith(
-              boards.map(b => b.board),
-              instances,
-              partId
-            );
-            if (cut) setNote(`Not changed: a copy of this part is on ${boardLabel(cut)}, already cut. Start it over to change this hole.`);
-            else {
-              const part = parts.find(part => part.id === partId);
-              const key = part && holeChoiceKey(part, hole);
-              if (key === undefined) return setNote('This hole changed. Wait for its current toolpaths before choosing a setting.');
-              save({ ...job, plan: withHoleChoice(plan, partId, key, choice) });
-            }
-          }}
-          selectedId={selected.board.id}
-          onSelect={setSelectedId}
-          onDrop={dropOn}
-          partMenu={partMenu}
-          onNewBoard={toNewBoard}
-          onNudge={nudge}
-          onTabsMove={(id, item, tabs) => {
-            const b = boards.find(x => x.board.id === id);
-            if (b) updateBoard({ ...b.board, ...clearDesignIssue(b.board, item), tabsAt: { ...b.board.tabsAt, [item]: tabs } });
-          }}
-          onApplyAll={applySetup}
-        />
-      </main>
-      <aside className="flex min-h-0 flex-col border-l border-outline-variant/60 bg-surface-container-low">
-        <div className="flex min-h-0 flex-1 flex-col">
-          {panel === 'board' ? (
-            <BoardInspector
-              board={sel}
-              nest={selNest}
-              stock={job.stock ?? []}
-              onChange={respaced}
-              onRelayout={() => relayout(sel)}
-              // Its name is in its programs: renamed, they'd count as not cut yet at the machine.
-              onRename={isCut(sel) ? undefined : rename}
-              gap={selNest.placements.length < 2 ? { min: plan.bit.diameter } : undefined}
-              verdict={verdict}
-              holeMiddles={planOf(sel)?.holeMiddles}
-              skin={plan.skin}
-              onSkin={skin => save({ ...job, plan: { ...plan, skin } })}
-              flip={sel.flip || instances.some(i => sel.items.includes(i.id) && i.needsFlip) ? flipOf(sel, instances) : undefined}
-              onDelete={
-                !sel.items.length && boards.some(b => b !== selected && b.board.thickness === sel.thickness)
-                  ? () => saveBoards(boards.filter(b => b !== selected).map(b => b.board))
-                  : undefined
-              }
-            />
-          ) : (
-            <LayoutPanel
-              newBoardLabel={`New ${sel.thickness} mm board`}
-              stock={job.stock ?? []}
-              objective={job.nestObjective ?? 'boards'}
-              boards={boards}
-              selectedBoard={selected}
-              onStock={stock => save({ ...job, stock })}
-              onObjective={nestObjective => save({ ...job, nestObjective })}
-              onAutoFill={() => autoFill()}
-              onRelayoutAll={relayoutAll}
-              onApplySetup={applySetup}
-              onNewBoard={addBoard}
-              onUndo={undo}
-            />
-          )}
-        </div>
-      </aside>
-      <HoldSizesDialog
-        open={holdSizes}
-        onOpenChange={setHoldSizes}
-        bit={plan.bit.diameter}
-        stockTop={stockTopOf(sel)}
-        nutAbove={selNest.nutAbove}
-        stickout={selNest.stickout}
-        onStickout={stickout => {
-          // Kept with the bit: this job's copy and the library's, so the next job with it starts from it.
-          const lib = useToolLibrary.getState();
-          const own = lib.bits.find(b => bitKey(b) === bitKey(plan.bit));
-          if (own) lib.updateBit(own.id, { stickout });
-          save({ ...job, plan: { ...plan, bit: { ...plan.bit, stickout } } });
-        }}
+    <div className="flex flex-1 flex-col md:min-h-0">
+      <BoardsMobileTabs
+        view={mobileView}
+        panelLabel={panel === 'all' ? 'All boards' : `${boardLabel(sel)} settings`}
+        onChange={setMobileView}
       />
+      <div className="grid flex-1 grid-cols-1 md:min-h-0 md:grid-cols-[1fr_300px]">
+        {/* A height of its own when stacked: the drawing scales to it, so it can't follow the drawing's content. */}
+        <main id="boards-drawing" className="flex h-[70dvh] min-h-[320px] min-w-0 flex-col bg-surface-container/50 md:h-auto">
+          {isCut(sel) && (
+            <div
+              role="note"
+              aria-label={`${boardLabel(sel)} is cut`}
+              className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-[14px] border border-tertiary/30 bg-tertiary-container/60 px-3.5 py-2 text-sm text-on-tertiary-container">
+              <span className="font-medium">
+                {boardLabel(sel)}: {cutLabel(sel).toLowerCase()}
+              </span>
+              <span className="text-muted-foreground">
+                {sel.cut!.keys.length} {sel.cut!.keys.length === 1 ? 'program' : 'programs'} ran at the machine, since{' '}
+                {new Date(sel.cut!.at).toLocaleString()}. Its parts and holds stay as they were cut.
+              </span>
+              <span className="grow" />
+              <Hint text="Unlocks the board's layout and holds, and forgets what was cut: for a new sheet of the same parts.">
+                <Button size="sm" variant="outline" onClick={() => startOver(sel)}>
+                  Start over
+                </Button>
+              </Hint>
+            </div>
+          )}
+          <BoardDrawings
+            holds={holds}
+            status={status}
+            onOpen={open}
+            allShown={panel === 'all'}
+            onAll={() => setPanel('all')}
+            tools={<HoldTools holds={holds} onUndo={undo} onRedo={redo} />}
+            onTabSize={(key, value) => holds.setTabSize(key, value, false)}
+            onBoardChange={respaced}
+            resizedTo={resizedTo}
+            onResize={resize}
+            onSetAside={setAside}
+            startOnBoard={!!firstBoard}
+            onHoldSizes={() => setHoldSizes(true)}
+            nestOptions={nestOptions}
+            machine={machine}
+            onNote={setNote}
+            onBoardEdit={(b, text) => {
+              setNote(text);
+              updateBoard(b);
+            }}
+            boards={boards}
+            instances={instances}
+            parts={parts}
+            plans={plans.map(p => p.data)}
+            fetching={plans.map(p => p.isFetching || !!p.isPlaceholderData)}
+            bit={plan.bit.diameter}
+            onHoleChoice={(partId, hole, choice) => {
+              const pending = boards.some(
+                (b, index) =>
+                  b.request.parts.some(part => part.partId === partId) && (plans[index].isFetching || plans[index].isPlaceholderData)
+              );
+              if (pending) return setNote('Wait for the current hole toolpaths before changing this setting.');
+              const cut = cutBoardWith(
+                boards.map(b => b.board),
+                instances,
+                partId
+              );
+              if (cut)
+                setNote(`Not changed: a copy of this part is on ${boardLabel(cut)}, already cut. Start it over to change this hole.`);
+              else {
+                const part = parts.find(part => part.id === partId);
+                const key = part && holeChoiceKey(part, hole);
+                if (key === undefined) return setNote('This hole changed. Wait for its current toolpaths before choosing a setting.');
+                save({ ...job, plan: withHoleChoice(plan, partId, key, choice) });
+              }
+            }}
+            selectedId={selected.board.id}
+            onSelect={setSelectedId}
+            onDrop={dropOn}
+            partMenu={partMenu}
+            onNewBoard={toNewBoard}
+            onNudge={nudge}
+            onTabsMove={(id, item, tabs) => {
+              const b = boards.find(x => x.board.id === id);
+              if (b) updateBoard({ ...b.board, ...clearDesignIssue(b.board, item), tabsAt: { ...b.board.tabsAt, [item]: tabs } });
+            }}
+            onApplyAll={applySetup}
+          />
+        </main>
+        <aside
+          id="boards-settings"
+          className="flex min-h-[340px] flex-col border-t border-outline-variant/60 bg-surface-container-low pb-20 md:min-h-0 md:border-t-0 md:border-l md:pb-0">
+          <div className="flex min-h-0 flex-1 flex-col">
+            {panel === 'board' ? (
+              <BoardInspector
+                board={sel}
+                nest={selNest}
+                stock={job.stock ?? []}
+                onChange={respaced}
+                onRelayout={() => relayout(sel)}
+                // Its name is in its programs: renamed, they'd count as not cut yet at the machine.
+                onRename={isCut(sel) ? undefined : rename}
+                gap={selNest.placements.length < 2 ? { min: plan.bit.diameter } : undefined}
+                verdict={verdict}
+                holeMiddles={planOf(sel)?.holeMiddles}
+                skin={plan.skin}
+                onSkin={skin => save({ ...job, plan: { ...plan, skin } })}
+                flip={sel.flip || instances.some(i => sel.items.includes(i.id) && i.needsFlip) ? flipOf(sel, instances) : undefined}
+                onDelete={
+                  !sel.items.length && boards.some(b => b !== selected && b.board.thickness === sel.thickness)
+                    ? () => saveBoards(boards.filter(b => b !== selected).map(b => b.board))
+                    : undefined
+                }
+              />
+            ) : (
+              <LayoutPanel
+                newBoardLabel={`New ${sel.thickness} mm board`}
+                stock={job.stock ?? []}
+                objective={job.nestObjective ?? 'boards'}
+                boards={boards}
+                selectedBoard={selected}
+                onStock={stock => save({ ...job, stock })}
+                onObjective={nestObjective => save({ ...job, nestObjective })}
+                onAutoFill={() => autoFill()}
+                onRelayoutAll={relayoutAll}
+                onApplySetup={applySetup}
+                onNewBoard={addBoard}
+                onUndo={undo}
+              />
+            )}
+          </div>
+        </aside>
+        <HoldSizesDialog
+          open={holdSizes}
+          onOpenChange={setHoldSizes}
+          bit={plan.bit.diameter}
+          stockTop={stockTopOf(sel)}
+          nutAbove={selNest.nutAbove}
+          stickout={selNest.stickout}
+          onStickout={stickout => {
+            // Kept with the bit: this job's copy and the library's, so the next job with it starts from it.
+            const lib = useToolLibrary.getState();
+            const own = lib.bits.find(b => bitKey(b) === bitKey(plan.bit));
+            if (own) lib.updateBit(own.id, { stickout });
+            save({ ...job, plan: { ...plan, bit: { ...plan.bit, stickout } } });
+          }}
+        />
+      </div>
     </div>
   );
 }

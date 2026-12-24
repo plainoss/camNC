@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
+  success: vi.fn(),
 }));
 
 vi.mock('@/cam/machine/camMachine', () => ({ isManufacturingLocked: mocks.locked }));
@@ -21,7 +22,7 @@ vi.mock('./dropMessages', () => ({ wrongFileMessage: () => 'wrong file' }));
 vi.mock('@/store/store', () => ({ useStore: { getState: () => ({ updateToolpath: mocks.updateToolpath }) } }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
-vi.mock('@wbcnc/ui/components/sonner', () => ({ toast: { info: mocks.info, error: mocks.error, success: vi.fn() } }));
+vi.mock('@wbcnc/ui/components/sonner', () => ({ toast: { info: mocks.info, error: mocks.error, success: mocks.success } }));
 
 describe('useOpenFile', () => {
   beforeEach(() => {
@@ -56,6 +57,15 @@ describe('useOpenFile', () => {
     expect(mocks.updateToolpath).not.toHaveBeenCalled();
     expect(mocks.createJobFromFile).not.toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it('reports an error and skips success toast when G-code fails validation', async () => {
+    mocks.updateToolpath.mockImplementationOnce(() => {
+      throw new Error('No toolpath motion found in G-code.');
+    });
+    await open(new File([''], 'empty.nc'));
+    expect(mocks.error).toHaveBeenCalledWith('Could not load empty.nc: No toolpath motion found in G-code.');
+    expect(mocks.success).not.toHaveBeenCalled();
   });
 
   it('does not replace the toolpath if a run locks while the file is being read', async () => {

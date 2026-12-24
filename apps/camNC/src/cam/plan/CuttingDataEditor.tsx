@@ -81,29 +81,27 @@ export function CuttingDataEditor({
     const id = `${uid}-${field}`;
     const back = saved?.[field] !== undefined && source[field] === 'job' ? 'saved' : 'library or default';
     return (
-      <div key={field} className="grid grid-cols-[1fr_96px_auto] items-center gap-x-2 text-[13px]">
+      <div key={field} className="grid grid-cols-[1fr_96px_auto] items-start gap-x-2 text-[13px]">
         <Hint text={kCuttingHints[field]} id={`${id}-hint`} side="left">
-          <div className="col-span-2 grid grid-cols-subgrid items-center">
-            <label htmlFor={id} className="flex flex-col">
+          <div className="col-span-2 grid grid-cols-subgrid items-center gap-y-1 [&>p]:col-span-full">
+            <label htmlFor={id} className="flex min-w-0 flex-col">
               <span>{label}</span>
               <span className={cn('text-[11px]', source[field] === 'job' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
                 {unit} · {kSourceLabels[source[field]]}
               </span>
             </label>
-            <div className="flex flex-col">
-              <NumberInput
-                id={id}
-                className="h-8"
-                digits={3}
-                value={values[field]}
-                onCommit={v => apply(field, v)}
-                aria-describedby={`${id}-hint`}
-                {...rangeOf(field)}
-              />
-            </div>
+            <NumberInput
+              id={id}
+              className="h-8"
+              digits={3}
+              value={values[field]}
+              onCommit={v => apply(field, v)}
+              aria-describedby={`${id}-hint`}
+              {...rangeOf(field)}
+            />
           </div>
         </Hint>
-        <span className="flex">
+        <span className="flex h-8 items-center">
           {source[field] === 'job' && onJobChange && (
             <Hint text={`Save ${label.toLowerCase()} for every job with ${forAll}.`}>
               <Button size="icon" variant="ghost" className="size-7" aria-label={`${label}: save as default`} onClick={() => keep(field)}>

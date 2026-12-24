@@ -199,7 +199,7 @@ export function DepthRuler({
       />
       <Line segments points={ticks} color="#94a3b8" lineWidth={1} depthTest={false} transparent renderOrder={3} />
       {labelZs.map(z => (
-        <Html key={z} position={[x - tick, y - tick, sceneZ(z)]} center={false} style={{ pointerEvents: 'none' }} zIndexRange={[10, 0]}>
+        <Html key={z} position={[x - tick, y - tick, sceneZ(z)]} center={false} style={{ pointerEvents: 'none' }} zIndexRange={[5, 0]}>
           <div
             className={cn(
               '-translate-x-full -translate-y-1/2 whitespace-nowrap rounded px-1 font-mono text-[10px] leading-4 ring-1',
@@ -228,7 +228,7 @@ export function LevelPlane({ center, size, z }: { center: Vector3; size: [number
 export function HoverMarker({ position, topZ, dashSize }: { position: Vector3; topZ: number; dashSize: number }) {
   return (
     <>
-      <Html position={position} center style={{ pointerEvents: 'none' }} zIndexRange={[10, 0]}>
+      <Html position={position} center style={{ pointerEvents: 'none' }} zIndexRange={[5, 0]}>
         <div className="size-3.5 rounded-full border-2 border-white bg-sky-400/40 shadow-[0_0_0_3px_rgba(0,0,0,0.45)]" />
       </Html>
       <Line
@@ -253,7 +253,7 @@ export function HoverMarker({ position, topZ, dashSize }: { position: Vector3; t
 /** Small axis label next to the end of an axis line. */
 export function AxisLabel({ position, label, className }: { position: [number, number, number]; label: string; className: string }) {
   return (
-    <Html position={position} center style={{ pointerEvents: 'none' }} zIndexRange={[10, 0]}>
+    <Html position={position} center style={{ pointerEvents: 'none' }} zIndexRange={[5, 0]}>
       <span className={cn('font-mono text-[10px] font-bold drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]', className)}>{label}</span>
     </Html>
   );
@@ -271,7 +271,7 @@ export function ToolPositionMarker({ radius, length, color = '#fde047' }: { radi
   }, [radius]);
   return (
     <>
-      <Html center style={{ pointerEvents: 'none' }} zIndexRange={[10, 0]}>
+      <Html center style={{ pointerEvents: 'none' }} zIndexRange={[5, 0]}>
         <div className="size-3 rounded-full border-2 border-black/70" style={{ background: color }} />
       </Html>
       <Line

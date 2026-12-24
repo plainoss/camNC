@@ -94,4 +94,6 @@ it('keeps the canvas bounds fixed and displays the acceptance failure once over 
   expect(state.navigate).not.toHaveBeenCalled();
   expect(activeStudioOf(state.job!.design!).accepted).toEqual(accepted);
   expect(state.job!.design!.acceptedRevision).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+  expect(screen.queryByRole('alert')).toBeNull();
 });

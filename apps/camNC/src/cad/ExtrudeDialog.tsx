@@ -237,6 +237,24 @@ export function ExtrudeDialog({
     operation === 'remove' || folded || part.thin || apart || (part.regions?.length === 0 && alsoMade.length)
       ? undefined
       : evaluateCadPart(part).diagnostics.find(diagnostic => diagnostic.severity === 'error');
+  const zeroThicknessProblem =
+    solidControls && !part.upTo && !part.revolve && part.thickness === 0 ? 'Failed to extrude selections, check input.' : null;
+  const flipDirectionControl =
+    !part.upTo && !part.symmetric && part.drawnOn && !part.thin?.midPlane ? (
+      // The other way out of the sketch's plane, or into the face it's drawn on, for a thin board as for a solid one.
+      <button
+        type="button"
+        className="cad-flip-direction"
+        aria-label="Flip direction"
+        title="Extrude the other way"
+        // An Intersect goes into what's below by default, so pressed is the other way, as for a new part.
+        aria-pressed={part.remove ? removalInward(part) : part.intersect ? !part.drawnOn.inward : !!part.drawnOn.inward}
+        onClick={() => onChange(document => changePart(document, part.id, withFlippedDirection))}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3" />
+        </svg>
+      </button>
+    ) : null;
   const [depthText, setDepthText] = useState(part.thin ? (part.thin.depthExpression ?? lengthText(part.thin.depth)) : lengthText(100));
   const setThin = (thin: CadPart['thin'] | null) => {
     // A thin extrude has a depth of its own, so it no longer goes up to a face.
@@ -267,9 +285,9 @@ export function ExtrudeDialog({
       // The keyboard stays with the view, so a shortcut such as Shift+E goes on to the next feature.
       autoFocus={false}
       title={designStepLabel(document, `${part.id}:extrude`) ?? part.extrudeName ?? `Extrude · ${part.name}`}
-      okDisabled={!thicknessValid || !!depthError || !!profileError || !!stepProblem || !!removeError}
+      okDisabled={!thicknessValid || !!depthError || !!profileError || !!stepProblem || !!removeError || !!zeroThicknessProblem}
       // An end face it can't reach is kept, and the step fails as it's previewed.
-      failing={(operation === 'add' ? stepProblem : null) ?? upToProblem(document, part.id)}
+      failing={(operation === 'add' ? stepProblem : null) ?? upToProblem(document, part.id) ?? zeroThicknessProblem}
       onOk={onOk}
       onCancel={onCancel}>
       {/* New makes the sketch a part of its own; Add joins it to one; Remove cuts it out of the board it's drawn on. */}
@@ -620,44 +638,41 @@ export function ExtrudeDialog({
             )}
           </>
         )}
-        {!part.upTo && !part.symmetric && part.drawnOn && !part.thin?.midPlane && (
-          // The other way out of the sketch's plane, or into the face it's drawn on, for a thin board as for a solid one.
-          <button
-            type="button"
-            className="cad-flip-direction"
-            aria-label="Flip direction"
-            title="Extrude the other way"
-            // An Intersect goes into what's below by default, so pressed is the other way, as for a new part.
-            aria-pressed={part.remove ? removalInward(part) : part.intersect ? !part.drawnOn.inward : !!part.drawnOn.inward}
-            onClick={() => onChange(document => changePart(document, part.id, withFlippedDirection))}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3" />
-            </svg>
-          </button>
-        )}
-        {solidControls && !part.upTo && (
-          <CadThicknessField
-            livePreview
-            key={`${part.id}:thickness:${depthDragging}`}
-            value={part.thickness}
-            expression={part.thicknessExpression}
-            variables={variables}
-            onValidityChange={setThicknessValid}
-            // A negative depth extrudes the other way, as far: into the plane or face rather than out of it. Typing it
-            // commits each keystroke, so the sign sets the way rather than toggling it.
-            allowNegative={!!part.drawnOn && !part.remove && !part.intersect && !part.symmetric && !part.thin?.midPlane}
-            onCommit={(thickness, thicknessExpression) =>
-              onChange(document =>
-                withAutoAdd(
-                  changePart(document, part.id, p =>
-                    thickness < 0
-                      ? withExtrudeThickness({ ...p, drawnOn: { ...p.drawnOn!, inward: true } }, -thickness, undefined)
-                      : withExtrudeThickness(p, thickness, thicknessExpression)
-                  )
-                )
-              )
-            }
-          />
+        {(flipDirectionControl || (solidControls && !part.upTo)) && (
+          <div className="cad-thickness-row">
+            {solidControls && !part.upTo && (
+              <div className="cad-thickness-row-main">
+                <CadThicknessField
+                  livePreview
+                  key={`${part.id}:thickness:${depthDragging}`}
+                  value={part.thickness}
+                  expression={part.thicknessExpression}
+                  variables={variables}
+                  onValidityChange={setThicknessValid}
+                  // A negative depth extrudes the other way, as far: into the plane or face rather than out of it. Typing it
+                  // commits each keystroke, so the sign sets the way rather than toggling it.
+                  allowNegative={!!part.drawnOn && !part.remove && !part.intersect && !part.symmetric && !part.thin?.midPlane}
+                  onCommit={(thickness, thicknessExpression) =>
+                    onChange(document =>
+                      withAutoAdd(
+                        changePart(document, part.id, p =>
+                          thickness < 0
+                            ? withExtrudeThickness({ ...p, drawnOn: { ...p.drawnOn!, inward: true } }, -thickness, undefined)
+                            : withExtrudeThickness(p, thickness, thicknessExpression)
+                        )
+                      )
+                    )
+                  }
+                />
+                {zeroThicknessProblem && (
+                  <p role="alert" className="cad-thickness-error">
+                    {zeroThicknessProblem}
+                  </p>
+                )}
+              </div>
+            )}
+            {flipDirectionControl}
+          </div>
         )}
         {part.thin && (
           <>

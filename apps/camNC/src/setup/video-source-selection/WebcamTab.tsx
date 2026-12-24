@@ -1,10 +1,22 @@
 import { buildConnectionUrl, WebcamConnectionParams } from '@wbcnc/go2webrtc/url-helpers';
 import { VideoDimensions } from '@wbcnc/go2webrtc/video-source';
+import { Alert, AlertDescription } from '@wbcnc/ui/components/alert';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
 import { useEffect, useRef, useState } from 'react';
 import { VideoPreview, VideoPreviewRef } from './VideoPreview';
+
+function webcamErrorMessage(err: unknown): string {
+  const name = err instanceof Error || (typeof err === 'object' && err !== null) ? (err as { name?: string }).name : undefined;
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return 'Camera permission was denied. Allow camera access in your browser settings and try again.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'No webcam was found. Connect a camera and try again.';
+  }
+  return 'Could not access webcams. Check that your camera is connected and permissions are granted.';
+}
 
 export function WebcamTab({
   defaults,
@@ -15,11 +27,21 @@ export function WebcamTab({
 }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState(defaults.deviceId);
+  const [deviceError, setDeviceError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const videoPreviewRef = useRef<VideoPreviewRef>(null);
 
   // Get initial list of devices once on mount
   useEffect(() => {
+    let cancelled = false;
     async function getDevices() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        if (!cancelled) {
+          setDeviceError('Camera access is not available in this browser.');
+          setLoading(false);
+        }
+        return;
+      }
       try {
         // Temporarily request permission to ensure all devices are listed, then stop the stream immediately
         const tempStream = await navigator.mediaDevices.getUserMedia({
@@ -29,12 +51,22 @@ export function WebcamTab({
         tempStream.getTracks().forEach(track => track.stop()); // Stop the temporary stream
         const allDevices = await navigator.mediaDevices.enumerateDevices();
         const videoDevices = allDevices.filter(device => device.kind === 'videoinput');
-        setDevices(videoDevices);
+        if (!cancelled) {
+          setDevices(videoDevices);
+          setDeviceError(null);
+        }
       } catch (err) {
-        console.error('Error enumerating devices:', err);
+        if (!cancelled) {
+          setDeviceError(webcamErrorMessage(err));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
-    getDevices();
+    void getDevices();
+    return () => {
+      cancelled = true;
+    };
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -54,7 +86,7 @@ export function WebcamTab({
     } as const;
   }
 
-  function handleConfirm() {
+  function handleConnect() {
     const label = devices.find(device => device.deviceId === selectedDeviceId)?.label;
     onSubmit(getParams(), videoPreviewRef.current!.getMaxResolution(), label || undefined);
   }
@@ -66,9 +98,13 @@ export function WebcamTab({
         <CardDescription>Select an available webcam connected to your computer.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {devices.length > 0 ? (
+        {deviceError ? (
+          <Alert variant="destructive">
+            <AlertDescription>{deviceError}</AlertDescription>
+          </Alert>
+        ) : devices.length > 0 ? (
           <Select value={selectedDeviceId} onValueChange={setSelectedDeviceId}>
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full min-w-0">
               <SelectValue placeholder="Select a webcam" />
             </SelectTrigger>
             <SelectContent>
@@ -81,12 +117,12 @@ export function WebcamTab({
           </Select>
         ) : (
           <div className="text-sm text-muted-foreground">
-            No webcams found or permission denied. Please ensure your webcam is connected and permissions are granted.
+            {loading ? 'Checking available webcams…' : 'No webcams found. Connect a camera and try again.'}
           </div>
         )}
         {selectedDeviceId && <VideoPreview connectionUrl={buildConnectionUrl(getParams())} ref={videoPreviewRef} />}
-        <Button disabled={!selectedDeviceId} onClick={handleConfirm}>
-          Confirm
+        <Button disabled={!selectedDeviceId} onClick={handleConnect}>
+          Connect
         </Button>
       </CardContent>
     </Card>

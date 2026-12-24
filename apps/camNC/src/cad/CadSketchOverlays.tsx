@@ -179,11 +179,20 @@ export function CadSketchOverlays({
 }: SketchOverlayProps) {
   const valuePosition = (anchor: Point | null, desiredWidth = 216, topOffset = 12) =>
     sketchValuePosition(anchor, svg.current, drawingGroup.current, desiredWidth, topOffset);
+  const creationValuePosition = (anchor: Point | null, desiredWidth = 72, topOffset = -12) => {
+    const pos = valuePosition(anchor, desiredWidth, topOffset);
+    const drawingHeight = svg.current?.closest('.cad-drawing')?.getBoundingClientRect().height;
+    if (!pos || !drawingHeight) return pos;
+    return {
+      ...pos,
+      top: Math.max(52, Math.min(pos.top, drawingHeight - 68)),
+    };
+  };
   const dimensionEditorPosition =
     currentDimension && numeric(currentDimension) && sketch
       ? valuePosition(dimensionAnchor(currentDimension, sketch, markerScale))
       : undefined;
-  const creationPositions = creationEditorPositions(creationValues, sketch, markerScale, valuePosition);
+  const creationPositions = creationEditorPositions(creationValues, sketch, markerScale, creationValuePosition);
   const offsetPosition =
     offsetDimension && offsetPreview?.ok
       ? valuePosition(

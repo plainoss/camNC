@@ -280,7 +280,7 @@ describe('CAM model step', () => {
     expect(screen.getByText('6 bodies · 0 milled')).toBeTruthy();
   }, 90_000);
 
-  it('stacks the panels in normal flow at phone width', async () => {
+  it('shows the 3D model above the fold at phone width and toggles to the full parts list', async () => {
     await page.viewport(390, 844);
     try {
       const bytes = await (await fetch(stepUrl)).arrayBuffer();
@@ -291,15 +291,22 @@ describe('CAM model step', () => {
           <ModelStep />
         </QueryClientProvider>
       );
-      await screen.findByRole('region', { name: '8 mm boards' }, { timeout: 60_000 });
+      const view = await screen.findByRole('group', { name: 'View' }, { timeout: 60_000 });
+      const viewport = screen.getByTestId('viewport');
       expect(window.innerWidth).toBe(390);
-      const list = screen.getByRole('heading', { name: 'Parts' }).closest('aside')!;
-      const view = screen.getByRole('group', { name: 'View' });
-      // The whole list shows, and ends before the 3D view starts, instead of being cut off under it.
-      expect(list.scrollHeight).toBeLessThanOrEqual(list.clientHeight + 1);
-      expect(list.getBoundingClientRect().bottom).toBeLessThanOrEqual(view.getBoundingClientRect().top);
+      // 3D Model tab is active by default on mobile so the view switcher and 3D viewport sit above the fold.
+      expect(view.getBoundingClientRect().bottom).toBeLessThanOrEqual(844);
+      expect(viewport.parentElement!.getBoundingClientRect().top).toBeLessThan(844);
+      expect(viewport.parentElement!.getBoundingClientRect().height).toBeGreaterThanOrEqual(240);
       // "As modeled" / "Laid flat" stay on one line each.
       for (const b of within(view).getAllByRole('button')) expect(b.getBoundingClientRect().height).toBeLessThanOrEqual(34);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+
+      // Switching to Parts reveals the full PartList without clipping or horizontal overflow.
+      const partsToggle = screen.getByRole('button', { name: /^Parts \(\d+\)$/ });
+      fireEvent.click(partsToggle);
+      const list = (await screen.findByRole('heading', { name: 'Parts' })).closest('aside')!;
+      expect(list.scrollHeight).toBeLessThanOrEqual(list.clientHeight + 1);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
     } finally {
       await page.viewport(1280, 800);

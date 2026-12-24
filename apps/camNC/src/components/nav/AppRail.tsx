@@ -23,10 +23,15 @@ function isDarkCanvasRoute(pathname: string) {
   return pathname.startsWith('/start') || pathname.startsWith('/visualize');
 }
 
-function RailButton({ icon: Icon, label, ...props }: { icon: LucideIcon; label: string } & ComponentProps<'button'>) {
+function RailButton({
+  icon: Icon,
+  label,
+  active = false,
+  ...props
+}: { icon: LucideIcon; label: string; active?: boolean } & ComponentProps<'button'>) {
   return (
-    <button type="button" className={cn(kRailItem, kRailOther)} {...props}>
-      <span className={cn(kRailIndicator, 'group-hover:bg-on-surface/8')}>
+    <button type="button" className={cn(kRailItem, active ? 'text-on-surface font-semibold' : kRailOther)} {...props}>
+      <span className={cn(kRailIndicator, active ? 'bg-secondary-container text-on-secondary-container' : 'group-hover:bg-on-surface/8')}>
         <Icon aria-hidden />
       </span>
       {label}
@@ -80,7 +85,7 @@ function RailAccount() {
  */
 export function AppRail() {
   const { steps } = useAppSteps();
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, openMobile } = useSidebar();
   const pathname = useLocation({ select: l => l.pathname });
   const darkCanvas = isDarkCanvasRoute(pathname);
   const rail = useAppRail(s => s.rail);
@@ -88,10 +93,17 @@ export function AppRail() {
   const roomForFull = useRoomForFullPanel();
   const shown = rail === 'full' && !roomForFull ? 'icons' : rail;
   const projectsActive = pathname === '/cam' || pathname === '/cam/';
+  const onStepRoute = steps.some(s => s.current);
+  const desktopMenuActive = openMobile || (!onStepRoute && !projectsActive);
+  const mobileMenuActive = openMobile || !onStepRoute;
   // For what's fixed at the page's lower left, like the demo bar, to stay clear of the panel.
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--app-rail', { full: '14.5rem', icons: '5rem', hidden: '0rem' }[shown]);
   }, [shown]);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark-canvas-init', darkCanvas);
+    return () => document.documentElement.classList.remove('dark-canvas-init');
+  }, [darkCanvas]);
   return (
     <>
       {shown === 'full' && (
@@ -133,7 +145,7 @@ export function AppRail() {
             <RailStep key={step.key} step={step} />
           ))}
           <span className="grow" />
-          <RailButton icon={Menu} label="Menu" onClick={toggleSidebar} />
+          <RailButton icon={Menu} label="Menu" active={desktopMenuActive} aria-expanded={openMobile} onClick={toggleSidebar} />
           <RailButton icon={ChevronsLeft} label="Hide" onClick={() => setRail('hidden')} />
           <RailAccount />
         </nav>
@@ -147,8 +159,20 @@ export function AppRail() {
         {steps.map(step => (
           <RailStep key={step.key} step={step} className="h-full w-auto flex-1 gap-0.5 rounded-none" />
         ))}
-        <button type="button" onClick={toggleSidebar} className={cn(kRailItem, kRailOther, 'h-full w-auto flex-1 gap-0.5 rounded-none')}>
-          <span className={cn(kRailIndicator, 'group-hover:bg-on-surface/8')}>
+        <button
+          type="button"
+          aria-expanded={openMobile}
+          onClick={toggleSidebar}
+          className={cn(
+            kRailItem,
+            mobileMenuActive ? 'text-on-surface font-semibold' : kRailOther,
+            'h-full w-auto flex-1 gap-0.5 rounded-none'
+          )}>
+          <span
+            className={cn(
+              kRailIndicator,
+              mobileMenuActive ? 'bg-secondary-container text-on-secondary-container' : 'group-hover:bg-on-surface/8'
+            )}>
             <Menu aria-hidden />
           </span>
           Menu

@@ -1,10 +1,13 @@
 /* Scope above editor toolbar rules, including when its CSS loads later. */
+.cad-editor {
+  --cad-assistant-width: 380px;
+}
 .cad-editor .cad-assistant-dock {
   position: absolute;
   right: 0;
   top: 40px;
   bottom: 36px;
-  width: min(380px, 100%);
+  width: min(var(--cad-assistant-width, 380px), 100%);
   box-sizing: border-box;
   z-index: 8;
   display: flex;
@@ -89,7 +92,7 @@
   cursor: default;
 }
 .cad-editor .cad-assistant-dock :is(button, input, textarea, select):focus-visible {
-  outline: 2px solid #27756b;
+  outline: 2px solid #176c61;
   outline-offset: 3px;
 }
 .cad-editor .cad-assistant-dock header > button {
@@ -130,11 +133,15 @@
   flex-direction: row;
   align-items: center;
   gap: 9px;
+  min-height: 24px;
   font-weight: 400;
 }
+.cad-editor .cad-assistant-dock input[type='checkbox'],
 .cad-editor .cad-assistant-check input {
+  width: auto;
   min-height: 0;
-  accent-color: #32695b;
+  flex-shrink: 0;
+  accent-color: #176c61;
 }
 .cad-editor .cad-assistant-messages {
   flex: 1 1 0;
@@ -420,7 +427,18 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 0 2px 6px;
+  padding: 0 2px 24px;
+}
+.cad-editor .cad-assistant-dock .cad-assistant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cad-editor .cad-assistant-dock .cad-assistant-actions > p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .cad-editor .cad-assistant-settings > p {
   color: #5c6d65;
@@ -581,9 +599,19 @@
   border-radius: 4px;
   padding: 4px;
 }
-@media (min-width: 850px) {
+@container cad-editor (min-width: 850px) and (max-width: 1150px) {
+  .cad-editor > * {
+    --cad-assistant-width: 310px;
+  }
+}
+@container cad-editor (max-width: 849px) {
+  .cad-editor .cad-assistant-dock {
+    width: min(100%, 420px);
+  }
+}
+@container cad-editor (min-width: 850px) {
   .cad-editor:has(.cad-assistant-dock) > .cad-workspace {
-    margin-right: 380px;
+    margin-right: var(--cad-assistant-width, 380px);
   }
 }
 @container cad-editor (max-width: 800px) {
@@ -701,10 +729,15 @@
     monospace;
 }
 .cad-editor .cad-assistant-dock .cad-assistant-close {
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-color: transparent;
   background: transparent;
   color: #5b6c6a;
-  padding: 4px 8px;
+  padding: 4px;
 }
 .cad-editor .cad-assistant-brief {
   display: grid;
@@ -732,7 +765,11 @@
   font-size: 11.5px;
 }
 .cad-editor .cad-assistant-dock .cad-assistant-brief li button {
-  min-height: 0;
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   background: transparent;
   padding: 0 5px;
@@ -915,11 +952,15 @@
 }
 
 .cad-editor .cad-assistant-dock .cad-assistant-icon {
-  min-height: 0;
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-color: transparent;
   background: transparent;
   color: #5b6c6a;
-  padding: 3px 7px;
+  padding: 4px;
   font-size: 15px;
   line-height: 1.2;
 }

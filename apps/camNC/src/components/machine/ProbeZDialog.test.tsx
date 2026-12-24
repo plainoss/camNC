@@ -142,6 +142,37 @@ describe('ProbeSettings', () => {
     fireEvent.change(input, { target: { value: '' } });
     expect(useStore.getState().machinePrefs.probePlateThickness).toBeNull();
   });
+
+  it('retains invalid drafts, shows inline errors, and enforces feed bounds with mm/min label', () => {
+    useStore.getState().setMachinePrefs({ probePlateThickness: 0.5, probeMaxTravel: 50, probeFeed: 100 });
+    render(<ProbeSettings />);
+
+    const plate = screen.getByLabelText('Plate (mm)') as HTMLInputElement;
+    const travel = screen.getByLabelText('Travel (mm)') as HTMLInputElement;
+    const feed = screen.getByLabelText('Feed (mm/min)') as HTMLInputElement;
+
+    fireEvent.change(plate, { target: { value: 'abc' } });
+    fireEvent.blur(plate);
+    expect(plate.value).toBe('abc');
+    expect(screen.getByRole('alert').textContent).toMatch(/Plate thickness/i);
+    expect(useStore.getState().machinePrefs.probePlateThickness).toBe(0.5);
+
+    fireEvent.click(screen.getByRole('button', { name: '19 mm' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.change(travel, { target: { value: '0' } });
+    fireEvent.blur(travel);
+    expect(travel.value).toBe('0');
+    expect(screen.getByRole('alert').textContent).toMatch(/Travel must be between 1 and 500 mm/i);
+    fireEvent.change(travel, { target: { value: '45' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.change(feed, { target: { value: '99999' } });
+    fireEvent.blur(feed);
+    expect(feed.value).toBe('99999');
+    expect(screen.getByRole('alert').textContent).toMatch(/Probe feed must be between 1 and 5000 mm\/min/i);
+    expect(useStore.getState().machinePrefs.probeFeed).toBe(100);
+  });
 });
 
 describe('useProbeZ', () => {

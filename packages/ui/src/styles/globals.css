@@ -297,6 +297,13 @@
   }
 }
 
+html.dark-canvas-init,
+html.dark-canvas-init body {
+  color-scheme: dark;
+  background-color: #131318;
+  color: #e4e1e9;
+}
+
 /* Forced Colors Mode resilience: restore visible borders where M3 uses tonal fills */
 @media (forced-colors: active) {
   [data-slot='card'],

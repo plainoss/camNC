@@ -1,26 +1,25 @@
 import { PageHeader } from '@/components/page-header';
 import { CamPage } from '@/cam/CamPage';
 import { CamJobBar } from '@/cam/CamJobBar';
-import { CarvingArtFields } from '@/cam/CarvingArtFields';
-import { CarvingCutoutBar, CarvingCutoutLine, kCutoutSelection } from '@/cam/CarvingCutout';
+import { CarvingCutoutLine, kCutoutSelection } from '@/cam/CarvingCutout';
 import {
   carvingProblem,
   cutoutOutline,
   itemName,
-  kEmptyCarving,
   placeItem,
   withItems,
   type CarvingArt,
   type CarvingItemV1,
   type CarvingV1,
 } from '@/cam/carving';
-import { carvingBounds as bounds, carvingPath as pathOf, centred, freeSpot } from '@/cam/carvingView';
+import { carvingBounds as bounds, carvingPath as pathOf, freeSpot } from '@/cam/carvingView';
 import { outlineArt } from '@/cam/carvingOutline';
 import { CarvingAssistant } from '@/cam/carvingAssistant/CarvingAssistant';
 import { CarvingAssistantBoardLayer } from '@/cam/carvingAssistant/BoardLayer';
 import { useCarvingAssistant } from '@/cam/carvingAssistant/useCarvingAssistant';
 import { applyCarvingProposal, generatedCarvingProblem, type CarvingProposal } from '@/cam/carvingAssistant/proposal';
 import { CarvingInlineText as InlineText } from '@/cam/CarvingInlineText';
+import { CarveCanvasOverlays } from '@/cam/carve/CarveCanvasOverlays';
 import { CarveEmptyStart, CarveToolbar, type CarvePanel } from '@/cam/carve/CarveTools';
 import { CarveItemsPanel } from '@/cam/carve/CarveItemsPanel';
 import { CarveSettingsPanel, kBoardLeast, kBoardMost } from '@/cam/carve/CarveSettingsPanel';
@@ -34,8 +33,7 @@ import { createFileRoute, Link, useParams } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { LoadingSpinner } from '@wbcnc/ui/components/loading-spinner';
-import { SelectionBar } from '@/cam/boards/SelectionBar';
-import { AlertTriangle, Crosshair, ListOrdered, Redo2, Undo2 } from 'lucide-react';
+import { ListOrdered } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 export const Route = createFileRoute('/cam/$jobId/carve')({ component: CarveStep });
@@ -368,6 +366,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
   const svg = useRef<SVGSVGElement>(null);
   // The selected item's bar floats over the drawing, placed in its pixels: drawn again when the drawing changes size.
   const view = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const [, setViewSize] = useState(0);
   useLayoutEffect(() => {
     const el = view.current;
@@ -524,27 +523,40 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
   const frame = resized?.from ?? size;
   const pad = Math.max(frame.w, frame.h) * 0.06;
   const grip = Math.max(frame.w, frame.h) * 0.025;
+  const canPlan = !problem && !outlining;
+  const t = assistant.target;
+  const [assistantA, assistantB] = [toView({ x: t.x - t.w / 2, y: t.y + t.h / 2 }), toView({ x: t.x + t.w / 2, y: t.y - t.h / 2 })];
+  const assistantBox =
+    assistant.open && assistantA && assistantB
+      ? { left: assistantA.x, top: assistantA.y, right: assistantB.x, bottom: assistantB.y }
+      : null;
 
   return (
     <CamPage className="min-h-dvh md:h-dvh">
       <CamJobBar
         job={job}
         actions={
-          <Button asChild size="sm" disabled={!!problem || outlining}>
-            <Link to="/cam/$jobId/plan" params={{ jobId: job.id }}>
+          canPlan ? (
+            <Button asChild size="sm">
+              <Link to="/cam/$jobId/plan" params={{ jobId: job.id }}>
+                <ListOrdered /> Next: Plan
+              </Link>
+            </Button>
+          ) : (
+            <Button size="sm" disabled>
               <ListOrdered /> Next: Plan
-            </Link>
-          </Button>
+            </Button>
+          )
         }
       />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div ref={view} className="relative min-h-[320px] flex-1 bg-surface-container/50">
+        <div ref={view} className="relative min-h-[360px] flex-1 bg-surface-container/50 pb-14 md:pb-0">
           <svg
             ref={svg}
             role="img"
             tabIndex={0}
             aria-label={`Board ${size.w} × ${size.h} mm with the carving`}
-            className="absolute inset-y-0 right-0 left-14 h-full w-[calc(100%-3.5rem)] touch-none overflow-visible select-none"
+            className="absolute inset-x-2 top-14 bottom-16 h-[calc(100%-7.5rem)] w-[calc(100%-1rem)] touch-none overflow-visible select-none md:inset-y-0 md:right-0 md:left-14 md:h-full md:w-[calc(100%-3.5rem)]"
             viewBox={`${-pad} ${-pad} ${frame.w + 2 * pad} ${frame.h + 2 * pad}`}
             onPointerDown={() => {
               pressed.current = null;
@@ -739,112 +751,50 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
               XY zero · lower left
             </text>
           </svg>
-          {editing &&
-            !dragged &&
-            editing.id !== inlineId &&
-            !resized &&
-            !(assistant.open && assistant.replace.on) &&
-            (() => {
-              // Above the item and its rotate handle.
-              const top = placeItem({
-                ...editing,
-                outline: [[...editing.outline.flat(), { x: 0, y: (bounds(editing.outline)?.y1 ?? 0) + 11 }]],
-              });
-              const pts = top.flat();
-              const at = pts.length
-                ? toView({ x: (Math.min(...pts.map(p => p.x)) + Math.max(...pts.map(p => p.x))) / 2, y: Math.max(...pts.map(p => p.y)) })
-                : null;
-              if (!at) return null;
-              // Keep the AI artwork box visible and reachable while something else is selected.
-              const t = assistant.target;
-              const [a, b] = [toView({ x: t.x - t.w / 2, y: t.y + t.h / 2 }), toView({ x: t.x + t.w / 2, y: t.y - t.h / 2 })];
-              const assistantBox = assistant.open && a && b ? { left: a.x, top: a.y, right: b.x, bottom: b.y } : null;
-              return (
-                <SelectionBar<'height' | 'rotation'>
-                  key={editing.id}
-                  id="carve"
-                  title={editing.art.kind === 'text' ? 'Lettering' : editing.art.fileName}
-                  at={at}
-                  avoid={assistantBox}
-                  fields={[
-                    { key: 'height', label: 'Height', name: 'Height (mm)', value: editing.height, min: 5, max: size.h },
-                    { key: 'rotation', label: 'Angle', name: 'Rotation (°)', value: editing.rotation, unit: '°', min: -360, max: 720 },
-                  ]}
-                  onField={(key, value) => {
-                    if (key === 'height') void redraw({ ...editing, height: value });
-                    else updateItem(editing.id, { rotation: rotationOf(value) });
-                  }}
-                  scopes={[]}
-                  onApply={() => {}}
-                  onDelete={() => deleteItem(editing.id)}
-                  deleteLabel={`Delete ${itemName(editing)}`}
-                  menu={[
-                    {
-                      label: 'Centre on the board',
-                      icon: <Crosshair className="size-4" />,
-                      onSelect: () => updateItem(editing.id, centred(editing, size)),
-                    },
-                  ]}>
-                  <CarvingArtFields
-                    key={artResets[editing.id] ?? 0}
-                    art={editing.art}
-                    onArt={art => {
-                      if (art.kind === 'text') lastFont.current = art;
-                      void redraw({ ...editing, art });
-                    }}
-                    onReplace={() => chooseSvg(editing.id)}
-                    flush={flushDraft}
-                  />
-                </SelectionBar>
-              );
-            })()}
-          {selectedId === kCutoutSelection &&
-            carving.cutout &&
-            !resized &&
-            (() => {
-              // Above the cut line.
-              const at = allBox && toView({ x: (allBox.x0 + allBox.x1) / 2, y: allBox.y1 + carving.cutout.margin + 4 });
-              return (
-                at && (
-                  <CarvingCutoutBar
-                    carving={{ ...carving, cutout: carving.cutout }}
-                    at={at}
-                    onChange={cutout => {
-                      saveCarving({ ...carving, cutout });
-                      if (!cutout) select(null);
-                    }}
-                  />
-                )
-              );
-            })()}
-          <div className="absolute top-3 right-3 flex gap-1 rounded-full border border-outline-variant/60 bg-surface-container-low/95 p-0.5 shadow-elevation-1">
-            <button type="button" aria-label="Undo" title="Undo (⌘Z)" disabled={!undo} onClick={undo} className={kToolButton}>
-              <Undo2 className="size-[18px]" />
-            </button>
-            <button type="button" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!redo} onClick={redo} className={kToolButton}>
-              <Redo2 className="size-[18px]" />
-            </button>
-          </div>
-          {outlining && (
-            <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full border border-outline-variant/50 bg-surface-container-low/90 px-3 py-1 text-xs text-on-surface-variant shadow-elevation-1">
-              <LoadingSpinner className="size-3" /> Outlining…
-            </div>
-          )}
-          <CarveToolbar panel={shownPanel} choosing={choosing} onText={addText} onFile={() => chooseSvg(null)} onPanel={togglePanel} />
+          <CarveCanvasOverlays
+            viewRef={view}
+            toolbarRef={toolbarRef}
+            carving={carving}
+            size={size}
+            editing={editing}
+            dragged={dragged}
+            inlineId={inlineId}
+            resized={!!resized}
+            selectedId={selectedId}
+            allBox={allBox}
+            artResets={artResets}
+            assistantOpen={assistant.open}
+            assistantReplaceOn={assistant.replace.on}
+            assistantBox={assistantBox}
+            outlining={outlining}
+            undo={undo}
+            redo={redo}
+            problem={problem}
+            off={off}
+            cutOff={cutOff}
+            addError={addError}
+            flushDraft={flushDraft}
+            toView={toView}
+            onRedraw={next => void redraw(next)}
+            onUpdateItem={updateItem}
+            onDeleteItem={deleteItem}
+            onSaveCarving={next => saveCarving(next)}
+            onSelect={select}
+            onChooseSvg={chooseSvg}
+            onLastFont={art => {
+              lastFont.current = art;
+            }}
+          />
+          <CarveToolbar
+            toolbarRef={toolbarRef}
+            panel={shownPanel}
+            choosing={choosing}
+            onText={addText}
+            onFile={() => chooseSvg(null)}
+            onPanel={togglePanel}
+          />
           {!carving.items.length && !assistant.open && (
             <CarveEmptyStart onText={addText} onFile={() => chooseSvg(null)} onAssistant={() => togglePanel('assistant')} />
-          )}
-          {((problem && problem !== kEmptyCarving) || off || cutOff || addError) && (
-            <p
-              role="alert"
-              className="absolute bottom-3 left-16 z-10 flex max-w-md gap-2 rounded-[14px] border border-tertiary/35 bg-tertiary-container px-3.5 py-2 text-sm text-on-tertiary-container shadow-elevation-2">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              {(problem !== kEmptyCarving && problem) ||
-                addError ||
-                (off
-                  ? 'The artwork reaches past the board: move it or make it smaller.'
-                  : 'The cut line runs past the board: move the artwork further onto it, or make the cutout margin smaller.')}
-            </p>
           )}
           <div className="sr-only">
             <label htmlFor="carve-svg">SVG file</label>
@@ -878,7 +828,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
           <aside
             ref={panelRef}
             aria-label={kPanelNames[shownPanel]}
-            className="flex w-full shrink-0 flex-col gap-4 overflow-auto border-t border-outline-variant/60 bg-surface-container-low p-4 text-sm md:w-80 md:border-t-0 md:border-l">
+            className="flex w-full shrink-0 flex-col gap-4 overflow-auto border-t border-outline-variant/60 bg-surface-container-low p-4 pb-16 text-sm md:w-80 md:border-t-0 md:border-l md:pb-4">
             {shownPanel === 'assistant' && <CarvingAssistant job={job} session={assistant} onClose={() => togglePanel('assistant')} />}
             {shownPanel === 'items' && (
               <CarveItemsPanel
@@ -908,10 +858,6 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
     </CamPage>
   );
 }
-
-/** As the Boards step's tool buttons (`HoldTools`). */
-const kToolButton =
-  'flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface disabled:pointer-events-none disabled:opacity-38';
 
 const kPanelNames: Record<CarvePanel, string> = { items: 'Items', settings: 'Board and bit', assistant: 'AI artwork' };
 

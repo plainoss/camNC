@@ -21,7 +21,7 @@ export function TryDemoCard() {
         {/* A full page load, so that demo mode is decided before the app starts. */}
         <div className="flex flex-row flex-wrap items-center gap-2">
           <Button asChild>
-            <a href="/demo?machine=1">
+            <a href="/demo?machine=1&camera=on">
               <FlaskConical /> Open the demo
             </a>
           </Button>

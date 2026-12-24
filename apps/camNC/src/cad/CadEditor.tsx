@@ -54,6 +54,7 @@ export function CadEditor({
   onFinishBlocked,
   saveStatus,
   notice,
+  onDismissNotice,
   preferredPartId,
   controller,
   onEditFaceSketch,
@@ -349,7 +350,16 @@ export function CadEditor({
     parseCadValue,
   });
 
-  const acceptanceNotice = notice ?? useNotice ?? finishError;
+  const rawAcceptanceNotice = notice ?? useNotice ?? finishError;
+  const [dismissedNotice, setDismissedNotice] = useState(false);
+  useEffect(() => setDismissedNotice(false), [rawAcceptanceNotice]);
+  const acceptanceNotice = dismissedNotice ? null : rawAcceptanceNotice;
+  const handleDismissNotice = () => {
+    setDismissedNotice(true);
+    setFinishError(null);
+    studioView.setUseNotice(null);
+    onDismissNotice?.();
+  };
   const partsPanel = (
     <CadPartsPanel
       {...{
@@ -582,6 +592,7 @@ export function CadEditor({
             closeSketch: studioNavHandlers.closeSketch,
             openFeature: studioNavHandlers.openFeature,
             acceptanceNotice,
+            onDismissNotice: acceptanceNotice ? handleDismissNotice : undefined,
             stepDialog,
             sketchState,
             commandState,

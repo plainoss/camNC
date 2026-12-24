@@ -1,4 +1,4 @@
-import { cadVariableProblems, drawnOnOutline, type CadDocument, type CadSketch } from '@wbcnc/cad';
+import { cadVariableProblems, dimensionValueError, drawnOnOutline, type CadDocument, type CadSketch } from '@wbcnc/cad';
 import { applyPendingSketchValues, currentSketchDimension, physicalInstanceCount, sketchGridStep } from '@wbcnc/cad-editor/editorModel';
 import { addDrawingRelations } from '@wbcnc/cad-editor/drawingCommit';
 import type { CadDrawingInference } from '@wbcnc/cad-editor/drawingInference';
@@ -33,6 +33,8 @@ import { projectSketchPoint } from './sketchViewport';
 import type { StudioCameraRef } from './studioCamera';
 import { closeStudioFeature, type StudioNavigationInput } from './studioNavigation';
 import { builtStudioParts, disabledStudioCommands, listedStudioParts, studioListSource } from './studioParts';
+import { cadFieldText } from './designUnits';
+import { creationValueAt } from './creationValues';
 import { useEditorAcceptance } from './useEditorAcceptance';
 import { useFeatureShown, withMadeSketchHidden } from './useFeatureShown';
 import { usePartIsolation } from './usePartIsolation';
@@ -251,7 +253,52 @@ export function useCadEditorControllers(args: CadEditorControllersArgs) {
   } = studioView;
   const { shownDocument, pastRollback, solveFeedback, apartIds, userRollback, rolledBack } = featurePreview;
 
-  const sketchHandlers = sketchEditorHandlers(() => sketchEditorInput());
+  const baseSketchHandlers = sketchEditorHandlers(() => sketchEditorInput());
+  const collapsesLineToPoint = (
+    dim: { type: string; driven?: boolean; sourceEntityId?: string; pointAId?: string; pointBId?: string },
+    value: number
+  ) => {
+    if (value !== 0 || dim.driven || !dim.sourceEntityId || !sketch) return false;
+    if (dim.type !== 'distance' && dim.type !== 'distanceX' && dim.type !== 'distanceY') return false;
+    if (dimensionValueError(dim as { type: 'distance' | 'distanceX' | 'distanceY'; driven?: boolean }, 0) !== null) return false;
+    if (dim.type === 'distance') return true;
+    // A zero distanceX/distanceY on a diagonal line rotates it onto the axis; it only collapses a line already along that axis.
+    const axisType = dim.type === 'distanceX' ? 'horizontal' : 'vertical';
+    if (sketch.constraints.some(c => c.type === axisType && c.entityId === dim.sourceEntityId)) return true;
+    const a = sketch.entities.find(e => e.type === 'point' && e.id === dim.pointAId);
+    const b = sketch.entities.find(e => e.type === 'point' && e.id === dim.pointBId);
+    if (!a || !b || a.type !== 'point' || b.type !== 'point') return false;
+    return dim.type === 'distanceX' ? Math.abs(a.y - b.y) <= 1e-3 : Math.abs(a.x - b.x) <= 1e-3;
+  };
+  const sketchHandlers = {
+    ...baseSketchHandlers,
+    applyCreationValue: (options?: { advance?: boolean }) => {
+      const cv = sketchState.creationValues;
+      const current = cv && sketch && cv.partId === part?.id ? creationValueAt(cv, sketch) : null;
+      const raw = cv?.editing
+        ? cadFieldText(sketchState.creationInput.current, cv.text)
+        : current
+          ? lengthText(current.constraint.value)
+          : '';
+      const parsed = current ? parseCadValue(raw, { unit: 'mm', variables: variableScope }) : null;
+      const collapsedZero = !!current && !!parsed && !('error' in parsed) && collapsesLineToPoint(current.constraint, parsed.value);
+      const error = baseSketchHandlers.applyCreationValue(options);
+      if (!error && collapsedZero) setMessage('Line length 0 collapses the line to a point.');
+      return error;
+    },
+    applyDimensionValue: () => {
+      const dim = currentDimension;
+      const raw = inputFocus.dimensionInput.current?.value ?? '';
+      const parsed =
+        dim && numeric(dim) && !dim.driven && raw.trim()
+          ? parseCadValue(raw, { unit: dim.type === 'angle' ? 'deg' : 'mm', variables: variableScope })
+          : null;
+      const collapsedZero = !!dim && numeric(dim) && !!parsed && !('error' in parsed) && collapsesLineToPoint(dim, parsed.value);
+      const error = baseSketchHandlers.applyDimensionValue();
+      if (!error && collapsedZero) setMessage('Line length 0 collapses the line to a point.');
+      return error;
+    },
+  };
 
   const sketchCheck = useSketchCheck({
     doc,
@@ -430,6 +477,7 @@ export function useCadEditorControllers(args: CadEditorControllersArgs) {
     finishing,
     preparingDimension,
     thicknessValid,
+    openDialog: !!dialog,
     pendingFinishReason,
     applyPendingValues,
     lineContinuation,

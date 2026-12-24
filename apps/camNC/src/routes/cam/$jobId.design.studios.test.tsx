@@ -196,4 +196,20 @@ describe('Part Studio tabs in Design route', () => {
     expect(within(boardDrawing).getByRole('button', { name: /^Side: drag, or move/ })).toBeTruthy();
     expect(within(boardDrawing).getByRole('button', { name: /^Shelf: drag, or move/ })).toBeTruthy();
   }, 60_000);
+
+  it('maps malformed JSON on Import tab to a clear user-friendly notice instead of raw SyntaxError', async () => {
+    const empty = await createDesignJob('Import error test');
+    const studio1 = activeStudioOf(empty.design!);
+    const second = await import('@/cam/cadDesign').then(m => m.addPartStudio(empty, 'Second'));
+    const view = await renderDesignJob(second.job);
+
+    const fileInput = view.container.querySelector('input[type="file"][aria-label="Import Part Studio file"]') as HTMLInputElement;
+    const badFile = new File(['{broken json'], 'bad.json', { type: 'application/json' });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Could not import tab: please choose a valid Part Studio JSON file.');
+    expect(alert.textContent).not.toMatch(/SyntaxError|Unexpected token/i);
+    expect(studio1.id).toBeTruthy();
+  });
 });

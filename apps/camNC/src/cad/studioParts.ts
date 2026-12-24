@@ -48,7 +48,15 @@ export function disabledStudioCommands(part: CadPart | undefined, partHasOutline
             transform: 'Select a part first',
           }),
     ...(partCount < 2 && { boolean: 'A Boolean needs two parts' }),
-    ...(partCount < 1 && { linearPattern: 'A pattern needs a part' }),
+    ...(partCount < 1 && {
+      linearPattern: 'A pattern needs a part',
+      joint: 'A joint needs a part',
+      hole: 'A hole needs a part',
+      fillet: 'A fillet needs a part',
+      chamfer: 'A chamfer needs a part',
+      draft: 'A draft needs a part',
+      split: 'A split needs a part',
+    }),
   };
   // A mirror image is of a part, as a pattern is.
   if (studioDisabled.pattern) studioDisabled.mirror = studioDisabled.pattern;

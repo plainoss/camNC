@@ -244,21 +244,22 @@ export const useStore = create(subscribeWithSelector(persist(immer(combine(
         state.toolpathOpacity = opacity;
       }),
     // Update Toolpath from GCode
-    updateToolpath: (gcode: string, name?: string) => set(state => {
-      console.log('updateToolpath');
+    updateToolpath: (gcode: string, name?: string) => {
       const toolpath = parseGCode(gcode);
-      state.toolpath = toolpath;
-      state.toolpathName = name ?? null;
-      // The stock height was entered for the previous file: prefill a guess from this one, and have it checked.
-      const guess = guessStockHeight(toolpath);
-      if (guess !== null) state.stockHeight = guess;
-      state.stockHeightCheck = guess !== null ? 'guessed' : 'previous';
-      const tools = parseToolInfo(gcode);
-      console.debug('guessed tools', tools);
-      if (tools.length > 0 && tools[0].isFlat) {
-        state.toolDiameter = tools[0].diameter;
-      }
-    }),
+      set(state => {
+        state.toolpath = toolpath;
+        state.toolpathName = name ?? null;
+        // The stock height was entered for the previous file: prefill a guess from this one, and have it checked.
+        const guess = guessStockHeight(toolpath);
+        if (guess !== null) state.stockHeight = guess;
+        state.stockHeightCheck = guess !== null ? 'guessed' : 'previous';
+        const tools = parseToolInfo(gcode);
+        console.debug('guessed tools', tools);
+        if (tools.length > 0 && tools[0].isFlat) {
+          state.toolDiameter = tools[0].diameter;
+        }
+      });
+    },
     setMachine: (machine: MachineConnectionSettings | null) => set(state => {
       state.machine = machine;
     }),

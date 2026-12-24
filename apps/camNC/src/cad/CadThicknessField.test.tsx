@@ -250,3 +250,22 @@ it('shows an inch thickness rounded, says its minimum in inches, and reads a pla
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(screen.getByRole('alert').textContent).toBe('Thickness must be at least 0.004 in.');
 });
+
+it('shows an inline validation error immediately while typing invalid text and strips redundant outer unit parens for display', async () => {
+  const commit = vi.fn();
+  render(
+    <DesignUnitContext value="cm">
+      <CadThicknessField value={20} expression="(2) cm" onCommit={commit} />
+    </DesignUnitContext>
+  );
+  const input = screen.getByRole('textbox', { name: 'Thickness' }) as HTMLInputElement;
+  expect(input.value).toBe('2');
+  expect(input.parentElement!.querySelector('[aria-hidden="true"]')?.textContent).toBe('cm');
+  await userEvent.clear(input);
+  await userEvent.type(input, 'foo');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await userEvent.clear(input);
+  await userEvent.type(input, '3{Enter}');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(commit).toHaveBeenLastCalledWith(30, '(3) cm');
+});

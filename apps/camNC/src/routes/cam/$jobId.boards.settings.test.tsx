@@ -159,7 +159,7 @@ describe('CAM boards.settings step', () => {
     fireEvent.change(width, { target: { value: '5' } });
     fireEvent.blur(width);
     expect(width.getAttribute('aria-invalid')).toBe('true');
-    expect(description(width)).toMatch(/^5 is out of range: at least 10 mm\./);
+    expect(description(width)).toMatch(/^5 is out of range: 10–4000 mm\./);
     expect((await getJob(job.id))!.boards!.find(b => b.name === 'C')!.size).toEqual({ fit: true });
 
     showAll();

@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
+import { X } from 'lucide-react';
 import type { SketchEditorInput } from './sketchEditorInput';
 import type { StudioNavigationInput } from './studioNavigation';
 import type { sketchEditorHandlers } from './cadEditorHandlers';
@@ -90,6 +91,7 @@ type CadDrawingAreaProps = Pick<
   Pick<ComponentProps<typeof CadCanvasBar>, 'partHasOutline' | 'physicalPartCount' | 'show3D'> &
   Pick<ComponentProps<typeof CadOpenSketchDialog>, 'sketchCanFinish' | 'sketchFinishReason' | 'closeSketch' | 'openFeature'> & {
     acceptanceNotice: ReactNode;
+    onDismissNotice?: () => void;
     stepDialog: ReactNode;
     sketchState: ReturnType<typeof useSketchEditorState>;
     commandState: ReturnType<typeof useSketchCommandState>;
@@ -170,6 +172,7 @@ export function CadDrawingArea({
   closeSketch,
   openFeature,
   acceptanceNotice,
+  onDismissNotice,
   stepDialog,
   sketchState,
   commandState,
@@ -272,9 +275,14 @@ export function CadDrawingArea({
   return (
     <main className="cad-drawing">
       {acceptanceNotice && (
-        <p className="cad-notice" role="alert">
-          {acceptanceNotice}
-        </p>
+        <div className="cad-notice">
+          <p role="alert">{acceptanceNotice}</p>
+          {onDismissNotice && (
+            <button type="button" aria-label="Dismiss notice" onClick={onDismissNotice}>
+              <X aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
       {dialog?.kind !== 'partCut' && stepDialog}
       {studioSession && !showWorkspace && part && (

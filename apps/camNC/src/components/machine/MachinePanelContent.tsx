@@ -39,7 +39,8 @@ function useMachineView() {
   const auto = machineView({ state: api.state.value, jobActive: api.jobProgress.value !== null || api.jobStartedAt.value !== null });
   const [manual, setManual] = useState<MachineView | null>(null);
   useEffect(() => setManual(null), [auto]);
-  return [manual ?? auto, setManual] as const;
+  // Never keep the Running view open once the controller is idle with no active job.
+  return [auto === 'running' ? (manual ?? auto) : 'setup', setManual, auto === 'running'] as const;
 }
 
 /**
@@ -51,7 +52,7 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
   const api = getCncApi();
   const machine = useStore(s => s.machine);
   const support = machineSupport();
-  const [view, setView] = useMachineView();
+  const [view, setView, canShowRunning] = useMachineView();
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const connected = api.isConnected.value;
@@ -111,19 +112,27 @@ export function MachinePanelContent({ onClose, className }: { onClose?: () => vo
             <div
               className="flex flex-row rounded-full border border-outline-variant/60 bg-surface-container-high p-0.5 text-xs"
               role="tablist">
-              {(['setup', 'running'] as const).map(v => (
-                <button
-                  key={v}
-                  role="tab"
-                  aria-selected={view === v}
-                  className={cn(
-                    'rounded-full px-3 py-1 font-medium transition-colors',
-                    view === v ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:text-on-surface'
-                  )}
-                  onClick={() => setView(v)}>
-                  {v === 'setup' ? 'Setup' : 'Running'}
-                </button>
-              ))}
+              {(['setup', 'running'] as const).map(v => {
+                const disabled = v === 'running' && !canShowRunning;
+                return (
+                  <button
+                    key={v}
+                    role="tab"
+                    aria-selected={view === v}
+                    disabled={disabled}
+                    title={disabled ? 'Start a job to view running status' : undefined}
+                    className={cn(
+                      'min-h-6 rounded-full px-3 py-1 font-medium transition-colors',
+                      view === v ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:text-on-surface',
+                      disabled && 'cursor-not-allowed opacity-40 hover:text-on-surface-variant'
+                    )}
+                    onClick={() => {
+                      if (!disabled) setView(v);
+                    }}>
+                    {v === 'setup' ? 'Setup' : 'Running'}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

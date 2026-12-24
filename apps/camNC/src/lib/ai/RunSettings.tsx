@@ -72,7 +72,7 @@ export function RunSettings({
             }
           />
         </label>
-        <label>
+        <label className="cad-assistant-check">
           <input
             type="checkbox"
             checked={!!value.pricing}
@@ -109,7 +109,7 @@ export function RunSettings({
             )
           )}
         {value.pricing && (
-          <label>
+          <label className="cad-assistant-check">
             <input
               type="checkbox"
               checked={!!value.pricing.cacheWritesAtInputPrice}

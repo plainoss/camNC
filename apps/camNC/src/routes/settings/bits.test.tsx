@@ -39,4 +39,32 @@ describe('Settings › Bits', () => {
     expect(useToolLibrary.getState().bits.map(b => b.name)).toEqual(['1/8 mill v1']);
     expect(screen.queryByRole('list', { name: 'Added by hand' })).toBeNull();
   });
+
+  it('shows visible field labels and an inline diameter error instead of silently disabling Save', () => {
+    useToolLibrary.setState({ bits: [], imports: [] });
+    render(<BitsPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Custom bit' }));
+    const form = within(screen.getByRole('form', { name: 'New bit' }));
+    const diameterInput = form.getByLabelText('Diameter (mm)') as HTMLInputElement;
+    expect(form.getByLabelText('Flutes')).toBeTruthy();
+    expect(form.getByLabelText('Shape')).toBeTruthy();
+    expect(form.getByLabelText('Name')).toBeTruthy();
+
+    // Empty submit explains the missing diameter
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(form.getByRole('alert').textContent).toMatch(/greater than 0 and at most 25 mm/i);
+
+    // Zero or out-of-range values keep an inline explanation visible
+    fireEvent.change(diameterInput, { target: { value: '0' } });
+    expect(form.getByRole('alert').textContent).toMatch(/greater than 0 and at most 25 mm/i);
+
+    fireEvent.change(diameterInput, { target: { value: '30' } });
+    expect(form.getByRole('alert').textContent).toMatch(/greater than 0 and at most 25 mm/i);
+
+    fireEvent.change(diameterInput, { target: { value: '6' } });
+    expect(form.queryByRole('alert')).toBeNull();
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(useToolLibrary.getState().bits.at(-1)?.diameter).toBe(6);
+  });
 });

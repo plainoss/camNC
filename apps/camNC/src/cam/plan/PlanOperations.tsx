@@ -68,7 +68,7 @@ export function PlanOperations({
   const maxStepdown = (op: OpSummary) => (hasPassSection(op) ? cutting(op).stepdown : undefined);
   const label = `Operations for ${name}`;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-2 md:gap-3">
       <BitsLine plan={plan} />
       <div className="flex items-center gap-2">
         <div
@@ -86,7 +86,7 @@ export function PlanOperations({
                 aria-pressed={opsView === v}
                 onClick={() => setOpsView(v)}
                 className={cn(
-                  'rounded-full px-3 py-1 transition-colors',
+                  'min-h-7 rounded-full px-3 py-1 transition-colors',
                   opsView === v
                     ? 'bg-secondary-container font-medium text-on-secondary-container'
                     : 'text-on-surface-variant hover:bg-on-surface/8'
@@ -154,7 +154,7 @@ function BitsLine({ plan }: { plan: PlanResult }) {
       : [];
   const rounds = plan.programs.some(p => p.shape === 'ball' || p.shape === 'roundover');
   return (
-    <div className="flex flex-col gap-1 rounded-[14px] border border-outline-variant/50 bg-surface-container px-3.5 py-2.5 text-[13px]">
+    <div className="flex flex-col gap-1 rounded-[14px] border border-outline-variant/50 bg-surface-container px-2.5 py-1.5 text-[13px] md:px-3.5 md:py-2.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {plan.bits.map((d, i) => (
           <span key={i} className="flex items-center gap-2">
@@ -397,7 +397,7 @@ function OperationsTable({
     </tr>
   );
   return (
-    <div className="overflow-x-auto">
+    <div className="w-full min-w-0 overflow-x-auto">
       <table className="w-full min-w-[640px] border-collapse text-[13px]" aria-label={label}>
         <thead>
           <tr className="border-b text-left text-xs text-muted-foreground">

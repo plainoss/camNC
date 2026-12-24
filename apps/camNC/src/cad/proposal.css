@@ -119,7 +119,7 @@
 /* Beside the dock from 850 px so the 3D suggestion and chat stay usable together; on narrower screens the review covers the dock. */
 @container cad-editor (min-width: 850px) {
   .cad-editor:has(> .cad-assistant-dock) > .cad-proposal-review[open] {
-    right: 380px;
+    right: var(--cad-assistant-width, 380px);
   }
 }
 @container cad-editor (min-width: 850px) and (max-width: 1099px) {

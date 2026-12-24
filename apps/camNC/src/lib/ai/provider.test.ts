@@ -121,6 +121,8 @@ describe('assistant provider protocols', () => {
     expect(() => providerPayload({ config: { ...config, images: false }, system: '', messages, tools })).toThrow(/text-only/);
     for (const endpoint of ['http://example.com', 'https://user:secret@example.com', 'https://example.com?key=secret'])
       expect(() => providerUrl({ ...config, endpoint })).toThrow();
+    for (const invalid of ['', '   ', 'not-a-url', 'api.openai.com/v1'])
+      expect(() => providerUrl({ ...config, endpoint: invalid })).toThrow('Enter a full endpoint URL starting with https:// or http://.');
     expect(providerUrl({ ...config, endpoint: 'http://localhost:1234/v1' })).toContain('localhost');
     expect(() => parseProviderMessage(config, { content: [{ type: 'tool_use', input: [] }] })).toThrow(/invalid/);
   });
