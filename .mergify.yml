@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=https://docs.mergify.com/mergify-configuration-schema.json
 merge_queue:
-  mode: serial
   # One batch at a time: a batch takes 10 jobs, and two of them plus PR CI overrun the 20 runners the plan allows.
   max_parallel_checks: 1
 
