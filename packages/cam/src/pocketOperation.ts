@@ -87,6 +87,34 @@ function rampOnWasteEdge(loop: Loop, zFrom: number, zTo: number, s: CamSettings)
   return { pts, feeds, link: 'retract' };
 }
 
+interface RegionBox {
+  path: PathD;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+function buildRegionBoxes(region: PathsD): RegionBox[] {
+  const boxes: RegionBox[] = new Array(region.length);
+  for (let i = 0; i < region.length; i++) {
+    const path = region[i]!;
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (let j = 0; j < path.length; j++) {
+      const p = path[j]!;
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x;
+      if (p.y > y1) y1 = p.y;
+    }
+    boxes[i] = { path, x0, y0, x1, y1 };
+  }
+  return boxes;
+}
+
 /** Inside a region given as Clipper paths (outer loops + holes), by crossing parity. */
 function insideRegion(p: { x: number; y: number }, region: PathsD) {
   let n = 0;
@@ -94,11 +122,23 @@ function insideRegion(p: { x: number; y: number }, region: PathsD) {
   return n % 2 === 1;
 }
 
-function segmentInside(a: { x: number; y: number }, b: { x: number; y: number }, region: PathsD) {
+function insideRegionBoxes(p: { x: number; y: number }, boxes: RegionBox[]) {
+  let n = 0;
+  const x = p.x,
+    y = p.y;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i]!;
+    if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) continue;
+    if (pointInPolygonD(p, b.path, PRECISION) === PointInPolygonResult.IsInside) n++;
+  }
+  return n % 2 === 1;
+}
+
+function segmentInside(a: { x: number; y: number }, b: { x: number; y: number }, boxes: RegionBox[]) {
   const n = Math.max(2, Math.ceil(Math.sqrt(dist2(a, b)) / 0.5));
   for (let k = 0; k <= n; k++) {
     const t = k / n;
-    if (!insideRegion({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, region)) return false;
+    if (!insideRegionBoxes({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, boxes)) return false;
   }
   return true;
 }
@@ -115,7 +155,7 @@ function wallPassWithLeads(
   z: number,
   feed: number,
   r: number,
-  free: PathsD,
+  freeBoxes: RegionBox[],
   tolerance = 0.005
 ): Pass | undefined {
   const n = loop.length;
@@ -131,7 +171,7 @@ function wallPassWithLeads(
   const P = mid(seg);
   const t = { x: (seg.b.x - seg.a.x) / seg.len, y: (seg.b.y - seg.a.y) / seg.len };
   let nrm = { x: -t.y, y: t.x };
-  if (!insideRegion({ x: P.x + nrm.x * 0.05, y: P.y + nrm.y * 0.05 }, free)) nrm = { x: t.y, y: -t.x };
+  if (!insideRegionBoxes({ x: P.x + nrm.x * 0.05, y: P.y + nrm.y * 0.05 }, freeBoxes)) nrm = { x: t.y, y: -t.x };
   // +1: the normal is t turned left, so both arcs turn left (CCW); -1 right.
   const sense = nrm.x === -t.y && nrm.y === t.x ? 1 : -1;
   for (const rho of [r, 0.75 * r, 0.5 * r, 0.25 * r]) {
@@ -147,7 +187,22 @@ function wallPassWithLeads(
     const steps = Math.max(6, Math.ceil(Math.PI / 2 / (2 * Math.acos(Math.max(-1, 1 - Math.min(tolerance, rho) / rho)))));
     const leadIn = Array.from({ length: steps }, (_, i) => at((90 * i) / steps));
     const leadOut = Array.from({ length: steps }, (_, i) => at(90 + (90 * (i + 1)) / steps));
-    if (![...leadIn, ...leadOut].every(q => insideRegion(q, free))) continue;
+    let fits = true;
+    for (let i = 0; i < leadIn.length; i++) {
+      if (!insideRegionBoxes(leadIn[i]!, freeBoxes)) {
+        fits = false;
+        break;
+      }
+    }
+    if (fits) {
+      for (let i = 0; i < leadOut.length; i++) {
+        if (!insideRegionBoxes(leadOut[i]!, freeBoxes)) {
+          fits = false;
+          break;
+        }
+      }
+    }
+    if (!fits) continue;
     const lap = [P, ...loop.slice(seg.i + 1), ...loop.slice(0, seg.i + 1), P];
     const pts: Vec3[] = [...leadIn, ...lap, ...leadOut].map(q => [q.x, q.y, z]);
     const roles: MotionRole[] = pts.map((_, i) =>
@@ -507,7 +562,12 @@ export function pocketOperation(
     let ci = -1,
       bd = Infinity;
     for (const i of remaining) {
-      const d = Math.min(...comps[i]![0]!.map(p => dist2(p, pos)));
+      const outer = comps[i]![0]!;
+      let d = Infinity;
+      for (let k = 0; k < outer.length; k++) {
+        const dk = dist2(outer[k]!, pos);
+        if (dk < d) d = dk;
+      }
       if (d < bd) {
         bd = d;
         ci = i;
@@ -547,6 +607,7 @@ export function pocketOperation(
     };
     // Where the bit center may go (the wall ring is its boundary), and where roughing stops.
     const free = offsetPaths(comp, -r);
+    const freeBoxes = buildRegionBoxes(free);
     // A pocket hardly wider than the bit has no room for the allowance: rough on the wall ring, or nothing would be cut.
     const allowance = offsetPaths(comp, -r - s.pocketWallAllowance).length ? s.pocketWallAllowance : 0;
     let ringSpacing = stepover;
@@ -584,8 +645,8 @@ export function pocketOperation(
           const oriented = s.climb ? raw : [...raw].reverse();
           // The wall ring of a closed pocket, reached from an inner ring: join and leave it on tangent arcs.
           if (!open && ri === 0 && allowance === 0 && last) {
-            const lead = wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, free, leadTolerance);
-            if (lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, free)) {
+            const lead = wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, freeBoxes, leadTolerance);
+            if (lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes)) {
               passes.push({ ...lead, clearLink: true, materialSide: s.climb ? 'right' : 'left' });
               last = lead.pts[lead.pts.length - 1];
               continue;
@@ -611,9 +672,9 @@ export function pocketOperation(
         for (const raw of free) {
           const oriented = s.climb ? raw : [...raw].reverse();
           const feed = s.finishFeed ?? s.feed * s.pocketFinishFeedFactor;
-          const lead = wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, feed, r, free, leadTolerance);
+          const lead = wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, feed, r, freeBoxes, leadTolerance);
           const pass: Pass =
-            lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, free)
+            lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes)
               ? { ...lead, clearLink: true }
               : { ...rampLoop(rotateToNearest(oriented, { x: last[0], y: last[1] }), z, z, s, tool), feeds: [] };
           if (Math.abs(last[2] - z) > 1e-8) {

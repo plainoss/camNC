@@ -118,6 +118,13 @@ export function offset(paths: PathsD, delta: number, arcTol = 0.005): PathsD {
 }
 
 /**
+ * Uncached round polygon offset (avoids Float64Array serialization, hashing, and deep-copying in `offsetCache`).
+ */
+export function offsetRaw(paths: PathsD, delta: number, arcTol = 0.005): PathsD {
+  return inflatePathsD(paths, delta, JoinType.Round, EndType.Polygon, 2, PRECISION, arcTol);
+}
+
+/**
  * Concave-arc-optimized round offset for morphological opening/closing analysis queries (not emitted toolpaths),
  * avoiding Clipper2's O(N^2) spoke stars without altering byte-for-byte emitted G-code.
  */
@@ -155,6 +162,19 @@ export function clipLines(lines: PathsD, region: PathsD): PathsD {
   const closed: PathsD = [],
     open: PathsD = [];
   c.execute(ClipType.Intersection, FillRule.NonZero, closed, open);
+  return open;
+}
+
+/** The parts of open polylines that lie outside `region` (closed polygons, holes included). */
+export function clipLinesOutside(lines: PathsD, region: PathsD): PathsD {
+  if (!lines.length) return [];
+  if (!region.length) return copyPaths(lines);
+  const c = new ClipperD(PRECISION);
+  c.addOpenSubjectPaths(lines);
+  c.addClipPaths(region);
+  const closed: PathsD = [],
+    open: PathsD = [];
+  c.execute(ClipType.Difference, FillRule.NonZero, closed, open);
   return open;
 }
 export const polyArea = (paths: PathsD) => paths.reduce((s, p) => s + areaD(p), 0);
@@ -209,14 +229,21 @@ export function maxOf(values: number[]) {
   return max;
 }
 
-/** Distance from point to segment ab. */
-export function distPointSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+/** Squared distance from point to segment ab. */
+export function distPointSegSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax,
     dy = by - ay;
   const l2 = dx * dx + dy * dy;
   let t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
   t = Math.max(0, Math.min(1, t));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  const ex = px - (ax + t * dx),
+    ey = py - (ay + t * dy);
+  return ex * ex + ey * ey;
+}
+
+/** Distance from point to segment ab. */
+export function distPointSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  return Math.sqrt(distPointSegSq(px, py, ax, ay, bx, by));
 }
 
 export type { PathD, PathsD };

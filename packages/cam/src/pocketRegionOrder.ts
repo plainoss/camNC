@@ -159,13 +159,20 @@ const cellKey = (i: number, j: number) => (i + 0x100000) * 0x200000 + (j + 0x100
 type Grid = { cell: number; paths: number; box: Box; at: Map<number, { p: Pt; path: number }[]> };
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
-const boxOf = (points: Pt[]): Box =>
-  points.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), {
-    x0: Infinity,
-    y0: Infinity,
-    x1: -Infinity,
-    y1: -Infinity,
-  });
+const boxOf = (points: Pt[]): Box => {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    if (p.x < x0) x0 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.x > x1) x1 = p.x;
+    if (p.y > y1) y1 = p.y;
+  }
+  return { x0, y0, x1, y1 };
+};
 
 function sampleGrid(paths: PathD[], closed: boolean, step: number, cell: number): Grid {
   const at = new Map<number, { p: Pt; path: number }[]>();
@@ -182,22 +189,48 @@ function sampleGrid(paths: PathD[], closed: boolean, step: number, cell: number)
   return { cell, paths: paths.length, box: boxOf(all), at };
 }
 
+let nearStamp = new Uint32Array(256);
+let nearEpoch = 0;
+
 /** The paths of `grid` with a sample within one cell width of a sample of `path`. */
 function nearPaths(grid: Grid, path: PathD, closed: boolean, step: number): number[] {
-  const found = new Set<number>();
   const within = grid.cell,
     w2 = within * within;
   const query = samples(path, closed, step);
   const box = boxOf(query);
   if (box.x0 > grid.box.x1 + within || box.x1 < grid.box.x0 - within || box.y0 > grid.box.y1 + within || box.y1 < grid.box.y0 - within)
     return [];
-  for (const q of query) {
+  if (nearStamp.length < grid.paths) {
+    let cap = nearStamp.length || 256;
+    while (cap < grid.paths) cap *= 2;
+    nearStamp = new Uint32Array(cap);
+    nearEpoch = 0;
+  }
+  if (nearEpoch >= 0xffffffff) {
+    nearStamp.fill(0);
+    nearEpoch = 0;
+  }
+  const epoch = ++nearEpoch;
+  const stamp = nearStamp;
+  const found: number[] = [];
+  for (let qi = 0; qi < query.length; qi++) {
+    const q = query[qi]!;
     const cx = Math.floor(q.x / grid.cell),
       cy = Math.floor(q.y / grid.cell);
     for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++)
-        for (const { p, path: i } of grid.at.get(cellKey(cx + dx, cy + dy)) ?? []) if (!found.has(i) && dist2(p, q) <= w2) found.add(i);
-    if (found.size === grid.paths) break;
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = grid.at.get(cellKey(cx + dx, cy + dy));
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const item: { p: Pt; path: number } = bucket[bi]!;
+          const i = item.path;
+          if (stamp[i] !== epoch && dist2(item.p, q) <= w2) {
+            stamp[i] = epoch;
+            found.push(i);
+          }
+        }
+      }
+    if (found.length === grid.paths) break;
   }
-  return [...found].sort((a, b) => a - b);
+  return found.sort((a, b) => a - b);
 }
