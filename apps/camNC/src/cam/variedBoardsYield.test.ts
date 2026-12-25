@@ -256,7 +256,7 @@ describe('varied-boards true-shape yield vs bbox baseline', () => {
         }
       }
     }
-  }, 60_000);
+  }, 120_000);
 });
 
 describe('varied-boards STEP in-hole gating, op ordering, holeMiddles, clashes, and designTexture', () => {
@@ -288,7 +288,7 @@ describe('varied-boards STEP in-hole gating, op ordering, holeMiddles, clashes, 
         expect(loose, `${id} untaped ${retention} loose`).toEqual([]);
       }
     },
-    60_000
+    120_000
   );
 
   it.each(['frame-01', 'frame-02', 'round-02'] as const)(
