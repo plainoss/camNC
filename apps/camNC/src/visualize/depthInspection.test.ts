@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDepthGeometryData,
   closestPointOnSegment,
+  countDoneSegments,
   guessStockHeight,
   contrastRatio,
   fadeDoneSegments,
@@ -173,6 +174,18 @@ describe('level highlighting', () => {
     expect(faded[0]).toBeCloseTo(faded[1]);
     expect(faded[6]).toBeCloseTo(faded[7]);
     expect([...faded.subarray(12)]).toEqual([0, 0, 1, 0, 0, 1]);
+  });
+
+  it('counts done segments via binary search across empty, prefix, mid, and full arrays', () => {
+    expect(countDoneSegments(new Uint32Array(), 10)).toBe(0);
+    const nonContiguous = new Uint32Array([2, 5, 7, 12, 20]);
+    for (let doneBefore = -1; doneBefore <= 25; doneBefore++) {
+      let expected = 0;
+      for (const idx of nonContiguous) {
+        if (idx < doneBefore) expected++;
+      }
+      expect(countDoneSegments(nonContiguous, doneBefore)).toBe(expected);
+    }
   });
 });
 

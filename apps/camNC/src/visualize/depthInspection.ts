@@ -34,6 +34,9 @@ export type ZeroAt = 'top' | 'bottom';
  */
 export const kOvercutTolerance = 0.5;
 
+/** Approximate scene background behind the transparent 3D canvas; toolpath colors are lifted to stay readable against it. */
+export const kDepthBackground = new Color('#161b24');
+
 /**
  * Guess the Z0 placement of a toolpath: zeroed on the stock bottom (or table) when it never goes
  * below 0 (apart from an overcut) but rises above the stock top, on the stock top otherwise.
@@ -161,32 +164,62 @@ function getContrastingZHeightColors(toolpath: ParsedToolpath, background: Color
 export function buildDepthGeometryData(toolpath: ParsedToolpath, background: Color): DepthGeometryData {
   const points = toolpath.pathPoints;
   const colors = getContrastingZHeightColors(toolpath, background);
-  const cutPositions: number[] = [];
-  const cutColors: number[] = [];
-  const cutSegmentIndex: number[] = [];
-  const rapidPositions: number[] = [];
-  const rapidSegmentIndex: number[] = [];
 
+  let cutCount = 0;
+  let rapidCount = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (points[i - 1].equals(points[i])) continue;
+    if (isRapidSegment(toolpath, i)) rapidCount++;
+    else cutCount++;
+  }
+
+  const cutPositions = new Float32Array(cutCount * 6);
+  const cutColors = new Float32Array(cutCount * 6);
+  const cutSegmentIndex = new Uint32Array(cutCount);
+  const rapidPositions = new Float32Array(rapidCount * 6);
+  const rapidSegmentIndex = new Uint32Array(rapidCount);
+
+  let cutIdx = 0;
+  let rapidIdx = 0;
   for (let i = 1; i < points.length; i++) {
     const p0 = points[i - 1];
     const p1 = points[i];
     if (p0.equals(p1)) continue;
     if (isRapidSegment(toolpath, i)) {
-      rapidPositions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z);
-      rapidSegmentIndex.push(i);
+      const base = rapidIdx * 6;
+      rapidPositions[base] = p0.x;
+      rapidPositions[base + 1] = p0.y;
+      rapidPositions[base + 2] = p0.z;
+      rapidPositions[base + 3] = p1.x;
+      rapidPositions[base + 4] = p1.y;
+      rapidPositions[base + 5] = p1.z;
+      rapidSegmentIndex[rapidIdx++] = i;
     } else {
-      cutPositions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z);
-      cutColors.push(...colors.slice((i - 1) * 3, i * 3 + 3));
-      cutSegmentIndex.push(i);
+      const base = cutIdx * 6;
+      cutPositions[base] = p0.x;
+      cutPositions[base + 1] = p0.y;
+      cutPositions[base + 2] = p0.z;
+      cutPositions[base + 3] = p1.x;
+      cutPositions[base + 4] = p1.y;
+      cutPositions[base + 5] = p1.z;
+      const c0 = (i - 1) * 3;
+      const c1 = i * 3;
+      cutColors[base] = colors[c0];
+      cutColors[base + 1] = colors[c0 + 1];
+      cutColors[base + 2] = colors[c0 + 2];
+      cutColors[base + 3] = colors[c1];
+      cutColors[base + 4] = colors[c1 + 1];
+      cutColors[base + 5] = colors[c1 + 2];
+      cutSegmentIndex[cutIdx++] = i;
     }
   }
 
   return {
-    cutPositions: new Float32Array(cutPositions),
-    cutColors: new Float32Array(cutColors),
-    cutSegmentIndex: new Uint32Array(cutSegmentIndex),
-    rapidPositions: new Float32Array(rapidPositions),
-    rapidSegmentIndex: new Uint32Array(rapidSegmentIndex),
+    cutPositions,
+    cutColors,
+    cutSegmentIndex,
+    rapidPositions,
+    rapidSegmentIndex,
   };
 }
 
@@ -221,6 +254,19 @@ function fadeSegmentColors(colors: Float32Array, i: number, background: Color, f
   }
 }
 
+/** Number of segments in an ascending `segmentIndex` array whose index is below `doneBefore`. */
+export function countDoneSegments(segmentIndex: Uint32Array, doneBefore: number): number {
+  if (doneBefore <= 0 || segmentIndex.length === 0) return 0;
+  let lo = 0;
+  let hi = segmentIndex.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (segmentIndex[mid]! < doneBefore) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /**
  * Segment colors with the segments a running job has done (toolpath segment index below `doneBefore`) grayed and
  * faded towards `background`, so the part still to cut stands out. `segmentIndex` is ascending, as in
@@ -233,21 +279,32 @@ export function fadeDoneSegments(
   background: Color,
   fade = 0.7
 ): Float32Array {
-  if (doneBefore <= 0 || !segmentIndex.length || segmentIndex[0] >= doneBefore) return colors;
+  const doneCount = countDoneSegments(segmentIndex, doneBefore);
+  if (doneCount === 0) return colors;
   const faded = new Float32Array(colors);
-  for (let k = 0; k < segmentIndex.length && segmentIndex[k] < doneBefore; k++) fadeSegmentColors(faded, k * 6, background, fade);
+  for (let k = 0; k < doneCount; k++) fadeSegmentColors(faded, k * 6, background, fade);
   return faded;
 }
 
 /** Positions of the segments at the level `z` (both endpoints within `tolerance`), as in `DepthGeometryData`. */
 export function getLevelSegmentPositions(positions: Float32Array, z: number, tolerance = 0.005): Float32Array {
-  const level: number[] = [];
+  let count = 0;
+  for (let i = 0; i < positions.length; i += 6) {
+    if (Math.abs(positions[i + 2] - z) <= tolerance && Math.abs(positions[i + 5] - z) <= tolerance) count++;
+  }
+  const level = new Float32Array(count * 6);
+  let dst = 0;
   for (let i = 0; i < positions.length; i += 6) {
     if (Math.abs(positions[i + 2] - z) <= tolerance && Math.abs(positions[i + 5] - z) <= tolerance) {
-      level.push(...positions.subarray(i, i + 6));
+      level[dst++] = positions[i];
+      level[dst++] = positions[i + 1];
+      level[dst++] = positions[i + 2];
+      level[dst++] = positions[i + 3];
+      level[dst++] = positions[i + 4];
+      level[dst++] = positions[i + 5];
     }
   }
-  return new Float32Array(level);
+  return level;
 }
 
 /** Closest point to `point` on the segment ending at path point `index`. */

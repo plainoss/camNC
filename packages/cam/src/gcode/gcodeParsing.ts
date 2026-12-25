@@ -156,16 +156,16 @@ function generateArcPoints(
   const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
   let endAngle = Math.atan2(end.y - center.y, end.x - center.x);
 
-  // Handle full-circle case
-  if (Math.abs(startAngle - endAngle) < 0.0001) {
-    endAngle += isCounterClockwise ? 2 * Math.PI : -2 * Math.PI;
-  }
-
-  // Adjust for direction
-  if (isCounterClockwise && endAngle < startAngle) {
-    endAngle += 2 * Math.PI;
-  } else if (!isCounterClockwise && endAngle > startAngle) {
-    endAngle -= 2 * Math.PI;
+  // Handle full-circle case (check chord length so start/end straddling +-PI near (-R, 0) still triggers)
+  if (radius > 1e-4 && Math.hypot(end.x - start.x, end.y - start.y) < 1e-4 * Math.min(1, radius)) {
+    endAngle = startAngle + (isCounterClockwise ? 2 * Math.PI : -2 * Math.PI);
+  } else {
+    // Adjust for direction
+    if (isCounterClockwise && endAngle < startAngle) {
+      endAngle += 2 * Math.PI;
+    } else if (!isCounterClockwise && endAngle > startAngle) {
+      endAngle -= 2 * Math.PI;
+    }
   }
 
   for (let i = 0; i <= numPoints; i++) {
