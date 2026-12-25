@@ -224,11 +224,12 @@ export function partsClear(
   bPos: { x: number; y: number; rotated: boolean; angleDeg?: number; inHoleOf?: string },
   gap: number
 ): boolean {
+  // Validate claimed hole containment before the bounding-box fast path so a stale inHoleOf is never treated as clear.
+  if (aPos.inHoleOf === bInst.id) return fitsInsidePartHole(aInst, aPos, bInst, bPos, gap);
+  if (bPos.inHoleOf === aInst.id) return fitsInsidePartHole(bInst, bPos, aInst, aPos, gap);
   const ra = placedRect(aPos, aInst);
   const rb = placedRect(bPos, bInst);
   if (apart(ra, rb, gap)) return true;
-  if (aPos.inHoleOf === bInst.id) return fitsInsidePartHole(aInst, aPos, bInst, bPos, gap);
-  if (bPos.inHoleOf === aInst.id) return fitsInsidePartHole(bInst, bPos, aInst, aPos, gap);
   const aShape = boardShape(aInst, aPos);
   const bShape = boardShape(bInst, bPos);
   if (!aShape || !bShape) return false;

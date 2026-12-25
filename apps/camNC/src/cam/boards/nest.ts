@@ -92,7 +92,18 @@ export function nestBoard(board: BoardV1, instances: PartInstance[], bit: number
   const invalid = opts.preserveLayout
     ? board.items.filter(id => !byId.has(id) || thicknessKey(byId.get(id)!.thickness) !== board.thickness || !!board.designIssues?.[id])
     : [];
-  const orderedIds = [...ids].sort((a, b) => (stored?.at[a]?.inHoleOf ? 1 : 0) - (stored?.at[b]?.inHoleOf ? 1 : 0));
+  const holeDepth = (id: string): number => {
+    let d = 0;
+    const seen = new Set<string>([id]);
+    let cur = stored?.at[id]?.inHoleOf;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      d++;
+      cur = stored?.at[cur]?.inHoleOf;
+    }
+    return d;
+  };
+  const orderedIds = [...ids].sort((a, b) => holeDepth(a) - holeDepth(b));
   for (const id of orderedIds) {
     const pos = stored?.at[id];
     if (!pos) continue;
