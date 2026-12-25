@@ -877,14 +877,13 @@ function fittedCandidateWidths(prepared: PreparedItem[], gap: number, margin: nu
 }
 
 function rectBaseline(items: PolyNestItem[], opts: PolyNestOptions): NestResult | undefined {
+  const mapped: NestItem[] = [];
   for (const it of items) {
     const angles = candidateAngles(it, opts);
-    if (!angles.includes(0) && !angles.includes(180)) return undefined;
+    if (!angles.includes(0)) return undefined;
+    mapped.push({ id: it.id, w: it.w, h: it.h, canRotate: angles.includes(90) });
   }
-  return nestRects(
-    items.map(it => ({ id: it.id, w: it.w, h: it.h, canRotate: candidateAngles(it, opts).some(a => a === 90 || a === 270) })),
-    opts
-  );
+  return nestRects(mapped, opts);
 }
 
 /** True-shape polygon nesting with outward-conservative simplification, dual-bitset grid acceleration, sub-cell compaction, multi-angle rotation, and optional dynamic in-hole packing. */
@@ -898,10 +897,18 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
   const hasAnyHoles = items.some(it => (it.holes?.length ?? 0) > 0);
   if (
     (!allowInHole || !hasAnyHoles) &&
-    items.every(it => isPureAxisRect(it) && candidateAngles(it, opts).every(a => a === 0 || a === 90 || a === 180 || a === 270))
+    items.every(it => {
+      if (!isPureAxisRect(it)) return false;
+      const angles = candidateAngles(it, opts);
+      return (
+        angles.includes(0) &&
+        angles.every(a => a === 0 || a === 90 || a === 180 || a === 270) &&
+        (!angles.includes(270) || angles.includes(90))
+      );
+    })
   ) {
     return nestRects(
-      items.map(it => ({ id: it.id, w: it.w, h: it.h, canRotate: candidateAngles(it, opts).some(a => a === 90 || a === 270) })),
+      items.map(it => ({ id: it.id, w: it.w, h: it.h, canRotate: candidateAngles(it, opts).includes(90) })),
       opts
     );
   }
@@ -978,9 +985,7 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
       if (a < ba * (1 - 1e-9) || (a <= ba * (1 + 1e-9) && elongation(board) < elongation(best!.board) - 1e-9)) best = { board, p };
     }
   }
-  if (rb && (!best || rbArea < best.board.w * best.board.h * (1 - 1e-9))) {
-    return { ...rb, yield: rbArea > 0 ? estTotalArea / rbArea : 0 };
-  }
+  if (rb && (!best || rbArea < best.board.w * best.board.h * (1 - 1e-9))) return { ...rb, yield: rbArea > 0 ? estTotalArea / rbArea : 0 };
   if (!best) throw new Error('nestPolygons: no board fits the parts');
   return finish(best.board, best.p);
 }

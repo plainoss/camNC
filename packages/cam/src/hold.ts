@@ -142,7 +142,7 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
   const bridges: PathsD = [];
   const parts: { part: string; id?: string; interior: PathsD; tabs: Tab[]; r: number }[] = [];
   const holeLoopsByOwner = new Map<string, PathsD>();
-  const allHoleLoops: PathsD = [];
+  const holeEntries: { loop: PathsD[number]; owner: string }[] = [];
   for (const op of cam.operations) {
     if (op.kind !== 'profile') continue;
     const r = op.tool.diameter / 2;
@@ -207,7 +207,7 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
         const key = id ?? name;
         const holeRegion = offset(union([loop]), r);
         holeLoopsByOwner.set(key, [...(holeLoopsByOwner.get(key) ?? []), ...holeRegion]);
-        allHoleLoops.push(...holeRegion);
+        for (const hl of holeRegion) if (polyArea([hl]) > 0) holeEntries.push({ loop: hl, owner: key });
       }
     }
   }
@@ -227,6 +227,12 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
   // Strips narrower than minWeb hold nothing: drop them, keep the rest's shape.
   const sturdy = fastOffset(fastOffset(waste, -minWeb / 2), minWeb / 2);
   const edge = difference(rect, offset(rect, -0.5));
+  const allHoleLoops = holeEntries.map(h => h.loop);
+  const occupiedHoleLoops = holeEntries
+    .filter(({ loop, owner }) =>
+      parts.some(p => (p.id ?? p.part) !== owner && p.interior.some(l => l[0] && polyArea([l]) > 0 && inside(l[0], [loop])))
+    )
+    .map(h => h.loop);
   const stock = pieces(sturdy).map(piece => {
     const area = polyArea(piece);
     const on = (opts.points ?? []).filter(p => inside(p, piece));
@@ -234,7 +240,7 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
     const atEdge = polyArea(union(difference(piece, difference(piece, edge)), [])) > 1e-6;
     const centre = centroid(piece);
     const inHole = allHoleLoops.length > 0 && inside(centre, allHoleLoops);
-    const hasPartInside = inHole && parts.some(p => p.interior.some(l => l[0] && inside(l[0], piece)));
+    const hasPartInside = inHole && occupiedHoleLoops.some(hl => inside(centre, [hl]));
     const screwedHoleSlug = inHole && on.length >= 1 && !hasPartInside;
     return {
       piece,

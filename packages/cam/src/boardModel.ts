@@ -214,7 +214,7 @@ export const ceilMm = (v: number) => Math.ceil(v - EPS);
 const kMaxElongation = 2.5;
 
 function hasPolyShapes(items: BoardShapeInput[], opts?: BoardNestOptions): boolean {
-  if (opts?.rotation === 'cardinal' || opts?.rotation === 'free' || opts?.allowInHole) return true;
+  if (opts?.rotation === 'none' || opts?.rotation === 'cardinal' || opts?.rotation === 'free' || opts?.allowInHole) return true;
   return items.some(it => !!it.outlines?.length || !!it.holes?.length || !!it.anglesDeg?.length || it.grain !== undefined);
 }
 
@@ -311,16 +311,21 @@ export function fitCompact(items: BoardShapeInput[], gap: number, margin: number
   }
   const polyItems = toPolyItems(items);
   const allowRot90 = opts.rotation === 'cardinal' || opts.rotation === 'free';
-  const minItemW = Math.max(
-    1,
-    ...polyItems.map(it => {
-      const can90 = it.grain === false || (allowRot90 && it.grain !== true);
-      return can90 ? Math.min(it.w, it.h) : it.w;
-    })
-  );
+  const canRot90 = (it: PolyNestItem) => {
+    if (it.anglesDeg?.length) return it.anglesDeg.some(a => normalizeAngleDeg(a) === 90);
+    return (
+      opts.rotation !== 'none' &&
+      (it.grain === false || (allowRot90 && it.grain !== true) || (it.canRotate === true && opts.rotation === undefined))
+    );
+  };
+  const minWidthOf = (it: PolyNestItem) => {
+    if (it.anglesDeg?.length) return Math.min(...it.anglesDeg.map(a => rotatedBox(it.w, it.h, a).w));
+    return canRot90(it) ? Math.min(it.w, it.h) : it.w;
+  };
+  const minItemW = Math.max(1, ...polyItems.map(minWidthOf));
   const sumW = Math.max(
     minItemW,
-    polyItems.reduce((s, it) => s + (it.grain === false || (allowRot90 && it.grain !== true) ? Math.min(it.w, it.h) : it.w) + gap, 0)
+    polyItems.reduce((s, it) => s + minWidthOf(it) + gap, 0)
   );
   const sumNetArea = polyItems.reduce((s, it) => s + polyNetArea(it.outlines, it.holes), 0);
   const maxH =
@@ -340,14 +345,14 @@ export function fitCompact(items: BoardShapeInput[], gap: number, margin: number
   )
     .map(w => Math.ceil(Math.max(minItemW, Math.min(sumW, w)) + 2 * margin))
     .sort((a, b) => a - b);
-  const rectAllowed = polyItems.every(it => !it.anglesDeg?.length || it.anglesDeg.includes(0) || it.anglesDeg.includes(180));
+  const rectAllowed = polyItems.every(it => !it.anglesDeg?.length || it.anglesDeg.some(a => normalizeAngleDeg(a) === 0));
   const rectBase = rectAllowed
     ? fitCompact(
         polyItems.map(it => ({
           id: it.id,
           w: it.w,
           h: it.h,
-          canRotate: it.grain === false || (allowRot90 && it.grain !== true),
+          canRotate: canRot90(it),
         })),
         gap,
         margin,

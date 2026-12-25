@@ -440,7 +440,7 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
   }
   const occupiedMap = new Map<string, Set<number>>();
   const holeChildrenMap = new Map<string, Set<string>>();
-  const neighborHolesMap = new Map<string, { x: number; y: number }[][]>();
+  const neighborHolesMap = new Map<string, { parentId: string; loop: { x: number; y: number }[] }[]>();
   for (const parent of board.parts) {
     const holes = partHolesBoard.get(parent.id) ?? [];
     if (!holes.length) continue;
@@ -460,7 +460,7 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
         if (child.inHoleOf === parent.id) {
           let nh = neighborHolesMap.get(child.id);
           if (!nh) neighborHolesMap.set(child.id, (nh = []));
-          nh.push(holeLoop);
+          nh.push({ parentId: parent.id, loop: holeLoop });
         }
       });
     }
@@ -484,8 +484,18 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
             : {};
     const requested: Partial<CamSettings> = { ...settings, tabs, stockTop, ...own };
     // Future holes in a neighbor are not proved cleared stock; protect its complete outer silhouette (except holes enclosing this part).
-    const pocketNeighbors = board.parts.filter(other => other.id !== part.id).flatMap(other => partOutlinesBoard.get(other.id) ?? []);
-    const neighborHoles = neighborHolesMap.get(part.id) ?? [];
+    const nhEntries = neighborHolesMap.get(part.id) ?? [];
+    const pocketNeighborEntries = board.parts
+      .filter(other => other.id !== part.id)
+      .flatMap(other =>
+        (partOutlinesBoard.get(other.id) ?? []).map(outline => ({
+          outline,
+          holes: nhEntries.filter(e => e.parentId === other.id).map(e => e.loop),
+        }))
+      );
+    const pocketNeighbors = pocketNeighborEntries.map(e => e.outline);
+    const neighborHoles = nhEntries.map(e => e.loop);
+    const holesPerNeighbor = pocketNeighborEntries.map(e => e.holes);
     const occupiedHoles = occupiedMap.get(part.id);
     // The path budget includes its own source scope; the neighbor's independently declared boundary may also move.
     // An omitted source tolerance keeps this a nominal-feature check, not an independently certified CAD bound.
@@ -497,7 +507,8 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
             pocketNeighbors,
             point => partToBoard(part, point),
             (requested.geometryTolerance ?? DEFAULT_SETTINGS.geometryTolerance ?? 0.05) + (requested.sourceTolerance ?? 0),
-            neighborHoles
+            neighborHoles,
+            holesPerNeighbor
           ),
       }),
       ...(occupiedHoles?.size && { occupiedHoles }),
@@ -516,7 +527,9 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
     if (
       (requested.leaveStock ?? 0) > (DEFAULT_SETTINGS.leaveStock ?? 0) &&
       cam.operations.some(
-        op => op.feature === 'outline' && pocketOperationClashes(op, pocketNeighbors, point => partToBoard(part, point), 0, neighborHoles)
+        op =>
+          op.feature === 'outline' &&
+          pocketOperationClashes(op, pocketNeighbors, point => partToBoard(part, point), 0, neighborHoles, holesPerNeighbor)
       )
     )
       throw new CamInputError([

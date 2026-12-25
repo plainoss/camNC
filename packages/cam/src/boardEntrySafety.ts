@@ -32,7 +32,8 @@ export function pocketOperationClashes(
   neighbors: PathsD,
   toBoard: (point: Vec3) => Vec3,
   tolerance = 0.05,
-  neighborHoles: PathsD = []
+  neighborHoles: PathsD = [],
+  holesPerNeighbor?: PathsD[]
 ): boolean {
   if (!neighbors.length) return false;
   const radius = operation.tool.diameter / 2 + tolerance;
@@ -40,7 +41,8 @@ export function pocketOperationClashes(
     throw new Error('Pocket neighbor checks require a positive cutter radius and nonnegative finite tolerance');
   const validLoops = (loops: PathsD) =>
     loops.every(outline => outline.length >= 3 && outline.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)));
-  if (!validLoops(neighbors) || !validLoops(neighborHoles)) throw new Error('Pocket neighbor keepouts require finite polygon outlines');
+  if (!validLoops(neighbors) || !validLoops(neighborHoles) || (holesPerNeighbor && !holesPerNeighbor.every(validLoops)))
+    throw new Error('Pocket neighbor keepouts require finite polygon outlines');
   const toObstacles = (loops: PathsD) =>
     loops.map(outline => ({
       outline,
@@ -54,11 +56,26 @@ export function pocketOperationClashes(
         { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
       ),
     }));
-  const obstacles = toObstacles(neighbors);
   const holeObstacles = toObstacles(neighborHoles);
+  const rawObstacles = toObstacles(neighbors);
+  const obstacles = rawObstacles.map((o, i) => ({
+    ...o,
+    // Only subtract enclosing holes owned by this neighbor obstacle so sibling parts inside the same hole remain solid stock.
+    holes: holesPerNeighbor
+      ? toObstacles(holesPerNeighbor[i] ?? [])
+      : holeObstacles.filter(
+          h =>
+            h.bounds.x0 >= o.bounds.x0 - 1e-6 &&
+            h.bounds.x1 <= o.bounds.x1 + 1e-6 &&
+            h.bounds.y0 >= o.bounds.y0 - 1e-6 &&
+            h.bounds.y1 <= o.bounds.y1 + 1e-6 &&
+            insideOutline(h.outline[0]!, o.outline)
+        ),
+  }));
   const inBounds = (pt: Pt, b: { x0: number; y0: number; x1: number; y1: number }) =>
     pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1;
-  const segHitsObstacle = (a: Pt, b: Pt, { outline, bounds }: (typeof obstacles)[number]) => {
+  const inObs = (pt: Pt, o: (typeof rawObstacles)[number]) => inBounds(pt, o.bounds) && insideOutline(pt, o.outline);
+  const segHitsObstacle = (a: Pt, b: Pt, { outline, bounds }: (typeof rawObstacles)[number]) => {
     if (
       Math.max(a.x, b.x) + radius < bounds.x0 ||
       Math.min(a.x, b.x) - radius > bounds.x1 ||
@@ -71,9 +88,7 @@ export function pocketOperationClashes(
       return !Number.isFinite(distance) || distance <= radius;
     });
   };
-  const inSolidStock = (pt: Pt) =>
-    obstacles.some(({ outline, bounds }) => inBounds(pt, bounds) && insideOutline(pt, outline)) &&
-    !holeObstacles.some(({ outline, bounds }) => inBounds(pt, bounds) && insideOutline(pt, outline));
+  const inSolidStock = (pt: Pt) => obstacles.some(o => inObs(pt, o) && !o.holes.some(h => inObs(pt, h)));
   const clashes = (from: Vec3, to: Vec3) => {
     const aa = toBoard(from),
       bb = toBoard(to);
