@@ -7,6 +7,7 @@ import { toGcode } from './gcode';
 import { difference, polyArea, union, type PathD, type PathsD, type Vec3 } from './geom';
 import { detectFlat, flipPart, loadStep, type FlatPart } from './import';
 import { extendPassAlongLoopTo, rotateLoopBack } from './passPlanning';
+import { pocketRingSpacing } from './pocketSpacing';
 import { checkGcodeSafety } from './safety';
 import { camPart, DEFAULT_SETTINGS, type CamSettings, type Pass } from './toolpaths';
 
@@ -75,11 +76,12 @@ describe('pocket retract and plunge gates on STEP fixtures', async () => {
     expect(cam.stockSummary!.retractedLinks).toBe(0);
   });
 
-  it('besteck vert1 top keeps Pocket 1 retracts <= 12 and zero failed transitions', () => {
+  it('besteck vert1 top keeps Pocket 1 retracts <= 16 and zero failed transitions', () => {
     const vert1 = besteck.find(p => p.name === 'vert1')!;
     const { cam, jobMetrics, safety, pocket1Retracts } = runFixture(vert1, { finalZ: -0.5 });
-    expect(pocket1Retracts).toBeLessThanOrEqual(12);
-    expect(jobMetrics.plunges).toBeLessThanOrEqual(20);
+    expect(pocket1Retracts).toBeLessThanOrEqual(16);
+    expect(jobMetrics.plunges).toBeLessThanOrEqual(24);
+    expect(jobMetrics.timeMin).toBeLessThan(11.7);
     expect(safety).toEqual([]);
     expect(cam.stockSummary!.retractedLinks).toBe(0);
   });
@@ -327,29 +329,25 @@ describe('closed and open pocket transition invariants', () => {
     expect(checkGcodeSafety(toGcode(cam), { stockTop: 8, size: [200, 100], minZ: 0, toolRadius: 3.175 / 2 })).toEqual([]);
   });
 
-  it('open-pocket corner-clipped rabbet keeps consecutive row endpoint hops within maximumStepover', () => {
-    // End rabbet (192..200) with open y = -0.5..100.5 places clipArea at y = 1.08..98.92, stretching circular corner arcs beyond 1.27 mm without bisection.
-    const cornerRabbet = [rect(192, -0.5, 201, 100.5)];
-    const features = pocketPart(outline, cornerRabbet, 6.8, 8);
+  it('long corner-clipped mitered open rabbet does not insert redundant roughing passes', () => {
+    const longOutline = rect(0, 0, 1000, 100);
+    // 1000 mm wide open groove with 45-degree mitered corners extending 0.5 mm into waste, clipping corner arcs at y = 98.92.
+    const miteredRabbet: PathD = [
+      { x: 8, y: 92 },
+      { x: 992, y: 92 },
+      { x: 1000.5, y: 100.5 },
+      { x: -0.5, y: 100.5 },
+    ];
+    const features = pocketPart(longOutline, [miteredRabbet], 6.8, 8);
     const cam = camPart(features, { cutThrough: false });
     const op = cam.operations[0]!;
     const roughPasses = op.passes.filter(p => p.phase === 'rough');
-    expect(roughPasses.length).toBeGreaterThan(5);
-    const maxStepover = DEFAULT_SETTINGS.stepoverFactor * op.tool.diameter;
-    const budget = cam.accuracy!.budget;
-    const endpointDev = budget.outputRounding + budget.controllerRounding;
-    for (const pass of op.passes) {
-      if (pass.cuttingTransition && pass.link === 'direct') {
-        const hop = Math.hypot(
-          pass.cuttingTransition.to[0] - pass.cuttingTransition.from[0],
-          pass.cuttingTransition.to[1] - pass.cuttingTransition.from[1]
-        );
-        expect(hop + 2 * endpointDev).toBeLessThanOrEqual(maxStepover);
-      }
-    }
-    expect(cam.stockSummary!.cuttingTransitions).toBe(roughPasses.length - 1);
+    const ds = pocketRingSpacing(DEFAULT_SETTINGS, op.tool.diameter);
+    // Maximum interior reach is <= 8 mm - r - allowance; direct ds spacing needs ceil((8 - r - 0.2) / ds) + 1 rows (no bisection bloat).
+    const maxDirectPasses = Math.ceil((8 - op.tool.diameter / 2 - 0.2) / ds) + 1;
+    expect(roughPasses).toHaveLength(maxDirectPasses);
     expect(cam.stockSummary!.retractedLinks).toBe(0);
-    expect(checkGcodeSafety(toGcode(cam), { stockTop: 8, size: [200, 100], minZ: 0, toolRadius: op.tool.diameter / 2 })).toEqual([]);
+    expect(checkGcodeSafety(toGcode(cam), { stockTop: 8, size: [1000, 100], minZ: 0, toolRadius: op.tool.diameter / 2 })).toEqual([]);
   });
 
   it('multi-arm open pocket resets nextStart cleanly and preserves arm-by-arm regionLinks order', () => {

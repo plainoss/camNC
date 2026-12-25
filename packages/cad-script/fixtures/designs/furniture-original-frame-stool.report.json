@@ -2442,7 +2442,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 45.3,
+    "minutes": 45.1,
     "operations": [
      {
       "label": "2 edge grooves 18 deep",
@@ -2623,7 +2623,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 45.3,
+    "minutes": 45.1,
     "operations": [
      {
       "label": "2 edge grooves 18 deep",
@@ -2804,7 +2804,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 45.3,
+    "minutes": 45.1,
     "operations": [
      {
       "label": "1 pocket 10 deep + edge groove 10 deep",
@@ -2985,7 +2985,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 45.3,
+    "minutes": 45.1,
     "operations": [
      {
       "label": "1 pocket 10 deep + edge groove 10 deep",
@@ -4309,7 +4309,7 @@
      "ok": true
     }
    ],
-   "minutes": 181,
+   "minutes": 180.3,
    "operations": [
     {
      "label": "2 edge grooves 18 deep",
