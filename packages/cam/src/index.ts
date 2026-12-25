@@ -16,6 +16,7 @@ export {
   DEFAULT_CUT_THROUGH,
   DEFAULT_SETTINGS,
   DEFAULT_TABS,
+  DEFAULT_TAB_RAMP_ANGLE_DEG,
   DEFAULT_TOOL,
   defaultStepdown,
   stepdownFor,

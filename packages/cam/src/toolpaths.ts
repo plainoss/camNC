@@ -25,7 +25,15 @@ import { terraceOperations } from './terraceOperations';
 
 export { DEFAULT_SETTINGS, DEFAULT_TOOL } from './toolpathTypes';
 export type { CamSettings, HoleChoice, HoleMiddle, Operation, OutlineNotches, PartCam, Pass, Tool } from './toolpathTypes';
-export { DEFAULT_CUT_THROUGH, defaultStepdown, MATERIALS, DEFAULT_TABS, type Material, type TabSettings } from './settings';
+export {
+  DEFAULT_CUT_THROUGH,
+  defaultStepdown,
+  MATERIALS,
+  DEFAULT_TABS,
+  DEFAULT_TAB_RAMP_ANGLE_DEG,
+  type Material,
+  type TabSettings,
+} from './settings';
 export { stepdownFor } from './passPlanning';
 export { pocketOperation } from './pocketOperation';
 export { placeTabs, profileOperation } from './profileOperation';

@@ -156,47 +156,70 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
       const lines: PathsD = [];
       const tabs: Tab[] = [];
       const height = maxOf(pass.pts.slice(1).map(q => q[2]));
+      const plateauMin = height > 0.1 ? height - 0.1 : 1e-3;
       const tabLines: PathsD = [];
       let run: P2[] = [];
+      let bridgeRun: P2[] = [];
       let tab: P2[] = [];
-      const flush = () => {
+      const flushRun = () => {
         if (run.length > 1) lines.push(run);
         run = [];
+      };
+      const flushBridge = () => {
+        if (bridgeRun.length > 1) tabLines.push(bridgeRun);
+        bridgeRun = [];
+      };
+      const flushTab = () => {
+        if (tab.length > 1) {
+          const mid = tab[Math.floor(tab.length / 2)]!;
+          const p = tab[0]!,
+            q = tab[tab.length - 1]!;
+          tabs.push({
+            at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 },
+            dir: { x: q.x - p.x || mid.x - p.x, y: q.y - p.y || mid.y - p.y },
+            height,
+          });
+        }
+        tab = [];
+      };
+      const pushSeg = (buf: P2[], p: readonly number[], q: readonly number[]) => {
+        if (!buf.length) buf.push({ x: p[0]!, y: p[1]! });
+        buf.push({ x: q[0]!, y: q[1]! });
       };
       for (let i = 1; i < pass.pts.length; i++) {
         const a = pass.pts[i - 1]!,
           b = pass.pts[i]!;
-        if (through(a[2]) && through(b[2])) {
-          if (tab.length > 1) {
-            const mid = tab[Math.floor(tab.length / 2)]!;
-            const p = tab[0]!,
-              q = tab[tab.length - 1]!;
-            tabs.push({
-              at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 },
-              dir: { x: q.x - p.x || mid.x - p.x, y: q.y - p.y || mid.y - p.y },
-              height,
-            });
-            tabLines.push(tab);
-          }
-          tab = [];
-          if (!run.length) run.push({ x: a[0], y: a[1] });
-          run.push({ x: b[0], y: b[1] });
-        } else {
-          flush();
-          if (!through(a[2]) && !through(b[2])) {
-            if (!tab.length) tab.push({ x: a[0], y: a[1] });
-            tab.push({ x: b[0], y: b[1] });
+        const subSegs: [readonly [number, number, number], readonly [number, number, number]][] =
+          a[2] > 1e-3 !== b[2] > 1e-3
+            ? (() => {
+                const t = (1e-3 - a[2]) / (b[2] - a[2]);
+                const mid = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), 1e-3] as const;
+                return [
+                  [a, mid],
+                  [mid, b],
+                ];
+              })()
+            : [[a, b]];
+        for (const [p, q] of subSegs) {
+          const nonZeroXY = Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-9;
+          if (through(p[2]) && through(q[2])) {
+            flushTab();
+            flushBridge();
+            if (nonZeroXY) pushSeg(run, p, q);
+          } else {
+            flushRun();
+            if (nonZeroXY) pushSeg(bridgeRun, p, q);
+            if (Math.min(p[2], q[2]) >= plateauMin) {
+              if (nonZeroXY) pushSeg(tab, p, q);
+            } else {
+              flushTab();
+            }
           }
         }
       }
-      flush();
-      // A tab right at the end of the pass.
-      if (tab.length > 1) {
-        const p = tab[0]!,
-          q = tab[tab.length - 1]!;
-        tabs.push({ at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, dir: { x: q.x - p.x, y: q.y - p.y }, height });
-        tabLines.push(tab);
-      }
+      flushRun();
+      flushTab();
+      flushBridge();
       cuts.push(...inflatePathsD(lines, r, JoinType.Round, EndType.Round, 2, PRECISION));
       bridges.push(...inflatePathsD(tabLines, r, JoinType.Round, EndType.Butt, 2, PRECISION));
       if (op.feature === 'outline') {

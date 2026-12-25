@@ -49,8 +49,11 @@ export interface TabSettings {
   minCount: number;
   /** Target distance between tabs; more tabs on longer outlines. */
   spacing: number;
+  /** Ramp angle (degrees, (0, 90]) into and out of each tab plateau. 90 = vertical step. Default 30. */
+  rampAngleDeg?: number;
   /** Where exactly (part coordinates, on the outline): placed by the board's tab plan. Default: spread over straight runs. */
   centers?: { x: number; y: number }[];
 }
 
+export const DEFAULT_TAB_RAMP_ANGLE_DEG = 30;
 export const DEFAULT_TABS: TabSettings = { height: 2, width: 5, minCount: 3, spacing: 250 };

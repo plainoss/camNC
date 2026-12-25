@@ -130,8 +130,10 @@ describe('at the machine', () => {
       expect(lines.slice(i + 1, i + 3)).toEqual(['M3 S15000', 'G4 P3']);
     }
     for (const t of tabs) {
-      // Tab length along the path = tab width + bit.
-      expect(t.length).toBeCloseTo(DEFAULT_TABS.width + 3.175, 1);
+      // Tab length along the path includes the plateau (tab width + bit) and both 30° ramps.
+      const maxRampLen = 2.3 / Math.tan((30 * Math.PI) / 180);
+      expect(t.length).toBeGreaterThanOrEqual(DEFAULT_TABS.width + 3.175 - 0.1);
+      expect(t.length).toBeLessThanOrEqual(DEFAULT_TABS.width + 3.175 + 2 * maxRampLen + 0.1);
       // Hold spot on the part (20..320 x 20..120), at least 30 mm from the tab.
       expect(t.hold.x).toBeGreaterThan(20);
       expect(t.hold.x).toBeLessThan(320);

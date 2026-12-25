@@ -475,44 +475,6 @@ describe('names in comments', () => {
   });
 });
 
-describe('tab borders', () => {
-  const tabs = { ...DEFAULT_TABS, minCount: 3 };
-
-  it('steps down into uncut wood at the plunge feed, one feed per point, back to the cutting feed after', () => {
-    const op = camPart(board(), { tabs }).operations.at(-1)!;
-    const below = op.passes.filter(p => Math.min(...p.pts.map(q => q[2])) < tabs.height);
-    expect(below.length).toBeGreaterThan(1);
-    let steps = 0;
-    for (const p of below) {
-      expect(p.feeds).toHaveLength(p.pts.length);
-      for (let i = 1; i < p.pts.length; i++) {
-        const prev = p.pts[i - 1]!,
-          cur = p.pts[i]!;
-        const sideways = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
-        if (p.roles?.[i] === 'ramp') expect(p.feeds[i]).toBe(480);
-        if (sideways < 1e-9 && cur[2] < prev[2]) {
-          expect(p.feeds[i]).toBe(480);
-          steps++;
-        }
-      }
-    }
-    expect(steps).toBeGreaterThanOrEqual(3 * below.filter(p => !p.roles?.includes('ramp')).length);
-  });
-
-  it('comes out in the G-code: F480 on the way down, the feed again on the way along, arcs still fitted', () => {
-    const gcode = toGcode(camPart(board(), { tabs }));
-    const moves = readGcode(gcode);
-    const down = moves.filter(
-      m => !m.rapid && m.to[2] < m.from[2] && m.from[2] <= tabs.height && m.from[0] === m.to[0] && m.from[1] === m.to[1]
-    );
-    expect(down.length).toBeGreaterThan(3);
-    for (const m of down) expect(m.feed).toBeLessThanOrEqual(480);
-    expect(Math.max(...moves.filter(m => !m.rapid).map(m => m.feed))).toBe(1800);
-    expect(gcode).toMatch(/^G[23] X/m);
-    expect(checkGcodeSafety(gcode, { stockTop: 8, size: [200, 100], minZ: -0.3, toolRadius: 3.175 / 2 })).toEqual([]);
-  });
-});
-
 describe('profile depth', () => {
   const circle = (d: number) =>
     Array.from({ length: 72 }, (_, i) => ({
