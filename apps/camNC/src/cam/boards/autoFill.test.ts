@@ -1,7 +1,18 @@
 import { polyNetArea, normalizeAngleDeg, partRotated } from '@wbcnc/cam/nest';
 import { describe, expect, it } from 'vitest';
 import { autoNest, type SheetPacker } from '../autoNest';
-import { autoFillFromStock, nestBoard, newBoard, type BoardV1, type PartInstance, type StockBoardV1 } from '../boards';
+import {
+  autoFillFromStock,
+  boardGap,
+  dropPart,
+  nestBoard,
+  newBoard,
+  rotatePart,
+  type BoardV1,
+  type PartInstance,
+  type StockBoardV1,
+} from '../boards';
+import { partsClear } from './placement';
 
 const kBit = 3.175;
 
@@ -224,5 +235,117 @@ describe('autoNest net polygon area & autoFillFromStock true-shape packing', () 
     expect(grainPairRes.boards[0]!.size).toEqual({ fit: false, w: 225, h: 175 });
     const grainPairNest = nestBoard(grainPairRes.boards[0]!, pair, kBit);
     expect(grainPairNest.placements.some(p => normalizeAngleDeg(p.angleDeg, p.rotated) === 180)).toBe(true);
+  });
+});
+
+describe('stale inHoleOf regression (Wave 1 Gate 2)', () => {
+  it('dropPart clears child inHoleOf when enclosing parent moves away and blocks solid rim overlap', () => {
+    const frame = polyInst('frame', rectLoop(0, 0, 220, 220), [rectLoop(40, 40, 180, 180)]);
+    const child = polyInst('child', rectLoop(0, 0, 60, 60));
+    const instances = [frame, child];
+
+    const dropBoard: BoardV1 = {
+      ...newBoard([], 18, 'oak', ['frame', 'child']),
+      retention: 'skin',
+      taped: true,
+      size: { fit: false, w: 600, h: 400 },
+      pinned: ['frame', 'child'],
+      layout: {
+        w: 600,
+        h: 400,
+        at: {
+          frame: { x: 10, y: 10, rotated: false },
+          child: { x: 90, y: 90, rotated: false, inHoleOf: 'frame' },
+        },
+      },
+    };
+
+    // Moving frame so its solid rim [70..110] overlaps child [90..150] must be blocked.
+    const blockedDrop = dropPart(dropBoard, instances, kBit, 'frame', { x: 70, y: 10, rotated: false });
+    expect(blockedDrop.exact).toBe(false);
+
+    // Moving frame far away (clear of child's outer solid) must clear stale inHoleOf on child.
+    const movedDrop = dropPart(dropBoard, instances, kBit, 'frame', { x: 300, y: 10, rotated: false });
+    expect(movedDrop.exact).toBe(true);
+    expect(movedDrop.board.layout?.at['child']?.inHoleOf).toBeUndefined();
+  });
+
+  it('rotatePart clears child inHoleOf when enclosing parent rotates away and blocks solid rim overlap', () => {
+    const asymFrame = polyInst('frame', rectLoop(0, 0, 400, 180), [rectLoop(15, 20, 145, 160)]);
+    const child = polyInst('child', rectLoop(0, 0, 60, 60));
+    const asymInstances = [asymFrame, child];
+    const makeAsymBoard = (size: BoardV1['size'], childAt: { x: number; y: number }): BoardV1 => ({
+      ...newBoard([], 18, 'oak', ['frame', 'child']),
+      retention: 'skin',
+      taped: true,
+      rotation: 'cardinal',
+      size,
+      pinned: ['frame', 'child'],
+      layout: {
+        w: size.fit ? 420 : size.w,
+        h: size.fit ? 310 : size.h,
+        at: {
+          frame: { x: 10, y: 120, rotated: false },
+          child: { ...childAt, rotated: false, inHoleOf: 'frame' },
+        },
+      },
+    });
+
+    for (const size of [{ fit: false, w: 600, h: 450 }, { fit: true }] as const) {
+      // Child at (40, 180) -> [40..100]: after 90 deg rotation frame occupies [120..300, 10..410], clear by 20 mm.
+      const rotClear = rotatePart(makeAsymBoard(size, { x: 40, y: 180 }), asymInstances, kBit, 'frame', 90);
+      expect(rotClear.rotated).toBe(true);
+      expect(rotClear.board.layout?.at['child']?.inHoleOf).toBeUndefined();
+
+      // Child at (70, 180) -> [70..130]: after 90 deg rotation frame's solid rim [120..140] overlaps child.
+      const rotBlocked = rotatePart(makeAsymBoard(size, { x: 70, y: 180 }), asymInstances, kBit, 'frame', 90);
+      expect(rotBlocked.rotated).toBe(false);
+    }
+  });
+
+  it('partsClear does not trust stale inHoleOf when child is outside hole and overlaps frame solid', () => {
+    const frame = polyInst('frame', rectLoop(0, 0, 220, 220), [rectLoop(40, 40, 180, 180)]);
+    const child = polyInst('child', rectLoop(0, 0, 60, 60));
+    const framePos = { x: 10, y: 10, rotated: false };
+    const gap = boardGap(kBit, 'skin');
+
+    for (const childPos of [
+      { x: 15, y: 15, rotated: false, inHoleOf: 'frame' }, // overlaps inner rim [10..50]
+      { x: 0, y: 90, rotated: false, inHoleOf: 'frame' }, // straddles outer edge at x=10
+      { x: 233, y: 90, rotated: false, inHoleOf: 'frame' }, // within gap (3 mm < 7.175 mm) outside frame
+    ]) {
+      expect(partsClear(child, childPos, frame, framePos, gap)).toBe(false);
+      expect(partsClear(frame, framePos, child, childPos, gap)).toBe(false);
+    }
+  });
+
+  it('nestBoard preserves depth-2 inHoleOf placements even when grandchild precedes parent in board.items', () => {
+    const a = polyInst('a', rectLoop(0, 0, 360, 360), [rectLoop(40, 40, 320, 320)]);
+    const b = polyInst('b', rectLoop(0, 0, 220, 220), [rectLoop(40, 40, 180, 180)]);
+    const c = polyInst('c', rectLoop(0, 0, 60, 60));
+    const instances = [a, b, c];
+
+    const board: BoardV1 = {
+      ...newBoard([], 18, 'oak', ['c', 'b', 'a']),
+      retention: 'skin',
+      taped: true,
+      size: { fit: false, w: 400, h: 400 },
+      pinned: ['a', 'b', 'c'],
+      layout: {
+        w: 400,
+        h: 400,
+        at: {
+          a: { x: 10, y: 10, rotated: false },
+          b: { x: 80, y: 80, rotated: false, inHoleOf: 'a' },
+          c: { x: 160, y: 160, rotated: false, inHoleOf: 'b' },
+        },
+      },
+    };
+
+    const nest = nestBoard(board, instances, kBit);
+    expect(nest.unplaced).toEqual([]);
+    expect(nest.placements.find(p => p.id === 'a')).toMatchObject({ x: 10, y: 10 });
+    expect(nest.placements.find(p => p.id === 'b')).toMatchObject({ x: 80, y: 80, inHoleOf: 'a' });
+    expect(nest.placements.find(p => p.id === 'c')).toMatchObject({ x: 160, y: 160, inHoleOf: 'b' });
   });
 });
