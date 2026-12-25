@@ -62,7 +62,7 @@ function closestOnLoop(loop: Loop, p: { x: number; y: number }) {
       dy = b.y - a.y,
       l2 = dx * dx + dy * dy;
     const ti = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-    const qi = { x: a.x + ti * dx, y: a.y + ti * dy };
+    const qi = ti === 0 ? a : ti === 1 ? b : { x: a.x + ti * dx, y: a.y + ti * dy };
     const d = dist2(p, qi);
     const len = Math.sqrt(l2);
     if (d < bd) {
@@ -129,13 +129,15 @@ export function extendPassAlongLoopTo(pass: Pass, loop: Loop, z: number, target:
   if (per > 1e-9) {
     const fwdLen = (((tgtProj.s - endProj.s) % per) + per) % per;
     const bwdLen = per - fwdLen;
-    const n = loop.length;
-    if (fwdLen <= bwdLen) {
-      const steps = (tgtProj.seg - endProj.seg + n) % n || (endProj.t > tgtProj.t ? n : 0);
-      for (let m = 1; m <= steps; m++) waypoints.push(loop[(endProj.seg + m) % n]!);
-    } else {
-      const steps = (endProj.seg - tgtProj.seg + n) % n || (endProj.t < tgtProj.t ? n : 0);
-      for (let m = 0; m < steps; m++) waypoints.push(loop[(endProj.seg - m + n) % n]!);
+    if (dist2(endProj.q, tgtProj.q) >= 1e-12 && Math.min(fwdLen, bwdLen) > 1e-9) {
+      const n = loop.length;
+      if (fwdLen <= bwdLen) {
+        const steps = (tgtProj.seg - endProj.seg + n) % n || (endProj.t > tgtProj.t ? n : 0);
+        for (let m = 1; m <= steps; m++) waypoints.push(loop[(endProj.seg + m) % n]!);
+      } else {
+        const steps = (endProj.seg - tgtProj.seg + n) % n || (endProj.t < tgtProj.t ? n : 0);
+        for (let m = 0; m < steps; m++) waypoints.push(loop[(endProj.seg - m + n) % n]!);
+      }
     }
   }
   waypoints.push(tgtProj.q);
