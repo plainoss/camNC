@@ -216,6 +216,32 @@ describe('rotateLoopBack and extendPassAlongLoopTo invariants', () => {
     expect(noRoles.feeds).toHaveLength(2);
   });
 
+  it('extendPassAlongLoopTo takes direct 1-ULP seam step instead of walking the full perimeter', () => {
+    const loop = [
+      { x: 0.3, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 50 },
+      { x: 100, y: 50 },
+    ];
+    const pass: Pass = {
+      pts: [
+        [0, 0, 5],
+        [0.3, -0.0001, 5],
+      ],
+      feeds: [1000, 1000],
+      roles: ['approach', 'cut'],
+      link: 'retract',
+    };
+    const ext = extendPassAlongLoopTo(pass, loop, 5, { x: 100 + (0.3 - 100), y: 0 }, 1000);
+    expect(ext.pts).toHaveLength(3);
+    expect(ext.pts[2]![0]).toBeCloseTo(0.3, 12);
+    expect(ext.pts[2]![1]).toBeCloseTo(0, 12);
+    expect(ext.pts[2]![2]).toBe(5);
+    expect(Math.hypot(ext.pts[2]![0] - 0.3, ext.pts[2]![1] - 0)).toBeLessThan(1e-12);
+    expect(ext.feeds).toHaveLength(3);
+    expect(ext.roles).toHaveLength(3);
+  });
+
   it('extendPassAlongLoopTo rejects invalid inputs with explicit errors', () => {
     const valid: Pass = { pts: [[0, 0, 5]], feeds: [1800], roles: ['cut'], link: 'retract' };
     expect(() => extendPassAlongLoopTo(valid, square, NaN, { x: 1, y: 0 }, 1800)).toThrow(/finite z/);
