@@ -1,8 +1,11 @@
+import { boardToPart, partToBoard } from '@wbcnc/cam';
 import type { Outline2D } from '../camTypes';
 
 /** Part frame -> board frame, as in @wbcnc/cam partToBoard. */
-export const place = (p: { x: number; y: number; rotated: boolean }, size: number[]) => (q: [number, number]) =>
-  p.rotated ? [p.x + size[1] - q[1], p.y + q[0]] : [p.x + q[0], p.y + q[1]];
+export const place = (p: { x: number; y: number; rotated: boolean; angleDeg?: number }, size: number[]) => (q: [number, number]) => {
+  const [x, y] = partToBoard({ x: p.x, y: p.y, rotated: p.rotated, angleDeg: p.angleDeg, size: [size[0], size[1], 0] }, [q[0], q[1], 0]);
+  return [x, y];
+};
 
 /** SVG path data of closed outlines, mapped through `f`. */
 export const toD = (paths: Outline2D, f: (q: [number, number]) => number[]) =>
@@ -36,10 +39,14 @@ export function tabBar(segments: Segment[], at: { x: number; y: number }): Segme
 }
 
 /** Board frame -> the body's own frame (as laid flat), the inverse of `place`. */
-export const toPartFrame = (p: { x: number; y: number; rotated: boolean }, size: number[], q: { x: number; y: number }) =>
-  p.rotated
-    ? { x: +(q.y - p.y).toFixed(1), y: +(p.x + size[1] - q.x).toFixed(1) }
-    : { x: +(q.x - p.x).toFixed(1), y: +(q.y - p.y).toFixed(1) };
+export const toPartFrame = (
+  p: { x: number; y: number; rotated: boolean; angleDeg?: number },
+  size: number[],
+  q: { x: number; y: number }
+) => {
+  const r = boardToPart({ x: p.x, y: p.y, rotated: p.rotated, angleDeg: p.angleDeg, size: [size[0], size[1], 0] }, q);
+  return { x: +r.x.toFixed(1), y: +r.y.toFixed(1) };
+};
 
 /** A body's tabs as the program has them (one per spot, though each pass through lists it), board frame. */
 export const tabSpots = (tabs: { at: { x: number; y: number } }[]) =>

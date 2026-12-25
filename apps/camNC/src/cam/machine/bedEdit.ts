@@ -1,4 +1,5 @@
 import { edgeDir, holdBox, holdClashes, snapClamp, type HoldPoint } from '@wbcnc/cam/holdPoints';
+import { normalizeAngleDeg, toPlacementFields } from '@wbcnc/cam/nest';
 import { create } from 'zustand';
 import { useHoldHardware } from '../holdHardware';
 import { dropPart, fixtureOf, type BedSpot, type BoardNest, type BoardV1, type PartInstance, type PartPosition } from '../boards';
@@ -62,6 +63,8 @@ export interface BedPart {
   w: number;
   h: number;
   rotated: boolean;
+  angleDeg?: number;
+  inHoleOf?: string;
   /** There's room to move it: other parts to trade places with, or a board bigger than its parts. Else a drag on it moves the board. */
   movable: boolean;
 }
@@ -241,7 +244,9 @@ export function snapAngle(deg: number): number {
  * its parts) and every part stays where it is, unless the change moves that part.
  */
 export function freezeAtMachine(board: BoardV1, nest: Pick<BoardNest, 'board' | 'placements'>): BoardPatch {
-  const at = Object.fromEntries(nest.placements.map(p => [p.id, { x: p.x, y: p.y, rotated: p.rotated }]));
+  const at = Object.fromEntries(
+    nest.placements.map(p => [p.id, { x: p.x, y: p.y, ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf) }])
+  );
   return {
     ...(board.size.fit && { size: { fit: false, w: nest.board.w, h: nest.board.h } }),
     layout: { w: nest.board.w, h: nest.board.h, at },
@@ -261,7 +266,7 @@ export function movePart(
   at: PartPosition
 ): (BedEdit & { exact: boolean }) | null {
   const frozen = { ...board, ...freezeAtMachine(board, nest) };
-  const at1 = { x: round(at.x), y: round(at.y), rotated: at.rotated };
+  const at1 = { x: round(at.x), y: round(at.y), ...toPlacementFields(normalizeAngleDeg(at.angleDeg, at.rotated), at.inHoleOf) };
   const drop = dropPart(frozen, instances, bit, item, at1, 0, { stickout: nest.stickout, hardware: useHoldHardware.getState().hardware });
   if (!drop.at) return null;
   const name = instances.find(i => i.id === item)?.name ?? item;

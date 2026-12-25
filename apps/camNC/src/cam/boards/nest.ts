@@ -1,4 +1,6 @@
 import {
+  type BoardNestOptions,
+  type BoardShapeInput,
   boardGap,
   defaultMargin,
   defaultStickout,
@@ -14,7 +16,17 @@ import {
   wideMachine,
 } from '@wbcnc/cam/board';
 import { edgeDir, holdBox, pathClearance, type HoldKind, type HoldPoint } from '@wbcnc/cam/holdPoints';
-import { nestRects, type NestResult, type Placement, type Rect } from '@wbcnc/cam/nest';
+import {
+  nestRects,
+  normalizeAngleDeg,
+  polyNetArea,
+  toPlacementFields,
+  type NestResult,
+  type Placement,
+  type Rect,
+  type RotationPolicy,
+} from '@wbcnc/cam/nest';
+import { partPolygonToBoard } from '@wbcnc/cam/board';
 import {
   fewerHolds,
   fixtureFree,
@@ -37,7 +49,7 @@ import type { BoardNest, BoardV1, MissingPart, NestOptions, PartInstance, PartPo
 import { newBoard } from '../boards';
 import { fixturesNeed, fixturesOn, holdPointOf } from './fixtures';
 import { onlyFor, thicknessKey } from './keys';
-import { apart, insideMargin, placedRect } from './placement';
+import { insideMargin, partsClear, placedRect } from './placement';
 
 /**
  * A board's size for people: "571 × 739", or "–" for a fitted board with nothing on it yet (its size is only the
@@ -75,24 +87,56 @@ export function nestBoard(board: BoardV1, instances: PartInstance[], bit: number
   const holdsOn = (b: { w: number; h: number }) => (board.fixtures ?? []).map(f => holdPointOf(f, b, hw, nutAbove));
 
   const fixed: Placement[] = [];
+  const fixedEntries: { inst: PartInstance; pos: Placement }[] = [];
   const fixedRects: Rect[] = [];
   const invalid = opts.preserveLayout
     ? board.items.filter(id => !byId.has(id) || thicknessKey(byId.get(id)!.thickness) !== board.thickness || !!board.designIssues?.[id])
     : [];
-  for (const id of ids) {
+  const orderedIds = [...ids].sort((a, b) => (stored?.at[a]?.inHoleOf ? 1 : 0) - (stored?.at[b]?.inHoleOf ? 1 : 0));
+  for (const id of orderedIds) {
     const pos = stored?.at[id];
     if (!pos) continue;
-    const r = placedRect(pos, byId.get(id)!);
+    const inst = byId.get(id)!;
+    const r = placedRect(pos, inst);
     const limit = opts.preserveLayout && board.size.fit && !isCut(board) ? undefined : on;
-    if (!insideMargin(r, margin, limit) || !fixedRects.every(o => apart(r, o, gap))) {
+    const holeParentMissing = !!pos.inHoleOf && !fixed.some(f => f.id === pos.inHoleOf);
+    if (holeParentMissing || !insideMargin(r, margin, limit) || !fixedEntries.every(o => partsClear(inst, pos, o.inst, o.pos, gap))) {
       if (opts.preserveLayout) invalid.push(id);
       else if (!isCut(board)) continue;
     }
     if (oversize && !insideMargin(r, margin, machine)) continue;
-    fixed.push({ id, x: pos.x, y: pos.y, rotated: pos.rotated });
+    const placed: Placement = {
+      id,
+      x: pos.x,
+      y: pos.y,
+      ...toPlacementFields(normalizeAngleDeg(pos.angleDeg, pos.rotated), pos.inHoleOf),
+    };
+    fixed.push(placed);
+    fixedEntries.push({ inst, pos: placed });
     fixedRects.push(r);
   }
-  const items = ids.filter(id => !fixed.some(p => p.id === id)).map(id => ({ id, w: byId.get(id)!.size[0], h: byId.get(id)!.size[1] }));
+  const rotation: RotationPolicy = board.rotation ?? 'grain';
+  const allowInHole = board.allowInHole ?? (!!board.taped || board.retention === 'none');
+  const nestOpts: BoardNestOptions = {
+    ...(board.rotation !== undefined && { rotation }),
+    allowInHole,
+  };
+  const items: BoardShapeInput[] = ids
+    .filter(id => !fixed.some(p => p.id === id))
+    .map(id => {
+      const inst = byId.get(id)!;
+      return {
+        id,
+        w: inst.size[0],
+        h: inst.size[1],
+        ...(inst.shape?.outer.length && { outlines: inst.shape.outer }),
+        ...(inst.shape?.holes.length && { holes: inst.shape.holes }),
+      };
+    });
+  const hasShapes =
+    items.some(it => !!it.outlines?.length || !!it.holes?.length) ||
+    (board.rotation !== undefined && board.rotation !== 'grain') ||
+    allowInHole;
   const keepOutOf = (h: HoldPoint): Rect => {
     const b = holdBox(h);
     const keep = pathClearance(h, bit / 2) - bit / 2 - (gap - bit);
@@ -102,9 +146,14 @@ export function nestBoard(board: BoardV1, instances: PartInstance[], bit: number
   const around = (b: { w: number; h: number }) => [...fixedRects, ...holdsOn(b).map(keepOutOf)];
   let n: NestResult;
   if (size) {
-    n = nestOnSize(items, size, gap, margin, around(size));
+    n = nestOnSize(items, size, gap, margin, around(size), nestOpts);
   } else {
-    const roomOn = on && items.length ? nestRects(items, { gap, margin, keepOuts: around(on), board: on }) : undefined;
+    const roomOn =
+      on && items.length
+        ? hasShapes
+          ? nestOnSize(items, on, gap, margin, around(on), nestOpts)
+          : nestRects(items, { gap, margin, keepOuts: around(on), board: on })
+        : undefined;
     const staying = (board.fixtures ?? [])
       .filter(f => f.kind === 'screw' || f.side === 'left' || f.side === 'bottom')
       .map(f => keepOutOf(holdPointOf(f, { w: 0, h: 0 }, hw, nutAbove)));
@@ -113,8 +162,8 @@ export function nestBoard(board: BoardV1, instances: PartInstance[], bit: number
       roomOn && !roomOn.unplaced.length
         ? roomOn
         : machine
-          ? fitOnMachine(items, gap, margin, keep, machine)
-          : fitCompact(items, gap, margin, keep);
+          ? fitOnMachine(items, gap, margin, keep, machine, nestOpts)
+          : fitCompact(items, gap, margin, keep, nestOpts);
   }
 
   const order = new Map(ids.map((id, i) => [id, i]));
@@ -138,7 +187,9 @@ export function nestBoard(board: BoardV1, instances: PartInstance[], bit: number
   }
   const unplaced = [...new Set([...n.unplaced, ...invalid, ...aside])];
   const rejected = new Set(unplaced);
-  const area = placements.reduce((a, p) => a + (rejected.has(p.id) ? 0 : byId.get(p.id)!.size[0] * byId.get(p.id)!.size[1]), 0);
+  const partAreaOf = (inst: PartInstance) =>
+    inst.shape?.outer.length ? polyNetArea(inst.shape.outer, inst.shape.holes) : inst.size[0] * inst.size[1];
+  const area = placements.reduce((a, p) => a + (rejected.has(p.id) ? 0 : partAreaOf(byId.get(p.id)!)), 0);
   return {
     ...n,
     unplaced,
@@ -197,7 +248,9 @@ export function withLayout(board: BoardV1, nest: Pick<BoardNest, 'board' | 'plac
   const rest = { ...board };
   delete rest.layout;
   if (!nest.placements.length && !isCut(board)) return rest;
-  const at = Object.fromEntries(nest.placements.map(p => [p.id, { x: p.x, y: p.y, rotated: p.rotated }]));
+  const at = Object.fromEntries(
+    nest.placements.map(p => [p.id, { x: p.x, y: p.y, ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf) }])
+  );
   return { ...rest, layout: { w: nest.board.w, h: nest.board.h, at } };
 }
 
@@ -219,14 +272,21 @@ function settleInput(
     if (!pos) continue;
     const r = placedRect(pos, inst);
     const turn = (loops: [number, number][][]) =>
-      pos.rotated ? loops.map(l => l.map(([x, y]): [number, number] => [inst.size[1] - y, x])) : loops;
+      loops.map(l => partPolygonToBoard({ x: 0, y: 0, rotated: pos.rotated, angleDeg: pos.angleDeg, size: inst.size }, l));
     const rect: [number, number][] = [
       [0, 0],
       [inst.size[0], 0],
       [inst.size[0], inst.size[1]],
       [0, inst.size[1]],
     ];
-    parts.push({ id: inst.id, w: r.w, h: r.h, outer: turn(inst.outline?.outer ?? [rect]), holes: turn(inst.outline?.holes ?? []) });
+    parts.push({
+      id: inst.id,
+      w: r.w,
+      h: r.h,
+      outer: turn(inst.outline?.outer ?? [rect]),
+      holes: turn(inst.outline?.holes ?? []),
+      ...(pos.inHoleOf && { inHoleOf: pos.inHoleOf }),
+    });
     spots[inst.id] = { x: pos.x, y: pos.y };
   }
   return {

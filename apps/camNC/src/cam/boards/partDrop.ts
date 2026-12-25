@@ -1,5 +1,6 @@
+import { normalizeAngleDeg, toPlacementFields, type Placement } from '@wbcnc/cam/nest';
 import { isCut, nestBoard, type BoardNest, type BoardV1, type NestOptions, type PartInstance, type PartPosition } from '../boards';
-import { apart, clearOfHolds, insideMargin, placedRect } from './placement';
+import { clearOfHolds, enclosingHoleParent, insideMargin, partsClear, placedRect } from './placement';
 
 /** Where a dragged body would land on a board, and the board after dropping it there. */
 export interface PartDrop {
@@ -41,6 +42,30 @@ export function setAsidePart(board: BoardV1, item: string, at: PartPosition): Bo
   return out;
 }
 
+function checkDropSpot(
+  boardSize: { w: number; h: number },
+  margin: number,
+  gap: number,
+  holds: BoardNest['holds'],
+  bit: number,
+  others: readonly Placement[],
+  instances: readonly PartInstance[],
+  inst: PartInstance,
+  at: PartPosition
+): { free: boolean; at: PartPosition } {
+  const byId = new Map(instances.map(i => [i.id, i]));
+  const r = placedRect(at, inst);
+  if (!insideMargin(r, margin, boardSize)) return { free: false, at };
+  const inHoleOf = enclosingHoleParent(inst, at, others, byId, gap);
+  const candidate: PartPosition = {
+    x: at.x,
+    y: at.y,
+    ...toPlacementFields(normalizeAngleDeg(at.angleDeg, at.rotated), inHoleOf),
+  };
+  const free = others.every(p => partsClear(inst, candidate, byId.get(p.id)!, p, gap)) && clearOfHolds({ holds, bit }, inst, candidate);
+  return { free, at: candidate };
+}
+
 /**
  * Drop a body (from this board or another one of the same thickness) with its lower left corner at `at`. Close to where
  * the nest would put it among the others (within `snap` mm), it goes there. Otherwise, when that spot is free (inside the
@@ -62,7 +87,9 @@ export function dropPart(
   const same = board.items.includes(item);
   const now = nestBoard(board, instances, bit, opts);
   const others = now.placements.filter(p => p.id !== item);
-  const rest = Object.fromEntries(others.map(p => [p.id, { x: p.x, y: p.y, rotated: p.rotated }]));
+  const rest = Object.fromEntries(
+    others.map(p => [p.id, { x: p.x, y: p.y, ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf) }])
+  );
   const pinned = (board.pinned ?? []).filter(id => id !== item);
   const nested: BoardV1 = {
     ...board,
@@ -73,32 +100,36 @@ export function dropPart(
   if (!others.length) delete nested.layout;
   const placedAt = nestBoard(nested, instances, bit, { ...opts, holds: false });
   const nestAt = placedAt.placements.find(p => p.id === item);
+  const nestPos: PartPosition | null = nestAt
+    ? { x: nestAt.x, y: nestAt.y, ...toPlacementFields(normalizeAngleDeg(nestAt.angleDeg, nestAt.rotated), nestAt.inHoleOf) }
+    : null;
   const snapped = (): PartDrop =>
-    nestAt
+    nestPos
       ? {
-          at: { x: nestAt.x, y: nestAt.y, rotated: nestAt.rotated },
+          at: nestPos,
           exact: false,
           board: {
             ...nested,
             layout: {
               w: placedAt.board.w,
               h: placedAt.board.h,
-              at: { ...rest, [item]: { x: nestAt.x, y: nestAt.y, rotated: nestAt.rotated } },
+              at: { ...rest, [item]: nestPos },
             },
           },
         }
       : { at: null, exact: false, board };
-  if (nestAt && Math.hypot(nestAt.x - at.x, nestAt.y - at.y) <= snap && nestAt.rotated === at.rotated) return snapped();
-  const r = placedRect(at, inst);
-  const free =
-    insideMargin(r, now.margin, now.board) &&
-    others.every(p => apart(r, placedRect(p, instances.find(i => i.id === p.id)!), now.gap)) &&
-    clearOfHolds(now, inst, at);
-  if (free)
+  if (
+    nestAt &&
+    Math.hypot(nestAt.x - at.x, nestAt.y - at.y) <= snap &&
+    normalizeAngleDeg(nestAt.angleDeg, nestAt.rotated) === normalizeAngleDeg(at.angleDeg, at.rotated)
+  )
+    return snapped();
+  const checked = checkDropSpot(now.board, now.margin, now.gap, now.holds, now.bit, others, instances, inst, at);
+  if (checked.free)
     return {
-      at,
+      at: checked.at,
       exact: true,
-      board: { ...nested, pinned: [...pinned, item], layout: { w: now.board.w, h: now.board.h, at: { ...rest, [item]: at } } },
+      board: { ...nested, pinned: [...pinned, item], layout: { w: now.board.w, h: now.board.h, at: { ...rest, [item]: checked.at } } },
     };
   return snapped();
 }
@@ -110,7 +141,6 @@ export function dropPart(
 export function spotFree(nest: BoardNest, instances: PartInstance[], item: string, at: PartPosition): boolean {
   const inst = instances.find(i => i.id === item);
   if (!inst) return false;
-  const r = placedRect(at, inst);
-  const others = nest.placements.filter(p => p.id !== item).map(p => placedRect(p, instances.find(i => i.id === p.id)!));
-  return insideMargin(r, nest.margin, nest.board) && others.every(o => apart(r, o, nest.gap)) && clearOfHolds(nest, inst, at);
+  const others = nest.placements.filter(p => p.id !== item);
+  return checkDropSpot(nest.board, nest.margin, nest.gap, nest.holds, nest.bit, others, instances, inst, at).free;
 }

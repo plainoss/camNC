@@ -1,5 +1,5 @@
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@wbcnc/ui/components/dropdown-menu';
-import { Pin, PinOff, Plus } from 'lucide-react';
+import { FlipHorizontal2, Pin, PinOff, Plus, RotateCw } from 'lucide-react';
 import { useState } from 'react';
 import type { BoardV1 } from '../boards';
 import { Hint } from '../Hint';
@@ -16,6 +16,10 @@ export interface PartMenuProps {
   noRoom?: (board: BoardV1) => string | undefined;
   pinned: boolean;
   onUnpin: () => void;
+  /** Rotate or flip this part in place by `deltaDeg`. */
+  onRotate?: (deltaDeg: number) => void;
+  /** Allow 45° step rotation item (when board rotation policy is `'free'`). */
+  allow45?: boolean;
   /** Its tabs were placed by hand: back to picked ones. */
   onTabsReset?: () => void;
 }
@@ -33,7 +37,7 @@ function MoveTargets({ targets, onMoveTo, noRoom }: Pick<PartMenuProps, 'targets
 }
 
 /** A body's menu, the non-drag way to move it: to another board or a new one, unpin. */
-export function PartMenuContent({ name, targets, onMoveTo, noRoom, pinned, onUnpin, onTabsReset }: PartMenuProps) {
+export function PartMenuContent({ name, targets, onMoveTo, noRoom, pinned, onUnpin, onRotate, allow45, onTabsReset }: PartMenuProps) {
   return (
     <DropdownMenuContent align="start">
       <DropdownMenuLabel className="text-xs">Move {name} to</DropdownMenuLabel>
@@ -42,6 +46,22 @@ export function PartMenuContent({ name, targets, onMoveTo, noRoom, pinned, onUnp
       <DropdownMenuItem onSelect={() => onMoveTo('new')}>
         <Plus className="size-3" /> New board
       </DropdownMenuItem>
+      {onRotate && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => onRotate(180)}>
+            <FlipHorizontal2 className="size-3" /> Flip 180°
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onRotate(90)}>
+            <RotateCw className="size-3" /> Rotate 90°
+          </DropdownMenuItem>
+          {allow45 && (
+            <DropdownMenuItem onSelect={() => onRotate(45)}>
+              <RotateCw className="size-3" /> Rotate 45°
+            </DropdownMenuItem>
+          )}
+        </>
+      )}
       {pinned && (
         <>
           <DropdownMenuSeparator />

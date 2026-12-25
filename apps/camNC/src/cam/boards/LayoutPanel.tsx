@@ -1,7 +1,9 @@
 import { Button } from '@wbcnc/ui/components/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { ChevronDown, Plus } from 'lucide-react';
+import { isCut, type RotationPolicy } from '../boards';
 import { Hint } from '../Hint';
 import type { CamJobV1 } from '../jobDb';
 import type { JobBoard } from '../useJobBoards';
@@ -13,6 +15,13 @@ const kObjectives = [
   ['boards', 'Fewest boards', 'Fewer setups at the machine, may waste a bit more wood.'],
   ['wood', 'Least wood', 'Least board area, may need more boards.'],
 ] as const;
+
+const kRotationOptions: { value: RotationPolicy; label: string; hint: string }[] = [
+  { value: 'grain', label: '0° / 180° (Grain)', hint: 'Flips 180° only, keeping wood grain aligned.' },
+  { value: 'cardinal', label: '90° steps', hint: 'Allows 0°, 90°, 180°, and 270° (for plywood, MDF, or acrylic).' },
+  { value: 'free', label: '45° steps', hint: 'Allows 45° increments for tighter packing of angled or curved shapes.' },
+  { value: 'none', label: 'Locked (0°)', hint: 'Keeps every part at its original CAD orientation.' },
+];
 
 type NestObjectiveKey = (typeof kObjectives)[number][0];
 
@@ -28,6 +37,8 @@ export function LayoutPanel({
   onAutoFill,
   onRelayoutAll,
   onApplySetup,
+  onRotation,
+  onAllowInHole,
   onNewBoard,
   onUndo,
 }: {
@@ -41,10 +52,17 @@ export function LayoutPanel({
   onAutoFill: () => void;
   onRelayoutAll: () => void;
   onApplySetup?: (relayout: boolean) => void;
+  onRotation?: (rotation: RotationPolicy) => void;
+  onAllowInHole?: (allowInHole: boolean) => void;
   onNewBoard: () => void;
   onUndo?: () => void;
 }) {
   const differs = selectedBoard && boards && setupDiffers(selectedBoard, boards);
+  const selBoard = selectedBoard?.board;
+  const selCut = !!selBoard && isCut(selBoard);
+  const rotation: RotationPolicy = selBoard?.rotation ?? 'grain';
+  const canInHole = !!selBoard && (!!selBoard.taped || selBoard.retention === 'none');
+  const allowInHole = canInHole && (selBoard.allowInHole ?? true);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
       <h2 className="text-[15px] font-semibold">All boards</h2>
@@ -127,7 +145,53 @@ export function LayoutPanel({
             </Hint>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">Rectangle nesting for now. True-shape nesting is planned.</p>
+        {selBoard && (
+          <div className="flex flex-col gap-2 pt-1">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="part-rotation-policy" className="text-xs text-muted-foreground">
+                Part rotation ({`Board ${selBoard.name}`})
+              </label>
+              <Select value={rotation} disabled={selCut || !onRotation} onValueChange={v => onRotation?.(v as RotationPolicy)}>
+                <SelectTrigger id="part-rotation-policy" aria-label="Part rotation" className="h-8 w-full text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {kRotationOptions.map(opt => (
+                    <SelectItem key={opt.value} value={opt.value} title={opt.hint}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">{kRotationOptions.find(o => o.value === rotation)?.hint}</p>
+            </div>
+            <Hint
+              text={
+                canInHole
+                  ? 'Place smaller parts inside large through-hole cutouts during nesting.'
+                  : 'Tape the board or choose “Nothing, I watch them” so cutout centers stay held while parts are cut inside them.'
+              }
+              side="left">
+              <label className="flex items-center gap-2 self-start text-xs has-disabled:opacity-50">
+                <input
+                  type="checkbox"
+                  checked={allowInHole}
+                  disabled={selCut || !canInHole || !onAllowInHole}
+                  onChange={e => onAllowInHole?.(e.target.checked)}
+                  aria-label="Nest inside cutouts"
+                  className="accent-primary"
+                />
+                Nest inside cutouts
+              </label>
+            </Hint>
+            {!canInHole && (
+              <p className="text-[11px] text-muted-foreground">
+                Requires tape under the board (or “Nothing, I watch them”) to hold cutout centers.
+              </p>
+            )}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">True-shape polygon nesting with grain-safe 180° flipping.</p>
       </section>
       <div className="flex gap-1.5">
         <Button size="sm" variant="outline" onClick={onNewBoard}>

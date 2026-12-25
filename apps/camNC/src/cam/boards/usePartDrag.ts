@@ -1,3 +1,4 @@
+import { normalizeAngleDeg, toPlacementFields } from '@wbcnc/cam/nest';
 import { useEffect, useRef, useState } from 'react';
 import { dropPart, placedRect, type NestOptions, type PartDrop, type PartInstance, type PartPosition } from '../boards';
 import type { JobBoard } from '../useJobBoards';
@@ -24,6 +25,7 @@ export interface ShapeDrag {
   item: string;
   from: string;
   rotated: boolean;
+  angleDeg?: number;
   /** Pointer minus the part's lower left corner, mm. */
   grab: { x: number; y: number };
   start: { x: number; y: number };
@@ -81,13 +83,15 @@ export function usePartDrag(
     const { boards, instances, bit, pxPerMm, nestOptions, fromView } = latest.current;
     const el = document.elementFromPoint(x, y);
     const inst = instances.find(i => i.id === d.item)!;
-    const r = placedRect({ x: 0, y: 0, rotated: d.rotated }, inst);
+    const angle = normalizeAngleDeg(d.angleDeg, d.rotated);
+    const orient = toPlacementFields(angle);
+    const r = placedRect({ x: 0, y: 0, ...orient }, inst);
     const onTable = (): DrawingTarget | null => {
       const box = scroller.current?.getBoundingClientRect();
       if (!box || !el || !scroller.current!.contains(el)) return null;
       const p = fromView(x - box.left, y - box.top);
       const keep = (v: number) => Math.max(-kTableMargin, round(v));
-      return { kind: 'table', at: { x: keep(p.x - d.grab.x), y: keep(p.y - (r.h - d.grab.y)), rotated: d.rotated } };
+      return { kind: 'table', at: { x: keep(p.x - d.grab.x), y: keep(p.y - (r.h - d.grab.y)), ...orient } };
     };
     if (el?.closest('[data-new-board-drop]')) return { kind: 'new' };
     const inRail = el?.closest<HTMLElement>('[data-rail-drop]')?.dataset.railDrop;
@@ -98,7 +102,7 @@ export function usePartDrag(
       const part = instances.find(i => i.id === d.item)!;
       if (!onRail || inRail === d.from) return null;
       // No spot it could take: its nest decides.
-      const nowhere = { x: -1e6, y: -1e6, rotated: d.rotated };
+      const nowhere = { x: -1e6, y: -1e6, ...orient };
       return {
         kind: 'rail',
         board: inRail,
@@ -112,7 +116,7 @@ export function usePartDrag(
     const frame = card.querySelector<SVGGraphicsElement>('[data-board-frame]');
     const p = frame && toBoard(frame, x, y);
     if (!p) return null;
-    const at = { x: round(p.x - d.grab.x), y: round(p.y - d.grab.y), rotated: d.rotated };
+    const at: PartPosition = { x: round(p.x - d.grab.x), y: round(p.y - d.grab.y), ...orient };
     // The pointer and the part's middle both beyond the board's edge: laid down beside it, not on it. A fitted board with nothing
     // on it is only its margins: anywhere near it counts.
     const { nest } = boards.find(b => b.board.id === id)!;
@@ -121,7 +125,13 @@ export function usePartDrag(
     const onlyMargins = board.size.fit && !nest.placements.length;
     if (!onlyMargins && !within(p) && !within({ x: at.x + r.w / 2, y: at.y + r.h / 2 })) return onTable();
     const prev = d.target;
-    if (prev?.kind === 'drawing' && prev.board === board.id && prev.at.x === at.x && prev.at.y === at.y && prev.at.rotated === at.rotated)
+    if (
+      prev?.kind === 'drawing' &&
+      prev.board === board.id &&
+      prev.at.x === at.x &&
+      prev.at.y === at.y &&
+      normalizeAngleDeg(prev.at.angleDeg, prev.at.rotated) === angle
+    )
       return prev;
     const drop = sameThickness(inst.thickness, board.thickness)
       ? dropPart(board, instances, bit, d.item, at, kSnapPx / pxPerMm, nestOptions)
@@ -171,8 +181,20 @@ export function usePartDrag(
       if (e.key.toLowerCase() !== 'r' || !d?.moved) return;
       // Turned about the pointer's spot on it.
       const inst = latest.current.instances.find(i => i.id === d.item)!;
-      const was = placedRect({ x: 0, y: 0, rotated: d.rotated }, inst);
-      const turned = { ...d, rotated: !d.rotated, grab: { x: (d.grab.x * was.h) / was.w, y: (d.grab.y * was.w) / was.h } };
+      const boardId = d.target?.kind === 'drawing' ? d.target.board : d.from;
+      const board = latest.current.boards.find(b => b.board.id === boardId)?.board;
+      const step = e.shiftKey ? 180 : board?.rotation === 'free' ? 45 : 90;
+      const curAngle = normalizeAngleDeg(d.angleDeg, d.rotated);
+      const nextAngle = (curAngle + step) % 360;
+      const nextFields = toPlacementFields(nextAngle);
+      const was = placedRect({ x: 0, y: 0, rotated: d.rotated, angleDeg: d.angleDeg }, inst);
+      const next = placedRect({ x: 0, y: 0, ...nextFields }, inst);
+      const turned: ShapeDrag = {
+        ...d,
+        rotated: nextFields.rotated,
+        angleDeg: nextFields.angleDeg,
+        grab: { x: (d.grab.x * next.w) / was.w, y: (d.grab.y * next.h) / was.h },
+      };
       update({ ...turned, target: targetAt(turned, d.pointer.x, d.pointer.y) });
     };
     window.addEventListener('pointermove', move);

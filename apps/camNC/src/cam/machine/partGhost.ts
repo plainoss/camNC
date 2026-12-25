@@ -1,3 +1,4 @@
+import { partToBoard } from '@wbcnc/cam/board';
 import type { BoardRequest, CamPartInfo, Outline2D, PlanResult } from '../camTypes';
 import type { BoardOverlay, QueueEntry } from './camMachine';
 import { entrySide } from './camMachine';
@@ -37,7 +38,7 @@ export function ghostParts(board: Pick<BoardRequest, 'h' | 'parts'>, parts: CamP
     const part = byId.get(placed.partId);
     if (!part) return [];
     const f = ([x, y]: [number, number]): [number, number] => {
-      const [bx, y0] = placed.rotated ? [placed.x + part.size[1] - y, placed.y + x] : [placed.x + x, placed.y + y];
+      const [bx, y0] = partToBoard({ ...placed, size: part.size }, [x, y, 0]);
       const by = side === 'b' ? board.h - y0 : y0;
       return [bx * c - by * s, bx * s + by * c];
     };

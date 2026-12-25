@@ -1,3 +1,4 @@
+import { normalizeAngleDeg, toPlacementFields } from '@wbcnc/cam/nest';
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { useStore } from '@/store/store';
 import { toast } from '@wbcnc/ui/components/sonner';
@@ -128,7 +129,16 @@ function Editor() {
           const inst = instances.find(i => i.id === p.id);
           const r = inst ? placedRect(p, inst) : { w: 0, h: 0 };
           const movable = nest.placements.length > 1 || !board?.size.fit;
-          return { id: p.id, name: inst?.name ?? p.id, x: p.x, y: p.y, w: r.w, h: r.h, rotated: p.rotated, movable };
+          return {
+            id: p.id,
+            name: inst?.name ?? p.id,
+            x: p.x,
+            y: p.y,
+            w: r.w,
+            h: r.h,
+            ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf),
+            movable,
+          };
         })
       : [];
   const bedKey = JSON.stringify([board?.id, parts, locked, side, deg]);
@@ -210,7 +220,7 @@ function Editor() {
       const edit = movePart(board, current.board.nest, instances, nestBit, sel.id, {
         x: p.x + local.x,
         y: p.y + local.y,
-        rotated: p.rotated,
+        ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf),
       });
       if (edit?.exact) save(edit);
       else

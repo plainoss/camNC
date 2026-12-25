@@ -1,3 +1,4 @@
+import { normalizeAngleDeg, rotatedBox, toPlacementFields } from '@wbcnc/cam/nest';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { PageHeader } from '@/components/page-header';
 import { CamPage } from '@/cam/CamPage';
@@ -17,6 +18,7 @@ import {
   layoutSummary,
   nestBoard,
   newBoard,
+  placedRect,
   relayoutBoard,
   resizedBoard,
   respaceBoard,
@@ -29,7 +31,9 @@ import {
   type PartDrop,
   type PartInstance,
   type PartPosition,
+  type RotationPolicy,
 } from '@/cam/boards';
+import { onlyFor } from '@/cam/boards/keys';
 import { BoardDrawings } from '@/cam/boards/BoardDrawings';
 import { BoardInspector } from '@/cam/boards/BoardInspector';
 import { HoldSizesDialog } from '@/cam/boards/HoldSizesDialog';
@@ -281,9 +285,34 @@ function BoardsEditor({
   };
   /** Changed where it's drawn or in its settings: the parts make room for what that takes. */
   const respaced = (next: BoardV1) => {
+    const clean =
+      !next.taped && next.retention !== 'none' && next.allowInHole !== undefined
+        ? (() => {
+            const { allowInHole: _ignored, ...rest } = next;
+            return rest;
+          })()
+        : next;
     const now = selected.nest.board;
-    if (!next.size.fit && (next.size.w !== now.w || next.size.h !== now.h)) return resize(next.size.w, next.size.h);
-    return updateBoard(respaceBoard(selected.board, next, instances, plan.bit.diameter, nestOptions));
+    if (!clean.size.fit && (clean.size.w !== now.w || clean.size.h !== now.h)) return resize(clean.size.w, clean.size.h);
+    return updateBoard(respaceBoard(selected.board, clean, instances, plan.bit.diameter, nestOptions));
+  };
+  const applyNestPolicy = (updated: BoardV1) => {
+    if (isCut(updated)) return;
+    if (updated.pinned?.length) {
+      const nextLayout = updated.layout ? { ...updated.layout, at: onlyFor(updated.layout.at, updated.pinned) } : undefined;
+      updateBoard({ ...updated, ...(nextLayout ? { layout: nextLayout } : {}) });
+    } else {
+      updateBoard(relayoutBoard(updated, instances, plan.bit.diameter, nestOptions));
+    }
+  };
+  const setBoardRotation = (rotation: RotationPolicy) => {
+    const { rotation: _prev, ...rest } = selected.board;
+    applyNestPolicy(rotation === 'grain' ? rest : { ...rest, rotation });
+  };
+  const setBoardAllowInHole = (allow: boolean) => {
+    const defaultAllow = !!selected.board.taped || selected.board.retention === 'none';
+    const { allowInHole: _prev, ...rest } = selected.board;
+    applyNestPolicy(allow === defaultAllow ? rest : { ...rest, allowInHole: allow });
   };
   const rename = (name: string) => {
     const problem = boardNameProblem(
@@ -539,9 +568,12 @@ function BoardsEditor({
   };
 
   const planOf = (board: BoardV1) => plans[boards.findIndex(b => b.board.id === board.id)]?.data;
-  /** A body's menu on the drawings: move it, unpin it. */
-  const partMenu = ({ board }: JobBoard, id: string): PartMenuProps => {
+  /** A body's menu on the drawings: move it, rotate/flip it, unpin it. */
+  const partMenu = ({ board, nest }: JobBoard, id: string): PartMenuProps => {
     const name = byId.get(id)?.name ?? id;
+    const inst = byId.get(id);
+    const placed = nest.placements.find(p => p.id === id);
+    const aside = board.setAside?.[id];
     return {
       name,
       // Set aside: back onto its own board is a move too.
@@ -555,6 +587,34 @@ function BoardsEditor({
       },
       pinned: !!board.pinned?.includes(id),
       onUnpin: () => unpin(id),
+      ...(!isCut(board) &&
+        inst &&
+        (placed || aside) && {
+          allow45: board.rotation === 'free',
+          onRotate: (deltaDeg: number) => {
+            if (aside) {
+              const nextAngle = (normalizeAngleDeg(aside.angleDeg, aside.rotated) + deltaDeg) % 360;
+              updateBoard({
+                ...board,
+                setAside: { ...board.setAside, [id]: { x: aside.x, y: aside.y, ...toPlacementFields(nextAngle) } },
+              });
+              return;
+            }
+            if (!placed) return;
+            const nextAngle = (normalizeAngleDeg(placed.angleDeg, placed.rotated) + deltaDeg) % 360;
+            const oldBox = placedRect(placed, inst);
+            const newBox = rotatedBox(inst.size[0], inst.size[1], nextAngle);
+            const cx = placed.x + oldBox.w / 2;
+            const cy = placed.y + oldBox.h / 2;
+            const clampCoord = (v: number, lo: number, hi: number) => (hi >= lo ? Math.max(lo, Math.min(hi, v)) : v);
+            const nx = +clampCoord(cx - newBox.w / 2, nest.margin, nest.board.w - nest.margin - newBox.w).toFixed(1);
+            const ny = +clampCoord(cy - newBox.h / 2, nest.margin, nest.board.h - nest.margin - newBox.h).toFixed(1);
+            const at: PartPosition = { x: nx, y: ny, ...toPlacementFields(nextAngle) };
+            const drop = dropPart(board, instances, plan.bit.diameter, id, at, 0, nestOptions);
+            if (drop.at) place(id, drop.board);
+            else setNote(`${inst.name} doesn’t fit turned ${nextAngle}° on board ${board.name}.`);
+          },
+        }),
       onTabsReset: board.tabsAt?.[id]
         ? () => {
             const rest = { ...board.tabsAt };
@@ -851,6 +911,8 @@ function BoardsEditor({
               onAutoFill={() => autoFill()}
               onRelayoutAll={relayoutAll}
               onApplySetup={applySetup}
+              onRotation={setBoardRotation}
+              onAllowInHole={setBoardAllowInHole}
               onNewBoard={addBoard}
               onUndo={undo}
             />

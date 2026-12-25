@@ -26,10 +26,10 @@ import {
   type Retention,
 } from '@wbcnc/cam/board';
 import type { HoldPoint } from '@wbcnc/cam/holdPoints';
-import type { NestResult } from '@wbcnc/cam/nest';
+import type { NestResult, RotationPolicy } from '@wbcnc/cam/nest';
 import { simplifyLoops, type Fixture, type SettlePart } from '@wbcnc/cam/settle';
 import type { HoldHardware } from '@wbcnc/cam-settings';
-import type { BoardRequest, CamPartInfo } from './camTypes';
+import type { BoardRequest, CamPartInfo, Outline2D } from './camTypes';
 import type { MaterialKey } from './planSettings';
 import { holeChoicesForPart, type HoleChoices } from './holeChoices';
 import { fixtureOf, holdPointOf } from './boards/fixtures';
@@ -68,6 +68,7 @@ export {
   type BoardLayout,
   type PartPosition,
   type Retention,
+  type RotationPolicy,
 };
 
 export interface StockBoardV1 {
@@ -102,6 +103,10 @@ export interface BoardV1 {
   margin?: number;
   /** Space between parts, mm; default bit + 4, with tabs 2 × bit + 3.5 (`boardGap`). */
   gap?: number;
+  /** Part rotation policy during nesting; omitted means `'grain'` (0° / 180°). */
+  rotation?: RotationPolicy;
+  /** Allow nesting smaller parts inside parent through-holes; omitted defaults from tape / retention. */
+  allowInHole?: boolean;
   /** Stock thickness measured at the machine; default the parts' thickness. */
   measuredThickness?: number;
   /** Bodies on this board, as instance ids (see `instancesOf`). */
@@ -154,6 +159,8 @@ export interface PartInstance {
   thickness: number;
   /** Its outlines and holes as laid flat, simplified: what fixtures keep clear of. Unknown: its rectangle. */
   outline?: Pick<SettlePart, 'outer' | 'holes'>;
+  /** Exact outlines and holes as laid flat, for true-shape nesting and UI rendering. */
+  shape?: { outer: Outline2D; holes: Outline2D };
 }
 
 export interface BoardNest extends NestResult {
@@ -227,6 +234,7 @@ export function instancesOf(parts: CamPartInfo[], milled: (partId: string) => bo
           needsFlip: p.summary.needsFlip,
           ...(p.holeIds && { holeIds: p.holeIds }),
           outline: outlineOf(p),
+          shape: { outer: p.shape.outlines, holes: p.shape.holes },
         }))
       )
   );
@@ -331,6 +339,8 @@ export function boardRequest(
           x: p.x,
           y: p.y,
           rotated: p.rotated,
+          ...(p.angleDeg !== undefined && { angleDeg: p.angleDeg }),
+          ...(p.inHoleOf !== undefined && { inHoleOf: p.inHoleOf }),
           ...(board.tabsAt?.[p.id]?.length && { tabsAt: board.tabsAt[p.id] }),
           ...(holes && { holes }),
         };
