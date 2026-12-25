@@ -1,4 +1,5 @@
 import { CamJobRehearsal } from '@/start/CamJobRehearsal';
+import { StartMakerActions } from '@/start/StartMakerActions';
 import { PageHeader } from '@/components/page-header';
 import { useOpenSample } from '@/cam/samples/useOpenSample';
 import { isDemoMode } from '@/lib/demo/demo-mode';
@@ -16,7 +17,6 @@ import { z } from 'zod';
 import { Button } from '@wbcnc/ui/components/button';
 import { DarkScope } from '@wbcnc/ui/components/dark-scope';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { FileUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 export const Route = createFileRoute('/start')({
@@ -94,7 +94,12 @@ function StartComponent() {
               />
             </div>
             {/* On a phone the landscape bed is short: below it, so that resizing it stays visible. */}
-            <div className="m-auto flex w-full max-w-sm max-sm:mb-0 flex-col items-center gap-4 rounded-[28px] border border-outline-variant/50 bg-surface-container-high/95 p-7 text-center shadow-elevation-3 backdrop-blur-md">
+            <div
+              className={
+                fromCam
+                  ? 'm-auto flex w-full max-w-sm max-sm:mb-0 flex-col items-center gap-4 rounded-[28px] border border-outline-variant/50 bg-surface-container-high/95 p-7 text-center shadow-elevation-3 backdrop-blur-md'
+                  : 'm-auto flex w-full max-w-md max-sm:mb-0 flex-col items-center gap-3 rounded-[28px] border border-outline-variant/50 bg-surface-container-high/95 p-5 sm:p-6 text-center shadow-elevation-3 backdrop-blur-md'
+              }>
               {fromCam ? (
                 <>
                   <p role="status" className="text-sm">
@@ -117,34 +122,16 @@ function StartComponent() {
                   )}
                 </>
               ) : (
-                <>
-                  <div>
-                    <h1 className="font-medium">Drop a file on your bed</h1>
-                    <p className="text-sm text-muted-foreground">G-code shows on the bed. A STEP or STL model starts a cutting plan.</p>
-                  </div>
-                  <div className="flex flex-row flex-wrap justify-center gap-2">
-                    <Button
-                      onClick={async () => {
-                        const file = await pickFile();
-                        if (file) await openFile(file);
-                      }}>
-                      <FileUp aria-hidden /> Choose file
-                    </Button>
-                    <Button variant="secondary" disabled={sample.pending} onClick={() => void sample.open()}>
-                      {sample.pending ? 'Opening sample…' : 'Use a sample'}
-                    </Button>
-                    {(picked || savedBed || readBed) && (
-                      <Button variant="ghost" onClick={saveBedAndOpenWorkspace}>
-                        Open workspace
-                      </Button>
-                    )}
-                  </div>
-                  {sample.error && (
-                    <p role="alert" className="text-sm text-destructive">
-                      {sample.error}
-                    </p>
-                  )}
-                </>
+                <StartMakerActions
+                  onChooseFile={() => {
+                    void pickFile().then(file => (file ? openFile(file) : undefined));
+                  }}
+                  onOpenSample={() => void sample.open()}
+                  samplePending={sample.pending}
+                  sampleError={sample.error}
+                  canOpenWorkspace={Boolean(picked || savedBed || readBed)}
+                  onOpenWorkspace={saveBedAndOpenWorkspace}
+                />
               )}
             </div>
             {!fromCam && (
