@@ -4,7 +4,7 @@ import type { CarvingArt, CarvingV1 } from '../carving';
 import { outlineArt } from '../carvingOutline';
 import { sanitizeCarvingSvg } from './sanitize';
 import { checkCarvingInWorker } from './camCheck';
-import { offset, difference, polyArea } from '@wbcnc/cam/geom';
+import { fastOffset, difference, polyArea } from '@wbcnc/cam/geom';
 import { carvingWork } from '@wbcnc/cam/vcarve';
 import { kMaxOutlinePoints } from './curveFlatten';
 
@@ -73,16 +73,31 @@ const area = (loop: Loop) =>
     const q = loop[(i + 1) % loop.length];
     return sum + p.x * q.y - q.x * p.y;
   }, 0) / 2;
+const loopBounds = (loop: Loop) => {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const p of loop) {
+    x0 = Math.min(x0, p.x);
+    x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y);
+    y1 = Math.max(y1, p.y);
+  }
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+};
 const bounds = (loops: Loop[]) => {
   let x0 = Infinity,
     y0 = Infinity,
     x1 = -Infinity,
     y1 = -Infinity;
-  for (const p of loops.flat()) {
-    x0 = Math.min(x0, p.x);
-    x1 = Math.max(x1, p.x);
-    y0 = Math.min(y0, p.y);
-    y1 = Math.max(y1, p.y);
+  for (const loop of loops) {
+    for (const p of loop) {
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y);
+      y1 = Math.max(y1, p.y);
+    }
   }
   return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
 };
@@ -160,7 +175,8 @@ export async function prepareCarvingArt(options: PrepareCarvingArtOptions): Prom
     if (outline.some(loop => area(loop) < 0))
       report.warnings.push(`${small.length} small filled regions need visual review; holes were preserved.`);
     else {
-      outline = outline.filter(loop => !small.includes(loop));
+      const smallSet = new Set(small);
+      outline = outline.filter(loop => !smallSet.has(loop));
       report.removedComponents = small.length;
       report.warnings.push(
         `Removed ${small.length} isolated filled regions smaller than ${report.minFeatureMm} × ${report.minFeatureMm} mm in area.`
@@ -182,10 +198,12 @@ export async function prepareCarvingArt(options: PrepareCarvingArtOptions): Prom
   // These are approximate geometric feature tests. Always report changed area rather than claiming semantic equivalence.
   // Round offsets tessellate every raster corner. Reduce them again within 1/12 of the physical feature threshold,
   // otherwise a compact curved drawing becomes thousands of nearly collinear CAM vertices.
-  const opened = offset(offset(outline, -radius), radius)
+  const openArcTol = 0.005;
+  const opened = fastOffset(fastOffset(outline, -radius, openArcTol), radius, openArcTol)
     .map(loop => simplifyLoop(loop, simplifyTolerance))
     .filter(loop => loop.length >= 3);
-  const closed = offset(offset(outline, radius), -radius);
+  const closeArcTol = Math.max(0.01, report.minFeatureMm / 40);
+  const closed = fastOffset(fastOffset(outline, radius, closeArcTol), -radius, closeArcTol);
   const removedLoops = difference(sourceOutline, opened);
   const narrowLoops = difference(closed, beforeOpening);
   report.removedCutAreaMm2 = Math.max(0, polyArea(removedLoops));
@@ -234,16 +252,25 @@ export async function prepareCarvingArt(options: PrepareCarvingArtOptions): Prom
   else if (accepted.w > board.size.w + 1e-6 || accepted.h > board.size.h + 1e-6) report.errors.push('Artwork does not fit on the board.');
   const tip = carving.vBit.tipDiameter ?? 0;
   if (tip > 0) {
-    const tipReachable = offset(offset(outline, -tip / 2), tip / 2);
+    const tipArcTol = Math.max(0.005, tip * 0.005);
+    const tipReachable = fastOffset(fastOffset(outline, -tip / 2, tipArcTol), tip / 2, tipArcTol);
     const tipLost = Math.max(0, polyArea(difference(outline, tipReachable)));
     if (tipLost > 0.01)
       report.warnings.push(
         `The ${tip} mm V-bit tip may leave approximately ${tipLost.toFixed(2)} mm² uncut in thin branches or tight corners. Inspect the actual toolpath preview.`
       );
   }
-  const narrow = outline.filter(loop => area(loop) > 0 && Math.min(bounds([loop]).w, bounds([loop]).h) <= tip).length;
+  const loopBoxes = outline.map(loop => loopBounds(loop));
+  let narrow = 0;
+  let hasSubFeatureLoop = false;
+  for (let i = 0; i < outline.length; i++) {
+    const b = loopBoxes[i]!;
+    const minDim = Math.min(b.w, b.h);
+    if (minDim <= tip && area(outline[i]!) > 0) narrow++;
+    if (minDim < report.minFeatureMm) hasSubFeatureLoop = true;
+  }
   if (narrow) report.errors.push(`${narrow} filled regions are no wider than the V-bit tip and cannot be carved faithfully.`);
-  if (outline.some(loop => Math.min(bounds([loop]).w, bounds([loop]).h) < report.minFeatureMm))
+  if (hasSubFeatureLoop)
     report.warnings.push(
       `Some regions are narrower than the ${report.minFeatureMm} mm detail threshold. Inspect small features and remaining gaps.`
     );
@@ -306,7 +333,7 @@ function problemSpots(loops: Loop[], kind: CarvingProblemArea['kind'], minFeatur
   const least = Math.max(0.02, 0.25 * minFeatureMm ** 2),
     widest = Math.max(3, 8 * minFeatureMm);
   return loops.flatMap(loop => {
-    const box = bounds([loop]);
+    const box = loopBounds(loop);
     const diagonal = Math.hypot(box.w, box.h);
     if (Math.abs(area(loop)) < least || diagonal > widest) return [];
     return [{ x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, r: Math.max(minFeatureMm * 2, diagonal / 2 + minFeatureMm), kind }];
