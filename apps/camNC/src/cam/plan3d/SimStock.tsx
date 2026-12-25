@@ -240,10 +240,11 @@ export function SimStock({
       canvas.removeEventListener('webglcontextrestored', onRestored);
     };
   }, [gl, stamper, mask, design, invalidate]);
+  const maskPlayhead = useMemo(() => ({ index: Math.max(toolpath.pathPoints.length - 1, 0), fraction: 1 }), [toolpath]);
   useFrame(() => {
     if (!active || !stamper) return;
     stamper.update(gl, playhead);
-    mask?.update(gl, { index: toolpath.pathPoints.length - 1, fraction: 1 });
+    mask?.update(gl, maskPlayhead);
   });
   // The cut changes while the playhead moves (playing, scrubbing): the coarser grid meanwhile.
   const shown = useRef<Playhead | null>(null);
@@ -438,14 +439,28 @@ export function SimLines({
     () => {
       const points = toolpath.pathPoints;
       const cuts = cutsOf(toolpath, ops);
-      const pos: number[] = [];
-      const ends: number[] = [];
-      for (const o of [...ops].sort((a, b) => a.from - b.from))
+      const sortedOps = [...ops].sort((a, b) => a.from - b.from);
+      let segCount = 0;
+      for (const o of sortedOps) {
+        for (let i = o.from; i <= o.to; i++) if (cuts(i)) segCount++;
+      }
+      const pos = new Float32Array(segCount * 6);
+      const ends = new Int32Array(segCount);
+      let k = 0;
+      for (const o of sortedOps)
         for (let i = o.from; i <= o.to; i++) {
           if (!cuts(i)) continue;
-          const [a, b] = [points[i - 1], points[i]];
-          pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
-          ends.push(i);
+          const a = points[i - 1];
+          const b = points[i];
+          const j = k * 6;
+          pos[j] = a.x;
+          pos[j + 1] = a.y;
+          pos[j + 2] = a.z;
+          pos[j + 3] = b.x;
+          pos[j + 4] = b.y;
+          pos[j + 5] = b.z;
+          ends[k] = i;
+          k++;
         }
       const geom = new BufferGeometry();
       geom.setAttribute('position', new Float32BufferAttribute(pos, 3));
@@ -468,12 +483,7 @@ export function SimLines({
   );
   useEffect(() => {
     if (!lineData) return;
-    const { lines, ends } = lineData;
-    const reached = playhead.fraction >= 1 ? playhead.index : playhead.index - 1;
-    let split = 0;
-    while (split < ends.length && ends[split] <= reached) split++;
-    lines.done.geometry.setDrawRange(0, split * 2);
-    lines.ahead.geometry.setDrawRange(split * 2, (ends.length - split) * 2);
+    const { lines } = lineData;
     const style = (l: LineSegments, c: string, o: number) => {
       const m = l.material as LineBasicMaterial;
       m.color.set(c);
@@ -483,7 +493,25 @@ export function SimLines({
     style(lines.done, color, doneOpacity);
     style(lines.ahead, color, opacity);
     invalidate();
-  }, [lineData, playhead, color, opacity, doneOpacity, onTop, invalidate]);
+  }, [lineData, color, opacity, doneOpacity, onTop, invalidate]);
+  const lastPlayhead = useRef<{ data: typeof lineData; reached: number } | null>(null);
+  useEffect(() => {
+    if (!lineData) return;
+    const reached = playhead.fraction >= 1 ? playhead.index : playhead.index - 1;
+    if (lastPlayhead.current?.data === lineData && lastPlayhead.current.reached === reached) return;
+    lastPlayhead.current = { data: lineData, reached };
+    const { lines, ends } = lineData;
+    let lo = 0;
+    let hi = ends.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (ends[mid] <= reached) lo = mid + 1;
+      else hi = mid;
+    }
+    lines.done.geometry.setDrawRange(0, lo * 2);
+    lines.ahead.geometry.setDrawRange(lo * 2, (ends.length - lo) * 2);
+    invalidate();
+  }, [lineData, playhead.index, playhead.fraction, invalidate]);
   if (!lineData) return null;
   return (
     <>

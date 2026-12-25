@@ -13,7 +13,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import { parseGCode } from '../gcodeParsing';
-import { HeightmapDomain, HeightmapStamper } from './HeightmapStamper';
+import { HeightmapDomain, HeightmapStamper, kHeightmapChunkSize } from './HeightmapStamper';
 import { computeJobTimes, playheadAt } from './jobTimeline';
 import { sweptToolDepth, ToolShape } from './toolShapes';
 
@@ -186,5 +186,129 @@ describe('HeightmapStamper', () => {
     const heightAt = readHeights(stamper);
     expect(heightAt(Math.round((10 + 10) / 0.5), Math.round((-5 + 10) / 0.5))).toBeCloseTo(-1, 1);
     stamper.dispose();
+  });
+
+  it('matches high-resolution analytic sweptToolDepth across ramps, plunges, tool shapes, and leaves stock untouched at index 0', () => {
+    const rampGcode = [
+      'G0 X0 Y0 Z1',
+      'G1 Z-4 F100', // vertical plunge (len2 === 0)
+      'G1 X10 Y2 Z-9 F300', // steep downward ramp
+      'G1 X14 Y4 Z-1 F300', // steep upward ramp (|dz| > kL for steep V-bits)
+      'G1 X24 Y0 Z-0.5 F400', // shallow upward ramp
+      'G1 X24 Y-6 Z-2.5 F400', // downward ramp along Y
+      'G1 X12 Y-6 Z-8 F200', // steep downward ramp along X
+    ].join('\n');
+
+    const shapes: ToolShape[] = [
+      { kind: 'flat', radius: 3 },
+      { kind: 'ball', radius: 3 },
+      { kind: 'vbit', radius: 3, halfAngle: 15 },
+      { kind: 'vbit', radius: 3, halfAngle: 30 },
+      { kind: 'vbit', radius: 3, halfAngle: 45 },
+      { kind: 'vbit', radius: 3, halfAngle: 60 },
+    ];
+
+    for (const shape of shapes) {
+      const { toolpath, stamper } = makeStamper(rampGcode, shape);
+      // Playhead at index 0, partial fraction must leave stock untouched at zTop (0).
+      stamper.update(renderer, { index: 0, fraction: 0.5 });
+      const untouchedAt = readHeights(stamper);
+      for (let ty = 0; ty < 40; ty += 4) {
+        for (let tx = 0; tx < 80; tx += 4) {
+          expect(untouchedAt(tx, ty)).toBeCloseTo(0, 4);
+        }
+      }
+
+      stamper.update(renderer, { index: toolpath.pathPoints.length - 1, fraction: 1 });
+      const heightAt = readHeights(stamper);
+      let maxError = 0;
+      for (let ty = 0; ty < 40; ty += 2) {
+        for (let tx = 0; tx < 80; tx += 2) {
+          const px = -10 + (tx + 0.5) * 0.5;
+          const py = -10 + (ty + 0.5) * 0.5;
+          let expected = 0;
+          for (let i = 1; i < toolpath.pathPoints.length; i++) {
+            if (toolpath.modals[i]?.motion === 'G0') continue;
+            expected = Math.min(expected, sweptToolDepth(shape, toolpath.pathPoints[i - 1], toolpath.pathPoints[i], px, py, 128));
+          }
+          expected = Math.max(expected, -11);
+          maxError = Math.max(maxError, Math.abs(heightAt(tx, ty) - expected));
+        }
+      }
+      expect(maxError, `${shape.kind} halfAngle=${shape.halfAngle ?? '-'}`).toBeLessThan(0.05);
+      stamper.dispose();
+    }
+  });
+
+  it('matches full-stamp reference across multi-chunk forward playback, boundaries, partials, and rewind', () => {
+    const lines = ['G0 X-8 Y-8 Z1', 'G1 Z-1 F200'];
+    const totalSegments = 4600;
+    for (let i = 0; i < totalSegments - 1; i++) {
+      const x = -6 + ((i * 7) % 32);
+      const y = -6 + (Math.floor((i * 7) / 32) % 13);
+      const z = -1 - (i % 7) * 0.8;
+      lines.push(`G1 X${x.toFixed(2)} Y${y.toFixed(2)} Z${z.toFixed(2)}`);
+    }
+    const bigGcode = lines.join('\n');
+    const shape: ToolShape = { kind: 'ball', radius: 2 };
+    const { toolpath, stamper } = makeStamper(bigGcode, shape);
+    expect(toolpath.pathPoints.length - 1).toBeGreaterThan(4500);
+    expect(Math.ceil((toolpath.pathPoints.length - 1) / kHeightmapChunkSize)).toBeGreaterThanOrEqual(3);
+
+    const expectMatchesFresh = (playhead: { index: number; fraction: number }) => {
+      const ref = makeStamper(bigGcode, shape).stamper;
+      ref.update(renderer, playhead);
+      const actualAt = readHeights(stamper);
+      const refAt = readHeights(ref);
+      let maxDiff = 0;
+      for (let ty = 0; ty < 40; ty += 2) {
+        for (let tx = 0; tx < 80; tx += 2) {
+          maxDiff = Math.max(maxDiff, Math.abs(actualAt(tx, ty) - refAt(tx, ty)));
+        }
+      }
+      ref.dispose();
+      expect(maxDiff).toBeLessThan(1e-3);
+    };
+
+    // Forward across 3 chunks with boundary crossings and partial advancement.
+    stamper.update(renderer, { index: 1000, fraction: 0.5 });
+    stamper.update(renderer, { index: 2048, fraction: 1 });
+    stamper.update(renderer, { index: 2500, fraction: 0.4 });
+    stamper.update(renderer, { index: 4200, fraction: 0.75 });
+    expectMatchesFresh({ index: 4200, fraction: 0.75 });
+
+    // Rewind across chunk boundaries.
+    stamper.update(renderer, { index: 1500, fraction: 0.25 });
+    expectMatchesFresh({ index: 1500, fraction: 0.25 });
+    stamper.dispose();
+  });
+
+  it('draws only incremental chunk instances when advancing forward past 4096 segments', () => {
+    const lines = ['G0 X0 Y0 Z1', 'G1 Z-2 F200'];
+    for (let i = 0; i < 4600; i++) {
+      const x = (i % 20) + 1;
+      const y = (i % 10) - 5;
+      lines.push(`G1 X${x} Y${y} Z-2`);
+    }
+    const { stamper } = makeStamper(lines.join('\n'), { kind: 'flat', radius: 2 });
+    stamper.update(renderer, { index: 4096, fraction: 1 });
+
+    const drawSpy = vi.spyOn(WebGL2RenderingContext.prototype, 'drawElementsInstanced');
+    try {
+      stamper.update(renderer, { index: 4106, fraction: 1 });
+      expect(drawSpy).toHaveBeenCalledTimes(1);
+      const instanceCount = drawSpy.mock.calls[0]?.[4];
+      expect(instanceCount).toBe(10);
+      expect(instanceCount).toBeLessThanOrEqual(kHeightmapChunkSize);
+
+      drawSpy.mockClear();
+      stamper.update(renderer, { index: 4116, fraction: 1 });
+      expect(drawSpy).toHaveBeenCalledTimes(1);
+      expect(drawSpy.mock.calls[0]?.[4]).toBe(20);
+      expect(drawSpy.mock.calls[0]?.[4]).toBeLessThanOrEqual(kHeightmapChunkSize);
+    } finally {
+      drawSpy.mockRestore();
+      stamper.dispose();
+    }
   });
 });

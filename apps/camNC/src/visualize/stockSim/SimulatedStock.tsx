@@ -186,16 +186,35 @@ export function SimulatedStock({ toolpath, zTop, stockHeight }: { toolpath: Pars
     };
   }, [gl, stamper, invalidate]);
 
-  useFrame(() => stamper?.update(gl, currentPlayhead(toolpath)));
+  const framePlayhead = useRef<{ toolpath: ParsedToolpath | null; index: number; fraction: number }>({
+    toolpath: null,
+    index: -1,
+    fraction: 0,
+  });
+  useFrame(() => {
+    if (!stamper) return;
+    const now = currentPlayhead(toolpath);
+    framePlayhead.current.toolpath = toolpath;
+    framePlayhead.current.index = now.index;
+    framePlayhead.current.fraction = now.fraction;
+    stamper.update(gl, now);
+  });
   // The cut changes while the playhead moves: the coarser grid meanwhile.
   const shown = useRef<{ index: number; fraction: number } | null>(null);
   const moving = () => {
     // Following a job, the playhead moves with every status report, and never long enough to want a coarser view.
     if (useDepthView.getState().simFollowJob) return false;
-    const now = currentPlayhead(toolpath);
+    const now =
+      framePlayhead.current.toolpath === toolpath && framePlayhead.current.index >= 0 ? framePlayhead.current : currentPlayhead(toolpath);
     const was = shown.current;
-    shown.current = { index: now.index, fraction: now.fraction };
-    return !was || was.index !== now.index || was.fraction !== now.fraction;
+    if (!was) {
+      shown.current = { index: now.index, fraction: now.fraction };
+      return true;
+    }
+    const changed = was.index !== now.index || was.fraction !== now.fraction;
+    was.index = now.index;
+    was.fraction = now.fraction;
+    return changed;
   };
 
   if (!stamper) return null;
@@ -352,9 +371,20 @@ function ToolpathLines({ toolpath }: { toolpath: ParsedToolpath }) {
         const isRapid = isRapidSegment(toolpath, i);
         // Hidden rapids stay in their slot as zero-length lines.
         const b = isRapid && !showRapids ? a : points[i];
-        positions.set([a.x, a.y, a.z, b.x, b.y, b.z], (i - 1) * 6);
+        const j = (i - 1) * 6;
+        positions[j] = a.x;
+        positions[j + 1] = a.y;
+        positions[j + 2] = a.z;
+        positions[j + 3] = b.x;
+        positions[j + 4] = b.y;
+        positions[j + 5] = b.z;
         const c = isRapid ? rapid : cut;
-        colors.set([c.r, c.g, c.b, c.r, c.g, c.b], (i - 1) * 6);
+        colors[j] = c.r;
+        colors[j + 1] = c.g;
+        colors[j + 2] = c.b;
+        colors[j + 3] = c.r;
+        colors[j + 4] = c.g;
+        colors[j + 5] = c.b;
       }
       const position = new Float32BufferAttribute(positions, 3);
       const makeLines = (material: LineBasicMaterial, withColors: boolean) => {
