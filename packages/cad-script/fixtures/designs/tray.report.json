@@ -552,7 +552,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 95.3,
+    "minutes": 95.2,
     "operations": [
      {
       "label": "1 pocket 8 deep",
@@ -667,7 +667,7 @@
      "ok": true
     }
    ],
-   "minutes": 95.4,
+   "minutes": 95.2,
    "operations": [
     {
      "label": "1 pocket 8 deep",

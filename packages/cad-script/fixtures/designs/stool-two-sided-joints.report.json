@@ -3471,7 +3471,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 47.5,
+    "minutes": 46.7,
     "operations": [
      {
       "label": "2 pockets 12 deep",
@@ -3620,7 +3620,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 21,
+    "minutes": 20.5,
     "operations": [
      {
       "label": "2 pockets 14 deep",
@@ -3809,7 +3809,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 21,
+    "minutes": 20.5,
     "operations": [
      {
       "label": "Outline + finish lap",
@@ -4324,7 +4324,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 21.2,
+    "minutes": 20.4,
     "operations": [
      {
       "label": "3 pockets 14 deep",
@@ -4516,7 +4516,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 21.2,
+    "minutes": 20.4,
     "operations": [
      {
       "label": "Outline + finish lap",
@@ -5390,7 +5390,7 @@
      "ok": true
     }
    ],
-   "minutes": 79.3,
+   "minutes": 77.9,
    "operations": [
     {
      "label": "3 pockets 14 deep",
@@ -5514,7 +5514,7 @@
      "ok": true
     }
    ],
-   "minutes": 89.7,
+   "minutes": 87.5,
    "operations": [
     {
      "label": "2 pockets 12 deep",

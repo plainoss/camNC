@@ -5991,7 +5991,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 65.3,
+    "minutes": 61.8,
     "operations": [
      {
       "label": "50 pockets 12 deep",
@@ -6998,7 +6998,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 92.5,
+    "minutes": 91.4,
     "operations": [
      {
       "label": "Edge groove 8 deep + 32 pockets to 8",
@@ -7729,7 +7729,7 @@
      "ok": true
     }
    ],
-   "minutes": 230.5,
+   "minutes": 228.6,
    "operations": [
     {
      "label": "Edge groove 8 deep + 32 pockets to 8",
