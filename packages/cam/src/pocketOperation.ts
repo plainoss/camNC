@@ -696,7 +696,12 @@ export function pocketOperation(
           }
           let nearest = rotateToNearest(oriented, last ? { x: last[0], y: last[1] } : pos);
           const near = last && last[2] === z && Math.sqrt(dist2({ x: last[0], y: last[1] }, nearest[0]!)) <= ringSpacing * 1.5;
+          const maxHop = s.stepoverFactor * tool.diameter;
+          const hopDev = 2 * pocketEndpointDeviation(s);
+          const directLinkable = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }) =>
+            Math.hypot(fromPt.x - toPt.x, fromPt.y - toPt.y) + hopDev <= maxHop && segmentInside(fromPt, toPt, freeBoxes);
           let extendTarget: { x: number; y: number } | undefined;
+          let extendToTarget: { x: number; y: number } | undefined;
           let nextLead: Pass | undefined;
           if (!open && allowance === 0 && ni + 1 < region.length && order[region[ni + 1]!.group] === 0) {
             const nextNode = region[ni + 1]!;
@@ -708,13 +713,12 @@ export function pocketOperation(
               const targetPt = { x: nextLead.pts[0]![0], y: nextLead.pts[0]![1] };
               const aligned = rotateToNearest(nearest, targetPt);
               const q = aligned[0]!;
-              if (
-                Math.hypot(q.x - targetPt.x, q.y - targetPt.y) + 2 * pocketEndpointDeviation(s) <= s.stepoverFactor * tool.diameter &&
-                segmentInside(q, targetPt, freeBoxes)
-              ) {
+              if (directLinkable(q, targetPt)) {
                 extendTarget = q;
+                extendToTarget = targetPt;
                 if (
                   !last &&
+                  !directLinkable(nearest[0]!, targetPt) &&
                   s.pocketEntry !== 'plunge' &&
                   prevZ > z &&
                   pathLength(aligned, true) >= tool.diameter &&
@@ -735,14 +739,15 @@ export function pocketOperation(
             last[2] === prevZ &&
             pass.link === 'retract' &&
             pass.pts[0]![2] === prevZ &&
-            Math.hypot(pass.pts[0]![0] - last[0], pass.pts[0]![1] - last[1]) + 2 * pocketEndpointDeviation(s) <=
-              s.stepoverFactor * tool.diameter &&
-            segmentInside({ x: last[0], y: last[1] }, { x: pass.pts[0]![0], y: pass.pts[0]![1] }, freeBoxes)
+            directLinkable({ x: last[0], y: last[1] }, { x: pass.pts[0]![0], y: pass.pts[0]![1] })
           ) {
             pass = { ...pass, link: 'direct' };
           }
-          if (extendTarget) {
-            pass = extendPassAlongLoopTo(pass, nearest, z, extendTarget, s.feed);
+          if (extendTarget && extendToTarget) {
+            const end = pass.pts.at(-1)!;
+            if (!directLinkable({ x: end[0], y: end[1] }, extendToTarget)) {
+              pass = extendPassAlongLoopTo(pass, nearest, z, extendTarget, s.feed);
+            }
             queuedLead = nextLead;
           }
           passes.push({ ...pass, materialSide: s.climb ? 'right' : 'left' });
