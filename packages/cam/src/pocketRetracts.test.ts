@@ -4,7 +4,8 @@ import type { PartFeatures } from './features';
 import { extractFeatures } from './features';
 import { readStep } from './fixtures';
 import { toGcode } from './gcode';
-import { difference, polyArea, union, type PathD, type PathsD, type Vec3 } from './geom';
+import { camBoard, type BoardSpec } from './board';
+import { difference, distPointSeg, polyArea, union, type PathD, type PathsD, type Vec3 } from './geom';
 import { detectFlat, flipPart, loadStep, type FlatPart } from './import';
 import { extendPassAlongLoopTo, rotateLoopBack } from './passPlanning';
 import { pocketRingSpacing } from './pocketSpacing';
@@ -57,12 +58,14 @@ describe('pocket retract and plunge gates on STEP fixtures', async () => {
   it.each(['left', 'right'])('kinderregal %s cuts Pocket 1 retracts and total plunges well below baseline', bodyName => {
     const part = kinder.find(p => p.name === bodyName)!;
     const { cam, gcode, jobMetrics, safety, pocket1Retracts } = runFixture(part);
+    const pocket2 = cam.operations.find(op => op.name.startsWith('Pocket 2'))!;
+    expect(pocket2).toBeDefined();
     expect(pocket1Retracts).toBeLessThanOrEqual(16);
     expect(jobMetrics.plunges).toBeLessThanOrEqual(25);
     expect(jobMetrics.timeMin).toBeLessThan(13.5);
     expect(Buffer.byteLength(gcode, 'utf8')).toBeLessThanOrEqual(49500);
     expect(safety).toEqual([]);
-    expect(cam.stockSummary!.retractedLinks).toBeLessThanOrEqual(2);
+    expect(cam.stockSummary!.retractedLinks).toBe(0);
   });
 
   it('besteck vert1 flipped cuts Pocket 1 retracts to 9 and total plunges <= 12', () => {
@@ -341,11 +344,12 @@ describe('closed and open pocket transition invariants', () => {
     const features = pocketPart(longOutline, [miteredRabbet], 6.8, 8);
     const cam = camPart(features, { cutThrough: false });
     const op = cam.operations[0]!;
-    const roughPasses = op.passes.filter(p => p.phase === 'rough');
+    const roughPasses = op.passes.filter(p => p.phase === 'rough' && p.roles?.some(role => role !== 'link'));
     const ds = pocketRingSpacing(DEFAULT_SETTINGS, op.tool.diameter);
     // Maximum interior reach is <= 8 mm - r - allowance; direct ds spacing needs ceil((8 - r - 0.2) / ds) + 1 rows (no bisection bloat).
     const maxDirectPasses = Math.ceil((8 - op.tool.diameter / 2 - 0.2) / ds) + 1;
     expect(roughPasses).toHaveLength(maxDirectPasses);
+    expect(op.passes.filter(p => p.phase === 'rough' && p.link === 'retract')).toHaveLength(1);
     expect(cam.stockSummary!.retractedLinks).toBe(0);
     expect(checkGcodeSafety(toGcode(cam), { stockTop: 8, size: [1000, 100], minZ: 0, toolRadius: op.tool.diameter / 2 })).toEqual([]);
   });
@@ -357,7 +361,9 @@ describe('closed and open pocket transition invariants', () => {
     const cam = camPart(features, { cutThrough: false });
     const op = cam.operations[0]!;
     // Roughing arm passes (confined to y < 50 or y > 150) finish one full arm across all depths before moving to the other arm.
-    const armRoughPasses = op.passes.filter(p => p.phase === 'rough' && (p.pts.every(q => q[1] < 50) || p.pts.every(q => q[1] > 150)));
+    const armRoughPasses = op.passes.filter(
+      p => p.phase === 'rough' && p.roles?.some(role => role !== 'link') && (p.pts.every(q => q[1] < 50) || p.pts.every(q => q[1] > 150))
+    );
     const sides = armRoughPasses.map(p => (p.pts[0]![1] < 100 ? 'bottom' : 'top'));
     const switches = sides.filter((s, i) => i > 0 && s !== sides[i - 1]).length;
     expect(armRoughPasses.length).toBeGreaterThan(4);
@@ -371,5 +377,97 @@ describe('closed and open pocket transition invariants', () => {
     expect(crossings).toBeLessThanOrEqual(8);
     expect(cam.stockSummary!.retractedLinks).toBe(0);
     expect(checkGcodeSafety(gcode, { stockTop: 8, size: [200, 200], minZ: 0, toolRadius: 3.175 / 2 })).toEqual([]);
+  });
+
+  it('zero-distance directLinkable promotes single-ring cross-Z pocket entries without bogus retracts', () => {
+    const smallHole = rect(20, 20, 24.5, 24.5);
+    const cam = camPart(pocketPart(outline, [smallHole], 2, 8), { cutThrough: false });
+    const op = cam.operations[0]!;
+    expect(op.passes).toHaveLength(4);
+    expect(op.passes[0]!.link).toBe('retract');
+    for (let i = 1; i < op.passes.length; i++) {
+      expect(op.passes[i]!.link).toBe('direct');
+      expect(op.passes[i]!.clearLink).toBe(true);
+      expect(op.passes[i]!.pts[0]).toEqual(op.passes[i - 1]!.pts.at(-1));
+    }
+    const gcode = toGcode(cam);
+    expect(op.passes.filter(p => p.link === 'retract')).toHaveLength(1);
+    expect(readGcode(gcode).filter(m => m.rapid && m.to[2] > m.from[2] + 1e-6 && m.to[2] < cam.stockTop + 4)).toHaveLength(0);
+    expect(cam.stockSummary!.retractedLinks).toBe(0);
+    expect(checkGcodeSafety(gcode, { stockTop: 8, size: [200, 100], minZ: 0, toolRadius: 3.175 / 2 })).toEqual([]);
+  });
+
+  it('bridges multi-step oblique open-pocket hops within 10 mm and preserves neighbor clearance', () => {
+    const bevel: PathD = [
+      { x: 20, y: 82 },
+      { x: 180, y: 82 },
+      { x: 195, y: 102 },
+      { x: 5, y: 102 },
+    ];
+    const cam = camPart(pocketPart(outline, [bevel], 4, 8), { cutThrough: false });
+    const op = cam.operations[0]!;
+    const bridgePasses = op.passes.filter(p => p.roles?.every(role => role === 'link'));
+    expect(bridgePasses.length).toBeGreaterThan(0);
+    for (const bridge of bridgePasses) {
+      expect(bridge.link).toBe('direct');
+      expect(bridge.clearLink).toBe(true);
+    }
+    expect(op.passes.filter(p => p.phase === 'rough' && p.link === 'retract')).toHaveLength(3);
+    expect(cam.stockSummary!.cuttingTransitions).toBeGreaterThan(bridgePasses.length);
+    expect(cam.stockSummary!.retractedLinks).toBe(0);
+    expect(checkGcodeSafety(toGcode(cam), { stockTop: 8, size: [200, 100], minZ: 0, toolRadius: 3.175 / 2 })).toEqual([]);
+
+    const board: BoardSpec = {
+      id: 'neighbor-open',
+      name: 'Neighbor Open',
+      w: 140,
+      h: 120,
+      thickness: 12,
+      holdDown: 'none',
+      parts: [
+        {
+          id: 'main',
+          name: 'Main',
+          features: pocketPart(rect(0, 0, 100, 70), [rect(15, 0, 85, 12)], 6, 12),
+          size: [100, 70, 12],
+          x: 20,
+          y: 30,
+          rotated: false,
+        },
+        {
+          id: 'neighbor',
+          name: 'Neighbor',
+          features: {
+            thickness: 12,
+            outlines: [rect(0, 0, 110, 18)],
+            footprint: [rect(0, 0, 110, 18)],
+            throughHoles: [],
+            levels: [],
+            pockets: [],
+            bottomFaces: [],
+            slopedArea: 0,
+          },
+          size: [110, 18, 12],
+          x: 15,
+          y: 10,
+          rotated: false,
+        },
+      ],
+    };
+    const boardCam = camBoard(board, { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+    const boardGcode = toGcode(boardCam);
+    const boardMoves = readGcode(boardGcode);
+    expect(boardCam.stockSummary!.retractedLinks).toBe(0);
+    expect(boardMoves.filter(m => m.rapid && m.to[2] > m.from[2] + 1e-6).length).toBeLessThanOrEqual(2);
+    const cuttingMoves = boardMoves.filter(m => !m.rapid && Math.min(m.from[2], m.to[2]) < 8);
+    const minDist = Math.min(
+      ...cuttingMoves.flatMap(m => [
+        distPointSeg(m.from[0], m.from[1], 15, 28, 125, 28),
+        distPointSeg(m.to[0], m.to[1], 15, 28, 125, 28),
+        distPointSeg(15, 28, m.from[0], m.from[1], m.to[0], m.to[1]),
+        distPointSeg(125, 28, m.from[0], m.from[1], m.to[0], m.to[1]),
+      ])
+    );
+    expect(minDist).toBeGreaterThanOrEqual(3 - 0.06);
   });
 });
