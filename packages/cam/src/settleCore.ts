@@ -26,6 +26,8 @@ export interface SettlePart {
   /** Outlines and holes as it lies on the board, from its lower left corner. */
   outer: [number, number][][];
   holes: [number, number][][];
+  /** Enclosing parent part id when placed inside its through-hole. */
+  inHoleOf?: string;
 }
 
 export interface SettleBoard {
@@ -162,7 +164,12 @@ export function partDist(box: Rect & { r: number }, part: SettlePart, at: P2): n
 }
 
 export const apart = (a: SettlePart, ap: P2, b: SettlePart, bp: P2, gap: number) =>
-  ap.x + a.w + gap <= bp.x + 1e-6 || bp.x + b.w + gap <= ap.x + 1e-6 || ap.y + a.h + gap <= bp.y + 1e-6 || bp.y + b.h + gap <= ap.y + 1e-6;
+  a.inHoleOf === b.id ||
+  b.inHoleOf === a.id ||
+  ap.x + a.w + gap <= bp.x + 1e-6 ||
+  bp.x + b.w + gap <= ap.x + 1e-6 ||
+  ap.y + a.h + gap <= bp.y + 1e-6 ||
+  bp.y + b.h + gap <= ap.y + 1e-6;
 
 /** Too narrow to be worth keeping, mm. */
 const kOffcutSide = 60;
@@ -174,6 +181,7 @@ const inRect = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.
 /** The largest rectangle left over, at least 60 mm on its short side: around the parts and any screw. */
 export function largestOffcut(b: SettleBoard, spots: Spots, fixtures: Fixture[]): Rect | null {
   const used: Rect[] = b.parts.flatMap(p => {
+    if (p.inHoleOf) return [];
     const at = spots[p.id];
     return at ? [{ x: at.x - b.gap / 2, y: at.y - b.gap / 2, w: p.w + b.gap, h: p.h + b.gap }] : [];
   });
@@ -271,10 +279,24 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
       }
     return null;
   };
+  const rootOf = (p: SettlePart) => {
+    let cur = p;
+    const seen = new Set<string>([cur.id]);
+    while (cur.inHoleOf && byId.has(cur.inHoleOf) && !seen.has(cur.inHoleOf)) {
+      cur = byId.get(cur.inHoleOf)!;
+      seen.add(cur.id);
+    }
+    return cur;
+  };
   const apply = (nd: Node, ids: string[], dx: number, dy: number): Node | null => {
+    const moveIds = [...ids];
+    for (let k = 0; k < moveIds.length; k++) {
+      const pid = moveIds[k]!;
+      for (const c of parts) if (c.inHoleOf === pid && !moveIds.includes(c.id)) moveIds.push(c.id);
+    }
     const spots = { ...nd.spots };
     let { w, h } = nd;
-    for (const id of ids) {
+    for (const id of moveIds) {
       const p = byId.get(id)!,
         cur = spots[id]!,
         at = { x: cur.x + dx, y: cur.y + dy };
@@ -289,13 +311,13 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
       }
       spots[id] = at;
     }
-    return { spots, w, h, n: nd.n + 1, last: ids };
+    return { spots, w, h, n: nd.n + 1, last: moveIds };
   };
   /** The parts lined up with p that can slide with it: not off the board, nor into a part that stays. */
   const stack = (nd: Node, p: SettlePart, dx: number, dy: number) => {
     const edge = dx ? 'x' : 'y';
     const at = nd.spots[p.id]!;
-    const mates = parts.filter(q => Math.abs(nd.spots[q.id]![edge] - at[edge]) < 1);
+    const mates = parts.filter(q => !q.inHoleOf && Math.abs(nd.spots[q.id]![edge] - at[edge]) < 1);
     const moved = mates
       .filter(q => {
         const cur = nd.spots[q.id]!;
@@ -321,12 +343,13 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
     const out: (Node | null)[] = [];
     if (why.kind === 'fixture') {
       const keep = keepOf(b, why.f);
+      const mover = rootOf(why.p);
       for (const dir of kDirs)
         for (const comfort of [kComfort, 0]) {
           const d = clearAfter(nd, why.p, why.f, dir, keep + comfort);
           if (d === null) continue;
           const [dx, dy] = [dir[0] * d, dir[1] * d];
-          out.push(apply(nd, stack(nd, why.p, dx, dy), dx, dy), apply(nd, [why.p.id], dx, dy));
+          out.push(apply(nd, stack(nd, mover, dx, dy), dx, dy), apply(nd, [mover.id], dx, dy));
         }
       if (fit && why.f.kind === 'clamp' && (why.f.side === 'right' || why.f.side === 'top')) {
         const miss = Math.ceil(keep + 2 - partDist(fixtureBox(why.f, { ...b, w: nd.w, h: nd.h }), why.p, nd.spots[why.p.id]!));
@@ -334,6 +357,7 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
         out.push({ spots: nd.spots, w: nd.w + (right ? miss : 0), h: nd.h + (right ? 0 : miss), n: nd.n + 1, last: [] });
       }
     } else if (why.kind === 'parts') {
+      const mover = rootOf(why.mover);
       const [m, o] = [nd.spots[why.mover.id]!, nd.spots[why.other.id]!];
       const needs: [number, number, number][] = [
         [1, 0, o.x + why.other.w + b.gap - m.x],
@@ -341,7 +365,7 @@ export function settle(b: SettleBoard, base: Spots, fixtures: Fixture[], fit: bo
         [0, 1, o.y + why.other.h + b.gap - m.y],
         [0, -1, m.y + why.mover.h + b.gap - o.y],
       ];
-      for (const [dx, dy, d] of needs) if (d > 0) out.push(apply(nd, [why.mover.id], dx * d, dy * d));
+      for (const [dx, dy, d] of needs) if (d > 0) out.push(apply(nd, [mover.id], dx * d, dy * d));
     } else {
       const at = nd.spots[why.p.id]!;
       // A wider margin: everything along that edge at once.

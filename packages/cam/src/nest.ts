@@ -1,4 +1,8 @@
-/** Rectangle nesting of parts on boards (true-shape nesting comes later). Pure geometry, no Clipper or occt. */
+/** Rectangle nesting of parts on boards, plus shared angle/box contracts and true-shape polygon re-exports. */
+
+export type RotationPolicy = 'none' | 'grain' | 'cardinal' | 'free';
+
+export type Poly2D = readonly (readonly [number, number])[];
 
 export interface Rect {
   x: number;
@@ -38,8 +42,12 @@ export interface Placement {
   /** Lower left corner of the (possibly turned) part on the board. */
   x: number;
   y: number;
-  /** Turned 90° counterclockwise. */
+  /** Turned 90° counterclockwise (or 270° when angleDeg === 270). */
   rotated: boolean;
+  /** Canonical angle in [0, 360) deg; omitted for 0 and 90 (and always omitted by nestRects). */
+  angleDeg?: number;
+  /** Set to the enclosing parent part's id when placed inside its through-hole; omitted otherwise. */
+  inHoleOf?: string;
 }
 
 export interface NestResult {
@@ -52,8 +60,60 @@ export interface NestResult {
   yield: number;
 }
 
+/** Canonical angle in [0, 360), snapping within 1e-6 of multiples of 15° (incl. 360 -> 0) to exact integers. */
+export function normalizeAngleDeg(deg?: number, rotated?: boolean): number {
+  if (deg === undefined || !Number.isFinite(deg)) return rotated ? 90 : 0;
+  let a = ((deg % 360) + 360) % 360;
+  const nearest = Math.round(a / 15) * 15;
+  if (Math.abs(a - nearest) < 1e-6) a = nearest % 360;
+  return Math.abs(a) < 1e-9 || Math.abs(a - 360) < 1e-9 ? 0 : a;
+}
+
+export function partRotated(p: { rotated?: boolean; angleDeg?: number }): boolean {
+  const a = normalizeAngleDeg(p.angleDeg, p.rotated);
+  return a === 90 || a === 270;
+}
+
+/** Placement orientation fields; omits angleDeg for 0° and 90° so existing JSON/dirty-checks stay untouched. */
+export function toPlacementFields(angleDeg: number, inHoleOf?: string): Pick<Placement, 'rotated' | 'angleDeg' | 'inHoleOf'> {
+  const a = normalizeAngleDeg(angleDeg);
+  const hole = inHoleOf ? { inHoleOf } : {};
+  if (a === 0) return { rotated: false, ...hole };
+  if (a === 90) return { rotated: true, ...hole };
+  return { rotated: a === 270, angleDeg: a, ...hole };
+}
+
+/** Axis-aligned bounding box of `[0..w] x [0..h]` rotated CCW by `angleDeg` about `(0, 0)`. */
+export function rotatedBox(w: number, h: number, angleDeg: number): { minX: number; minY: number; w: number; h: number } {
+  const a = normalizeAngleDeg(angleDeg);
+  if (a === 0) return { minX: 0, minY: 0, w, h };
+  if (a === 90) return { minX: -h, minY: 0, w: h, h: w };
+  if (a === 180) return { minX: -w, minY: -h, w, h };
+  if (a === 270) return { minX: 0, minY: -w, w: h, h: w };
+  const rad = (a * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const x1 = w * c;
+  const y1 = w * s;
+  const x2 = w * c - h * s;
+  const y2 = w * s + h * c;
+  const x3 = -h * s;
+  const y3 = h * c;
+  const minX = Math.min(0, x1, x2, x3);
+  const minY = Math.min(0, y1, y2, y3);
+  const maxX = Math.max(0, x1, x2, x3);
+  const maxY = Math.max(0, y1, y2, y3);
+  return { minX, minY, w: maxX - minX, h: maxY - minY };
+}
+
 /** Item size as placed. */
-export const placedSize = (item: NestItem, rotated: boolean) => (rotated ? { w: item.h, h: item.w } : { w: item.w, h: item.h });
+export const placedSize = (item: NestItem, rotated: boolean, angleDeg?: number) => {
+  if (angleDeg !== undefined) {
+    const b = rotatedBox(item.w, item.h, angleDeg);
+    return { w: b.w, h: b.h };
+  }
+  return rotated ? { w: item.h, h: item.w } : { w: item.w, h: item.h };
+};
 
 const EPS = 1e-7;
 
@@ -293,3 +353,5 @@ export function nestRects(items: NestItem[], opts: NestOptions): NestResult {
   if (!best) throw new Error('nestRects: no board fits the parts');
   return finish(best.board, best.p);
 }
+
+export { nestPolygons, polyNetArea, type PolyNestItem, type PolyNestOptions } from './nestPoly';

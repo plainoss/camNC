@@ -141,6 +141,8 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
   // The tabs' own material: left out when judging the stock beyond them (it would widen a thin strip).
   const bridges: PathsD = [];
   const parts: { part: string; id?: string; interior: PathsD; tabs: Tab[]; r: number }[] = [];
+  const holeLoopsByOwner = new Map<string, PathsD>();
+  const holeEntries: { loop: PathsD[number]; owner: string }[] = [];
   for (const op of cam.operations) {
     if (op.kind !== 'profile') continue;
     const r = op.tool.diameter / 2;
@@ -199,8 +201,19 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
         const loop = pass.pts.map(q => ({ x: q[0], y: q[1] }));
         const { name, id } = ownerOf(op);
         parts.push({ part: name, id, interior: offset(union([loop]), -r), tabs, r });
+      } else if (op.feature === 'hole') {
+        const loop = pass.pts.map(q => ({ x: q[0], y: q[1] }));
+        const { name, id } = ownerOf(op);
+        const key = id ?? name;
+        const holeRegion = offset(union([loop]), r);
+        holeLoopsByOwner.set(key, [...(holeLoopsByOwner.get(key) ?? []), ...holeRegion]);
+        for (const hl of holeRegion) if (polyArea([hl]) > 0) holeEntries.push({ loop: hl, owner: key });
       }
     }
+  }
+  for (const p of parts) {
+    const holes = holeLoopsByOwner.get(p.id ?? p.part);
+    if (holes?.length) p.interior = difference(p.interior, holes);
   }
   const rect = [
     [
@@ -214,18 +227,28 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
   // Strips narrower than minWeb hold nothing: drop them, keep the rest's shape.
   const sturdy = fastOffset(fastOffset(waste, -minWeb / 2), minWeb / 2);
   const edge = difference(rect, offset(rect, -0.5));
+  const allHoleLoops = holeEntries.map(h => h.loop);
+  const occupiedHoleLoops = holeEntries
+    .filter(({ loop, owner }) =>
+      parts.some(p => (p.id ?? p.part) !== owner && p.interior.some(l => l[0] && polyArea([l]) > 0 && inside(l[0], [loop])))
+    )
+    .map(h => h.loop);
   const stock = pieces(sturdy).map(piece => {
     const area = polyArea(piece);
     const on = (opts.points ?? []).filter(p => inside(p, piece));
     const fixed = heldByPoints(on, centroid(piece), piece.flat());
     const atEdge = polyArea(union(difference(piece, difference(piece, edge)), [])) > 1e-6;
+    const centre = centroid(piece);
+    const inHole = allHoleLoops.length > 0 && inside(centre, allHoleLoops);
+    const hasPartInside = inHole && occupiedHoleLoops.some(hl => inside(centre, [hl]));
+    const screwedHoleSlug = inHole && on.length >= 1 && !hasPartInside;
     return {
       piece,
       area,
-      centre: centroid(piece),
+      centre,
       holds: on.length,
-      // Can't turn or lift.
-      held: !!opts.taped || (opts.points ? fixed : atEdge),
+      // Can't turn or lift (single screw holds an empty hole middle, see holeMiddles.test.ts).
+      held: !!opts.taped || (opts.points ? fixed || screwedHoleSlug : atEdge),
       // Takes tabs.
       anchors: !!opts.taped || fixed || atEdge,
     };
@@ -311,7 +334,12 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
     if (!heldByPoints(on, at, outline)) events.push({ step: -1, kind: 'board', what: 'stock', at, holds: on.length });
   }
   cam.operations.forEach((op, i) => {
-    if (op.kind !== 'profile' || op.feature !== 'outline' || !op.passes.some(p => p.pts.some(q => through(q[2])))) return;
+    if (
+      op.kind !== 'profile' ||
+      (op.feature !== 'outline' && op.feature !== 'hole') ||
+      !op.passes.some(p => p.pts.some(q => through(q[2])))
+    )
+      return;
     const { parts, held, stock } = holdState({ ...cam, operations: cam.operations.slice(0, i + 1) }, board, opts);
     for (const s of stock) {
       if (s.held || s.area < minArea) continue;

@@ -150,11 +150,15 @@ const kClearMinutes = 3;
 interface PartPlanningContext {
   pocketClashes?: (operation: Operation) => boolean;
   containedPockets?: ReadonlySet<number>;
+  /** Through holes occupied by nested child parts (checked even when `holeMiddles` is disabled). */
+  occupiedHoles?: ReadonlySet<number>;
   /** Clear the middle of a hole where that's quick, and report every hole's middle in `holeMiddles`. */
   holeMiddles?: {
     choices?: Record<number, HoleChoice>;
     /** Holes with a hold point on their middle: never cleared. */
     screwed?: ReadonlySet<number>;
+    /** Holes holding nested child parts: never cleared and never flagged loose. */
+    occupied?: ReadonlySet<number>;
     /** How long an operation takes the machine. */
     minutes: (operation: Operation) => number;
   };
@@ -233,6 +237,7 @@ function planHoleMiddle(
   s: CamSettings,
   context: NonNullable<PartPlanningContext['holeMiddles']>
 ): { middle: HoleMiddle; clearing?: Operation } | null {
+  if (context.occupied?.has(index)) return null;
   const tolerance = offsetToleranceFor(s);
   const piece = offset([hole], -tool.diameter, tolerance);
   if (!piece.length) return null;
@@ -283,8 +288,11 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
   let previousContained = false;
   let previousRegion: PathsD | undefined;
   features.pockets.forEach((pocket, i) => {
-    // A hole whose middle is screwed down keeps that middle: the screw head is in the way.
-    const openHoles = features.throughHoles.filter((_, hole) => !context.holeMiddles?.screwed?.has(hole));
+    // A hole whose middle is screwed down or occupied by a nested part keeps that middle.
+    const openHoles = features.throughHoles.filter(
+      (_, hole) =>
+        !context.holeMiddles?.screwed?.has(hole) && !context.holeMiddles?.occupied?.has(hole) && !context.occupiedHoles?.has(hole)
+    );
     const p = withOpenHoles(pocket, openHoles);
     const contained = !!context.containedPockets?.has(i);
     // Open to the edge: run the bit 1mm past the edge into the waste, whatever its size. A bit only has to fit
@@ -410,8 +418,9 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
       if (!tool) return warnings.push(`through hole ${i + 1}: no tool fits`);
       // Inside a hole too: its one loop can't reach into narrow notches, or past a neck it can't pass.
       outlineNotches.push(...loopNotches(h, i, tool.diameter, offsetToleranceFor(s), true));
+      const occupied = !!(context.holeMiddles?.occupied?.has(i) || context.occupiedHoles?.has(i));
       if (context.holeMiddles) {
-        const planned = planHoleMiddle(h, i, top, tool, s, context.holeMiddles);
+        const planned = occupied ? null : planHoleMiddle(h, i, top, tool, s, context.holeMiddles);
         if (planned) holeMiddles.push(planned.middle);
         if (planned?.clearing) ops.push(planned.clearing);
         ops.push(profileOperation(`Hole ${i + 1}`, h, top, tool, s, true));
@@ -423,7 +432,7 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
       }
       ops.push(profileOperation(`Hole ${i + 1}`, h, top, tool, s, true));
       // Nothing holds the piece in the middle (if the bit leaves one): free on the last lap, it can catch the bit.
-      if (Math.abs(polyArea([h])) > kLooseSlugArea && offset([h], -tool.diameter, offsetToleranceFor(s)).length) {
+      if (!occupied && Math.abs(polyArea([h])) > kLooseSlugArea && offset([h], -tool.diameter, offsetToleranceFor(s)).length) {
         const [xs, ys] = [h.map(q => q.x), h.map(q => q.y)];
         const size = `${round2(Math.max(...xs) - Math.min(...xs))} x ${round2(Math.max(...ys) - Math.min(...ys))} mm`;
         warnings.push(

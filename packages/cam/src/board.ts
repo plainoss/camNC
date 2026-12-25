@@ -4,8 +4,9 @@ import { pocketOperationClashes } from './boardEntrySafety';
 import { finalizePlan } from './finalizePlan';
 import { geometryTolerances } from './accuracy';
 import { openPocketRegion, type PartFeatures } from './features';
-import { dowelOperations, partRect, type DowelSpec } from './flip';
+import { dowelOperations, partRect, sideBTransform, type DowelSpec } from './flip';
 import { toGcode } from './gcode';
+import { normalizeAngleDeg, rotatedBox, toPlacementFields } from './nest';
 import { boardToPart, kDefaultSkin, planTabs } from './tabPlan';
 import type { Vec3 } from './geom';
 import type { BottomLayer, HoldOptions } from './hold';
@@ -58,10 +59,12 @@ export interface BoardPart {
   tabsAt?: { x: number; y: number }[];
   /** With the board's `clearHoles`: the user's choice per through hole, over what its size and time would pick. */
   holes?: Record<number, HoleChoice>;
-  /** Lower left corner on the board, and whether the part is turned 90° counterclockwise. */
+  /** Lower left corner on the board, whether the part is turned, and optional enclosing parent part id. */
   x: number;
   y: number;
   rotated: boolean;
+  angleDeg?: number;
+  inHoleOf?: string;
 }
 
 export interface BoardSpec {
@@ -160,7 +163,10 @@ function bottomLayer(board: Pick<BoardSpec, 'parts' | 'h' | 'stockTop'>, setting
     // Where side B cuts it, turned back to how side A lies: board y -> H - y, and a floor at Z in side B's frame leaves
     // everything above stockTop - Z. Its features' depths are measured from the stock's top, whatever the stock.
     const r = partRect(part);
-    const turned = { ...part, y: board.h - r.y - r.h };
+    const t = sideBTransform(normalizeAngleDeg(part.angleDeg, part.rotated));
+    const { angleDeg: _, ...rest } = part;
+    void _;
+    const turned = { ...rest, y: board.h - r.y - r.h, ...toPlacementFields(t.angleDeg, part.inHoleOf) };
     const stockTop = board.stockTop ?? part.underside.thickness;
     add(
       part.underside,
@@ -297,8 +303,40 @@ function screwedHoles(part: BoardPart, points: HoldPoint[]) {
 export const usesTabs = (holdDown: HoldDown) => holdDown === 'tabs' || holdDown === 'tabs-guided';
 
 /** Part coordinates (0..w, 0..h, laid flat) to board coordinates. */
-export function partToBoard(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'size'>, q: Vec3): Vec3 {
-  return p.rotated ? [p.x + p.size[1] - q[1], p.y + q[0], q[2]] : [p.x + q[0], p.y + q[1], q[2]];
+export function partToBoard(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>, q: Vec3): Vec3 {
+  const a = normalizeAngleDeg(p.angleDeg, p.rotated);
+  if (a === 0) return [p.x + q[0], p.y + q[1], q[2]];
+  if (a === 90) return [p.x + p.size[1] - q[1], p.y + q[0], q[2]];
+  if (a === 180) return [p.x + p.size[0] - q[0], p.y + p.size[1] - q[1], q[2]];
+  if (a === 270) return [p.x + q[1], p.y + p.size[0] - q[0], q[2]];
+  const box = rotatedBox(p.size[0], p.size[1], a);
+  const rad = (a * Math.PI) / 180;
+  const c = Math.cos(rad),
+    s = Math.sin(rad);
+  return [p.x + (q[0] * c - q[1] * s) - box.minX, p.y + (q[0] * s + q[1] * c) - box.minY, q[2]];
+}
+
+/** Transform a closed polygon loop from part-local coordinates into board coordinates. */
+export function partPolygonToBoard(
+  part: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>,
+  loop: readonly (readonly [number, number])[]
+): [number, number][];
+export function partPolygonToBoard(
+  part: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>,
+  loop: readonly { x: number; y: number }[]
+): { x: number; y: number }[];
+export function partPolygonToBoard(
+  part: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>,
+  loop: readonly (readonly [number, number] | { x: number; y: number })[]
+): ([number, number] | { x: number; y: number })[] {
+  return loop.map(pt => {
+    if ('x' in pt) {
+      const [x, y] = partToBoard(part, [pt.x, pt.y, 0]);
+      return { x, y };
+    }
+    const [x, y] = partToBoard(part, [pt[0], pt[1], 0]);
+    return [x, y];
+  });
 }
 
 /** Rotation about X0 Y0, counterclockwise. */
@@ -384,9 +422,49 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
   const stockTop = board.stockTop ?? board.thickness;
   const turn = rotateAboutOrigin(board.rotationDeg ?? 0);
   const warnings: string[] = [];
-  const ops: { op: Operation; part: BoardPart; index: number }[] = [];
+  type OpsEntry = { op: Operation; part: BoardPart; index: number; waitForChildren?: Set<string> };
+  const ops: OpsEntry[] = [];
   const holeMiddles: HoleMiddle[] = [];
   const outlineNotches: OutlineNotches[] = [];
+  const partOutlinesBoard = new Map<string, { x: number; y: number }[][]>();
+  const partHolesBoard = new Map<string, { x: number; y: number }[][]>();
+  for (const part of board.parts) {
+    partOutlinesBoard.set(
+      part.id,
+      part.features.outlines.map(loop => partPolygonToBoard(part, loop))
+    );
+    partHolesBoard.set(
+      part.id,
+      part.features.throughHoles.map(loop => partPolygonToBoard(part, loop))
+    );
+  }
+  const occupiedMap = new Map<string, Set<number>>();
+  const holeChildrenMap = new Map<string, Set<string>>();
+  const neighborHolesMap = new Map<string, { parentId: string; loop: { x: number; y: number }[] }[]>();
+  for (const parent of board.parts) {
+    const holes = partHolesBoard.get(parent.id) ?? [];
+    if (!holes.length) continue;
+    for (const child of board.parts) {
+      if (child.id === parent.id) continue;
+      const childPts = (partOutlinesBoard.get(child.id) ?? []).flat();
+      if (!childPts.length) continue;
+      holes.forEach((holeLoop, holeIndex) => {
+        if (!childPts.every(pt => insideLoops(pt, [holeLoop]))) return;
+        let occ = occupiedMap.get(parent.id);
+        if (!occ) occupiedMap.set(parent.id, (occ = new Set()));
+        occ.add(holeIndex);
+        const hk = `${parent.id}:${holeIndex}`;
+        let children = holeChildrenMap.get(hk);
+        if (!children) holeChildrenMap.set(hk, (children = new Set()));
+        children.add(child.id);
+        if (child.inHoleOf === parent.id) {
+          let nh = neighborHolesMap.get(child.id);
+          if (!nh) neighborHolesMap.set(child.id, (nh = []));
+          nh.push({ parentId: parent.id, loop: holeLoop });
+        }
+      });
+    }
+  }
   // Tabs only where they hold; the others are cut without, and the job is blocked until that's dealt with.
   const holding = tabs
     ? planTabs(board, settings)
@@ -405,17 +483,20 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
             ? { tabs: false }
             : {};
     const requested: Partial<CamSettings> = { ...settings, tabs, stockTop, ...own };
-    // Future holes in a neighbor are not proved cleared stock; protect its complete outer silhouette.
-    const pocketNeighbors = board.parts
+    // Future holes in a neighbor are not proved cleared stock; protect its complete outer silhouette (except holes enclosing this part).
+    const nhEntries = neighborHolesMap.get(part.id) ?? [];
+    const pocketNeighborEntries = board.parts
       .filter(other => other.id !== part.id)
       .flatMap(other =>
-        other.features.outlines.map(loop =>
-          loop.map(point => {
-            const [x, y] = partToBoard(other, [point.x, point.y, 0]);
-            return { x, y };
-          })
-        )
+        (partOutlinesBoard.get(other.id) ?? []).map(outline => ({
+          outline,
+          holes: nhEntries.filter(e => e.parentId === other.id).map(e => e.loop),
+        }))
       );
+    const pocketNeighbors = pocketNeighborEntries.map(e => e.outline);
+    const neighborHoles = nhEntries.map(e => e.loop);
+    const holesPerNeighbor = pocketNeighborEntries.map(e => e.holes);
+    const occupiedHoles = occupiedMap.get(part.id);
     // The path budget includes its own source scope; the neighbor's independently declared boundary may also move.
     // An omitted source tolerance keeps this a nominal-feature check, not an independently certified CAD bound.
     const context = {
@@ -425,13 +506,17 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
             operation,
             pocketNeighbors,
             point => partToBoard(part, point),
-            (requested.geometryTolerance ?? DEFAULT_SETTINGS.geometryTolerance ?? 0.05) + (requested.sourceTolerance ?? 0)
+            (requested.geometryTolerance ?? DEFAULT_SETTINGS.geometryTolerance ?? 0.05) + (requested.sourceTolerance ?? 0),
+            neighborHoles,
+            holesPerNeighbor
           ),
       }),
+      ...(occupiedHoles?.size && { occupiedHoles }),
       ...(board.clearHoles && {
         holeMiddles: {
           choices: part.holes,
           screwed: screwedHoles(part, board.holdPoints ?? []),
+          ...(occupiedHoles?.size && { occupied: occupiedHoles }),
           minutes: (operation: Operation) =>
             estimateProgramTime(toGcode({ stockTop, operations: [operation], warnings: [] })).estimatedAutomaticSeconds / 60,
         },
@@ -442,7 +527,9 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
     if (
       (requested.leaveStock ?? 0) > (DEFAULT_SETTINGS.leaveStock ?? 0) &&
       cam.operations.some(
-        op => op.feature === 'outline' && pocketOperationClashes(op, pocketNeighbors, point => partToBoard(part, point), 0)
+        op =>
+          op.feature === 'outline' &&
+          pocketOperationClashes(op, pocketNeighbors, point => partToBoard(part, point), 0, neighborHoles, holesPerNeighbor)
       )
     )
       throw new CamInputError([
@@ -454,7 +541,9 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
     warnings.push(...cam.warnings.map(w => `${part.name}: ${w}`));
     holeMiddles.push(...(cam.holeMiddles ?? []).map(m => ({ ...m, part: part.id })));
     outlineNotches.push(...(cam.outlineNotches ?? []).map(n => ({ ...n, part: part.id })));
-    cam.operations.forEach((op, index) =>
+    cam.operations.forEach((op, index) => {
+      const holeMatch = op.kind === 'profile' && op.feature === 'hole' ? /^Hole (\d+)$/.exec(op.name) : null;
+      const waitForChildren = holeMatch ? holeChildrenMap.get(`${part.id}:${Number(holeMatch[1]) - 1}`) : undefined;
       ops.push({
         op: {
           ...transformOperation(op, q => turn(partToBoard(part, q))),
@@ -464,12 +553,13 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
         },
         part,
         index,
-      })
-    );
+        ...(waitForChildren?.size && { waitForChildren }),
+      });
+    });
     progress.done(partWork(part.features));
   }
   // Rounded edges are finished with their own ball or roundover bit, in a stage of their own (below).
-  const rounding = (o: (typeof ops)[number]) => o.op.tool.shape === 'ball' || o.op.tool.shape === 'roundover';
+  const rounding = (o: OpsEntry) => o.op.tool.shape === 'ball' || o.op.tool.shape === 'roundover';
   const finishing = ops.filter(rounding);
   ops.splice(0, ops.length, ...ops.filter(o => !rounding(o)));
   const diameters = [...new Set(ops.map(o => o.op.tool.diameter))].sort((a, b) => a - b);
@@ -489,6 +579,35 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
     operations.push(...carved.map(op => transformOperation(op, turn)));
   }
   let pos = { x: 0, y: 0 };
+  const pendingChildOps = new Map<string, number>();
+  for (const entry of ops) {
+    if (!entry.waitForChildren) pendingChildOps.set(entry.part.id, (pendingChildOps.get(entry.part.id) ?? 0) + 1);
+  }
+  const heldHoles: OpsEntry[] = [];
+  const childrenReady = (entry: OpsEntry) =>
+    !entry.waitForChildren || [...entry.waitForChildren].every(cid => (pendingChildOps.get(cid) ?? 0) === 0);
+  const emitEntry = (entry: OpsEntry) => {
+    operations.push(entry.op);
+    if (!entry.waitForChildren) {
+      pendingChildOps.set(entry.part.id, Math.max(0, (pendingChildOps.get(entry.part.id) ?? 0) - 1));
+    }
+    const last = entry.op.passes.at(-1)?.pts.at(-1);
+    if (last) pos = { x: last[0], y: last[1] };
+  };
+  const flushReadyHeldHoles = (diameter?: number) => {
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (let i = 0; i < heldHoles.length; i++) {
+        const entry = heldHoles[i]!;
+        if ((diameter !== undefined && entry.op.tool.diameter !== diameter) || !childrenReady(entry)) continue;
+        heldHoles.splice(i, 1);
+        emitEntry(entry);
+        progressed = true;
+        break;
+      }
+    }
+  };
   // Per bit, inner features before outlines. When every part keeps a layer until the end, the inner features of every
   // bit come before any outline: no pocket is cut into a part whose outline is already down to its skin.
   const stages = releasesAtEnd(board.holdDown)
@@ -523,31 +642,40 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
   for (const [at, { d, stage }] of stages.entries()) {
     if (at === roundsAt) pushRounds();
     {
-      const group = ops.filter(o => o.op.tool.diameter === d && (o.op.feature === 'outline') === (stage === 'outline'));
+      const rawGroup = ops.filter(o => o.op.tool.diameter === d && (o.op.feature === 'outline') === (stage === 'outline'));
+      const group: OpsEntry[] = [];
+      for (const entry of rawGroup) {
+        if (!childrenReady(entry)) heldHoles.push(entry);
+        else group.push(entry);
+      }
       // Nearest part next; a part's own operations keep their order (deeper pockets start at the floor above).
       const left = [...new Set(group.map(o => o.part))];
       while (left.length) {
-        let bi = 0,
+        const hasPendingParentHole = (p: BoardPart) => heldHoles.some(h => h.part.id === p.id);
+        const candidates = left.some(p => !hasPendingParentHole(p)) ? left.filter(p => !hasPendingParentHole(p)) : left;
+        let bestPart = candidates[0]!,
           bd = Infinity;
-        left.forEach((p, i) => {
+        for (const p of candidates) {
           const c = turn(partToBoard(p, [p.size[0] / 2, p.size[1] / 2, 0]));
           const dd = (c[0] - pos.x) ** 2 + (c[1] - pos.y) ** 2;
           if (dd < bd) {
             bd = dd;
-            bi = i;
+            bestPart = p;
           }
-        });
-        const [part] = left.splice(bi, 1);
+        }
+        left.splice(left.indexOf(bestPart), 1);
         const mine = group
-          .filter(o => o.part === part)
+          .filter(o => o.part === bestPart)
           .sort((a, b) => kFeatureOrder[a.op.feature] - kFeatureOrder[b.op.feature] || a.index - b.index);
-        operations.push(...mine.map(o => o.op));
-        const last = mine.at(-1)?.op.passes.at(-1)?.pts.at(-1);
-        if (last) pos = { x: last[0], y: last[1] };
+        for (const entry of mine) emitEntry(entry);
+        flushReadyHeldHoles(d);
       }
+      flushReadyHeldHoles(d);
     }
   }
   if (roundsAt === stages.length) pushRounds();
+  for (const d of diameters) flushReadyHeldHoles(d);
+  flushReadyHeldHoles();
   const blank = [
     [
       [0, 0, 0],
