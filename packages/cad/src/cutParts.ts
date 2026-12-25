@@ -1,324 +1,25 @@
-import { applyExtrudeRemovals } from './extrudeRemoval';
-import { relieveStepOpenings } from './stepReliefFit';
-import { effectivePartCutRelief, partCutReliefIssue } from './partCutRelief';
-import { newCadId } from './document';
-import { applyPartJoint } from './partJointStep';
-import { isSplitJoint, partJointIssue, splitJointSegments } from './partJoint';
-import { joinedCutReferences } from './joinedCutReferences';
-import { physicalJoinedCopies } from './physicalJoinedCopies';
-import { activeDesign } from './suppression';
-import { resolvePartCutTargets } from './partCutTargetSelection';
-import { cadPartReferenceOwner } from './partReferences';
 import { evaluatedPartCopy, mirrorEvaluatedPart, sameCadCuts } from './copies';
 import { cadDrawnOnSupports, effectivePlacement } from './drawnOn';
-import { cadCopyName } from './partPatterns';
+import { applyExtrudeRemovals } from './extrudeRemoval';
 import { evaluateCadPartFamily } from './features';
-import { evaluateCadPart, polygonArea } from './geometry';
+import { evaluateCadPart } from './geometry';
+import { joinedCutReferences } from './joinedCutReferences';
+import { areaWithin, box, conjugate, grown, halfLapBoxes, kNotSquare, kSquare, square, toolBoxes, toolOutlineCut } from './partCutGeometry';
+import { effectivePartCutRelief } from './partCutRelief';
+import { applySplitJointCut } from './partCutSplitJoint';
+import { resolvePartCutTargets } from './partCutTargetSelection';
+import { isSplitJoint, splitJointSegments } from './partJoint';
+import { applyPartJoint } from './partJointStep';
+import { cadCopyName } from './partPatterns';
+import { cadPartReferenceOwner } from './partReferences';
+import { physicalJoinedCopies } from './physicalJoinedCopies';
 import { multiplyQuat, rotateVector, type Vec3 } from './placement';
-import { occupiedToolBoxes } from './occupiedToolBoxes';
-import { certifiedToolProfile } from './certifiedToolProfile';
+import { relieveStepOpenings } from './stepReliefFit';
+import { activeDesign } from './suppression';
+import type { CadDiagnostic, CadDocument, EvaluatedCadCut, EvaluatedCadPart } from './types';
 import { mergedWithAll, unionOf } from './unionParts';
-import type { CadDiagnostic, CadDocument, CadPart, CadPartCut, CadPlacement, CadPoint, EvaluatedCadCut, EvaluatedCadPart } from './types';
 
-const conjugate = ([x, y, z, w]: readonly number[]) => [-x!, -y!, -z!, w!];
-const toWorld = (placement: CadPlacement, point: Vec3): Vec3 => {
-  const turned = rotateVector(placement.rotation, point);
-  return [turned[0] + placement.position[0], turned[1] + placement.position[1], turned[2] + placement.position[2]];
-};
-const toLocal = (placement: CadPlacement, point: Vec3): Vec3 =>
-  rotateVector(conjugate(placement.rotation), [
-    point[0] - placement.position[0],
-    point[1] - placement.position[1],
-    point[2] - placement.position[2],
-  ]);
-const kSquare = 1e-6;
-/** Why a tool can't be cut in boxes: it's round or slanted, which its own outline can still cut. */
-const kNotSquare = "isn't square-cornered and straight-sided";
-
-/** A counterclockwise loop moved out by `by` mm on every side, its corners mitred; a negative `by` moves it in. */
-function grown(loop: CadPoint[], by: number): CadPoint[] {
-  if (!by) return loop;
-  const normal = (a: CadPoint, b: CadPoint) => {
-    const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    return { x: (b.y - a.y) / length, y: -(b.x - a.x) / length };
-  };
-  return loop.map((point, i) => {
-    const before = normal(loop[(i + loop.length - 1) % loop.length]!, point),
-      after = normal(point, loop[(i + 1) % loop.length]!);
-    // Where the two edges moved out meet; a sharp spike is capped at four times the distance.
-    const scale = Math.min(4, 1 / Math.max(0.25, (1 + before.x * after.x + before.y * after.y) / 2));
-    return { x: point.x + ((before.x + after.x) / 2) * by * scale, y: point.y + ((before.y + after.y) / 2) * by * scale };
-  });
-}
-
-/** The part's box in its own frame: its outline's extent, and its thickness. */
-function box(part: EvaluatedCadPart): [Vec3, Vec3] {
-  const xs = part.outline.map(p => p.x),
-    ys = part.outline.map(p => p.y);
-  return [
-    [Math.min(...xs), Math.min(...ys), 0],
-    [Math.max(...xs), Math.max(...ys), part.thickness],
-  ];
-}
-
-/** Whether one placement's axes each lie along one of the other's, as panels in a carcass do. */
-function square(a: CadPlacement, b: CadPlacement): boolean {
-  return (
-    [
-      [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
-    ] as Vec3[]
-  ).every(axis => {
-    const turned = rotateVector(conjugate(a.rotation), rotateVector(b.rotation, axis));
-    return turned.filter(c => Math.abs(Math.abs(c) - 1) < kSquare).length === 1;
-  });
-}
-
-/** Clips a 2D polygon against the XY rectangle `[lo, hi]`. */
-function clipWithin(polygon: CadPoint[], lo: Vec3, hi: Vec3): CadPoint[] {
-  const edges: [(p: CadPoint) => number, (a: CadPoint, b: CadPoint) => CadPoint][] = [
-    [p => p.x - lo[0], (a, b) => ({ x: lo[0], y: a.y + ((b.y - a.y) * (lo[0] - a.x)) / (b.x - a.x) })],
-    [p => hi[0] - p.x, (a, b) => ({ x: hi[0], y: a.y + ((b.y - a.y) * (hi[0] - a.x)) / (b.x - a.x) })],
-    [p => p.y - lo[1], (a, b) => ({ x: a.x + ((b.x - a.x) * (lo[1] - a.y)) / (b.y - a.y), y: lo[1] })],
-    [p => hi[1] - p.y, (a, b) => ({ x: a.x + ((b.x - a.x) * (hi[1] - a.y)) / (b.y - a.y), y: hi[1] })],
-  ];
-  let points = polygon;
-  for (const [inside, meet] of edges) {
-    const kept: CadPoint[] = [];
-    points.forEach((p, i) => {
-      const q = points[(i + 1) % points.length]!;
-      if (inside(p) >= 0) kept.push(p);
-      if (inside(p) >= 0 !== inside(q) >= 0) kept.push(meet(p, q));
-    });
-    points = kept;
-  }
-  return points;
-}
-
-/** How much of a polygon lies inside a rectangle. */
-function areaWithin(polygon: CadPoint[], lo: Vec3, hi: Vec3): number {
-  const points = clipWithin(polygon, lo, hi);
-  return points.length < 3 ? 0 : Math.abs(polygonArea(points));
-}
-
-/** A continuous layer or side strip that connects the fingers of a face-sketched board. */
-function splitBackbone(part: EvaluatedCadPart, boxes: [Vec3, Vec3][], axis: 0 | 1, clearance: number): boolean {
-  const lo = [0, 1, 2].map(a => Math.min(...boxes.map(bounds => bounds[0][a]!))) as Vec3;
-  const hi = [0, 1, 2].map(a => Math.max(...boxes.map(bounds => bounds[1][a]!))) as Vec3;
-  if (lo[2] > clearance + kSquare || hi[2] + clearance < part.thickness - kSquare) return true;
-  const across = axis === 0 ? 1 : 0;
-  const [bottom, top] = box(part);
-  return [
-    [bottom[across], lo[across] - clearance],
-    [hi[across] + clearance, top[across]],
-  ].some(([from, to]) => {
-    if (to! - from! <= kSquare) return false;
-    const low: Vec3 = [...lo],
-      high: Vec3 = [...hi];
-    low[across] = from!;
-    high[across] = to!;
-    const area = (high[0] - low[0]) * (high[1] - low[1]);
-    const material = areaWithin(part.outline, low, high) - part.holes.reduce((sum, hole) => sum + areaWithin(hole, low, high), 0);
-    return material >= area - Math.max(area * 1e-6, kSquare);
-  });
-}
-
-/** A box in one part's frame, seen in another's: both square to each other, so it's still a box. */
-function carry(from: CadPlacement, to: CadPlacement, [lo, hi]: [Vec3, Vec3]): [Vec3, Vec3] {
-  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(i =>
-    toLocal(to, toWorld(from, [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]]))
-  );
-  return [
-    [0, 1, 2].map(a => Math.min(...corners.map(c => c[a]!))) as Vec3,
-    [0, 1, 2].map(a => Math.max(...corners.map(c => c[a]!))) as Vec3,
-  ];
-}
-
-/**
- * Crossing half-lap spans for pointed or curved silhouettes (`kNotSquare` fallback): projects filled runs along the
- * shared crossing axis (`axisInTool`) inside the mating board's thickness band so orthogonal trees, stars, and bells
- * interlock with half-lap slots cleanly.
- */
-function halfLapBoxes(
-  tool: EvaluatedCadPart,
-  toolAt: CadPlacement,
-  into: EvaluatedCadPart,
-  intoAt: CadPlacement,
-  axisInTool: 0 | 1,
-  occupied = false,
-  source?: CadPart
-): { boxes: [Vec3, Vec3][] } | { refused: string } {
-  if (occupied && source) tool = certifiedToolProfile(tool, source);
-  const [tlo, thi] = box(tool);
-  const [rlo, rhi] = carry(intoAt, toolAt, box(into));
-  const lo = [0, 1, 2].map(a => Math.max(tlo[a]!, rlo[a]!)) as Vec3,
-    hi = [0, 1, 2].map(a => Math.min(thi[a]!, rhi[a]!)) as Vec3;
-  if (lo.some((value, a) => hi[a]! - value < kSquare)) return { boxes: [] };
-  const slack = Math.max((hi[0] - lo[0]) * (hi[1] - lo[1]) * 1e-6, kSquare);
-  const ownCut = (tool.cuts ?? []).some(cut => {
-    const [bottom, top] = cut.side === 'top' ? [tool.thickness - cut.to, tool.thickness - cut.from] : [cut.from, cut.to];
-    return top > lo[2] + kSquare && bottom < hi[2] - kSquare && areaWithin(cut.outline, lo, hi) > slack;
-  });
-  if (ownCut) return { refused: 'has a cut of its own' };
-
-  const clipped = clipWithin(tool.outline, lo, hi);
-  if (clipped.length < 3 || Math.abs(polygonArea(clipped)) <= slack) return { boxes: [] };
-  const netMaterial = areaWithin(tool.outline, lo, hi) - tool.holes.reduce((sum, hole) => sum + areaWithin(hole, lo, hi), 0);
-  if (netMaterial <= slack) return { boxes: [] };
-  const coord = (p: CadPoint) => Math.round((axisInTool === 0 ? p.x : p.y) * 1e6) / 1e6;
-  const loStop = Math.round(lo[axisInTool]! * 1e6) / 1e6;
-  const hiStop = Math.round(hi[axisInTool]! * 1e6) / 1e6;
-  const stops = [...new Set([loStop, hiStop, ...clipped.map(coord)])]
-    .filter(v => v >= loStop - kSquare && v <= hiStop + kSquare)
-    .sort((a, b) => a - b);
-
-  const spans: Array<[number, number]> = [];
-  for (let i = 0; i + 1 < stops.length; i++) {
-    const from = stops[i]!,
-      to = stops[i + 1]!;
-    if (to - from <= kSquare) continue;
-    const stripLo: Vec3 = [...lo],
-      stripHi: Vec3 = [...hi];
-    stripLo[axisInTool] = from;
-    stripHi[axisInTool] = to;
-    const stripSlack = Math.max((stripHi[0] - stripLo[0]) * (stripHi[1] - stripLo[1]) * 1e-6, kSquare);
-    // Use tool.outline (not holes) for spans so a centered hanging hole does not split a continuous half-lap seam
-    // into trapped interior slots.
-    if (areaWithin(tool.outline, stripLo, stripHi) <= stripSlack) continue;
-    const prev = spans.at(-1);
-    if (prev && from <= prev[1] + kSquare) prev[1] = to;
-    else spans.push([from, to]);
-  }
-  return {
-    boxes: spans.map(([from, to]) => {
-      const boxLo: Vec3 = [...lo],
-        boxHi: Vec3 = [...hi];
-      boxLo[axisInTool] = from;
-      boxHi[axisInTool] = to;
-      return carry(toolAt, intoAt, [boxLo, boxHi]);
-    }),
-  };
-}
-
-/**
- * What a tool fills where it reaches into a target, as boxes in the target's frame: its outline within the target, in
- * rectangles, as deep as it reaches. A shouldered tenon fills only its tenon there, and a comb one box per finger. A
- * tool whose outline there isn't made of square corners and straight sides, or that has a cut of its own there, is
- * refused.
- */
-function toolBoxes(
-  tool: EvaluatedCadPart,
-  toolAt: CadPlacement,
-  into: EvaluatedCadPart,
-  intoAt: CadPlacement,
-  occupied = false,
-  source?: CadPart
-): { boxes: [Vec3, Vec3][] } | { refused: string } {
-  if (occupied && source) tool = certifiedToolProfile(tool, source);
-  const [tlo, thi] = box(tool);
-  const [rlo, rhi] = carry(intoAt, toolAt, box(into));
-  const lo = [0, 1, 2].map(a => Math.max(tlo[a]!, rlo[a]!)) as Vec3,
-    hi = [0, 1, 2].map(a => Math.min(thi[a]!, rhi[a]!)) as Vec3;
-  if (lo.some((value, a) => hi[a]! - value < kSquare)) return { boxes: [] };
-  if (occupied) {
-    const found = occupiedToolBoxes(tool, lo, hi);
-    return 'refused' in found ? found : { boxes: found.boxes.map(bounds => carry(toolAt, intoAt, bounds)) };
-  }
-  // Split the reach into cells along every corner of the tool's outline and holes inside it, and keep the filled ones.
-  const stops = (values: number[], from: number, to: number) =>
-    [...new Set([from, to, ...values.filter(v => v > from + kSquare && v < to - kSquare)].map(v => Math.round(v * 1e6) / 1e6))].sort(
-      (a, b) => a - b
-    );
-  const loops = [tool.outline, ...tool.holes];
-  const xs = stops(
-      loops.flatMap(loop => loop.map(p => p.x)),
-      lo[0],
-      hi[0]
-    ),
-    ys = stops(
-      loops.flatMap(loop => loop.map(p => p.y)),
-      lo[1],
-      hi[1]
-    );
-  // A curved tool would split into slivers that aren't what it fills.
-  const curved = kNotSquare;
-  if ((xs.length - 1) * (ys.length - 1) > 400) return { refused: curved };
-  const slack = Math.max((hi[0] - lo[0]) * (hi[1] - lo[1]) * 1e-6, kSquare);
-  // Each cell is all tool or none of it; one only partly filled means a slanted or curved side, which no box fits.
-  const filled: boolean[][] = [];
-  for (let j = 0; j + 1 < ys.length; j++) {
-    filled.push([]);
-    for (let i = 0; i + 1 < xs.length; i++) {
-      const cellLo: Vec3 = [xs[i]!, ys[j]!, 0],
-        cellHi: Vec3 = [xs[i + 1]!, ys[j + 1]!, 0];
-      const covered =
-        areaWithin(tool.outline, cellLo, cellHi) - tool.holes.reduce((sum, hole) => sum + areaWithin(hole, cellLo, cellHi), 0);
-      const cell = (cellHi[0] - cellLo[0]) * (cellHi[1] - cellLo[1]);
-      if (covered > slack && covered < cell - slack) return { refused: curved };
-      filled[j]!.push(covered >= cell - slack);
-    }
-  }
-  // Runs of filled cells along each row, then runs the same width stacked up into rectangles.
-  const rectangles: { x0: number; x1: number; y0: number; y1: number }[] = [];
-  for (let j = 0; j + 1 < ys.length; j++) {
-    const y0 = ys[j]!,
-      y1 = ys[j + 1]!;
-    for (let i = 0; i + 1 < xs.length; i++) {
-      if (!filled[j]![i]) continue;
-      let k = i + 1;
-      while (k + 1 < xs.length && filled[j]![k]) k++;
-      const x0 = xs[i]!,
-        x1 = xs[k]!;
-      const below = rectangles.find(r => r.y1 === y0 && r.x0 === x0 && r.x1 === x1);
-      if (below) below.y1 = y1;
-      else rectangles.push({ x0, x1, y0, y1 });
-      i = k - 1;
-    }
-  }
-  const ownCut = (tool.cuts ?? []).some(cut => {
-    const [bottom, top] = cut.side === 'top' ? [tool.thickness - cut.to, tool.thickness - cut.from] : [cut.from, cut.to];
-    return top > lo[2] + kSquare && bottom < hi[2] - kSquare && areaWithin(cut.outline, lo, hi) > slack;
-  });
-  if (ownCut) return { refused: 'has a cut of its own' };
-  return {
-    boxes: rectangles.map(r =>
-      carry(toolAt, intoAt, [
-        [r.x0, r.y0, lo[2]],
-        [r.x1, r.y1, hi[2]],
-      ])
-    ),
-  };
-}
-
-/**
- * A tool standing on a target's face, its sketch's plane parallel to the target's, cuts its own outline in, whatever its
- * shape: a round dowel makes a round hole. Its outline and holes are carried into the target's frame, and its reach is
- * how far it goes in from that face. None when it isn't parallel or doesn't reach in.
- */
-function toolOutlineCut(
-  tool: EvaluatedCadPart,
-  toolAt: CadPlacement,
-  into: EvaluatedCadPart,
-  intoAt: CadPlacement
-): { outline: CadPoint[]; islands: CadPoint[][]; lo: number; hi: number } | null {
-  const normal = rotateVector(conjugate(intoAt.rotation), rotateVector(toolAt.rotation, [0, 0, 1]));
-  if (Math.abs(Math.abs(normal[2]) - 1) > kSquare) return null;
-  const carried = (loop: CadPoint[], z: number) => loop.map(p => toLocal(intoAt, toWorld(toolAt, [p.x, p.y, z])));
-  const bottom = carried(tool.outline, 0),
-    top = carried(tool.outline, tool.thickness);
-  const lo = Math.max(0, Math.min(bottom[0]![2], top[0]![2])),
-    hi = Math.min(into.thickness, Math.max(bottom[0]![2], top[0]![2]));
-  if (hi - lo < kSquare) return null;
-  const flat = (points: Vec3[]) => {
-    const loop = points.map(([x, y]) => ({ x, y }));
-    return polygonArea(loop) < 0 ? loop.reverse() : loop;
-  };
-  const outline = flat(bottom);
-  const [ilo, ihi] = box(into);
-  if (areaWithin(outline, ilo, ihi) < kSquare) return null;
-  return { outline, islands: tool.holes.map(hole => flat(carried(hole, 0)).reverse()), lo, hi };
-}
+export { addPartCut, removePartCut, updatePartCut } from './partCutEdits';
 
 /**
  * The cuts each Subtract and Joint step makes, added to the parts it cuts; a Union or Intersect joins its parts. Wherever a tool part reaches into a target part, as
@@ -600,9 +301,9 @@ export function applyPartCuts(
             const normal = rotateVector(conjugate(intoAt.rotation), rotateVector(at.rotation, [0, 0, 1]));
             const parallel = Math.abs(normal[2]) > 1 - kSquare;
             const isHalf = step.joint?.style === 'half';
-            const canUseHalfLapFallback = (refused: string) =>
-              refused === kNotSquare ||
-              (Boolean(options.occupiedTools) && refused === 'has a nonrectilinear occupied-material boundary in this cut');
+            const canUseHalfLapFallback = (reason: string) =>
+              reason === kNotSquare ||
+              (Boolean(options.occupiedTools) && reason === 'has a nonrectilinear occupied-material boundary in this cut');
             const axisInInto = parallel ? 0 : (([0, 1] as const).find(a => Math.abs(normal[a]) < kSquare) ?? 0);
             const unitInInto: Vec3 = [0, 0, 0];
             unitInInto[axisInInto] = 1;
@@ -656,112 +357,35 @@ export function applyPartCuts(
               cutBoxes(target, intoSource, name, found.boxes, `cut-parts:${step.id}:${partId}${key}`);
               continue;
             }
-            let reverse = toolBoxes(into, intoAt, shape, at, options.occupiedTools, intoSource);
-            if ('refused' in reverse && canUseHalfLapFallback(reverse.refused) && isHalf && !parallel) {
-              reverse = halfLapBoxes(into, intoAt, shape, at, axisInInto, options.occupiedTools, intoSource);
-            }
-            if ('refused' in reverse) {
-              refused = true;
-              warn(`${intoSource.name} ${reverse.refused} where it reaches into ${name}, so it can't be cut from it yet.`);
-              continue;
-            }
-            const opposite = reverse.boxes.map(bounds => carry(at, intoAt, bounds));
-            // Both outlines limit the overlap: a stepped board may stop short of its bounding box here.
-            const overlap = found.boxes.flatMap(([lo, hi]) =>
-              opposite.flatMap(([rlo, rhi]) => {
-                const bottom = [0, 1, 2].map(a => Math.max(lo[a]!, rlo[a]!)) as Vec3,
-                  top = [0, 1, 2].map(a => Math.min(hi[a]!, rhi[a]!)) as Vec3;
-                return bottom.every((value, a) => top[a]! - value > kSquare) ? [[bottom, top] as [Vec3, Vec3]] : [];
-              })
-            );
-            if (!overlap.length) continue;
-            const span = (axis: 0 | 1) =>
-              Math.max(...overlap.map(bounds => bounds[1][axis])) - Math.min(...overlap.map(bounds => bounds[0][axis]));
-            // A strip sketched on a board's face can extrude across its thickness into a perpendicular board.
-            // Its extrusion axis is still parallel to the first board's: the longer shared span runs along the joint.
-            const axis = parallel ? (span(0) >= span(1) ? 0 : 1) : ([0, 1] as const).find(a => Math.abs(normal[a]) < kSquare)!;
-            const unit: Vec3 = [0, 0, 0];
-            unit[axis] = 1;
-            const localAxis = (placement: CadPlacement) => {
-              const direction = rotateVector(conjugate(placement.rotation), rotateVector(intoAt.rotation, unit));
-              return ([0, 1] as const).find(a => Math.abs(direction[a]) > 1 - kSquare)!;
-            };
-            // Each board needs its own connection. A thicker tool's depth backbone cannot keep a thinner
-            // target from being severed into strips; clearance must also leave the connection intact.
             if (
-              parallel &&
-              (!splitBackbone(into, overlap, axis, step.clearance) ||
-                !splitBackbone(
-                  shape,
-                  overlap.map(bounds => carry(intoAt, at, bounds)),
-                  localAxis(at),
-                  step.clearance
-                ))
+              applySplitJointCut({
+                step,
+                split,
+                parallel,
+                normal,
+                isHalf,
+                canUseHalfLapFallback,
+                axisInInto,
+                occupiedTools: options.occupiedTools,
+                target,
+                intoSource,
+                into,
+                intoAt,
+                partId,
+                targetId,
+                key,
+                at,
+                shape,
+                name,
+                toolSource,
+                foundBoxes: found.boxes,
+                targets,
+                warn,
+                cutBoxes,
+              }).refused
             ) {
               refused = true;
-              warn(
-                `${name} and ${intoSource.name} each need material beyond or alongside the overlap to connect the fingers of a split joint.`
-              );
-              continue;
             }
-            const world = rotateVector(intoAt.rotation, unit);
-            // Orient the shared line towards its positive world end, independent of either sketch's direction.
-            const sign = world.find(value => Math.abs(value) > kSquare)! < 0 ? -1 : 1;
-            // Each separate stretch of the overlap along the joint is its own joint: a board with two tenons through
-            // another halves each tenon, rather than one half of the whole span taking a tenon away entirely.
-            const runs: { lo: number; hi: number }[] = [];
-            for (const [bottom, top] of [...overlap].sort((a, b) => a[0][axis] - b[0][axis])) {
-              const last = runs.at(-1);
-              if (last && bottom[axis] <= last.hi + kSquare) last.hi = Math.max(last.hi, top[axis]);
-              else runs.push({ lo: bottom[axis], hi: top[axis] });
-            }
-            const count = split;
-            const segments = (boxes: [Vec3, Vec3][], placement: CadPlacement, parity: number): [Vec3, Vec3][] =>
-              runs.flatMap(run => runSegments(run, boxes, placement, parity));
-            const runSegments = (
-              { lo, hi }: { lo: number; hi: number },
-              boxes: [Vec3, Vec3][],
-              placement: CadPlacement,
-              parity: number
-            ): [Vec3, Vec3][] => {
-              const a = localAxis(placement);
-              return Array.from({ length: count }, (_, i) => i).flatMap(i => {
-                if (i % 2 !== parity) return [];
-                const from = sign > 0 ? hi - ((i + 1) * (hi - lo)) / count : lo + (i * (hi - lo)) / count,
-                  to = sign > 0 ? hi - (i * (hi - lo)) / count : lo + ((i + 1) * (hi - lo)) / count;
-                const point: Vec3 = [0, 0, 0];
-                point[axis] = from;
-                const first = toLocal(placement, toWorld(intoAt, point))[a];
-                point[axis] = to;
-                const last = toLocal(placement, toWorld(intoAt, point))[a];
-                return boxes.flatMap(([bottom, top]) => {
-                  const low: Vec3 = [...bottom],
-                    high: Vec3 = [...top];
-                  low[a] = Math.max(low[a], Math.min(first, last));
-                  high[a] = Math.min(high[a], Math.max(first, last));
-                  // Perpendicular extrusions need through slots. A face-sketched board instead keeps the depth
-                  // outside the overlap as its backbone; extending these cuts through would sever its fingers.
-                  if (!parallel) {
-                    low[2] = 0;
-                    high[2] = placement === intoAt ? into.thickness : shape.thickness;
-                  }
-                  return high[a] - low[a] > kSquare ? [[low, high] as [Vec3, Vec3]] : [];
-                });
-              });
-            };
-            const receiver = targets.get(partId)!.find(instance => instance.key === key.slice(1))!;
-            cutBoxes(target, intoSource, name, segments(overlap, intoAt, 0), `cut-parts:${step.id}:${partId}${key}`);
-            cutBoxes(
-              receiver,
-              toolSource,
-              intoSource.name,
-              segments(
-                overlap.map(bounds => carry(intoAt, at, bounds)),
-                at,
-                1
-              ),
-              `cut-parts:${step.id}:${targetId}:lap${target.key ? `:${target.key}` : ''}`
-            );
           }
         }
       }
@@ -858,69 +482,4 @@ export function withPartCuts(given: CadDocument, part: EvaluatedCadPart): Evalua
     return source && profile ? [evaluateCadPartFamily(source, profile).part] : [];
   });
   return applyPartCuts(document, applyExtrudeRemovals(document, [part, ...tools]).parts).parts[0]!;
-}
-
-/**
- * Adds a Boolean › Subtract step that cuts the tool parts out of the target parts, with this much room around them. The
- * tools are kept unless `consumeTools` is set afterwards.
- */
-export function addPartCut(
-  document: CadDocument,
-  tools: string[],
-  targets: string[],
-  clearance: { value: number; expression?: string },
-  cornerRelief?: CadPartCut['cornerRelief']
-): { document: CadDocument; id: string } {
-  const reliefIssue = partCutReliefIssue(cornerRelief);
-  if (reliefIssue) throw new Error(reliefIssue);
-  if (!(clearance.value >= 0)) throw new Error('A clearance can’t be less than nothing.');
-  const step: CadPartCut = {
-    id: newCadId(),
-    operation: 'subtract',
-    tools,
-    targets,
-    clearance: clearance.value,
-    ...(clearance.expression && { clearanceExpression: clearance.expression }),
-    ...(cornerRelief !== undefined && { cornerRelief }),
-  };
-  const next = {
-    ...document,
-    revision: document.revision + 1,
-    partCuts: [...(document.partCuts ?? []), step],
-    ...(document.operationOrder && { operationOrder: [...document.operationOrder, step.id] }),
-  };
-  return { id: step.id, document: next };
-}
-
-/** Changes a step's parts or clearance. A clearance given without an expression drops the step's old one. */
-export function updatePartCut(document: CadDocument, id: string, change: Partial<Omit<CadPartCut, 'id'>>): CadDocument {
-  const reliefIssue = partCutReliefIssue(change.cornerRelief) ?? partJointIssue(change.joint);
-  if (reliefIssue) throw new Error(reliefIssue);
-  return {
-    ...document,
-    revision: document.revision + 1,
-    partCuts: (document.partCuts ?? []).map(step => {
-      if (step.id !== id) return step;
-      const next = { ...step, ...change };
-      if (change.clearance !== undefined && !change.clearanceExpression) delete next.clearanceExpression;
-      // A Subtract that becomes a Joint has no operation any more.
-      if (Object.hasOwn(change, 'operation') && change.operation === undefined) delete next.operation;
-      // Kept is the default, so it's only stored when the tools are used up.
-      if (Object.hasOwn(change, 'consumeTools') && !change.consumeTools) delete next.consumeTools;
-      if (Object.hasOwn(change, 'cornerRelief') && change.cornerRelief === undefined) delete next.cornerRelief;
-      return next;
-    }),
-  };
-}
-
-export function removePartCut(document: CadDocument, id: string): CadDocument {
-  const next: CadDocument = {
-    ...document,
-    revision: document.revision + 1,
-    partCuts: (document.partCuts ?? []).filter(step => step.id !== id),
-    ...(document.operationOrder && { operationOrder: document.operationOrder.filter(operation => operation !== id) }),
-    ...(document.legacyPartCutIds && { legacyPartCutIds: document.legacyPartCutIds.filter(operation => operation !== id) }),
-  };
-  if (!next.partCuts!.length) delete next.partCuts;
-  return next;
 }
