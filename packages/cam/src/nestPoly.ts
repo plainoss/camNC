@@ -1,9 +1,8 @@
-import { areaD, differenceD, EndType, FillRule, inflatePathsD, JoinType, unionD, type PathD, type PathsD } from 'clipper2-ts';
+import { areaD, differenceD, EndType, FillRule, inflatePathsD, JoinType, unionD, type PathsD } from 'clipper2-ts';
 import { PRECISION } from './geom';
 import {
   nestRects,
   normalizeAngleDeg,
-  rotatedBox,
   toPlacementFields,
   type NestItem,
   type NestOptions,
@@ -12,6 +11,26 @@ import {
   type Poly2D,
   type RotationPolicy,
 } from './nest';
+import {
+  compilePoly,
+  ensureCCW,
+  inCompiledLoop,
+  insideParity,
+  isPureAxisRect,
+  packLoop,
+  polyInsideHole,
+  polysOverlap,
+  rasterizeMasks,
+  rectPath,
+  sameShape,
+  sumAbsArea,
+  testMask,
+  toPathD,
+  transformPaths,
+  type CompiledPoly,
+  type MaskGrid,
+  type OriTemplate,
+} from './nestPolyGeom';
 import { simplifyLoop } from './simplifyLoop';
 
 export interface PolyNestItem extends NestItem {
@@ -62,338 +81,6 @@ function candidateAngles(item: PolyNestItem, opts: PolyNestOptions): number[] {
   return [...POLICY_ANGLES[policy]];
 }
 
-function toPathD(poly: Poly2D): PathD {
-  const out: PathD = [];
-  for (let i = 0; i < poly.length; i++) {
-    const [x, y] = poly[i]!;
-    const prev = out.at(-1);
-    if (!prev || Math.hypot(x - prev.x, y - prev.y) > 1e-7) out.push({ x, y });
-  }
-  if (out.length > 2 && Math.hypot(out[0]!.x - out.at(-1)!.x, out[0]!.y - out.at(-1)!.y) <= 1e-7) out.pop();
-  return out;
-}
-
-const rectPath = (x0: number, y0: number, x1: number, y1: number): PathD => [
-  { x: x0, y: y0 },
-  { x: x1, y: y0 },
-  { x: x1, y: y1 },
-  { x: x0, y: y1 },
-];
-
-const ensureCCW = (path: PathD): PathD => (areaD(path) < 0 ? [...path].reverse() : path);
-const sumAbsArea = (paths: PathsD) => paths.reduce((s, p) => s + Math.abs(areaD(p)), 0);
-
-function polyBounds(paths: PathsD) {
-  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const loop of paths) {
-    for (const p of loop) {
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
-    }
-  }
-  return minX === Infinity
-    ? { minX: 0, minY: 0, maxX: 0, maxY: 0, w: 0, h: 0 }
-    : { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
-}
-
-function isPureAxisRect(item: PolyNestItem): boolean {
-  if (item.holes?.length || item.outlines.length !== 1) return false;
-  const loop = toPathD(item.outlines[0]!);
-  if (loop.length < 4) return false;
-  const b = polyBounds([loop]);
-  if (Math.abs(b.minX) > 0.1 || Math.abs(b.minY) > 0.1 || Math.abs(b.maxX - item.w) > 0.1 || Math.abs(b.maxY - item.h) > 0.1) return false;
-  for (const p of loop) {
-    if (p.x < -0.1 || p.x > item.w + 0.1 || p.y < -0.1 || p.y > item.h + 0.1) return false;
-    if (Math.min(Math.abs(p.x), Math.abs(p.x - item.w)) > 0.1 && Math.min(Math.abs(p.y), Math.abs(p.y - item.h)) > 0.1) return false;
-  }
-  return Math.abs(Math.abs(areaD(loop)) - item.w * item.h) <= 0.1 * (item.w + item.h + 1);
-}
-
-interface CompiledPoly {
-  loops: Float64Array[];
-  edges: Float64Array;
-  probes: { x: number; y: number }[];
-  bounds: { minX: number; minY: number; maxX: number; maxY: number; w: number; h: number };
-}
-
-function packLoop(loop: PathD): Float64Array {
-  const arr = new Float64Array(loop.length * 2);
-  for (let i = 0; i < loop.length; i++) [arr[2 * i], arr[2 * i + 1]] = [loop[i]!.x, loop[i]!.y];
-  return arr;
-}
-
-function inCompiledLoop(x: number, y: number, loop: Float64Array): boolean {
-  let c = false;
-  const n = loop.length >> 1;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const ax = loop[2 * i]!;
-    const ay = loop[2 * i + 1]!;
-    const bx = loop[2 * j]!;
-    const by = loop[2 * j + 1]!;
-    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) c = !c;
-  }
-  return c;
-}
-
-function interiorProbe(loop: PathD): { x: number; y: number } {
-  const packed = packLoop(loop);
-  let [sx, sy] = [0, 0];
-  for (const p of loop) {
-    sx += p.x;
-    sy += p.y;
-  }
-  const cx = sx / loop.length;
-  const cy = sy / loop.length;
-  if (inCompiledLoop(cx, cy, packed)) return { x: cx, y: cy };
-  for (let i = 0; i < loop.length; i++) {
-    const [a, b, c] = [loop[i]!, loop[(i + 1) % loop.length]!, loop[(i + 2) % loop.length]!];
-    const mx = (a.x + b.x + c.x) / 3;
-    const my = (a.y + b.y + c.y) / 3;
-    if (inCompiledLoop(mx, my, packed)) return { x: mx, y: my };
-  }
-  return loop[0]!;
-}
-
-function compilePoly(paths: PathsD): CompiledPoly {
-  const clean = paths.filter(l => l.length >= 3);
-  const loops = clean.map(packLoop);
-  const edges = new Float64Array(clean.reduce((s, l) => s + l.length, 0) * 8);
-  let k = 0;
-  for (const l of clean) {
-    for (let i = 0; i < l.length; i++) {
-      const a = l[i]!;
-      const b = l[(i + 1) % l.length]!;
-      edges.set([Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), a.x, a.y, b.x, b.y], k);
-      k += 8;
-    }
-  }
-  return { loops, edges, probes: clean.map(interiorProbe), bounds: polyBounds(clean) };
-}
-
-function insideParity(x: number, y: number, poly: CompiledPoly): boolean {
-  let parity = false;
-  for (const loop of poly.loops) if (inCompiledLoop(x, y, loop)) parity = !parity;
-  return parity;
-}
-
-function insideCompiled(x: number, y: number, poly: CompiledPoly): boolean {
-  if (x <= poly.bounds.minX + 1e-9 || x >= poly.bounds.maxX - 1e-9 || y <= poly.bounds.minY + 1e-9 || y >= poly.bounds.maxY - 1e-9)
-    return false;
-  return insideParity(x, y, poly);
-}
-
-function segsCross(
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  cx: number,
-  cy: number,
-  dx: number,
-  dy: number,
-  checkCol: boolean
-): boolean {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const cdx = dx - cx;
-  const cdy = dy - cy;
-  const c1 = abx * (cy - ay) - aby * (cx - ax);
-  const c2 = abx * (dy - ay) - aby * (dx - ax);
-  const c3 = cdx * (ay - cy) - cdy * (ax - cx);
-  const c4 = cdx * (by - cy) - cdy * (bx - cx);
-  if (((c1 > 1e-7 && c2 < -1e-7) || (c1 < -1e-7 && c2 > 1e-7)) && ((c3 > 1e-7 && c4 < -1e-7) || (c3 < -1e-7 && c4 > 1e-7))) return true;
-  if (checkCol && Math.abs(c1) <= 1e-7 && Math.abs(c2) <= 1e-7 && abx * cdx + aby * cdy > 0) {
-    const len2 = abx * abx + aby * aby;
-    if (len2 > 1e-9) {
-      const t0 = ((cx - ax) * abx + (cy - ay) * aby) / len2;
-      const t1 = ((dx - ax) * abx + (dy - ay) * aby) / len2;
-      if (Math.min(t0, t1) < 1 - 1e-6 && Math.max(t0, t1) > 1e-6) return true;
-    }
-  }
-  return false;
-}
-
-function edgesCross(
-  ae: Float64Array,
-  dx: number,
-  dy: number,
-  be: Float64Array,
-  o: { minX: number; minY: number; maxX: number; maxY: number },
-  checkCol: boolean
-): boolean {
-  for (let i = 0; i < ae.length; i += 8) {
-    const ax0 = ae[i]! + dx;
-    const ay0 = ae[i + 1]! + dy;
-    const ax1 = ae[i + 2]! + dx;
-    const ay1 = ae[i + 3]! + dy;
-    if (ax1 < o.minX - 1e-7 || ax0 > o.maxX + 1e-7 || ay1 < o.minY - 1e-7 || ay0 > o.maxY + 1e-7) continue;
-    const pax = ae[i + 4]! + dx;
-    const pay = ae[i + 5]! + dy;
-    const pbx = ae[i + 6]! + dx;
-    const pby = ae[i + 7]! + dy;
-    for (let j = 0; j < be.length; j += 8) {
-      if (be[j + 2]! < ax0 - 1e-7 || be[j]! > ax1 + 1e-7 || be[j + 3]! < ay0 - 1e-7 || be[j + 1]! > ay1 + 1e-7) continue;
-      if (segsCross(pax, pay, pbx, pby, be[j + 4]!, be[j + 5]!, be[j + 6]!, be[j + 7]!, checkCol)) return true;
-    }
-  }
-  return false;
-}
-
-function polysOverlap(a: CompiledPoly, ax: number, ay: number, b: CompiledPoly, bx: number, by: number): boolean {
-  const dx = ax - bx;
-  const dy = ay - by;
-  const ox = {
-    minX: Math.max(a.bounds.minX + dx, b.bounds.minX),
-    minY: Math.max(a.bounds.minY + dy, b.bounds.minY),
-    maxX: Math.min(a.bounds.maxX + dx, b.bounds.maxX),
-    maxY: Math.min(a.bounds.maxY + dy, b.bounds.maxY),
-  };
-  if (ox.minX >= ox.maxX - 1e-6 || ox.minY >= ox.maxY - 1e-6) return false;
-  if (edgesCross(a.edges, dx, dy, b.edges, ox, true)) return true;
-  for (const p of a.probes) if (insideCompiled(p.x + dx, p.y + dy, b)) return true;
-  for (const p of b.probes) if (insideCompiled(p.x - dx, p.y - dy, a)) return true;
-  for (const loop of a.loops) if (loop.length && insideCompiled(loop[0]! + dx, loop[1]! + dy, b)) return true;
-  for (const loop of b.loops) if (loop.length && insideCompiled(loop[0]! - dx, loop[1]! - dy, a)) return true;
-  return false;
-}
-
-function segHitsBox(ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean {
-  let t0 = 0;
-  let t1 = 1;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const clip = (p: number, q: number) => {
-    if (Math.abs(p) < 1e-12) return q >= 0;
-    const t = q / p;
-    if (p < 0) {
-      if (t > t1) return false;
-      if (t > t0) t0 = t;
-    } else {
-      if (t < t0) return false;
-      if (t < t1) t1 = t;
-    }
-    return t0 <= t1;
-  };
-  return clip(-dx, ax - x0) && clip(dx, x1 - ax) && clip(-dy, ay - y0) && clip(dy, y1 - ay);
-}
-
-function rasterizeMasks(
-  poly: CompiledPoly,
-  sx: number,
-  sy: number,
-  cell: number,
-  cols: number,
-  rows: number,
-  dst: MaskGrid,
-  colOff = 0,
-  rowOff = 0
-): void {
-  const minC = Math.max(0, Math.floor((poly.bounds.minX + sx) / cell) - colOff);
-  const maxC = Math.min(cols - 1, Math.floor((poly.bounds.maxX + sx) / cell) - colOff);
-  const minR = Math.max(0, Math.floor((poly.bounds.minY + sy) / cell) - rowOff);
-  const maxR = Math.min(rows - 1, Math.floor((poly.bounds.maxY + sy) / cell) - rowOff);
-  if (minC > maxC || minR > maxR) return;
-  const w = maxC - minC + 1;
-  const edgeHit = new Uint8Array(w * (maxR - minR + 1));
-  const edges = poly.edges;
-  for (let i = 0; i < edges.length; i += 8) {
-    const ax = edges[i + 4]! + sx;
-    const ay = edges[i + 5]! + sy;
-    const bx = edges[i + 6]! + sx;
-    const by = edges[i + 7]! + sy;
-    const ec0 = Math.max(minC, Math.floor((edges[i]! + sx) / cell) - colOff);
-    const ec1 = Math.min(maxC, Math.floor((edges[i + 2]! + sx) / cell) - colOff);
-    const er0 = Math.max(minR, Math.floor((edges[i + 1]! + sy) / cell) - rowOff);
-    const er1 = Math.min(maxR, Math.floor((edges[i + 3]! + sy) / cell) - rowOff);
-    for (let r = er0; r <= er1; r++) {
-      const y0 = (r + rowOff) * cell;
-      const rowBase = (r - minR) * w;
-      for (let c = ec0; c <= ec1; c++) {
-        if (!edgeHit[rowBase + c - minC] && segHitsBox(ax, ay, bx, by, (c + colOff) * cell, y0, (c + colOff + 1) * cell, y0 + cell))
-          edgeHit[rowBase + c - minC] = 1;
-      }
-    }
-  }
-  const xs: number[] = [];
-  for (let r = minR; r <= maxR; r++) {
-    const cy = (r + rowOff + 0.5) * cell;
-    xs.length = 0;
-    for (let i = 0; i < edges.length; i += 8) {
-      const ay = edges[i + 5]! + sy;
-      const by = edges[i + 7]! + sy;
-      if (ay > cy !== by > cy) xs.push(edges[i + 4]! + sx + ((edges[i + 6]! - edges[i + 4]!) * (cy - ay)) / (by - ay));
-    }
-    xs.sort((a, b) => a - b);
-    const rowWordBase = r * dst.rowWords;
-    const hitRow = (r - minR) * w;
-    let xi = 0;
-    let inside = false;
-    for (let c = minC; c <= maxC; c++) {
-      const cx = (c + colOff + 0.5) * cell;
-      while (xi < xs.length && xs[xi]! < cx) {
-        inside = !inside;
-        xi++;
-      }
-      const hit = edgeHit[hitRow + c - minC]!;
-      if (hit || inside) dst.outer[rowWordBase + (c >>> 5)]! |= 1 << (c & 31);
-      if (!hit && inside) dst.inner[rowWordBase + (c >>> 5)]! |= 1 << (c & 31);
-    }
-  }
-}
-
-function testMask(b: MaskGrid, p: OriTemplate, ox: number, oy: number): 'hit' | 'clear' | 'maybe' {
-  const ws = ox >>> 5;
-  const bs = ox & 31;
-  const is = 32 - bs;
-  const mid = p.th >> 1;
-  let maybe = false;
-  if (bs === 0) {
-    for (let i = 0; i < p.th; i++) {
-      const ty = i + mid < p.th ? i + mid : i + mid - p.th;
-      const bBase = (oy + ty) * b.rowWords + ws;
-      const pBase = ty * p.rowWords;
-      for (let w = 0; w < p.twWords; w++) {
-        if ((b.inner[bBase + w]! & p.inner[pBase + w]!) !== 0) return 'hit';
-        if (!maybe && (b.outer[bBase + w]! & p.outer[pBase + w]!) !== 0) maybe = true;
-      }
-    }
-    return maybe ? 'maybe' : 'clear';
-  }
-  for (let i = 0; i < p.th; i++) {
-    const ty = i + mid < p.th ? i + mid : i + mid - p.th;
-    const bBase = (oy + ty) * b.rowWords + ws;
-    const pBase = ty * p.rowWords;
-    let prevIn = 0;
-    let prevOut = 0;
-    for (let w = 0; w < p.twWords; w++) {
-      const pi = p.inner[pBase + w]!;
-      if ((b.inner[bBase + w]! & ((pi << bs) | (prevIn >>> is))) !== 0) return 'hit';
-      prevIn = pi;
-      if (!maybe) {
-        const po = p.outer[pBase + w]!;
-        if ((b.outer[bBase + w]! & ((po << bs) | (prevOut >>> is))) !== 0) maybe = true;
-        prevOut = po;
-      }
-    }
-    if (prevIn >>> is !== 0 && (b.inner[bBase + p.twWords]! & (prevIn >>> is)) !== 0) return 'hit';
-    if (!maybe && prevOut >>> is !== 0 && (b.outer[bBase + p.twWords]! & (prevOut >>> is)) !== 0) maybe = true;
-  }
-  return maybe ? 'maybe' : 'clear';
-}
-
-interface MaskGrid {
-  inner: Uint32Array;
-  outer: Uint32Array;
-  rowWords: number;
-}
-interface OriTemplate extends MaskGrid {
-  idx0: number;
-  idy0: number;
-  twWords: number;
-  th: number;
-}
 interface PreparedOri {
   angleDeg: number;
   box: { minX: number; minY: number; w: number; h: number };
@@ -402,56 +89,22 @@ interface PreparedOri {
   rawLoops: PathsD;
   holesLocal: PathsD;
 }
+
 interface PreparedItem {
   id: string;
   inputIndex: number;
   w: number;
   h: number;
   netArea: number;
+  outerArea: number;
   concavityWaste: number;
   hasHoles: boolean;
   oris: PreparedOri[];
 }
 
-function rotatePoint(x: number, y: number, angleDeg: number): [number, number] {
-  if (angleDeg === 0) return [x, y];
-  if (angleDeg === 90) return [-y, x];
-  if (angleDeg === 180) return [-x, -y];
-  if (angleDeg === 270) return [y, -x];
-  const rad = (angleDeg * Math.PI) / 180;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  return [x * c - y * s, x * s + y * c];
-}
-
-function transformPaths(paths: PathsD, w: number, h: number, angleDeg: number) {
-  const box = rotatedBox(w, h, angleDeg);
-  return {
-    paths: paths.map(loop =>
-      loop.map(p => {
-        const [rx, ry] = rotatePoint(p.x, p.y, angleDeg);
-        return { x: rx - box.minX, y: ry - box.minY };
-      })
-    ),
-    box,
-  };
-}
-
-function sameShape(a: PathsD, b: PathsD): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i]!.length !== b[i]!.length) return false;
-    const sa = a[i]!.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).sort();
-    const sb = b[i]!.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).sort();
-    for (let k = 0; k < sa.length; k++) if (sa[k] !== sb[k]) return false;
-  }
-  return true;
-}
-
 function prepareItems(items: PolyNestItem[], opts: PolyNestOptions): PreparedItem[] {
   const eps = opts.simplifyEps ?? 0.15;
   const halfGap = opts.gap / 2;
-  const arcTol = Math.max(0.12, Math.min(0.3, halfGap * 0.12));
   return items.map((item, inputIndex) => {
     let rawOuters = item.outlines
       .map(toPathD)
@@ -463,7 +116,8 @@ function prepareItems(items: PolyNestItem[], opts: PolyNestOptions): PreparedIte
       .map(toPathD)
       .filter(p => p.length >= 3 && Math.abs(areaD(p)) > 1e-4)
       .map(ensureCCW);
-    const netArea = Math.max(0, sumAbsArea(rawOuters) - sumAbsArea(rawHoles));
+    const outerArea = sumAbsArea(rawOuters);
+    const netArea = Math.max(0, outerArea - sumAbsArea(rawHoles));
     let dropped = false;
     const simpOuters =
       eps > 0
@@ -475,26 +129,29 @@ function prepareItems(items: PolyNestItem[], opts: PolyNestOptions): PreparedIte
           })
         : rawOuters;
     const effEps = dropped ? eps : 0;
+    const safeArcTol = effEps > 0 ? Math.min(0.04, Math.max(0.005, effEps * 0.25)) : 0;
     const safeOuters =
-      effEps > 0
-        ? inflatePathsD(simpOuters, effEps, JoinType.Round, EndType.Polygon, 2, PRECISION, Math.max(0.05, effEps * 0.35))
-        : simpOuters;
+      effEps > 0 ? inflatePathsD(simpOuters, effEps + safeArcTol, JoinType.Round, EndType.Polygon, 2, PRECISION, safeArcTol) : simpOuters;
+
+    // Compensate outward radius by +arcTol so inscribed JoinType.Round chord sagitta never undercuts halfGap.
+    const dilateBase = halfGap + effEps;
+    const arcTol = dilateBase > 0 ? Math.min(0.12, Math.max(0.005, dilateBase * 0.04)) : 0;
     let dilatedOuters =
-      halfGap + effEps > 0
-        ? inflatePathsD(simpOuters, halfGap + effEps, JoinType.Round, EndType.Polygon, 2, PRECISION, arcTol)
-        : simpOuters;
+      dilateBase > 0 ? inflatePathsD(simpOuters, dilateBase + arcTol, JoinType.Round, EndType.Polygon, 2, PRECISION, arcTol) : simpOuters;
     if (dilatedOuters.some(p => p.length > 64)) {
       const tol = dilatedOuters.some(p => p.length > 100) ? 0.5 : 0.2;
+      const arcTol2 = Math.min(0.05, tol * 0.2);
       dilatedOuters = inflatePathsD(
         dilatedOuters.map(p => (p.length > 64 ? ensureCCW(simplifyLoop(p, tol)) : p)),
-        tol,
+        tol + arcTol2,
         JoinType.Round,
         EndType.Polygon,
         2,
         PRECISION,
-        Math.max(0.15, tol * 0.5)
+        arcTol2
       );
     }
+
     const oris: PreparedOri[] = [];
     for (const angleDeg of candidateAngles(item, opts)) {
       const { paths: rawLoops, box } = transformPaths(safeOuters, item.w, item.h, angleDeg);
@@ -524,6 +181,7 @@ function prepareItems(items: PolyNestItem[], opts: PolyNestOptions): PreparedIte
       w: item.w,
       h: item.h,
       netArea,
+      outerArea,
       concavityWaste: Math.max(0, item.w * item.h - netArea),
       hasHoles: rawHoles.length > 0,
       oris,
@@ -538,25 +196,6 @@ interface HoleBin {
   placed: { poly: CompiledPoly; x: number; y: number }[];
 }
 
-function polyInsideHole(child: CompiledPoly, cx: number, cy: number, hole: CompiledPoly): boolean {
-  if (
-    child.bounds.minX + cx < hole.bounds.minX - 1e-6 ||
-    child.bounds.maxX + cx > hole.bounds.maxX + 1e-6 ||
-    child.bounds.minY + cy < hole.bounds.minY - 1e-6 ||
-    child.bounds.maxY + cy > hole.bounds.maxY + 1e-6
-  )
-    return false;
-  for (const loop of child.loops)
-    for (let i = 0; i < loop.length; i += 2) if (!insideParity(loop[i]! + cx, loop[i + 1]! + cy, hole)) return false;
-  for (const p of child.probes) if (!insideParity(p.x + cx, p.y + cy, hole)) return false;
-  if (edgesCross(child.edges, cx, cy, hole.edges, hole.bounds, false)) return false;
-  for (let li = 1; li < hole.loops.length; li++) {
-    const hl = hole.loops[li]!;
-    if (hl.length >= 2 && insideCompiled(hl[0]! - cx, hl[1]! - cy, child)) return false;
-  }
-  return true;
-}
-
 interface PlacedObstacle {
   dilated: CompiledPoly;
   x: number;
@@ -564,6 +203,7 @@ interface PlacedObstacle {
   rawBounds: { minX: number; minY: number; maxX: number; maxY: number };
   concavityWaste: number;
 }
+
 interface SheetPacked {
   placements: Placement[];
   unplaced: string[];
@@ -592,7 +232,7 @@ function packSheet(
   const allowInHole = opts.allowInHole ?? true;
   const inHoleGap = Math.max(gap, opts.inHoleGap ?? gap);
   const halfGap = gap / 2;
-  const padCells = Math.ceil((halfGap + (opts.simplifyEps ?? 0.15) + cell) / cell);
+  const padCells = Math.ceil((halfGap + (opts.simplifyEps ?? 0.15) + 0.25 + cell) / cell);
   const bx0Cells = -padCells;
   const by0Cells = -padCells;
   const cols = Math.ceil(bin.w / cell) + 2 * padCells + 2;
@@ -619,8 +259,8 @@ function packSheet(
   const obstacles: PlacedObstacle[] = [];
   for (const k of keepOuts) {
     const kp = compilePoly([rectPath(k.x - halfGap, k.y - halfGap, k.x + k.w + halfGap, k.y + k.h + halfGap)]);
-    ensureRows(Math.ceil((kp.bounds.maxY - by0Cells * cell) / cell) + 1);
-    rasterizeMasks(kp, 0, 0, cell, cols, allocRows, boardMask, bx0Cells, by0Cells);
+    ensureRows(Math.ceil((kp.bounds.maxY - margin - by0Cells * cell) / cell) + 1);
+    rasterizeMasks(kp, -margin, -margin, cell, cols, allocRows, boardMask, bx0Cells, by0Cells);
     obstacles.push({ dilated: kp, x: 0, y: 0, rawBounds: kp.bounds, concavityWaste: 0 });
   }
 
@@ -639,8 +279,16 @@ function packSheet(
     return t;
   };
 
-  const collidesAt = (poly: CompiledPoly, x: number, y: number) => obstacles.some(o => polysOverlap(poly, x, y, o.dilated, o.x, o.y));
+  const collidesAt = (poly: CompiledPoly, x: number, y: number): boolean => {
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const o = obstacles[i]!;
+      if (polysOverlap(poly, x, y, o.dilated, o.x, o.y)) return true;
+    }
+    return false;
+  };
+
   const binarySlide = (lo: number, hi: number, fixed: number, horiz: boolean, valid: (x: number, y: number) => boolean, steps = 8) => {
+    if (hi <= lo + 1e-9) return lo;
     let a = lo;
     let b = hi;
     if (horiz ? valid(a, fixed) : valid(fixed, a)) return a;
@@ -652,31 +300,47 @@ function packSheet(
     return b;
   };
 
-  const compactSheet = (ori: PreparedOri, x0: number, y0: number, minPx: number, minPy: number): { x: number; y: number } => {
-    const valid = (x: number, y: number) => !collidesAt(ori.dilated, x, y);
-    const steps = order.length > 20 ? 5 : 8;
-    let lx = binarySlide(minPx, x0, y0, true, valid, steps);
-    const ly = binarySlide(minPy, y0, lx, false, valid, steps);
-    lx = binarySlide(minPx, lx, ly, true, valid, 3);
+  const slideDLD = (valid: (x: number, y: number) => boolean, x0: number, y0: number, minPx: number, minPy: number, steps: number) => {
     let dy = binarySlide(minPy, y0, x0, false, valid, steps);
     const dx = binarySlide(minPx, x0, dy, true, valid, steps);
-    dy = binarySlide(minPy, dy, dx, false, valid, 3);
-    const s1 = scoreMode === 'bl' ? [ly + ori.box.h, lx] : [lx + ori.box.w, ly];
-    const s2 = scoreMode === 'bl' ? [dy + ori.box.h, dx] : [dx + ori.box.w, dy];
-    return s2[0]! < s1[0]! - 1e-6 || (Math.abs(s2[0]! - s1[0]!) <= 1e-6 && s2[1]! < s1[1]!) ? { x: dx, y: dy } : { x: lx, y: ly };
+    if (dx < x0 - 1e-5) dy = binarySlide(minPy, dy, dx, false, valid, 3);
+    return { x: dx, y: dy };
+  };
+
+  const slideLDL = (valid: (x: number, y: number) => boolean, x0: number, y0: number, minPx: number, minPy: number, steps: number) => {
+    let lx = binarySlide(minPx, x0, y0, true, valid, steps);
+    const ly = binarySlide(minPy, y0, lx, false, valid, steps);
+    if (ly < y0 - 1e-5) lx = binarySlide(minPx, lx, ly, true, valid, 3);
+    return { x: lx, y: ly };
+  };
+
+  const compactFast = (ori: PreparedOri, x0: number, y0: number, minPx: number, minPy: number): { x: number; y: number } => {
+    const valid = (x: number, y: number) => !collidesAt(ori.dilated, x, y);
+    const steps = order.length > 20 ? 5 : 6;
+    return scoreMode === 'bl' ? slideDLD(valid, x0, y0, minPx, minPy, steps) : slideLDL(valid, x0, y0, minPx, minPy, steps);
+  };
+
+  const compactPolish = (ori: PreparedOri, x0: number, y0: number, minPx: number, minPy: number): { x: number; y: number } => {
+    const valid = (x: number, y: number) => !collidesAt(ori.dilated, x, y);
+    const p1 = slideLDL(valid, x0, y0, minPx, minPy, 8);
+    const p2 = slideDLD(valid, x0, y0, minPx, minPy, 8);
+    const s1 = scoreMode === 'bl' ? [p1.y + ori.box.h, p1.x] : [p1.x + ori.box.w, p1.y];
+    const s2 = scoreMode === 'bl' ? [p2.y + ori.box.h, p2.x] : [p2.x + ori.box.w, p2.y];
+    return s2[0]! < s1[0]! - 1e-6 || (Math.abs(s2[0]! - s1[0]!) <= 1e-6 && s2[1]! < s1[1]!) ? p2 : p1;
   };
 
   const holeBins: HoleBin[] = [];
   const registerHoles = (item: PreparedItem, ori: PreparedOri, px: number, py: number) => {
     if (!allowInHole || !ori.holesLocal.length) return;
+    const holeArcTol = inHoleGap > 0 ? Math.min(0.05, Math.max(0.005, inHoleGap * 0.02)) : 0;
     let usable = inflatePathsD(
       ori.holesLocal.map(l => l.map(p => ({ x: p.x + px, y: p.y + py }))),
-      -inHoleGap,
+      -(inHoleGap + holeArcTol),
       JoinType.Round,
       EndType.Polygon,
       2,
       PRECISION,
-      0.15
+      holeArcTol
     );
     if (!usable.length) return;
     if (keepOuts.length) {
@@ -691,7 +355,7 @@ function packSheet(
     for (const rawOuter of usable.filter(p => areaD(p) > 1)) {
       const outer =
         rawOuter.length > 48
-          ? inflatePathsD([ensureCCW(simplifyLoop(rawOuter, 0.15))], -0.15, JoinType.Round, EndType.Polygon, 2, PRECISION, 0.15)[0]
+          ? inflatePathsD([ensureCCW(simplifyLoop(rawOuter, 0.15))], -(0.15 + 0.04), JoinType.Round, EndType.Polygon, 2, PRECISION, 0.04)[0]
           : rawOuter;
       if (!outer || outer.length < 3) continue;
       const compiled = compilePoly([outer, ...holes.filter(h => h[0] && inCompiledLoop(h[0].x, h[0].y, packLoop(outer)))]);
@@ -715,13 +379,13 @@ function packSheet(
         const ys = axisCoords(
           b.minY,
           b.maxY - ori.box.h,
-          hb.placed.map(p => p.poly.bounds.maxY + p.y),
+          hb.placed.flatMap(p => [p.poly.bounds.maxY + p.y, p.poly.bounds.maxY + p.y - ori.dilated.bounds.minY]),
           step
         );
         const xs = axisCoords(
           b.minX,
           b.maxX - ori.box.w,
-          hb.placed.map(p => p.poly.bounds.maxX + p.x),
+          hb.placed.flatMap(p => [p.poly.bounds.maxX + p.x, p.poly.bounds.maxX + p.x - ori.dilated.bounds.minX]),
           step
         );
         let hitX = -1;
@@ -756,7 +420,7 @@ function packSheet(
       netArea += item.netArea;
       continue;
     }
-    let best: { ori: PreparedOri; x: number; y: number; s1: number; s2: number; s3: number } | undefined;
+    let best: { ori: PreparedOri; x: number; y: number; rawX: number; rawY: number; s1: number; s2: number; s3: number } | undefined;
     for (const ori of item.oris) {
       const minPx = margin;
       const maxPx = bin.w - margin - ori.box.w;
@@ -764,67 +428,91 @@ function packSheet(
       const maxPy = bin.h - margin - ori.box.h;
       if (maxPx < minPx - EPS || maxPy < minPy - EPS) continue;
       const tpl = getTemplate(ori);
-      const gxMin = Math.ceil((minPx - EPS) / cell);
-      const gxMax = Math.floor((maxPx + EPS) / cell);
-      const gyMin = Math.ceil((minPy - EPS) / cell);
-      const gyMax = Math.floor((maxPy + EPS) / cell);
-      const tryExactSpot = (x: number, y: number): boolean => {
+      const gxMax = Math.floor((maxPx - minPx + EPS) / cell);
+      const gyMax = Math.floor((maxPy - minPy + EPS) / cell);
+      const tryExactSpot = (x: number, y: number, skipInitialCheck = false): boolean => {
         if (x < minPx - EPS || x > maxPx + EPS || y < minPy - EPS || y > maxPy + EPS) return false;
         const cx = Math.max(minPx, Math.min(maxPx, x));
         const cy = Math.max(minPy, Math.min(maxPy, y));
-        if (collidesAt(ori.dilated, cx, cy)) return false;
-        const c = compactSheet(ori, cx, cy, minPx, minPy);
+        if (!skipInitialCheck) {
+          const probe = ori.dilated.probes[0];
+          if (probe) {
+            const pc = Math.floor((probe.x + cx - margin) / cell) - bx0Cells;
+            const pr = Math.floor((probe.y + cy - margin) / cell) - by0Cells;
+            if (
+              pc >= 0 &&
+              pc < cols &&
+              pr >= 0 &&
+              pr < allocRows &&
+              (boardMask.inner[pr * rowWords + (pc >>> 5)]! & (1 << (pc & 31))) !== 0
+            )
+              return false;
+          }
+          if (collidesAt(ori.dilated, cx, cy)) return false;
+        }
+        const c = compactFast(ori, cx, cy, minPx, minPy);
         const s1 = scoreMode === 'bl' ? c.y + ori.box.h : Math.max(maxX, c.x + ori.box.w) * Math.max(maxY, c.y + ori.box.h);
         const s2 = scoreMode === 'bl' ? c.x : c.y + ori.box.h;
         const s3 = scoreMode === 'bl' ? c.y : c.x;
         if (!best || s1 < best.s1 - EPS || (s1 <= best.s1 + EPS && (s2 < best.s2 - EPS || (s2 <= best.s2 + EPS && s3 < best.s3 - EPS))))
-          best = { ori, x: c.x, y: c.y, s1, s2, s3 };
+          best = { ori, x: c.x, y: c.y, rawX: cx, rawY: cy, s1, s2, s3 };
         return true;
       };
       const scanExactRow = (y: number): boolean => {
-        if (minPx < gxMin * cell - EPS && tryExactSpot(minPx, y)) return true;
-        for (let gx = gxMin; gx <= gxMax; gx++) if (tryExactSpot(gx * cell, y)) return true;
-        return maxPx > gxMax * cell + EPS && tryExactSpot(maxPx, y);
+        for (let gx = 0; gx <= gxMax; gx++) if (tryExactSpot(minPx + gx * cell, y)) return true;
+        return maxPx > minPx + gxMax * cell + EPS && tryExactSpot(maxPx, y);
       };
-      for (const obs of obstacles) {
+      const maxSeedObs = order.length > 20 ? 8 : obstacles.length;
+      let checkedSeedObs = 0;
+      for (let oi = obstacles.length - 1; oi >= 0 && checkedSeedObs < maxSeedObs; oi--) {
+        const obs = obstacles[oi]!;
         if (obs.concavityWaste < item.netArea * 0.9) continue;
         const rb = obs.rawBounds;
         if (ori.box.w > rb.maxX - rb.minX + EPS || ori.box.h > rb.maxY - rb.minY + EPS) continue;
+        checkedSeedObs++;
         const xSpan = Math.max(0, rb.maxX - rb.minX - ori.box.w);
         const ySpan = Math.max(0, rb.maxY - rb.minY - ori.box.h);
         for (const [tx, ty] of CONCAVE_SEEDS) tryExactSpot(rb.minX + xSpan * tx, rb.minY + ySpan * ty);
       }
-      const foundMinRow = minPy < gyMin * cell - EPS && scanExactRow(minPy);
-      let rowsAfterHit = foundMinRow ? 1 : 2;
-      for (let gy = gyMin; gy <= gyMax && rowsAfterHit > 0; gy++) {
-        const y = gy * cell;
+      let rowsAfterHit = 2;
+      for (let gy = 0; gy <= gyMax && rowsAfterHit > 0; gy++) {
+        const y = minPy + gy * cell;
         if (best && scoreMode === 'bl' && y + ori.box.h > best.s1 + cell + EPS) break;
         const oy = gy + tpl.idy0 - by0Cells;
         ensureRows(oy + tpl.th + 1);
-        let rowHit = minPx < gxMin * cell - EPS && tryExactSpot(minPx, y);
-        if (!rowHit) {
-          for (let gx = gxMin; gx <= gxMax; gx++) {
-            const res = testMask(boardMask, tpl, gx + tpl.idx0 - bx0Cells, oy);
-            if (res === 'hit') continue;
-            if (res === 'maybe' && collidesAt(ori.dilated, gx * cell, y)) continue;
-            if (tryExactSpot(gx * cell, y)) {
-              rowHit = true;
-              break;
-            }
+        let rowHit = false;
+        for (let gx = 0; gx <= gxMax; gx++) {
+          const res = testMask(boardMask, tpl, gx + tpl.idx0 - bx0Cells, oy);
+          if (res === 'hit') continue;
+          const x = minPx + gx * cell;
+          if (res === 'maybe' && collidesAt(ori.dilated, x, y)) continue;
+          if (tryExactSpot(x, y, true)) {
+            rowHit = true;
+            break;
           }
         }
-        if (!rowHit && maxPx > gxMax * cell + EPS && tryExactSpot(maxPx, y)) rowHit = true;
+        if (!rowHit && maxPx > minPx + gxMax * cell + EPS && tryExactSpot(maxPx, y)) rowHit = true;
         if (rowHit) rowsAfterHit--;
       }
-      if (!foundMinRow && maxPy > gyMax * cell + EPS) scanExactRow(maxPy);
+      if (maxPy > minPy + gyMax * cell + EPS) scanExactRow(maxPy);
     }
     if (!best) {
       unplaced.push(item.id);
       continue;
     }
-    const { ori, x, y } = best;
-    ensureRows(Math.ceil((y + ori.dilated.bounds.maxY - by0Cells * cell) / cell) + 1);
-    rasterizeMasks(ori.dilated, x, y, cell, cols, allocRows, boardMask, bx0Cells, by0Cells);
+    const { ori } = best;
+    const minPx = margin;
+    const minPy = margin;
+    const polished = compactPolish(ori, best.rawX, best.rawY, minPx, minPy);
+    const pS1 =
+      scoreMode === 'bl' ? polished.y + ori.box.h : Math.max(maxX, polished.x + ori.box.w) * Math.max(maxY, polished.y + ori.box.h);
+    const pS2 = scoreMode === 'bl' ? polished.x : polished.y + ori.box.h;
+    const usePolished = pS1 < best.s1 - EPS || (pS1 <= best.s1 + EPS && pS2 < best.s2 - EPS);
+    const x = usePolished ? polished.x : best.x;
+    const y = usePolished ? polished.y : best.y;
+
+    ensureRows(Math.ceil((y - margin + ori.dilated.bounds.maxY - by0Cells * cell) / cell) + 1);
+    rasterizeMasks(ori.dilated, x - margin, y - margin, cell, cols, allocRows, boardMask, bx0Cells, by0Cells);
     obstacles.push({
       dilated: ori.dilated,
       x,
@@ -844,7 +532,7 @@ function packSheet(
 
 function buildOrders(prepared: PreparedItem[], allowInHole: boolean): PreparedItem[][] {
   const byInput = (a: PreparedItem, b: PreparedItem) => a.inputIndex - b.inputIndex;
-  return [
+  const raw = [
     [...prepared].sort((a, b) => b.netArea - a.netArea || byInput(a, b)),
     [...prepared].sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.netArea - a.netArea || byInput(a, b)),
     [...prepared].sort((a, b) =>
@@ -855,25 +543,43 @@ function buildOrders(prepared: PreparedItem[], allowInHole: boolean): PreparedIt
         : b.concavityWaste - a.concavityWaste || b.w * b.h - a.w * a.h || byInput(a, b)
     ),
   ];
+  const selected = prepared.length >= 10 ? [raw[0]!, raw[2]!] : raw;
+  const seen = new Set<string>();
+  const uniq: PreparedItem[][] = [];
+  for (const ord of selected) {
+    const sig = ord.map(x => x.inputIndex).join(',');
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      uniq.push(ord);
+    }
+  }
+  return uniq;
 }
 
 const elongation = (b: { w: number; h: number }) => Math.max(b.w, b.h) / Math.max(1e-6, Math.min(b.w, b.h));
 
-function fittedCandidateWidths(prepared: PreparedItem[], gap: number, margin: number, extra: number[] = []): number[] {
+function fittedCandidateWidths(
+  prepared: PreparedItem[],
+  gap: number,
+  margin: number,
+  allowInHole: boolean,
+  extra: number[] = []
+): number[] {
   const minW = Math.max(1, ...prepared.map(it => Math.min(...it.oris.map(o => o.box.w))));
   const sumW = Math.max(
     minW,
     prepared.reduce((s, it) => s + Math.min(...it.oris.map(o => o.box.w)), 0) + gap * Math.max(0, prepared.length - 1)
   );
-  const sumArea = prepared.reduce((s, it) => s + it.netArea, 0);
+  const sumArea = prepared.reduce((s, it) => s + (allowInHole ? it.netArea : it.outerArea), 0);
+  const maxW = prepared.length >= 8 ? Math.min(sumW, Math.max(minW, Math.sqrt(sumArea) * 2.5, ...extra.map(w => w - 2 * margin))) : sumW;
   const base =
-    prepared.length >= 16
-      ? [minW, Math.sqrt(sumArea) * 1.15, Math.sqrt(sumArea) * 1.4, Math.sqrt(sumArea) * 1.65, sumW]
-      : [minW, Math.sqrt(sumArea), Math.sqrt(sumArea) * 1.3, Math.sqrt(sumArea) * 1.7, Math.sqrt(sumArea) * 2.2, (minW + sumW) * 0.5, sumW];
-  const raw = [...base, ...extra.map(w => w - 2 * margin)].map(w => Math.ceil(Math.max(minW, Math.min(sumW, w)))).sort((a, b) => a - b);
+    prepared.length >= 10
+      ? [minW, Math.sqrt(sumArea) * 1.15, Math.sqrt(sumArea) * 1.4, Math.sqrt(sumArea) * 1.75, maxW]
+      : [minW, Math.sqrt(sumArea), Math.sqrt(sumArea) * 1.3, Math.sqrt(sumArea) * 1.7, Math.sqrt(sumArea) * 2.2, (minW + maxW) * 0.5, maxW];
+  const raw = [...base, ...extra.map(w => w - 2 * margin)].map(w => Math.ceil(Math.max(minW, Math.min(maxW, w)))).sort((a, b) => a - b);
   const uniq: number[] = [];
   for (const w of raw) if (!uniq.length || w - uniq.at(-1)! > 1) uniq.push(w);
-  return uniq.slice(0, prepared.length >= 16 ? 5 : 7).map(w => w + 2 * margin);
+  return uniq.slice(0, prepared.length >= 10 ? 5 : 7).map(w => w + 2 * margin);
 }
 
 function rectBaseline(items: PolyNestItem[], opts: PolyNestOptions): NestResult | undefined {
@@ -921,8 +627,7 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
     unplaced: byInput(p.unplaced, id => id),
     yield: board.w * board.h > 0 ? p.netArea / (board.w * board.h) : 0,
   });
-  const allOrders = buildOrders(prepared, allowInHole);
-  const orders = items.length >= 16 ? [allOrders[0]!, allOrders[2]!] : allOrders;
+  const orders = buildOrders(prepared, allowInHole);
   const scoreModes: ('bl' | 'bbox')[] = items.length <= 12 && !opts.quick ? ['bl', 'bbox'] : ['bl'];
 
   if (opts.board) {
@@ -960,7 +665,7 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
     prepared.reduce((s, it) => s + Math.max(it.w, it.h) + opts.gap, 0) +
     2 * opts.margin +
     Math.max(0, ...keepOuts.map(k => k.y + k.h + opts.gap));
-  const widths = fittedCandidateWidths(prepared, opts.gap, opts.margin, rb ? [rb.board.w] : []);
+  const widths = fittedCandidateWidths(prepared, opts.gap, opts.margin, allowInHole, rb ? [rb.board.w] : []);
   const estTotalArea = prepared.reduce((s, it) => s + it.netArea, 0);
   const maxItemH = Math.max(0, ...prepared.flatMap(it => it.oris.map(o => o.box.h)));
 
