@@ -184,6 +184,7 @@ export class HeightmapStamper {
   private readonly ends: Float32Array;
   private readonly tools: Float32Array;
   private readonly count: number;
+  private disposed = false;
   // Segments 1..done are stamped completely, plus `partialFraction` of segment done + 1.
   private done = -1;
   private partialFraction = 0;
@@ -248,8 +249,15 @@ export class HeightmapStamper {
     return this.target.depthTexture!;
   }
 
+  /** Marks the heightmap dirty so the next `update` re-stamps from scratch (e.g. after WebGL context loss). */
+  reset(): void {
+    this.done = -1;
+    this.partialFraction = 0;
+  }
+
   /** Brings the heightmap to the state at `playhead`. */
   update(renderer: WebGLRenderer, { index, fraction }: Playhead) {
+    if (this.disposed || renderer.getContext().isContextLost?.()) return;
     if (this.count === 0) return;
     // Complete segments: instances 0 .. full - 1.
     const full = Math.min(fraction >= 1 ? index : index - 1, this.count);
@@ -294,6 +302,8 @@ export class HeightmapStamper {
   }
 
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     this.target.depthTexture?.dispose();
     this.target.dispose();
     this.material.dispose();

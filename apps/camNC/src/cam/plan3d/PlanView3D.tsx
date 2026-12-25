@@ -47,6 +47,7 @@ export function PlanView3D({
   const { mode, seeThrough, view, ortho3d, showRapids, setMode, setSeeThrough, setView, setOrtho3d, setShowRapids } = usePlan3dView();
   const timed = mode !== 'toolpath';
   const [fitCount, setFitCount] = useState(0);
+  const [contextLost, setContextLost] = useState(false);
 
   const selectedOps = useMemo(() => (selected === null ? [] : groupOpsOf(model, selected)), [model, selected]);
   const bitRadius = (selected !== null ? model.groups[selected].op.tool.diameter : (plan.bits[0] ?? 3)) / 2;
@@ -75,6 +76,7 @@ export function PlanView3D({
         <div className="relative min-h-0 flex-1" style={{ background: kViewBackground }}>
           <Canvas dpr={[1, 2]} frameloop="demand" className="absolute! inset-0">
             <color attach="background" args={[kViewBackground]} />
+            <WebGLContextWatcher onContextLostChange={setContextLost} />
             <Scene model={model} plan={plan} board={board} parts={parts} time={timed ? time : model.total} ui={playback} />
             <CameraRig
               box={frameBox}
@@ -85,6 +87,16 @@ export function PlanView3D({
               minSpan={selected !== null ? kOpMinSpan : 0}
             />
           </Canvas>
+          {contextLost && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px]">
+              <span className="rounded-md border border-white/10 bg-zinc-950/85 px-3 py-1.5 text-xs font-medium text-zinc-100 shadow-sm">
+                Restoring 3D view…
+              </span>
+            </div>
+          )}
           <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
             <Segmented
               label="Show"
@@ -190,6 +202,29 @@ export function PlanView3D({
   );
 }
 
+function WebGLContextWatcher({ onContextLostChange }: { onContextLostChange: (lost: boolean) => void }) {
+  const gl = useThree(s => s.gl);
+  const invalidate = useThree(s => s.invalidate);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      onContextLostChange(true);
+    };
+    const onRestored = () => {
+      onContextLostChange(false);
+      invalidate();
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [gl, invalidate, onContextLostChange]);
+  return null;
+}
+
 function Scene({
   model,
   plan,
@@ -235,20 +270,18 @@ function Scene({
     <>
       <ambientLight intensity={0.9} />
       <directionalLight position={[w * 0.3, -h, Math.max(w, h)]} intensity={1.4} />
-      {mode === 'toolpath' && seeThrough ? (
-        <StockBox size={plan.size} />
-      ) : (
-        <SimStock
-          toolpath={model.toolpath}
-          size={plan.size}
-          toolShape={toolShape}
-          playhead={playhead}
-          selected={selectedOps}
-          highlight={highlight}
-          opacity={seeThrough ? kSeeThroughOpacity : 1}
-          compare={comparing}
-        />
-      )}
+      {mode === 'toolpath' && seeThrough && <StockBox size={plan.size} />}
+      <SimStock
+        toolpath={model.toolpath}
+        size={plan.size}
+        toolShape={toolShape}
+        playhead={playhead}
+        selected={selectedOps}
+        highlight={highlight}
+        opacity={mode === 'result' && seeThrough ? kSeeThroughOpacity : 1}
+        compare={comparing}
+        active={!(mode === 'toolpath' && seeThrough)}
+      />
       {seeThrough && <PartGhost board={board} parts={parts} />}
       {mode === 'toolpath' ? (
         <ToolpathLayers model={model} hidden={hidden} isolated={selected} showRapids={showRapids} onTop={seeThrough} />
