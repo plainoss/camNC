@@ -20,6 +20,8 @@ import {
   offsetToleranceFor,
   dist2,
   rotateToNearest,
+  rotateLoopBack,
+  extendPassAlongLoopTo,
   closeLoop,
   rampLoop,
   components,
@@ -425,7 +427,43 @@ function openPocketPasses(
   const n = Math.max(0, Math.ceil(span / stepover - 1e-9));
   if (coverageAttempt && n > 10_000)
     throw new CamInputError([{ field: 'stepoverFactor', message: 'would require more than 10000 pocket coverage rows' }]);
-  const rows = Array.from({ length: n + 1 }, (_, k) => along(n ? lo - (k * (lo - near)) / n : near));
+  const ds = Array.from({ length: n + 1 }, (_, k) => (n ? lo - (k * (lo - near)) / n : near));
+  const orientLine = (line: PathD, next: { x: number; y: number }): PathD =>
+    dist2(line[0]!, next) < dist2(line[line.length - 1]!, next) ? [...line].reverse() : line;
+  const maxHop = s.stepoverFactor * tool.diameter;
+  const hopDev = 2 * pocketEndpointDeviation(s);
+  for (let sub = 0; sub < 3; sub++) {
+    let added = false;
+    const endRows = along(ds[ds.length - 1]!);
+    let nextStart = endRows.length === 1 ? endRows[0]![0] : undefined;
+    for (let k = ds.length - 2; k >= 0; k--) {
+      const ra = along(ds[k]!);
+      if (ra.length === 1 && nextStart !== undefined) {
+        const orientedRa = orientLine(ra[0]!, nextStart);
+        const endPt = orientedRa[orientedRa.length - 1]!;
+        const hop = Math.hypot(endPt.x - nextStart.x, endPt.y - nextStart.y);
+        if (hop + hopDev > maxHop && ds[k]! - ds[k + 1]! > 0.05) {
+          const mid = (ds[k]! + ds[k + 1]!) / 2;
+          ds.splice(k + 1, 0, mid);
+          added = true;
+          const rMid = along(mid);
+          if (rMid.length === 1) {
+            const orientedMid = orientLine(rMid[0]!, nextStart);
+            const orientedBefore = orientLine(ra[0]!, orientedMid[0]!);
+            nextStart = orientedBefore[0];
+          } else {
+            nextStart = undefined;
+          }
+        } else {
+          nextStart = orientedRa[0];
+        }
+      } else {
+        nextStart = ra.length === 1 ? ra[0]![0] : undefined;
+      }
+    }
+    if (!added) break;
+  }
+  const rows = ds.map(along);
   const conservative = conservativePocketRingSpacing(s, tool.diameter);
   const floorLines = [...rows.flat(), ...(allowance > 0 ? along(r) : [])];
   const scope = coverageScope ?? pocketCoverageScope(comp, tool.diameter, s, solid);
@@ -447,7 +485,7 @@ function openPocketPasses(
   // Where the rows split (the arms of an edge groove), each arm is cut through all its depths before the next.
   const links = regionLinks(rows, tool.diameter + stepover, false);
   // The row next to the walls is climb; each row before it runs the way that ends where the one it leads into starts.
-  for (let k = n - 1; k >= 0; k--)
+  for (let k = rows.length - 2; k >= 0; k--)
     rows[k] = rows[k]!.map((l, i) => {
       const succId = links.succs[links.id(k, i)]?.[0];
       const to = succId !== undefined ? links.nodes[succId] : undefined;
@@ -636,27 +674,77 @@ export function pocketOperation(
     const groups = order.map(ri => rings[ri]!);
     forEachRegion(groups, regionLinks(groups, tool.diameter + ringSpacing, true), true, pos, region => {
       let prevZ = topZ;
+      let last: Vec3 | undefined;
       for (const z of depthLevels(topZ, floorZ, stepdown)) {
-        let last: Vec3 | undefined;
-        for (const { group, index } of region) {
+        let queuedLead: Pass | undefined;
+        for (let ni = 0; ni < region.length; ni++) {
+          const { group, index } = region[ni]!;
           const ri = order[group]!;
+          const precomputedLead = ri === 0 ? queuedLead : undefined;
+          queuedLead = undefined;
           const raw = rings[ri]![index]!;
           // Clipper: outer loops CCW, holes CW -> material on the right = climb with an M3 spindle.
           const oriented = s.climb ? raw : [...raw].reverse();
           // The wall ring of a closed pocket, reached from an inner ring: join and leave it on tangent arcs.
-          if (!open && ri === 0 && allowance === 0 && last) {
-            const lead = wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, freeBoxes, leadTolerance);
+          if (!open && ri === 0 && allowance === 0 && last && last[2] === z) {
+            const lead = precomputedLead ?? wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, freeBoxes, leadTolerance);
             if (lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes)) {
               passes.push({ ...lead, clearLink: true, materialSide: s.climb ? 'right' : 'left' });
               last = lead.pts[lead.pts.length - 1];
               continue;
             }
           }
-          const nearest = rotateToNearest(oriented, last ? { x: last[0], y: last[1] } : pos);
-          const near = last && Math.sqrt(dist2({ x: last[0], y: last[1] }, nearest[0]!)) <= ringSpacing * 1.5;
-          const pass: Pass = near
+          let nearest = rotateToNearest(oriented, last ? { x: last[0], y: last[1] } : pos);
+          const near = last && last[2] === z && Math.sqrt(dist2({ x: last[0], y: last[1] }, nearest[0]!)) <= ringSpacing * 1.5;
+          let extendTarget: { x: number; y: number } | undefined;
+          let nextLead: Pass | undefined;
+          if (!open && allowance === 0 && ni + 1 < region.length && order[region[ni + 1]!.group] === 0) {
+            const nextNode = region[ni + 1]!;
+            const nextRaw = rings[0]![nextNode.index]!;
+            const nextOriented = s.climb ? nextRaw : [...nextRaw].reverse();
+            const probeFrom = last ? { x: last[0], y: last[1] } : nearest[0]!;
+            nextLead = wallPassWithLeads(nextOriented, probeFrom, z, s.feed, r, freeBoxes, leadTolerance);
+            if (nextLead) {
+              const targetPt = { x: nextLead.pts[0]![0], y: nextLead.pts[0]![1] };
+              const aligned = rotateToNearest(nearest, targetPt);
+              const q = aligned[0]!;
+              if (
+                Math.hypot(q.x - targetPt.x, q.y - targetPt.y) + 2 * pocketEndpointDeviation(s) <= s.stepoverFactor * tool.diameter &&
+                segmentInside(q, targetPt, freeBoxes)
+              ) {
+                extendTarget = q;
+                if (
+                  !last &&
+                  s.pocketEntry !== 'plunge' &&
+                  prevZ > z &&
+                  pathLength(aligned, true) >= tool.diameter &&
+                  !(solid && rotateToWaste(oriented, solid))
+                ) {
+                  const rampLen = (prevZ - z) / Math.tan((s.rampAngleDeg * Math.PI) / 180);
+                  nearest = rotateLoopBack(aligned, rampLen);
+                }
+              }
+            }
+          }
+          let pass: Pass = near
             ? { pts: closeLoop(nearest, z), feeds: closeLoop(nearest, z).map(() => s.feed), link: 'direct' }
             : entry(oriented, nearest, prevZ, z);
+          if (
+            !near &&
+            last &&
+            last[2] === prevZ &&
+            pass.link === 'retract' &&
+            pass.pts[0]![2] === prevZ &&
+            Math.hypot(pass.pts[0]![0] - last[0], pass.pts[0]![1] - last[1]) + 2 * pocketEndpointDeviation(s) <=
+              s.stepoverFactor * tool.diameter &&
+            segmentInside({ x: last[0], y: last[1] }, { x: pass.pts[0]![0], y: pass.pts[0]![1] }, freeBoxes)
+          ) {
+            pass = { ...pass, link: 'direct' };
+          }
+          if (extendTarget) {
+            pass = extendPassAlongLoopTo(pass, nearest, z, extendTarget, s.feed);
+            queuedLead = nextLead;
+          }
           passes.push({ ...pass, materialSide: s.climb ? 'right' : 'left' });
           last = pass.pts[pass.pts.length - 1] ?? last;
         }

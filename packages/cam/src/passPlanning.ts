@@ -40,6 +40,119 @@ export function rotateToNearest(loop: Loop, p: { x: number; y: number }): Loop {
   return [bq, ...rest];
 }
 
+function validateFiniteLoop(loop: Loop, caller: string): void {
+  if (loop.length < 2) throw new Error(`${caller} requires a loop with at least 2 vertices`);
+  for (let i = 0; i < loop.length; i++) {
+    const p = loop[i]!;
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error(`${caller} requires finite loop vertices`);
+  }
+}
+
+function closestOnLoop(loop: Loop, p: { x: number; y: number }) {
+  let seg = 0,
+    t = 0,
+    q = loop[0]!,
+    bd = Infinity,
+    s = 0,
+    acc = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i]!,
+      b = loop[(i + 1) % loop.length]!;
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      l2 = dx * dx + dy * dy;
+    const ti = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+    const qi = { x: a.x + ti * dx, y: a.y + ti * dy };
+    const d = dist2(p, qi);
+    const len = Math.sqrt(l2);
+    if (d < bd) {
+      bd = d;
+      seg = i;
+      t = ti;
+      q = qi;
+      s = acc + ti * len;
+    }
+    acc += len;
+  }
+  return { seg, t, q, s, per: acc };
+}
+
+/** Rotate a closed loop backward by `backLen` along its perimeter so a forward traversal of `backLen` lands at `loop[0]`. */
+export function rotateLoopBack(loop: Loop, backLen: number): Loop {
+  if (!Number.isFinite(backLen)) throw new Error('rotateLoopBack requires a finite backLen');
+  validateFiniteLoop(loop, 'rotateLoopBack');
+  if (backLen <= 0) return loop;
+  const per = pathLength(loop, true);
+  if (per <= 1e-9) return loop;
+  const rem = backLen % per;
+  if (rem <= 1e-12 || per - rem <= 1e-12) return loop;
+  const walkLen = per - rem;
+  let acc = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i]!,
+      b = loop[(i + 1) % loop.length]!;
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (acc + seg >= walkLen || i === loop.length - 1) {
+      const t = seg > 0 ? Math.max(0, Math.min(1, (walkLen - acc) / seg)) : 0;
+      const start = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+      const rest = [...loop.slice(i + 1), ...loop.slice(0, i + 1)];
+      if (rest.length && dist2(rest[rest.length - 1]!, start) < 1e-12) rest.pop();
+      if (rest.length && dist2(rest[0]!, start) < 1e-12) rest.shift();
+      return [start, ...rest];
+    }
+    acc += seg;
+  }
+  return loop;
+}
+
+/** Extend a completed closed-loop pass along the shorter arc of `loop` at `z` to the projection of `target`. */
+export function extendPassAlongLoopTo(pass: Pass, loop: Loop, z: number, target: { x: number; y: number }, feed: number): Pass {
+  if (!Number.isFinite(z)) throw new Error('extendPassAlongLoopTo requires a finite z');
+  if (!Number.isFinite(feed) || feed <= 0) throw new Error('extendPassAlongLoopTo requires a positive finite feed');
+  if (!Number.isFinite(target.x) || !Number.isFinite(target.y)) throw new Error('extendPassAlongLoopTo requires a finite target');
+  validateFiniteLoop(loop, 'extendPassAlongLoopTo');
+  if (pass.pts.length === 0) throw new Error('extendPassAlongLoopTo requires a nonempty pass');
+  if (pass.feeds.length !== pass.pts.length) throw new Error('extendPassAlongLoopTo requires feeds to match pts length');
+  if (pass.roles && pass.roles.length !== pass.pts.length) throw new Error('extendPassAlongLoopTo requires roles to match pts length');
+  for (let i = 0; i < pass.pts.length; i++) {
+    const p = pass.pts[i]!;
+    if (p.length !== 3 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || !Number.isFinite(p[2]))
+      throw new Error('extendPassAlongLoopTo requires finite pass points');
+  }
+  const lastPt = pass.pts[pass.pts.length - 1]!;
+  const endXY = { x: lastPt[0], y: lastPt[1] };
+  const endProj = closestOnLoop(loop, endXY);
+  const tgtProj = closestOnLoop(loop, target);
+  if (dist2(endXY, tgtProj.q) < 1e-12) return pass;
+  const per = endProj.per;
+  const waypoints: { x: number; y: number }[] = [];
+  if (per > 1e-9) {
+    const fwdLen = (((tgtProj.s - endProj.s) % per) + per) % per;
+    const bwdLen = per - fwdLen;
+    const n = loop.length;
+    if (fwdLen <= bwdLen) {
+      const steps = (tgtProj.seg - endProj.seg + n) % n || (endProj.t > tgtProj.t ? n : 0);
+      for (let m = 1; m <= steps; m++) waypoints.push(loop[(endProj.seg + m) % n]!);
+    } else {
+      const steps = (endProj.seg - tgtProj.seg + n) % n || (endProj.t < tgtProj.t ? n : 0);
+      for (let m = 0; m < steps; m++) waypoints.push(loop[(endProj.seg - m + n) % n]!);
+    }
+  }
+  waypoints.push(tgtProj.q);
+  const pts = [...pass.pts];
+  const feeds = [...pass.feeds];
+  const roles = pass.roles ? [...pass.roles] : undefined;
+  const appendRole: MotionRole = pass.phase === 'finish' ? 'finish' : 'cut';
+  for (const w of waypoints) {
+    const prev = pts[pts.length - 1]!;
+    if (Math.hypot(w.x - prev[0], w.y - prev[1]) < 1e-9) continue;
+    pts.push([w.x, w.y, z]);
+    feeds.push(feed);
+    if (roles) roles.push(appendRole);
+  }
+  return roles ? { ...pass, pts, feeds, roles } : { ...pass, pts, feeds };
+}
+
 export const closeLoop = (loop: Loop, z: number): Vec3[] => [...loop, loop[0]!].map(p => [p.x, p.y, z]);
 
 /** Ramp down along a closed loop from zFrom to zTo, then one full lap at zTo. Plunges if the loop is tiny. */
