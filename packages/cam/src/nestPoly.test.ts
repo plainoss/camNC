@@ -787,6 +787,65 @@ describe('in-hole nesting & safety pipeline', () => {
     expect(holdTimeline(camTaped, tapedBoard, holdOptionsOf(tapedBoard, settings))).toEqual([]);
   });
 
+  it('flags untaped skin manual in-hole placement and single-screw skin-cut occupied hole slugs', () => {
+    const parentF = toPartFeatures(frameOuter, [frameHole]);
+    const childF = toPartFeatures(rectPoly(0, 0, 70, 70));
+    const settings = { tools: [{ number: 1, diameter: 6 }] };
+    const source: BoardPartSource = {
+      part: id => (id === 'frame' ? { size: [240, 240, 12], features: parentF } : { size: [70, 70, 12], features: childF }),
+      underside: id => (id === 'frame' ? parentF : childF),
+    };
+
+    // 1) Untaped bottom-skin board with child manually placed inside frame's through-hole:
+    // Frame's through-hole severs the entire slug + nested child from the board with no tape or screws.
+    const planUntapedSkin = planBoard(
+      {
+        id: 'uh-skin',
+        name: 'UHS',
+        w: 280,
+        h: 280,
+        thickness: 12,
+        stockTop: 12,
+        holdDown: 'skin',
+        clearHoles: true,
+        tabs: { width: 5, height: 2, minCount: 3 },
+        parts: [
+          { id: 'frame', partId: 'frame', name: 'Frame', x: 20, y: 20, rotated: false },
+          { id: 'child', partId: 'child', name: 'Child', x: 105, y: 105, rotated: false, inHoleOf: 'frame' },
+        ],
+      },
+      settings,
+      source
+    );
+    expect(planUntapedSkin.safety.length > 0 || (planUntapedSkin.timeline ?? []).some(e => e.block)).toBe(true);
+
+    // 2) Bottom-skin board with a single screw inside an occupied hole slug:
+    // holdState/holdTimeline must NOT treat a single screw as holding an occupied hole slug.
+    const screws = [
+      { kind: 'screw' as const, x: 8, y: 8, d: 10 },
+      { kind: 'screw' as const, x: 272, y: 8, d: 10 },
+      { kind: 'screw' as const, x: 272, y: 272, d: 10 },
+      { kind: 'screw' as const, x: 8, y: 272, d: 10 },
+      { kind: 'screw' as const, x: 75, y: 75, d: 10 },
+    ];
+    const skinSingleScrew: BoardSpec = {
+      id: 'skin-sse',
+      name: 'SSSE',
+      w: 280,
+      h: 280,
+      thickness: 12,
+      holdDown: 'skin',
+      holdPoints: screws,
+      parts: [
+        { id: 'frame', name: 'Frame', features: parentF, size: [240, 240, 12], x: 20, y: 20, rotated: false },
+        { id: 'child', name: 'Child', features: childF, size: [70, 70, 12], x: 120, y: 120, rotated: false, inHoleOf: 'frame' },
+      ],
+    };
+    const camSkinScrew = camBoard(skinSingleScrew, settings);
+    const tlSkinScrew = holdTimeline(camSkinScrew, skinSingleScrew, holdOptionsOf(skinSingleScrew, settings));
+    expect(tlSkinScrew.some(e => e.kind === 'pivot' || e.kind === 'loose')).toBe(true);
+  });
+
   it('keeps parent-child pairs exempt in settleCore/settleHolds, moves children rigidly, and excludes inHoleOf from offcut/growing', () => {
     const sb: SettleBoard = {
       w: 500,
