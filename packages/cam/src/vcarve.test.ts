@@ -419,3 +419,193 @@ describe('vcarve Wave 2 regression invariants', () => {
     expect(checkGcodeSafety(gcode, { stockTop: 18, size: [200, 200], minZ: 18 - 2, toolRadius: V90.diameter / 2 })).toEqual([]);
   });
 });
+
+describe('vcarve Wave 7 Milestone 1 regressions', () => {
+  it('preserves <= 1e-2 mm gouge bound and G-code safety under re-anchoring on a 12,000-pt multi-island region', () => {
+    // High-vertex serrated rosette (> 12,000 pts) with narrow fingers that prune below 55% points and split into islands.
+    const rosette = (cx: number, cy: number, rBase: number, amp: number, lobes: number, n: number) =>
+      Array.from({ length: n }, (_, i) => {
+        const a = (2 * Math.PI * i) / n;
+        const r = rBase + amp * Math.cos(lobes * a);
+        return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+      });
+    const hole = (cx: number, cy: number, r: number, n: number) =>
+      Array.from({ length: n }, (_, i) => {
+        const a = ((n - 1 - i) * 2 * Math.PI) / n;
+        return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+      });
+    // 8000-pt main rosette + 2 x 2000-pt satellite rosettes + 400-pt inner hole = 12,400 pts.
+    const region: PathsD = [
+      rosette(80, 80, 26, 2.2, 64, 8000),
+      hole(80, 80, 12, 400),
+      rosette(30, 30, 9, 1.4, 24, 2000),
+      rosette(130, 130, 9, 1.4, 24, 2000),
+    ];
+    const seen: number[] = [];
+    const job = carving(region, { maxDepth: 3 });
+    const ops = carvingOperations(job, 18, {}, f => {
+      expect(f).toBeGreaterThanOrEqual(seen.at(-1) ?? 0);
+      expect(f).toBeLessThanOrEqual(1);
+      seen.push(f);
+    });
+    expect(seen.at(-1)).toBe(1);
+    expect(ops).toEqual(carvingOperations(job, 18));
+    expect(ops.length).toBe(1);
+    const slope = vSlope(V90);
+    // Index region edges in a 1 mm grid so exact distance checks over > 12,000 pts stay sub-second.
+    const edgeGrid = new Map<string, [number, number, number, number][]>();
+    for (const loop of region) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i]!,
+          b = loop[(i + 1) % loop.length]!;
+        const x0 = Math.floor(Math.min(a.x, b.x)),
+          x1 = Math.floor(Math.max(a.x, b.x));
+        const y0 = Math.floor(Math.min(a.y, b.y)),
+          y1 = Math.floor(Math.max(a.y, b.y));
+        for (let cx = x0; cx <= x1; cx++)
+          for (let cy = y0; cy <= y1; cy++) {
+            const k = `${cx},${cy}`;
+            const list = edgeGrid.get(k);
+            if (list) list.push([a.x, a.y, b.x, b.y]);
+            else edgeGrid.set(k, [[a.x, a.y, b.x, b.y]]);
+          }
+      }
+    }
+    const toOutlineFast = (x: number, y: number, rBound: number) => {
+      let best = Infinity;
+      const cx0 = Math.floor(x - rBound),
+        cx1 = Math.floor(x + rBound);
+      const cy0 = Math.floor(y - rBound),
+        cy1 = Math.floor(y + rBound);
+      for (let cx = cx0; cx <= cx1; cx++)
+        for (let cy = cy0; cy <= cy1; cy++)
+          for (const [ax, ay, bx, by] of edgeGrid.get(`${cx},${cy}`) ?? []) best = Math.min(best, distPointSeg(x, y, ax, ay, bx, by));
+      return best;
+    };
+    let maxGouge = 0;
+    for (const pass of ops[0]!.passes) {
+      expect(pass.pts.length).toBe(pass.feeds.length);
+      for (const [x, y, z] of pass.pts) {
+        const coneR = (18 - z) / slope;
+        const dist = toOutlineFast(x, y, coneR + 0.5);
+        maxGouge = Math.max(maxGouge, coneR - dist);
+        expect(dist).toBeGreaterThanOrEqual(coneR - 1e-2);
+      }
+    }
+    expect(maxGouge).toBeLessThanOrEqual(1e-2);
+    const gcode = toGcode({ stockTop: 18, operations: ops, warnings: [] });
+    expect(checkGcodeSafety(gcode, { stockTop: 18, size: [160, 160], minZ: 18 - 3, toolRadius: V90.diameter / 2 })).toEqual([]);
+  });
+
+  it('produces accurate flat-from-flat floor rings with and without clearTool', () => {
+    const region: PathsD = [rect(10, 10, 50, 32), rect(22, 16, 30, 24).reverse(), rect(60, 10, 95, 28), rect(10, 42, 40, 45)];
+    for (const clearTool of [undefined, FLAT]) {
+      const ops = carvingOperations(carving(region, { maxDepth: 1.5, clearTool }), 18);
+      const vOp = ops.find(op => op.kind === 'vcarve')!;
+      expect(vOp).toBeDefined();
+      const slope = vSlope(V90);
+      for (const pass of vOp.passes) {
+        for (const [x, y, z] of pass.pts) {
+          expect(inNonzeroRegion(region, x, y)).toBe(true);
+          expect(toOutline(region, x, y)).toBeGreaterThanOrEqual((18 - z) / slope - 1e-2);
+        }
+      }
+      if (!clearTool) {
+        // Verify V-bit floor rings reach across the wide bar interiors to within a ring step of maxDepth.
+        expect(cutDepth(vOp.passes, 40, 21, 18, slope)).toBeGreaterThanOrEqual(1.39);
+        expect(cutDepth(vOp.passes, 77, 19, 18, slope)).toBeGreaterThanOrEqual(1.39);
+      } else {
+        // With clearTool, the flat pocket clears the wide interiors and the V-bit cuts corner cleanup passes at floorZ.
+        const pocket = ops.find(op => op.kind === 'pocket')!;
+        expect(pocket).toBeDefined();
+        const distToPocket = (px: number, py: number) =>
+          Math.min(
+            ...pocket.passes.flatMap(p => p.pts.slice(1).map((q, i) => distPointSeg(px, py, p.pts[i]![0], p.pts[i]![1], q[0], q[1])))
+          );
+        expect(distToPocket(40, 21)).toBeLessThanOrEqual(FLAT.diameter / 2 + 0.05);
+        expect(distToPocket(77, 19)).toBeLessThanOrEqual(FLAT.diameter / 2 + 0.05);
+        expect(vOp.passes.some(p => p.pts.some(q => q[2] === 18 - 1.5))).toBe(true);
+      }
+      for (const op of ops) {
+        const gcode = toGcode({ stockTop: 18, operations: [op], warnings: [] });
+        expect(checkGcodeSafety(gcode, { stockTop: 18, size: [110, 60], minZ: 18 - 1.5, toolRadius: op.tool.diameter / 2 })).toEqual([]);
+      }
+    }
+  });
+
+  it('reduces retracts via join-aware ordering and handles Map-fallback large boards', () => {
+    // Closely spaced parallel bars connected by a wide spine so neighboring wall stretches can join inside the spine,
+    // plus a distant island forcing > 262,144 cells in outlineDistance (packed Map fallback).
+    const spine: PathsD[number] = [
+      { x: 10, y: 10 },
+      { x: 50, y: 10 },
+      { x: 50, y: 14 },
+      { x: 40, y: 14 },
+      { x: 40, y: 30 },
+      { x: 37, y: 30 },
+      { x: 37, y: 14 },
+      { x: 34, y: 14 },
+      { x: 34, y: 30 },
+      { x: 31, y: 30 },
+      { x: 31, y: 14 },
+      { x: 28, y: 14 },
+      { x: 28, y: 30 },
+      { x: 25, y: 30 },
+      { x: 25, y: 14 },
+      { x: 10, y: 14 },
+    ];
+    const region: PathsD = [spine, rect(580, 580, 594, 594)];
+    const feed = 1000;
+    const plungeFeed = 250;
+    const ops = carvingOperations(carving(region, { maxDepth: 2, tool: { ...V90, stepdown: 2 } }), 18, { feed, plungeFeed });
+    expect(ops.length).toBe(1);
+    const passes = ops[0]!.passes;
+    // Many individual wall stretches exist, but join-aware ordering chains nearby stretches into far fewer passes.
+    const totalPts = passes.reduce((s, p) => s + p.pts.length, 0);
+    expect(totalPts).toBeGreaterThan(80);
+    expect(passes.length).toBeLessThan(totalPts / 3);
+    const slope = vSlope(V90);
+    for (const pass of passes) {
+      expect(pass.link).toBe('retract');
+      expect(pass.feeds[0]).toBe(plungeFeed);
+      expect(pass.feeds.slice(1).every(f => f === feed)).toBe(true);
+      for (const [x, y, z] of pass.pts) {
+        expect(inNonzeroRegion(region, x, y)).toBe(true);
+        expect(toOutline(region, x, y)).toBeGreaterThanOrEqual((18 - z) / slope - 1e-2);
+      }
+    }
+    const gcode = toGcode({ stockTop: 18, operations: ops, warnings: [] });
+    expect(checkGcodeSafety(gcode, { stockTop: 18, size: [610, 610], minZ: 18 - 2, toolRadius: V90.diameter / 2 })).toEqual([]);
+  });
+
+  it('rotates closed flat-floor loops to the nearest vertex and joins them without unnecessary retracts', () => {
+    // Wide plate with a narrow tip on the right so wall passes finish near the right end, far from loop vertex 0.
+    const plateWithTip: PathsD = [
+      [
+        { x: 10, y: 10 },
+        { x: 70, y: 10 },
+        { x: 86, y: 17 },
+        { x: 70, y: 24 },
+        { x: 10, y: 24 },
+      ],
+    ];
+    const feed = 1100;
+    const plungeFeed = 280;
+    const ops = carvingOperations(carving(plateWithTip, { maxDepth: 1 }), 18, { feed, plungeFeed });
+    expect(ops.length).toBe(1);
+    const passes = ops[0]!.passes;
+    const floorPts = passes.flatMap(p => p.pts.filter(q => q[2] === 17));
+    expect(floorPts.length).toBeGreaterThan(100);
+    // Floor rings (~59 closed loops) rotate to nearest vertex and join into <= 2 passes instead of ~59 retracts.
+    const floorPasses = passes.filter(p => p.pts.some(q => q[2] === 17));
+    expect(floorPasses.length).toBeLessThanOrEqual(2);
+    expect(passes.length).toBeLessThanOrEqual(5);
+    for (const pass of passes) {
+      expect(pass.link).toBe('retract');
+      expect(pass.feeds[0]).toBe(plungeFeed);
+      expect(pass.feeds.slice(1).every(f => f === feed)).toBe(true);
+    }
+    const gcode = toGcode({ stockTop: 18, operations: ops, warnings: [] });
+    expect(checkGcodeSafety(gcode, { stockTop: 18, size: [100, 40], minZ: 18 - 1, toolRadius: V90.diameter / 2 })).toEqual([]);
+  });
+});
