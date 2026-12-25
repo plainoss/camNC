@@ -427,43 +427,7 @@ function openPocketPasses(
   const n = Math.max(0, Math.ceil(span / stepover - 1e-9));
   if (coverageAttempt && n > 10_000)
     throw new CamInputError([{ field: 'stepoverFactor', message: 'would require more than 10000 pocket coverage rows' }]);
-  const ds = Array.from({ length: n + 1 }, (_, k) => (n ? lo - (k * (lo - near)) / n : near));
-  const orientLine = (line: PathD, next: { x: number; y: number }): PathD =>
-    dist2(line[0]!, next) < dist2(line[line.length - 1]!, next) ? [...line].reverse() : line;
-  const maxHop = s.stepoverFactor * tool.diameter;
-  const hopDev = 2 * pocketEndpointDeviation(s);
-  for (let sub = 0; sub < 3; sub++) {
-    let added = false;
-    const endRows = along(ds[ds.length - 1]!);
-    let nextStart = endRows.length === 1 ? endRows[0]![0] : undefined;
-    for (let k = ds.length - 2; k >= 0; k--) {
-      const ra = along(ds[k]!);
-      if (ra.length === 1 && nextStart !== undefined) {
-        const orientedRa = orientLine(ra[0]!, nextStart);
-        const endPt = orientedRa[orientedRa.length - 1]!;
-        const hop = Math.hypot(endPt.x - nextStart.x, endPt.y - nextStart.y);
-        if (hop + hopDev > maxHop && ds[k]! - ds[k + 1]! > 0.05) {
-          const mid = (ds[k]! + ds[k + 1]!) / 2;
-          ds.splice(k + 1, 0, mid);
-          added = true;
-          const rMid = along(mid);
-          if (rMid.length === 1) {
-            const orientedMid = orientLine(rMid[0]!, nextStart);
-            const orientedBefore = orientLine(ra[0]!, orientedMid[0]!);
-            nextStart = orientedBefore[0];
-          } else {
-            nextStart = undefined;
-          }
-        } else {
-          nextStart = orientedRa[0];
-        }
-      } else {
-        nextStart = ra.length === 1 ? ra[0]![0] : undefined;
-      }
-    }
-    if (!added) break;
-  }
-  const rows = ds.map(along);
+  const rows = Array.from({ length: n + 1 }, (_, k) => along(n ? lo - (k * (lo - near)) / n : near));
   const conservative = conservativePocketRingSpacing(s, tool.diameter);
   const floorLines = [...rows.flat(), ...(allowance > 0 ? along(r) : [])];
   const scope = coverageScope ?? pocketCoverageScope(comp, tool.diameter, s, solid);
@@ -485,7 +449,7 @@ function openPocketPasses(
   // Where the rows split (the arms of an edge groove), each arm is cut through all its depths before the next.
   const links = regionLinks(rows, tool.diameter + stepover, false);
   // The row next to the walls is climb; each row before it runs the way that ends where the one it leads into starts.
-  for (let k = rows.length - 2; k >= 0; k--)
+  for (let k = n - 1; k >= 0; k--)
     rows[k] = rows[k]!.map((l, i) => {
       const succId = links.succs[links.id(k, i)]?.[0];
       const to = succId !== undefined ? links.nodes[succId] : undefined;
