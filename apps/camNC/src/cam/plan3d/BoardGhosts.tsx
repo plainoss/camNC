@@ -1,3 +1,4 @@
+import { partToBoard } from '@wbcnc/cam/board';
 import { Edges, Line } from '@react-three/drei';
 import { useMemo } from 'react';
 import { Path, Shape, Vector2 } from 'three';
@@ -23,9 +24,10 @@ function useParts(board: BoardRequest, parts: CamPartInfo[]) {
     return board.parts.flatMap(placed => {
       const part = byId.get(placed.partId);
       if (!part) return [];
-      // Part frame -> board frame, as in @wbcnc/cam partToBoard.
-      const f = ([x, y]: [number, number]) =>
-        placed.rotated ? new Vector2(placed.x + part.size[1] - y, placed.y + x) : new Vector2(placed.x + x, placed.y + y);
+      const f = ([x, y]: [number, number]) => {
+        const [bx, by] = partToBoard({ ...placed, size: part.size }, [x, y, 0]);
+        return new Vector2(bx, by);
+      };
       const shapes = part.shape.outlines.map(loop => ({ loop, shape: new Shape(loop.map(f)) }));
       for (const hole of part.shape.holes) {
         const owner = shapes.find(s => hole.length && inside(hole[0], s.loop)) ?? shapes[0];

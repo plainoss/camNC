@@ -21,6 +21,7 @@ import {
   resizedBoard,
   respaceBoard,
   restoreBoards,
+  rotatePart,
   setAsidePart,
   stockTopOf,
   physicalSheetIdOf,
@@ -29,7 +30,9 @@ import {
   type PartDrop,
   type PartInstance,
   type PartPosition,
+  type RotationPolicy,
 } from '@/cam/boards';
+import { onlyFor } from '@/cam/boards/keys';
 import { BoardDrawings } from '@/cam/boards/BoardDrawings';
 import { BoardInspector } from '@/cam/boards/BoardInspector';
 import { HoldSizesDialog } from '@/cam/boards/HoldSizesDialog';
@@ -281,9 +284,34 @@ function BoardsEditor({
   };
   /** Changed where it's drawn or in its settings: the parts make room for what that takes. */
   const respaced = (next: BoardV1) => {
+    const clean =
+      !next.taped && next.retention !== 'none' && next.allowInHole !== undefined
+        ? (() => {
+            const { allowInHole: _ignored, ...rest } = next;
+            return rest;
+          })()
+        : next;
     const now = selected.nest.board;
-    if (!next.size.fit && (next.size.w !== now.w || next.size.h !== now.h)) return resize(next.size.w, next.size.h);
-    return updateBoard(respaceBoard(selected.board, next, instances, plan.bit.diameter, nestOptions));
+    if (!clean.size.fit && (clean.size.w !== now.w || clean.size.h !== now.h)) return resize(clean.size.w, clean.size.h);
+    return updateBoard(respaceBoard(selected.board, clean, instances, plan.bit.diameter, nestOptions));
+  };
+  const applyNestPolicy = (updated: BoardV1) => {
+    if (isCut(updated)) return;
+    if (updated.pinned?.length) {
+      const nextLayout = updated.layout ? { ...updated.layout, at: onlyFor(updated.layout.at, updated.pinned) } : undefined;
+      updateBoard({ ...updated, ...(nextLayout ? { layout: nextLayout } : {}) });
+    } else {
+      updateBoard(relayoutBoard(updated, instances, plan.bit.diameter, nestOptions));
+    }
+  };
+  const setBoardRotation = (rotation: RotationPolicy) => {
+    const { rotation: _prev, ...rest } = selected.board;
+    applyNestPolicy(rotation === 'grain' ? rest : { ...rest, rotation });
+  };
+  const setBoardAllowInHole = (allow: boolean) => {
+    const defaultAllow = !!selected.board.taped || selected.board.retention === 'none';
+    const { allowInHole: _prev, ...rest } = selected.board;
+    applyNestPolicy(allow === defaultAllow ? rest : { ...rest, allowInHole: allow });
   };
   const rename = (name: string) => {
     const problem = boardNameProblem(
@@ -539,9 +567,12 @@ function BoardsEditor({
   };
 
   const planOf = (board: BoardV1) => plans[boards.findIndex(b => b.board.id === board.id)]?.data;
-  /** A body's menu on the drawings: move it, unpin it. */
-  const partMenu = ({ board }: JobBoard, id: string): PartMenuProps => {
+  /** A body's menu on the drawings: move it, rotate/flip it, unpin it. */
+  const partMenu = ({ board, nest }: JobBoard, id: string): PartMenuProps => {
     const name = byId.get(id)?.name ?? id;
+    const inst = byId.get(id);
+    const placed = nest.placements.find(p => p.id === id);
+    const aside = board.setAside?.[id];
     return {
       name,
       // Set aside: back onto its own board is a move too.
@@ -555,6 +586,16 @@ function BoardsEditor({
       },
       pinned: !!board.pinned?.includes(id),
       onUnpin: () => unpin(id),
+      ...(!isCut(board) &&
+        inst &&
+        (placed || aside) && {
+          allow45: board.rotation === 'free',
+          onRotate: (deltaDeg: number) => {
+            const res = rotatePart(board, instances, plan.bit.diameter, id, deltaDeg, nestOptions);
+            if (res.rotated) updateBoard(res.board);
+            else setNote(`${inst.name} doesn’t fit turned ${res.angleDeg}° on board ${board.name}.`);
+          },
+        }),
       onTabsReset: board.tabsAt?.[id]
         ? () => {
             const rest = { ...board.tabsAt };
@@ -851,6 +892,8 @@ function BoardsEditor({
               onAutoFill={() => autoFill()}
               onRelayoutAll={relayoutAll}
               onApplySetup={applySetup}
+              onRotation={setBoardRotation}
+              onAllowInHole={setBoardAllowInHole}
               onNewBoard={addBoard}
               onUndo={undo}
             />

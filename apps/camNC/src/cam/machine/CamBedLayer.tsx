@@ -6,6 +6,7 @@ import { Move, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Plane, Raycaster, Vector2, Vector3, type Camera } from 'three';
 import { holdBox } from '@wbcnc/cam/holdPoints';
+import { normalizeAngleDeg, toPlacementFields } from '@wbcnc/cam/nest';
 import { useStore } from '@/store/store';
 import {
   addHold,
@@ -209,7 +210,10 @@ export function CamBedLayer({ overlay, offset, running }: { overlay: BoardOverla
   const box = hold ? holdBox(hold) : part ? { x: part.x, y: part.y, w: part.w, h: part.h } : null;
   // Moved with the handle: the hold as placed there, or the part's spot.
   const movedHold = hold && item ? placeHold(hold, { x: hold.x + item.x, y: hold.y + item.y }, holdsOn) : undefined;
-  const partAt = part && item ? { x: part.x + item.x, y: part.y + item.y, rotated: part.rotated } : undefined;
+  const partAt =
+    part && item
+      ? { x: part.x + item.x, y: part.y + item.y, ...toPlacementFields(normalizeAngleDeg(part.angleDeg, part.rotated), part.inHoleOf) }
+      : undefined;
   const partStatus = part && partAt ? bed.check(part.id, partAt) : null;
   const holdHits = movedHold ? hitsPath(movedHold, deg, overlay.path, overlay.bit ?? 6, overlay.stockTop ?? 0) : false;
   const canMove = editable && (!!hold || !!part?.movable);
@@ -253,7 +257,11 @@ export function CamBedLayer({ overlay, offset, running }: { overlay: BoardOverla
           apply?.(moveHold(holds, selected.i, to, holdsOn, bed.boardId));
           say({ at: to, text: `${holdName(selected.i)} moved: planning again`, tone: 'info' });
         } else if (part) {
-          const at = { x: part.x + d.x, y: part.y + d.y, rotated: part.rotated };
+          const at = {
+            x: part.x + d.x,
+            y: part.y + d.y,
+            ...toPlacementFields(normalizeAngleDeg(part.angleDeg, part.rotated), part.inHoleOf),
+          };
           const r = bed.drop(part.id, at);
           say(
             r === 'exact'

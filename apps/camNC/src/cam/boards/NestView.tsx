@@ -1,4 +1,5 @@
 import type { HoleMiddle } from '@wbcnc/cam';
+import { normalizeAngleDeg, rotatedBox } from '@wbcnc/cam/nest';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { useId, useState } from 'react';
 import type { BoardNest, PartInstance, PartPosition } from '../boards';
@@ -221,6 +222,17 @@ export function NestView({
     return best;
   };
   const onHold = (e: React.MouseEvent) => !!(e.target as Element).closest('[data-hold],[data-remove]');
+  const byPlacementId = new Map(nest.placements.map(p => [p.id, p]));
+  const holeDepth = (id: string): number => {
+    let d = 0;
+    let cur = byPlacementId.get(id)?.inHoleOf;
+    while (cur && d < nest.placements.length) {
+      d++;
+      cur = byPlacementId.get(cur)?.inHoleOf;
+    }
+    return d;
+  };
+  const orderedPlacements = [...nest.placements].sort((a, b) => holeDepth(a.id) - holeDepth(b.id));
   return (
     <svg
       onPointerMove={
@@ -319,7 +331,7 @@ export function NestView({
             strokeDasharray={`${stroke * 6} ${stroke * 4}`}
           />
         )}
-        {nest.placements.map(p => {
+        {orderedPlacements.map(p => {
           const inst = byInst.get(p.id);
           const part = inst && byPart.get(inst.partId);
           if (!inst || !part) return null;
@@ -330,6 +342,7 @@ export function NestView({
               key={p.id}
               data-part={inst.name}
               data-item={p.id}
+              data-in-hole={p.inHoleOf || undefined}
               role={interactive ? 'button' : undefined}
               tabIndex={interactive ? 0 : undefined}
               aria-label={interactive ? `${inst.name}: drag, or move with the arrow keys; Enter opens its menu` : undefined}
@@ -343,20 +356,22 @@ export function NestView({
                 dragging === p.id && 'opacity-30'
               )}>
               <path
-                d={toD(part.shape.outlines, f)}
+                d={toD([...part.shape.outlines, ...part.shape.holes], f)}
+                fillRule="evenodd"
                 className={
                   unheld?.has(p.id)
                     ? 'fill-red-500/30 stroke-red-600'
                     : selected
                       ? 'fill-violet-500/25 stroke-violet-500'
-                      : 'fill-amber-600/30 stroke-violet-500 dark:fill-amber-400/40 dark:stroke-violet-400'
+                      : p.inHoleOf
+                        ? 'fill-sky-500/20 stroke-sky-600 dark:fill-sky-400/25 dark:stroke-sky-400'
+                        : 'fill-amber-600/30 stroke-violet-500 dark:fill-amber-400/40 dark:stroke-violet-400'
                 }
                 strokeWidth={stroke * 1.5}
               />
               {part.shape.pockets.map(pk => (
                 <path key={pk.depth} d={toD(pk.region, f)} className="fill-violet-600/70 dark:fill-violet-500/80" fillRule="evenodd" />
               ))}
-              <path d={toD(part.shape.holes, f)} className="fill-background" />
               {plan?.holeMiddles
                 ?.filter(m => m.part === p.id && part.shape.holes[m.hole])
                 .map(m => {
@@ -751,11 +766,12 @@ export function NestView({
         )}
         <circle cx={0} cy={0} r={stroke * 6} className="fill-emerald-500" />
       </g>
-      {nest.placements.map(p => {
+      {orderedPlacements.map(p => {
         const inst = byInst.get(p.id);
         if (!inst) return null;
-        const pw = p.rotated ? inst.size[1] : inst.size[0];
-        const ph = p.rotated ? inst.size[0] : inst.size[1];
+        const box = rotatedBox(inst.size[0], inst.size[1], normalizeAngleDeg(p.angleDeg, p.rotated));
+        const pw = box.w;
+        const ph = box.h;
         return (
           <text
             key={p.id}

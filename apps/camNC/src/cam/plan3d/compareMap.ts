@@ -1,3 +1,4 @@
+import { partToBoard } from '@wbcnc/cam/board';
 import { CanvasTexture, LinearFilter, type Texture } from 'three';
 import type { HeightmapDomain } from '@/visualize/stockSim/HeightmapStamper';
 import type { BoardRequest, CamPartInfo } from '../camTypes';
@@ -53,12 +54,24 @@ export function designTexture(board: BoardRequest, parts: CamPartInfo[], domain:
   };
   ctx.fillStyle = 'rgb(0,0,0)';
   ctx.fillRect(0, 0, width, height);
-  for (const placed of board.parts) {
+  const byPlacedId = new Map(board.parts.map(p => [p.id, p]));
+  const holeDepth = (id: string): number => {
+    let d = 0;
+    let cur = byPlacedId.get(id)?.inHoleOf;
+    while (cur && d < board.parts.length) {
+      d++;
+      cur = byPlacedId.get(cur)?.inHoleOf;
+    }
+    return d;
+  };
+  const orderedParts = [...board.parts].sort((a, b) => holeDepth(a.id) - holeDepth(b.id));
+  for (const placed of orderedParts) {
     const part = byId.get(placed.partId);
     if (!part) continue;
-    // Part frame -> board frame, as in @wbcnc/cam partToBoard.
-    const toBoard = ([x, y]: [number, number]): [number, number] =>
-      placed.rotated ? [placed.x + part.size[1] - y, placed.y + x] : [placed.x + x, placed.y + y];
+    const toBoard = ([x, y]: [number, number]): [number, number] => {
+      const [bx, by] = partToBoard({ ...placed, size: part.size }, [x, y, 0]);
+      return [bx, by];
+    };
     fill(part.shape.outlines, toBoard, [level(zTop), 255, 0]);
     for (const p of [...part.shape.pockets].sort((a, b) => a.depth - b.depth))
       fill(p.region, toBoard, [level(part.thickness - p.depth), 255, 0]);
