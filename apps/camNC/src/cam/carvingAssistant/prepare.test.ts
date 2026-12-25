@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { carvingBoard, kDefaultVBit, type CarvingArt, type CarvingV1 } from '../carving';
 import { kCarvedFractionError, kCarvedFractionWarn, prepareCarvingArt } from './prepare';
 import { sanitizeCarvingSvg } from './sanitize';
@@ -15,6 +15,10 @@ const board = carvingBoard({ w: 100, h: 100, thickness: 18 });
 const options = { width: 30, height: 30, detail: 'balanced' as const, carving, board };
 
 describe('generated carving preparation', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
   it('fits actual ink, excluding source whitespace, and produces checked centered cuts', async () => {
     const result = await prepareCarvingArt({ ...options, art: svg('<rect x="40" y="45" width="20" height="10"/>') });
     expect(result.width).toBeCloseTo(30, 1);
@@ -271,6 +275,92 @@ describe('generated carving preparation', () => {
     );
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('runs cleanup and CAM in one worker with a minimal payload and resolves CamInputError as report.ok = false', async () => {
+    const RealWorker = globalThis.Worker;
+    const posted: unknown[] = [];
+    class SpyWorker extends RealWorker {
+      override postMessage(message: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+        posted.push(message);
+        super.postMessage(message, options as StructuredSerializeOptions);
+      }
+    }
+    vi.stubGlobal('Worker', SpyWorker);
+
+    const sourceOutline = [
+      [
+        { x: -15, y: -10 },
+        { x: 15, y: -10 },
+        { x: 15, y: 10 },
+        { x: -15, y: 10 },
+      ],
+    ];
+    const okResult = await prepareCarvingArt({
+      ...options,
+      art: svg('<rect x="10" y="10" width="80" height="40"/>'),
+      sourceOutline,
+    });
+    expect(okResult.report.ok).toBe(true);
+    expect(okResult.operations.length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(1);
+    const payload = posted[0] as { kind: string; input: Record<string, unknown> };
+    expect(payload.kind).toBe('prepare');
+    expect(payload.input.rawRegion).toBe(sourceOutline);
+    expect(Object.keys(payload.input).sort()).toEqual([
+      'boardSize',
+      'boardThickness',
+      'clearTool',
+      'clearWithFlat',
+      'detail',
+      'hasSourceOutline',
+      'height',
+      'maxDepth',
+      'rawRegion',
+      'sourceFileName',
+      'vBit',
+      'width',
+    ]);
+    expect('items' in payload.input).toBe(false);
+    expect('board' in payload.input).toBe(false);
+
+    // CamInputError thrown by carvingOperations (e.g. invalid V-bit angle or depth >= thickness) must resolve report.ok = false.
+    const camErrorResult = await prepareCarvingArt({
+      ...options,
+      art: svg('<rect x="10" y="10" width="80" height="40"/>'),
+      sourceOutline,
+      carving: { ...carving, vBit: { ...kDefaultVBit, angle: undefined } },
+    });
+    expect(camErrorResult.report.ok).toBe(false);
+    expect(camErrorResult.operations).toEqual([]);
+    expect(camErrorResult.report.errors.length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(2);
+  });
+
+  it('aborts cleanly mid-prepare after the worker has started and terminates the worker', async () => {
+    const controller = new AbortController();
+    const RealWorker = globalThis.Worker;
+    let terminated = false;
+    class AbortWorker extends RealWorker {
+      override postMessage(message: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+        super.postMessage(message, options as StructuredSerializeOptions);
+        controller.abort();
+      }
+      override terminate() {
+        terminated = true;
+        super.terminate();
+      }
+    }
+    vi.stubGlobal('Worker', AbortWorker);
+
+    await expect(
+      prepareCarvingArt({
+        ...options,
+        art: svg('<rect x="10" y="10" width="80" height="40"/>'),
+        signal: controller.signal,
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(terminated).toBe(true);
   });
 
   it('rejects noisy raster runs before polygon union', () => {
