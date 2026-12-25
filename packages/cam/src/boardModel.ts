@@ -400,8 +400,7 @@ export function fitCompact(items: BoardShapeInput[], gap: number, margin: number
     if (betterResult(res, bestAny)) bestAny = res;
     if (elongOf(board) <= kMaxElongation && betterResult(res, bestCompact)) bestCompact = res;
   }
-  if (bestCompact && (!bestAny || bestCompact.board.w * bestCompact.board.h <= bestAny.board.w * bestAny.board.h * 1.08))
-    return bestCompact;
+  if (bestCompact) return bestCompact;
   if (bestAny) return bestAny;
   const fallback = nestPolygons(polyItems, {
     gap,
