@@ -1,6 +1,7 @@
-import { Matrix4 } from 'three';
+import { Box2, Matrix4, Vector2 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { gridCells, gridGeometry, kMaxGridSize, sameMatrix, softwareRendering } from './stockGrid';
+import { heightmapSize } from './HeightmapStamper';
+import { gridCells, gridGeometry, kMaxGridSize, kSoftwareHeightmap, sameMatrix, softwareRendering } from './stockGrid';
 
 describe('stock surface grid', () => {
   it('one cell per heightmap texel, up to the largest grid', () => {
@@ -29,6 +30,17 @@ describe('stock surface grid', () => {
     expect(softwareRendering(gl('ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)'))).toBe(false);
     // Unknown: a GPU, so nobody gets the coarser picture without need.
     expect(softwareRendering(gl(null))).toBe(false);
+  });
+
+  it('caps software-rendered heightmaps at kSoftwareHeightmap (512) within the moving grid budget', () => {
+    expect(kSoftwareHeightmap).toBe(512);
+    const px = heightmapSize(new Box2(new Vector2(0, 0), new Vector2(2440, 1220)), kSoftwareHeightmap);
+    expect(px.width).toBe(kSoftwareHeightmap);
+    expect(px.height).toBe(256);
+    expect(gridCells(px)).toEqual({ x: 512, y: 256 });
+    // Software-capped grids fit within the moving-grid budget (<= 768), so no separate coarse grid is needed.
+    expect(gridCells(px).x).toBeLessThanOrEqual(768);
+    expect(gridCells(px).y).toBeLessThanOrEqual(768);
   });
 
   it('a camera counts as still despite rounding errors, but not after a move or zoom you can see', () => {
