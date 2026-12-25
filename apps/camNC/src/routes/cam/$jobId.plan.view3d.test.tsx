@@ -1,9 +1,11 @@
 import { createJob } from '@/cam/jobDb';
 import { usePlan3dView } from '@/cam/plan3d/plan3dViewStore';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
+import { HeightmapStamper } from '@/visualize/stockSim/HeightmapStamper';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
+import { WebGLRenderTarget } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import stepUrl from '../../../../../packages/cam/test/fixtures/besteckkasten.step?url';
 import { wrapCamWorker } from '@/cam/camQueries';
@@ -223,5 +225,108 @@ describe('CAM plan step, 3D view', () => {
       seeThrough: true,
       showRapids: false,
     });
+  }, 120_000);
+
+  it('preserves the HeightmapStamper instance across Result, Toolpath, Result, and Compare mode toggles', async () => {
+    const instances = new Set<HeightmapStamper>();
+    let stamps = 0;
+    const origUpdate = HeightmapStamper.prototype.update;
+    const updateSpy = vi.spyOn(HeightmapStamper.prototype, 'update').mockImplementation(function (
+      this: HeightmapStamper,
+      renderer,
+      playhead
+    ) {
+      instances.add(this);
+      const before = renderer.info.render.calls;
+      origUpdate.call(this, renderer, playhead);
+      if (renderer.info.render.calls > before) stamps++;
+    });
+    const disposeSpy = vi.spyOn(HeightmapStamper.prototype, 'dispose');
+    const targetDisposeSpy = vi.spyOn(WebGLRenderTarget.prototype, 'dispose');
+
+    try {
+      const bytes = await (await fetch(stepUrl)).arrayBuffer();
+      const job = await createJob(new File([bytes], 'besteckkasten.step'));
+      params.jobId = job.id;
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PlanStep />
+        </QueryClientProvider>
+      );
+
+      const view = await screen.findByRole('region', { name: /^3D view of board/ }, { timeout: 90_000 });
+      await vi.waitFor(() => expect(stamps).toBeGreaterThan(0), { timeout: 30_000 });
+      expect(instances.size).toBe(1);
+      const stampsAfterInit = stamps;
+
+      const show = within(view).getByRole('group', { name: 'Show' });
+      fireEvent.click(within(show).getByRole('button', { name: 'Toolpath' }));
+      expect(view.dataset.mode).toBe('toolpath');
+
+      const updatesBeforeResult = updateSpy.mock.calls.length;
+      fireEvent.click(within(show).getByRole('button', { name: 'Result' }));
+      expect(view.dataset.mode).toBe('result');
+      await vi.waitFor(() => expect(updateSpy.mock.calls.length).toBeGreaterThan(updatesBeforeResult), { timeout: 30_000 });
+      expect(stamps).toBe(stampsAfterInit);
+
+      fireEvent.click(within(show).getByRole('button', { name: 'Compare' }));
+      expect(view.dataset.mode).toBe('compare');
+      await vi.waitFor(() => expect(within(view).getByRole('note', { name: 'Compared to the model' })).toBeTruthy());
+
+      expect(instances.size).toBe(1);
+      expect(stamps).toBe(stampsAfterInit);
+      expect(disposeSpy).not.toHaveBeenCalled();
+      expect(targetDisposeSpy).not.toHaveBeenCalled();
+    } finally {
+      targetDisposeSpy.mockRestore();
+      disposeSpy.mockRestore();
+      updateSpy.mockRestore();
+    }
+  }, 120_000);
+
+  it('prevents default and shows recovering status on webglcontextlost, then resets and re-stamps on webglcontextrestored', async () => {
+    let stamps = 0;
+    const origUpdate = HeightmapStamper.prototype.update;
+    const resetSpy = vi.spyOn(HeightmapStamper.prototype, 'reset');
+    const updateSpy = vi.spyOn(HeightmapStamper.prototype, 'update').mockImplementation(function (
+      this: HeightmapStamper,
+      renderer,
+      playhead
+    ) {
+      const before = renderer.info.render.calls;
+      origUpdate.call(this, renderer, playhead);
+      if (renderer.info.render.calls > before) stamps++;
+    });
+
+    try {
+      const bytes = await (await fetch(stepUrl)).arrayBuffer();
+      const job = await createJob(new File([bytes], 'besteckkasten.step'));
+      params.jobId = job.id;
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PlanStep />
+        </QueryClientProvider>
+      );
+
+      const view = await screen.findByRole('region', { name: /^3D view of board/ }, { timeout: 90_000 });
+      await vi.waitFor(() => expect(stamps).toBeGreaterThan(0), { timeout: 30_000 });
+      const canvas = view.querySelector('canvas')!;
+      expect(within(view).queryByRole('status')).toBeNull();
+
+      const lostEvent = new Event('webglcontextlost', { cancelable: true });
+      fireEvent(canvas, lostEvent);
+      expect(lostEvent.defaultPrevented).toBe(true);
+      expect(within(view).getByRole('status').textContent).toBe('Restoring 3D view…');
+
+      const stampsBeforeRestore = stamps;
+      fireEvent(canvas, new Event('webglcontextrestored'));
+
+      expect(resetSpy).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(within(view).queryByRole('status')).toBeNull(), { timeout: 30_000 });
+      await vi.waitFor(() => expect(stamps).toBeGreaterThan(stampsBeforeRestore), { timeout: 30_000 });
+    } finally {
+      updateSpy.mockRestore();
+      resetSpy.mockRestore();
+    }
   }, 120_000);
 });

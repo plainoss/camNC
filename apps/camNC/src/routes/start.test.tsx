@@ -1,3 +1,6 @@
+import { trackQueryClient } from '@/lib/settled';
+import { settled } from '@/test/settled';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { page } from '@vitest/browser/context';
 import type { ComponentType, ReactNode } from 'react';
@@ -14,9 +17,15 @@ const store = vi.hoisted(() => ({
 }));
 const files = vi.hoisted(() => ({ picked: null as File | null, open: vi.fn() }));
 const sample = vi.hoisted(() => ({ open: vi.fn() }));
+const jobDb = vi.hoisted(() => ({
+  jobs: [] as Array<{ id: string }>,
+  createDesignJob: vi.fn<() => Promise<{ id: string }>>(),
+  createCarvingJob: vi.fn<() => Promise<{ id: string }>>(),
+}));
 
 const toastInfo = vi.hoisted(() => vi.fn());
-vi.mock('@wbcnc/ui/components/sonner', () => ({ toast: { info: toastInfo, success: vi.fn(), error: vi.fn() } }));
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('@wbcnc/ui/components/sonner', () => ({ toast: { info: toastInfo, success: vi.fn(), error: toastError } }));
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
   useNavigate: () => router.navigate,
@@ -29,6 +38,12 @@ vi.mock('@/components/page-header', () => ({ PageHeader: () => null }));
 vi.mock('@/visualize/DepthInspector', () => ({ kDepthSceneBackground: 'black' }));
 vi.mock('@/visualize/useOpenFile', () => ({ pickFile: async () => files.picked, useOpenFile: () => files.open }));
 vi.mock('@/cam/samples/useOpenSample', () => ({ useOpenSample: () => ({ open: sample.open, pending: false, error: null }) }));
+vi.mock('@/cam/jobDb', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/cam/jobDb')>()),
+  listJobs: async () => jobDb.jobs,
+  createDesignJob: () => jobDb.createDesignJob(),
+  createCarvingJob: () => jobDb.createCarvingJob(),
+}));
 vi.mock('@/start/ConnectMachineButton', () => ({
   ConnectMachineButton: ({ onBedRead, onClosed }: { onBedRead: (b: object) => void; onClosed: () => void }) => (
     <>
@@ -52,6 +67,14 @@ vi.mock('@/store/store', () => ({
 
 const Start = (Route as unknown as { options: { component: ComponentType } }).options.component;
 
+function renderStart() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  trackQueryClient(queryClient);
+  const wrap = (ui: ReactNode) => <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>;
+  const view = render(wrap(<Start />));
+  return { ...view, rerender: (ui: ReactNode) => view.rerender(wrap(ui)) };
+}
+
 function pickSize(name: RegExp) {
   fireEvent.click(screen.getByRole('button', { name: /^Bed size/ }));
   fireEvent.click(screen.getByRole('button', { name }));
@@ -62,6 +85,7 @@ afterEach(() => {
   router.navigate.mockReset();
   router.search = {};
   toastInfo.mockReset();
+  toastError.mockReset();
   store.setMachineBounds.mockReset();
   store.toolpath = null;
   store.camSources = {};
@@ -69,11 +93,14 @@ afterEach(() => {
   files.picked = null;
   files.open.mockReset();
   sample.open.mockReset();
+  jobDb.jobs = [];
+  jobDb.createDesignJob.mockReset();
+  jobDb.createCarvingJob.mockReset();
 });
 
 describe('getting started', () => {
   it('saves nothing just for drawing a bed, or for choosing a size', () => {
-    render(<Start />);
+    renderStart();
     expect(screen.getByTestId('drawn-bed').getAttribute('viewBox')).toBe('0 0 2440 1220');
     expect(screen.queryByRole('button', { name: 'Open workspace' })).toBeNull();
     pickSize(/Desktop/);
@@ -83,7 +110,7 @@ describe('getting started', () => {
   });
 
   it('opens the workspace with the chosen size, no machine or camera needed', () => {
-    render(<Start />);
+    renderStart();
     pickSize(/Small/);
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     expect(store.setMachineBounds).toHaveBeenCalledWith(0, 0, 600, 600);
@@ -91,7 +118,7 @@ describe('getting started', () => {
   });
 
   it('draws the bed the controller reports and saves it with the workspace', () => {
-    render(<Start />);
+    renderStart();
     fireEvent.click(screen.getByRole('button', { name: 'Read machine' }));
     expect(screen.getByTestId('drawn-bed').getAttribute('viewBox')).toBe('0 0 2440 1220');
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
@@ -99,7 +126,7 @@ describe('getting started', () => {
   });
 
   it('keeps the bed the controller reports once the dialog closes, when there is no other size', () => {
-    render(<Start />);
+    renderStart();
     fireEvent.click(screen.getByRole('button', { name: 'Read machine' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
@@ -107,7 +134,7 @@ describe('getting started', () => {
   });
 
   it('goes back to the chosen size when the dialog closes without confirming the controller’s', () => {
-    render(<Start />);
+    renderStart();
     pickSize(/Small/);
     fireEvent.click(screen.getByRole('button', { name: 'Read machine' }));
     expect(screen.getByTestId('drawn-bed').getAttribute('viewBox')).toBe('0 0 2440 1220');
@@ -119,7 +146,7 @@ describe('getting started', () => {
 
   it('does not overwrite saved bounds with the controller’s until confirmed', () => {
     store.saved = { min: { x: 3, y: 3 }, max: { x: 621, y: 1241 } };
-    render(<Start />);
+    renderStart();
     fireEvent.click(screen.getByRole('button', { name: 'Read machine' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     expect(store.setMachineBounds).not.toHaveBeenCalled();
@@ -127,7 +154,7 @@ describe('getting started', () => {
 
   it('keeps saved bounds when the workspace opens without another size chosen', () => {
     store.saved = { min: { x: 6, y: 6 }, max: { x: 606, y: 1206 } };
-    render(<Start />);
+    renderStart();
     expect(screen.getByTestId('drawn-bed').getAttribute('viewBox')).toBe('0 0 1200 600');
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     expect(store.setMachineBounds).not.toHaveBeenCalled();
@@ -135,7 +162,7 @@ describe('getting started', () => {
   });
 
   it('shows newly opened G-code on the drawn bed and says which size it assumed', () => {
-    const { rerender } = render(<Start />);
+    const { rerender } = renderStart();
     store.toolpath = {};
     rerender(<Start />);
     expect(store.setMachineBounds).toHaveBeenCalledWith(0, 0, 1220, 2440);
@@ -146,13 +173,13 @@ describe('getting started', () => {
 
   it('stays on the page with a program from before', () => {
     store.toolpath = {};
-    render(<Start />);
+    renderStart();
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
   it('opens a chosen file by its type, and the sample', async () => {
     files.picked = new File([''], 'part.step');
-    render(<Start />);
+    renderStart();
     fireEvent.click(screen.getByRole('button', { name: 'Choose file' }));
     await waitFor(() => expect(files.open).toHaveBeenCalledWith(files.picked));
     fireEvent.click(screen.getByRole('button', { name: 'Use a sample' }));
@@ -161,7 +188,7 @@ describe('getting started', () => {
 
   it('from CAM: says to pick a bed first, then shows the loaded program without the open-a-file hint', () => {
     router.search = { for: 'cam' };
-    render(<Start />);
+    renderStart();
     expect(screen.getByRole('status').textContent).toMatch(/^Pick your bed first\. Then camNC shows your CAM program on it/);
     pickSize(/Full sheet/);
     fireEvent.click(screen.getByRole('button', { name: 'Show on this bed' }));
@@ -172,16 +199,19 @@ describe('getting started', () => {
 
   it('carries the current job and board into rehearsal without unrelated onboarding', () => {
     router.search = { for: 'cam', job: 'current-job', board: 'B' };
-    render(<Start />);
+    renderStart();
     expect(screen.getByText('Rehearse current-job / B')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Try the demo' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Add a camera' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Restore a backup' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Choose file' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New design' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New carving' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /projects/i })).toBeNull();
   });
 
   it('offers a custom size, the demo and the camera setup', () => {
-    render(<Start />);
+    renderStart();
     fireEvent.click(screen.getByRole('button', { name: /^Bed size/ }));
     expect(screen.queryByText('Custom bounds form')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Custom size…' }));
@@ -192,17 +222,82 @@ describe('getting started', () => {
 
   it('leaves out the demo once a camera is set up, and adds a new camera instead of changing it', () => {
     store.camSources = { cam: {} };
-    render(<Start />);
+    renderStart();
     expect(screen.queryByRole('link', { name: 'Try the demo' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Add a camera' }).getAttribute('href')).toBe('/setup/url-entry?new=true');
+  });
+
+  it('creates a new design or carving and links to saved projects when not from CAM', async () => {
+    jobDb.jobs = [{ id: 'j1' }, { id: 'j2' }];
+    let resolveDesign!: (job: { id: string }) => void;
+    jobDb.createDesignJob.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          resolveDesign = resolve;
+        })
+    );
+    jobDb.createCarvingJob.mockResolvedValue({ id: 'carve-1' });
+
+    renderStart();
+    await settled();
+
+    const projectsLink = screen.getByRole('link', { name: 'My projects (2)' });
+    expect(projectsLink.getAttribute('href')).toBe('/cam');
+
+    const designBtn = screen.getByRole('button', { name: 'New design' }) as HTMLButtonElement;
+    const carvingBtn = screen.getByRole('button', { name: 'New carving' }) as HTMLButtonElement;
+    expect(designBtn.disabled).toBe(false);
+    expect(carvingBtn.disabled).toBe(false);
+
+    fireEvent.click(designBtn);
+    await waitFor(() => expect(designBtn.disabled).toBe(true));
+    expect(carvingBtn.disabled).toBe(true);
+    // Double-click guard prevents duplicate job creation while pending.
+    fireEvent.click(designBtn);
+    expect(jobDb.createDesignJob).toHaveBeenCalledTimes(1);
+
+    resolveDesign({ id: 'design-1' });
+    await settled();
+    expect(router.navigate).toHaveBeenCalledWith({ to: '/cam/$jobId/design', params: { jobId: 'design-1' } });
+    expect(designBtn.disabled).toBe(false);
+    expect(carvingBtn.disabled).toBe(false);
+
+    fireEvent.click(carvingBtn);
+    await settled();
+    expect(jobDb.createCarvingJob).toHaveBeenCalledTimes(1);
+    expect(router.navigate).toHaveBeenCalledWith({ to: '/cam/$jobId/carve', params: { jobId: 'carve-1' } });
+  });
+
+  it('shows CAM projects link when no saved jobs exist and surfaces creation errors', async () => {
+    jobDb.createDesignJob.mockRejectedValue(new Error('Storage full'));
+    renderStart();
+    await settled();
+    expect(screen.getByRole('link', { name: 'CAM projects' }).getAttribute('href')).toBe('/cam');
+
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }));
+    await settled();
+    expect(toastError).toHaveBeenCalledWith('Storage full');
+    expect((screen.getByRole('button', { name: 'New design' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('keeps its links above the tabs on a phone', async () => {
     await page.viewport(375, 812);
     try {
-      render(<Start />);
+      renderStart();
+      await settled();
       const kTabsTop = 812 - 56;
-      expect(screen.getByRole('link', { name: 'Add a camera' }).getBoundingClientRect().bottom).toBeLessThanOrEqual(kTabsTop);
+      for (const el of [
+        screen.getByRole('button', { name: 'Choose file' }),
+        screen.getByRole('button', { name: 'New design' }),
+        screen.getByRole('button', { name: 'New carving' }),
+        screen.getByRole('button', { name: 'Use a sample' }),
+        screen.getByRole('link', { name: 'CAM projects' }),
+        screen.getByRole('link', { name: 'Try the demo' }),
+        screen.getByRole('link', { name: 'Add a camera' }),
+        screen.getByRole('link', { name: 'Restore a backup' }),
+      ]) {
+        expect(el.getBoundingClientRect().bottom).toBeLessThanOrEqual(kTabsTop);
+      }
     } finally {
       await page.viewport(1280, 800);
     }

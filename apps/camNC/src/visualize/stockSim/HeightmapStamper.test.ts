@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   Box2,
   Camera,
@@ -117,6 +117,74 @@ describe('HeightmapStamper', () => {
     // x = 10 (60 % of the way from -5 to 25) is cut, x = 20 is not yet.
     expect(heightAt(Math.round((9 + 10) / 0.5), 20)).toBeCloseTo(-2, 2);
     expect(heightAt(Math.round((20 + 10) / 0.5), 20)).toBeCloseTo(0, 2);
+    stamper.dispose();
+  });
+
+  it('re-stamps at the same playhead after reset()', () => {
+    const shape: ToolShape = { kind: 'flat', radius: 3 };
+    const { toolpath, stamper } = makeStamper(kGcode, shape);
+    const full = { index: toolpath.pathPoints.length - 1, fraction: 1 };
+    stamper.update(renderer, full);
+
+    const renderSpy = vi.spyOn(renderer, 'render');
+    try {
+      stamper.update(renderer, full);
+      expect(renderSpy).not.toHaveBeenCalled();
+
+      stamper.reset();
+      stamper.update(renderer, full);
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      renderSpy.mockRestore();
+    }
+
+    const heightAt = readHeights(stamper);
+    let maxError = 0;
+    for (let ty = 0; ty < 40; ty += 3) {
+      for (let tx = 0; tx < 80; tx += 3) {
+        const expected = referenceHeight(toolpath, shape, -10 + (tx + 0.5) * 0.5, -10 + (ty + 0.5) * 0.5, toolpath.pathPoints.length);
+        maxError = Math.max(maxError, Math.abs(heightAt(tx, ty) - expected));
+      }
+    }
+    expect(maxError).toBeLessThan(0.05);
+    stamper.dispose();
+  });
+
+  it('makes dispose() idempotent and turns subsequent update() calls into no-ops', () => {
+    const shape: ToolShape = { kind: 'flat', radius: 3 };
+    const { toolpath, stamper } = makeStamper(kGcode, shape);
+    const renderSpy = vi.spyOn(renderer, 'render');
+    try {
+      stamper.dispose();
+      expect(() => stamper.dispose()).not.toThrow();
+      stamper.update(renderer, { index: toolpath.pathPoints.length - 1, fraction: 1 });
+      expect(renderSpy).not.toHaveBeenCalled();
+    } finally {
+      renderSpy.mockRestore();
+    }
+  });
+
+  it('skips update() while context is lost without advancing done, then stamps when restored', () => {
+    const shape: ToolShape = { kind: 'flat', radius: 3 };
+    const { toolpath, stamper } = makeStamper(kGcode, shape);
+    const full = { index: toolpath.pathPoints.length - 1, fraction: 1 };
+    let lost = true;
+    const lostSpy = vi.spyOn(renderer.getContext(), 'isContextLost').mockImplementation(() => lost);
+    const renderSpy = vi.spyOn(renderer, 'render');
+    try {
+      stamper.update(renderer, full);
+      expect(renderSpy).not.toHaveBeenCalled();
+
+      lost = false;
+      stamper.update(renderer, full);
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      renderSpy.mockRestore();
+      lostSpy.mockRestore();
+    }
+
+    const heightAt = readHeights(stamper);
+    expect(heightAt(Math.round((10 + 10) / 0.5), Math.round((-5 + 10) / 0.5))).toBeCloseTo(-1, 1);
     stamper.dispose();
   });
 });
