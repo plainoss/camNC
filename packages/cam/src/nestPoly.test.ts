@@ -919,7 +919,7 @@ function measureMedianRatio<T>(label: string, work: () => T): { out: T; ratio: n
 }
 
 describe('performance gates', () => {
-  it('nests typical 12 concave/L parts well under 100 ms (nestPolygons) and 200 ms (fitCompact)', () => {
+  it('[performance] nests typical 12 concave/L parts well under 100 ms (nestPolygons) and 200 ms (fitCompact)', () => {
     const shapes: PolyNestItem[] = Array.from({ length: 12 }, (_, i) =>
       makePolyItem(`p${i}`, i % 2 === 0 ? lShape(110, 90, 26) : chevronPoly(120, 75, 24))
     );
@@ -934,11 +934,11 @@ describe('performance gates', () => {
 
     expect(resPoly.unplaced).toEqual([]);
     expect(resFit.unplaced).toEqual([]);
-    expect(ratioPoly).toBeLessThanOrEqual(4.0);
-    expect(ratioFit).toBeLessThanOrEqual(4.0);
+    expect(ratioPoly).toBeLessThan(4.0);
+    expect(ratioFit).toBeLessThan(4.0);
   });
 
-  it('nests 50 concave gusset-style parts under 500 ms', () => {
+  it('[performance] nests 50 concave gusset-style parts under 500 ms', () => {
     const shapes: PolyNestItem[] = Array.from({ length: 50 }, (_, i) =>
       makePolyItem(`g${i}`, triangleGusset(90 + (i % 5) * 10, 70 + (i % 4) * 10))
     );
@@ -950,6 +950,6 @@ describe('performance gates', () => {
     expect(res.unplaced).toEqual([]);
     checkPolyNest(shapes, { gap: 6, margin: 10, rotation: 'grain' }, res);
     // ~5.6x reference work locally (~116 ms vs ~21 ms); 12.0 gives ~2x CI contention headroom.
-    expect(ratio).toBeLessThanOrEqual(12.0);
+    expect(ratio).toBeLessThan(12.0);
   });
 });
