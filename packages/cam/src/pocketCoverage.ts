@@ -52,7 +52,11 @@ export function pocketRingsCoverFloor(
 ): boolean {
   const { radius, target, tolerance } = scope ?? pocketCoverageScope(region, diameter, settings, material);
   if (radius <= 0) return false;
-  const bands = rings.map(ring => difference(offset(ring, radius, tolerance), offset(ring, -radius, tolerance)));
+  const bands = rings.map(ring => {
+    const outer = offset(ring, radius, tolerance);
+    const inner = offset(ring, -radius, tolerance);
+    return inner.length ? difference(outer, inner) : outer;
+  });
   return difference(target, unionMany(bands)).length === 0;
 }
 
