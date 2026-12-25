@@ -173,8 +173,8 @@
       "programs": [
         {
           "file": "concave-pocket.nc",
-          "sha256": "f3d285c524a73c6f0816ab9bf40cb74284274f3eabc4b1a2e7b0fab24ca1a856",
-          "bytes": 4695,
+          "sha256": "50136d600fd4319ca00ed13f36cf20224c283a9d704fec8f52c8bd3f5bcb1411",
+          "bytes": 4679,
           "operations": 1,
           "passes": 8,
           "toolNumbers": [
@@ -182,7 +182,7 @@
           ],
           "setup": {
             "schemaVersion": 1,
-            "planFingerprint": "cam-plan-v1-06b035fdabf9c891",
+            "planFingerprint": "cam-plan-v1-00f2723593a42939",
             "programName": "concave-pocket",
             "units": "mm",
             "origin": {
@@ -261,11 +261,11 @@
                   ]
                 },
                 "roles": {
-                  "approach": 4,
+                  "approach": 2,
                   "ramp": 179,
-                  "cut": 226,
+                  "cut": 229,
                   "corner": 386,
-                  "link": 8,
+                  "link": 12,
                   "lead-in": 34,
                   "lead-out": 34
                 }
@@ -287,17 +287,17 @@
               "pocket z=3: 2.7mm² left in corners/narrow spots with D=3.175"
             ],
             "statistics": {
-              "bytes": 4695,
-              "executableBlocks": 206,
-              "motionBlocks": 198,
+              "bytes": 4679,
+              "executableBlocks": 201,
+              "motionBlocks": 193,
               "arcBlocks": 68,
-              "cuttingLineBlocks": 116,
+              "cuttingLineBlocks": 117,
               "feedChanges": 82,
               "tinyCuttingLines": 2,
               "tinySegmentThresholdMm": 0.1,
               "unresolvedCuttingLines": 0,
               "minimumCuttingLineMm": 0.015132745950421975,
-              "averageCuttingLineMm": 3.9472609443800355,
+              "averageCuttingLineMm": 3.922549325607418,
               "maximumLineBytes": 73
             }
           }
@@ -314,8 +314,8 @@
       "programs": [
         {
           "file": "pocket-island.nc",
-          "sha256": "c8d42a3566772be2e45b567b4b35496e95cd0741c68e1e6958303f38410e33c4",
-          "bytes": 8511,
+          "sha256": "9f35024477db28601e80bdf709925324bcdc3f6271f7977abf37a569fe870516",
+          "bytes": 8488,
           "operations": 1,
           "passes": 16,
           "toolNumbers": [
@@ -323,7 +323,7 @@
           ],
           "setup": {
             "schemaVersion": 1,
-            "planFingerprint": "cam-plan-v1-d5ff2a171be8e7e3",
+            "planFingerprint": "cam-plan-v1-5dedd25f1e7ed8c3",
             "programName": "pocket-island",
             "units": "mm",
             "origin": {
@@ -402,11 +402,11 @@
                   ]
                 },
                 "roles": {
-                  "approach": 12,
+                  "approach": 10,
                   "ramp": 585,
                   "cut": 813,
                   "corner": 725,
-                  "link": 8,
+                  "link": 12,
                   "lead-in": 68,
                   "lead-out": 68
                 }
@@ -428,9 +428,9 @@
               "pocket z=3: 2.2mm² left in corners/narrow spots with D=3.175"
             ],
             "statistics": {
-              "bytes": 8511,
-              "executableBlocks": 375,
-              "motionBlocks": 367,
+              "bytes": 8488,
+              "executableBlocks": 369,
+              "motionBlocks": 361,
               "arcBlocks": 144,
               "cuttingLineBlocks": 185,
               "feedChanges": 126,
@@ -438,7 +438,7 @@
               "tinySegmentThresholdMm": 0.1,
               "unresolvedCuttingLines": 0,
               "minimumCuttingLineMm": 0.5279999999999987,
-              "averageCuttingLineMm": 4.645748585306501,
+              "averageCuttingLineMm": 4.632388546061196,
               "maximumLineBytes": 73
             }
           }
