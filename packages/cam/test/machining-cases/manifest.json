@@ -21,8 +21,8 @@
       "programs": [
         {
           "file": "board-neighbor-open-pocket.nc",
-          "sha256": "ee7ad4fd652fd5e41d01ea60da41540bada82a4b15df8cc5b7a334e9eafe9c76",
-          "bytes": 1294,
+          "sha256": "aac500e2cfaa4aaf4e4b22559d83425dccdef6d428bca27a8bb643bfdd9e6d46",
+          "bytes": 1277,
           "operations": 1,
           "passes": 2,
           "toolNumbers": [
@@ -30,7 +30,7 @@
           ],
           "setup": {
             "schemaVersion": 1,
-            "planFingerprint": "cam-plan-v1-d58b923919ad7a8d",
+            "planFingerprint": "cam-plan-v1-21cdd0c32034734f",
             "programName": "board-neighbor-open-pocket",
             "units": "mm",
             "origin": {
@@ -121,10 +121,11 @@
                   ]
                 },
                 "roles": {
-                  "approach": 2,
+                  "approach": 1,
                   "ramp": 4,
                   "cut": 10,
-                  "corner": 16
+                  "corner": 16,
+                  "link": 1
                 }
               }
             ],
@@ -146,17 +147,17 @@
               "Main: pocket z=6: 3.9mm² left in corners/narrow spots with D=6"
             ],
             "statistics": {
-              "bytes": 1294,
-              "executableBlocks": 47,
-              "motionBlocks": 39,
+              "bytes": 1277,
+              "executableBlocks": 44,
+              "motionBlocks": 36,
               "arcBlocks": 0,
-              "cuttingLineBlocks": 32,
+              "cuttingLineBlocks": 31,
               "feedChanges": 20,
               "tinyCuttingLines": 0,
               "tinySegmentThresholdMm": 0.1,
               "unresolvedCuttingLines": 0,
               "minimumCuttingLineMm": 1,
-              "averageCuttingLineMm": 12.488878603493331,
+              "averageCuttingLineMm": 12.762713397154407,
               "maximumLineBytes": 127
             }
           }
@@ -453,8 +454,8 @@
       "programs": [
         {
           "file": "profile-tab-shoulders.nc",
-          "sha256": "93c51ca2032d9771884fb7ad11263999fa0d3e8ef9289e4110647d19e27bd42e",
-          "bytes": 4812,
+          "sha256": "a5c256d36f0521110e46c70ee51d11f37dba5f6262283ea419e4ae116a5a590e",
+          "bytes": 4996,
           "operations": 1,
           "passes": 18,
           "toolNumbers": [
@@ -462,7 +463,7 @@
           ],
           "setup": {
             "schemaVersion": 1,
-            "planFingerprint": "cam-plan-v1-3dd428ff02615af3",
+            "planFingerprint": "cam-plan-v1-4be4e49fe3b0dd1b",
             "programName": "profile-tab-shoulders",
             "units": "mm",
             "origin": {
@@ -539,9 +540,9 @@
                   ]
                 },
                 "roles": {
-                  "approach": 4,
-                  "ramp": 1314,
-                  "link": 14,
+                  "approach": 2,
+                  "ramp": 1320,
+                  "link": 16,
                   "cut": 517,
                   "tab": 24,
                   "finish": 627
@@ -562,17 +563,17 @@
             },
             "warnings": [],
             "statistics": {
-              "bytes": 4812,
-              "executableBlocks": 229,
-              "motionBlocks": 221,
+              "bytes": 4996,
+              "executableBlocks": 235,
+              "motionBlocks": 227,
               "arcBlocks": 82,
-              "cuttingLineBlocks": 131,
+              "cuttingLineBlocks": 137,
               "feedChanges": 35,
               "tinyCuttingLines": 0,
               "tinySegmentThresholdMm": 0.1,
               "unresolvedCuttingLines": 0,
-              "minimumCuttingLineMm": 0.17399999999999993,
-              "averageCuttingLineMm": 11.190769582653301,
+              "minimumCuttingLineMm": 0.3440755730940531,
+              "averageCuttingLineMm": 10.65626449872145,
               "maximumLineBytes": 73
             }
           }

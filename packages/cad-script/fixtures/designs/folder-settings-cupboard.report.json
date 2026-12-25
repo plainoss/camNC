@@ -3811,7 +3811,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 141.3,
+    "minutes": 130.9,
     "operations": [
      {
       "label": "Edge groove 8 deep + 50 pockets to 8",
@@ -4116,7 +4116,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 13,
+    "minutes": 12.9,
     "operations": [
      {
       "label": "Outline + finish lap",
@@ -4216,7 +4216,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 23.8,
+    "minutes": 23.7,
     "operations": [
      {
       "label": "Outline + finish lap",
@@ -4442,7 +4442,7 @@
      "ok": true
     }
    ],
-   "minutes": 13,
+   "minutes": 12.9,
    "operations": [
     {
      "label": "Outline + finish lap",
@@ -4618,7 +4618,7 @@
      "ok": true
     }
    ],
-   "minutes": 211.2,
+   "minutes": 194.6,
    "operations": [
     {
      "label": "Edge groove 8 deep + 50 pockets to 8",

@@ -474,7 +474,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 10.3,
+    "minutes": 10.2,
     "operations": [
      {
       "label": "Outline + finish lap",
@@ -595,7 +595,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 8.3,
+    "minutes": 8.2,
     "operations": [
      {
       "label": "Outline + finish lap",
@@ -738,7 +738,7 @@
      "ok": true
     }
    ],
-   "minutes": 10.3,
+   "minutes": 10.2,
    "operations": [
     {
      "label": "Outline + finish lap",
@@ -781,7 +781,7 @@
      "ok": true
     }
    ],
-   "minutes": 8.3,
+   "minutes": 8.2,
    "operations": [
     {
      "label": "Outline + finish lap",
