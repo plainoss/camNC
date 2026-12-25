@@ -401,9 +401,11 @@ function stability(flat: PartCam, spec: BoardSpec, settings: Partial<CamSettings
               ? `has ${ev.holds} screws or clamps, but all to one side of it`
               : `is held by ${ev.holds === 0 ? 'no' : `only ${ev.holds}`} screw${ev.holds === 1 ? '' : 's'} or clamp${ev.holds === 1 ? '' : 's'}`
           }, so it can turn or lift. Keep an eye on it, or add one (ringed on the board).`
-        : how(ev) === 'unheld'
-          ? `${ev.what} has no two opposite edges where tabs would hold it, so it would come loose when its outline is cut through. On the Boards step, give it room for tabs between the cuts: widen the gap or margin between parts, or move it. Or use a smaller bit, or switch the board to a bottom skin.`
-          : `${ev.what} comes loose when its outline is cut through${watched ? ', as you chose: nothing holds the parts. Keep an eye on it.' : ': no tabs into stock that is held.'}`;
+        : how(ev) === 'skin'
+          ? `${ev.what} sits inside a through-hole whose center slug detaches from the board without tape or enough hold points, so its bottom skin would come loose when the hole is cut through. Tape the board, fasten the slug, or move ${ev.what} out of the hole.`
+          : how(ev) === 'unheld'
+            ? `${ev.what} has no two opposite edges where tabs would hold it, so it would come loose when its outline is cut through. On the Boards step, give it room for tabs between the cuts: widen the gap or margin between parts, or move it. Or use a smaller bit, or switch the board to a bottom skin.`
+            : `${ev.what} comes loose when its outline is cut through${watched ? ', as you chose: nothing holds the parts. Keep an eye on it.' : ': no tabs into stock that is held.'}`;
     return { ...ev, block, message };
   });
   return { timeline };
