@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { type DependencyList, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -12,10 +12,36 @@ import {
 
 /** Largest display grid side (cells): about one vertex per heightmap texel on big boards. */
 export const kMaxGridSize = 2048;
+/** Software-renderer heightmap cap (px): avoids multi-second CPU stamping and huge textures on SwiftShader/llvmpipe. */
+export const kSoftwareHeightmap = 512;
 /** Grid side while the view moves (playing, orbiting, zooming): light enough for weak GPUs. */
 const kMovingGridSize = 768;
 /** The view counts as still this long after the last change, ms: then the full grid. */
 const kSettleMs = 200;
+
+function sameDeps(a: DependencyList, b: DependencyList) {
+  return a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+}
+
+/**
+ * Manages a GPU resource across React StrictMode/effect remounts: creates and disposes inside `useEffect`
+ * so a StrictMode cleanup + remount always produces a fresh, non-disposed resource.
+ */
+export function useDisposable<T>(create: () => T, dispose: (value: T) => void, deps: DependencyList): T | null {
+  const [state, setState] = useState<{ value: T; deps: DependencyList } | null>(null);
+
+  // oxlint-disable react-hooks/exhaustive-deps -- caller supplies explicit dependency list for the GPU resource
+  useEffect(() => {
+    const value = create();
+    setState({ value, deps });
+    return () => {
+      dispose(value);
+    };
+  }, deps);
+  // oxlint-enable react-hooks/exhaustive-deps
+
+  return state && sameDeps(state.deps, deps) ? state.value : null;
+}
 
 /**
  * Equal to the eye. Orbit controls move a still camera by rounding errors on every update, and their damping dies
@@ -82,9 +108,10 @@ export function wallGeometry(segments: number) {
  * `kSettleMs`, a coarser one while the camera moves or `moving()` says the picture changes (the timeline playing).
  * Put `ref` and `geometry` on the mesh; its material gets `uCells` set to match.
  */
-export function useAdaptiveGrid(heightmap: { width: number; height: number }, moving: () => boolean) {
+export function useAdaptiveGrid(heightmap: { width: number; height: number }, moving: () => boolean, active = true) {
   const { width, height } = heightmap;
   const gl = useThree(s => s.gl);
+  const invalidate = useThree(s => s.invalidate);
   // Without a GPU every vertex is drawn on the CPU: the coarser grid stays, or one frame takes seconds.
   const software = useMemo(() => softwareRendering(gl.getContext()), [gl]);
   const full = useMemo(() => {
@@ -92,20 +119,29 @@ export function useAdaptiveGrid(heightmap: { width: number; height: number }, mo
     return software ? { x: Math.min(cells.x, kMovingGridSize), y: Math.min(cells.y, kMovingGridSize) } : cells;
   }, [width, height, software]);
   const coarse = useMemo(() => ({ x: Math.min(full.x, kMovingGridSize), y: Math.min(full.y, kMovingGridSize) }), [full]);
-  const fine = useMemo(() => gridGeometry(full), [full]);
-  const rough = useMemo(() => gridGeometry(coarse), [coarse]);
-  useEffect(
-    () => () => {
-      fine.dispose();
-      rough.dispose();
+  const adaptive = full.x !== coarse.x || full.y !== coarse.y;
+  const grids = useDisposable(
+    () => {
+      const fine = gridGeometry(full);
+      const rough = adaptive ? gridGeometry(coarse) : fine;
+      return { fine, rough };
     },
-    [fine, rough]
+    ({ fine, rough }) => {
+      fine.dispose();
+      if (rough !== fine) rough.dispose();
+    },
+    [full, coarse, adaptive]
   );
+  useEffect(() => invalidate(), [grids, invalidate]);
   const ref = useRef<Mesh>(null);
   const seen = useRef({ view: new Matrix4(), projection: new Matrix4(), changed: -Infinity });
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(settle.current), []);
-  useFrame(({ camera, invalidate }) => {
+  useEffect(() => {
+    if (!active) clearTimeout(settle.current);
+    return () => clearTimeout(settle.current);
+  }, [active]);
+  useFrame(({ camera, invalidate: requestFrame }) => {
+    if (!active || !grids) return;
     const s = seen.current;
     const now = performance.now();
     if (!sameMatrix(s.view, camera.matrixWorld) || !sameMatrix(s.projection, camera.projectionMatrix) || moving()) {
@@ -113,18 +149,20 @@ export function useAdaptiveGrid(heightmap: { width: number; height: number }, mo
       s.projection.copy(camera.projectionMatrix);
       s.changed = now;
       // On a canvas that draws on demand, nothing else would draw the frame that turns sharp.
-      clearTimeout(settle.current);
-      settle.current = setTimeout(() => invalidate(), kSettleMs + 1);
+      if (adaptive) {
+        clearTimeout(settle.current);
+        settle.current = setTimeout(() => requestFrame(), kSettleMs + 1);
+      }
     }
     const mesh = ref.current;
     if (!mesh) return;
-    const sharp = now - s.changed >= kSettleMs;
-    const [geometry, cells] = sharp ? [fine, full] : [rough, coarse];
+    const sharp = !adaptive || now - s.changed >= kSettleMs;
+    const [geometry, cells] = sharp ? [grids.fine, full] : [grids.rough, coarse];
     const uCells = (mesh.material as ShaderMaterial).uniforms.uCells.value;
     if (mesh.geometry !== geometry || uCells.x !== cells.x || uCells.y !== cells.y) {
       mesh.geometry = geometry;
       uCells.set(cells.x, cells.y);
     }
   });
-  return { ref, geometry: rough };
+  return { ref, geometry: grids?.rough };
 }

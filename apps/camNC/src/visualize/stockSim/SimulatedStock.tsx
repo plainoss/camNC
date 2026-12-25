@@ -24,7 +24,7 @@ import { ToolPositionMarker } from '../DepthSceneParts';
 import { kJobDoneColor } from '../jobProgress';
 import { HeightmapStamper, heightmapSize } from './HeightmapStamper';
 import { currentPlayhead } from './jobTimeline';
-import { kGridVertex, useAdaptiveGrid, wallGeometry } from './stockGrid';
+import { kGridVertex, kSoftwareHeightmap, softwareRendering, useAdaptiveGrid, useDisposable, wallGeometry } from './stockGrid';
 import { resolveToolShape } from './toolShapes';
 
 const kStockColor = new Color('#c9a46e');
@@ -144,6 +144,7 @@ const kWalls: { from: [number, number]; to: [number, number]; shade: number }[] 
  */
 export function SimulatedStock({ toolpath, zTop, stockHeight }: { toolpath: ParsedToolpath; zTop: number; stockHeight: number }) {
   const gl = useThree(s => s.gl);
+  const invalidate = useThree(s => s.invalidate);
   const toolDiameter = useToolDiameter();
   const toolShape = useDepthView(s => s.toolShape);
   const zScale = useDepthView(s => s.zScale);
@@ -156,15 +157,36 @@ export function SimulatedStock({ toolpath, zTop, stockHeight }: { toolpath: Pars
   const bottom = zTop - height;
   const zLow = Math.min(bottom, bounds.min.z) - 1;
 
-  const stamper = useMemo(() => {
-    const size = heightmapSize(footprint, Math.min(kMaxHeightmapSize, gl.capabilities.maxTextureSize));
-    return new HeightmapStamper(toolpath, { footprint, zTop, zLow, width: size.width, height: size.height }, tool =>
-      resolveToolShape(tool, tools, toolDiameter, toolShape)
-    );
-  }, [toolpath, footprint, zTop, zLow, tools, toolDiameter, toolShape, gl]);
-  useEffect(() => () => stamper.dispose(), [stamper]);
+  const stamper = useDisposable(
+    () => {
+      const largest = softwareRendering(gl.getContext()) ? kSoftwareHeightmap : kMaxHeightmapSize;
+      const size = heightmapSize(footprint, Math.min(largest, gl.capabilities.maxTextureSize));
+      return new HeightmapStamper(toolpath, { footprint, zTop, zLow, width: size.width, height: size.height }, tool =>
+        resolveToolShape(tool, tools, toolDiameter, toolShape)
+      );
+    },
+    s => s.dispose(),
+    [toolpath, footprint, zTop, zLow, tools, toolDiameter, toolShape, gl]
+  );
+  useEffect(() => {
+    if (!stamper) return;
+    const canvas = gl.domElement;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+    };
+    const onRestored = () => {
+      stamper.reset();
+      invalidate();
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [gl, stamper, invalidate]);
 
-  useFrame(() => stamper.update(gl, currentPlayhead(toolpath)));
+  useFrame(() => stamper?.update(gl, currentPlayhead(toolpath)));
   // The cut changes while the playhead moves: the coarser grid meanwhile.
   const shown = useRef<{ index: number; fraction: number } | null>(null);
   const moving = () => {
@@ -175,6 +197,8 @@ export function SimulatedStock({ toolpath, zTop, stockHeight }: { toolpath: Pars
     shown.current = { index: now.index, fraction: now.fraction };
     return !was || was.index !== now.index || was.fraction !== now.fraction;
   };
+
+  if (!stamper) return null;
 
   return (
     <>
@@ -216,18 +240,25 @@ function StockSurface({
   zScale: number;
   showVideo: boolean;
 }) {
+  const invalidate = useThree(s => s.invalidate);
   const sizeX = footprint.max.x - footprint.min.x;
   const sizeY = footprint.max.y - footprint.min.y;
   // About a vertex per heightmap texel; the bottom is one quad, with holes where the cut goes through (per pixel).
   const grid = useAdaptiveGrid(size, moving);
-  const bottomGeometry = useMemo(() => new PlaneGeometry(sizeX, sizeY), [sizeX, sizeY]);
-  const wall = useMemo(() => wallGeometry(Math.max(size.width, size.height)), [size]);
-  useEffect(() => () => bottomGeometry.dispose(), [bottomGeometry]);
-  useEffect(() => () => wall.dispose(), [wall]);
+  const bottomGeometry = useDisposable(
+    () => new PlaneGeometry(sizeX, sizeY),
+    g => g.dispose(),
+    [sizeX, sizeY]
+  );
+  const wall = useDisposable(
+    () => wallGeometry(Math.max(size.width, size.height)),
+    g => g.dispose(),
+    [size]
+  );
 
-  const surface = useMemo(
-    () =>
-      new ShaderMaterial({
+  const materials = useDisposable(
+    () => {
+      const surface = new ShaderMaterial({
         vertexShader: kSurfaceVertex,
         fragmentShader: kSurfaceFragment,
         uniforms: {
@@ -242,12 +273,8 @@ function StockSurface({
           uCells: { value: new Vector2() },
         },
         side: DoubleSide,
-      }),
-    []
-  );
-  const walls = useMemo(
-    () =>
-      kWalls.map(
+      });
+      const walls = kWalls.map(
         ({ from, to, shade }) =>
           new ShaderMaterial({
             vertexShader: kWallVertex,
@@ -263,12 +290,8 @@ function StockSurface({
             },
             side: DoubleSide,
           })
-      ),
-    []
-  );
-  const bottomFace = useMemo(
-    () =>
-      new ShaderMaterial({
+      );
+      const bottomFace = new ShaderMaterial({
         vertexShader: kBottomVertex,
         fragmentShader: kBottomFragment,
         uniforms: {
@@ -278,12 +301,16 @@ function StockSurface({
           uColor: { value: kStockColor.clone().multiplyScalar(0.5) },
         },
         side: DoubleSide,
-      }),
+      });
+      return { surface, walls, bottomFace };
+    },
+    m => [m.surface, m.bottomFace, ...m.walls].forEach(mat => mat.dispose()),
     []
   );
-  useEffect(() => () => [surface, bottomFace, ...walls].forEach(m => m.dispose()), [surface, bottomFace, walls]);
 
   useEffect(() => {
+    if (!materials) return;
+    const { surface, bottomFace, walls } = materials;
     for (const material of [surface, bottomFace, ...walls]) {
       material.uniforms.uHeight.value = texture;
       material.uniforms.uZRange.value = [zLow, zTop];
@@ -292,14 +319,17 @@ function StockSurface({
     surface.uniforms.uZScale.value = zScale;
     surface.uniforms.uHideTop.value = showVideo;
     for (const material of [surface, ...walls]) material.uniforms.uFootprint.value = [footprint.min.x, footprint.min.y, sizeX, sizeY];
-  }, [surface, bottomFace, walls, texture, zLow, zTop, bottom, size, sizeX, sizeY, zScale, footprint, showVideo]);
+    invalidate();
+  }, [materials, texture, zLow, zTop, bottom, size, sizeX, sizeY, zScale, footprint, showVideo, invalidate]);
+
+  if (!grid.geometry || !bottomGeometry || !wall || !materials) return null;
 
   const center: [number, number, number] = [(footprint.min.x + footprint.max.x) / 2, (footprint.min.y + footprint.max.y) / 2, 0];
   return (
     <>
-      <mesh ref={grid.ref} geometry={grid.geometry} material={surface} raycast={() => null} frustumCulled={false} />
-      <mesh geometry={bottomGeometry} material={bottomFace} position={center} raycast={() => null} frustumCulled={false} />
-      {walls.map((material, i) => (
+      <mesh ref={grid.ref} geometry={grid.geometry} material={materials.surface} raycast={() => null} frustumCulled={false} />
+      <mesh geometry={bottomGeometry} material={materials.bottomFace} position={center} raycast={() => null} frustumCulled={false} />
+      {materials.walls.map((material, i) => (
         <mesh key={i} geometry={wall} material={material} raycast={() => null} frustumCulled={false} />
       ))}
     </>
@@ -309,60 +339,62 @@ function StockSurface({
 /** The toolpath as thin lines: ahead of the playhead in light blue, the part already done in a dimmer green. */
 function ToolpathLines({ toolpath }: { toolpath: ParsedToolpath }) {
   const showRapids = useDepthView(s => s.showRapids);
-  const { ahead, done } = useMemo(() => {
-    const points = toolpath.pathPoints;
-    // Slot i - 1 holds the segment ending at point i, so the draw ranges can split at the playhead.
-    const positions = new Float32Array(Math.max(points.length - 1, 0) * 6);
-    const colors = new Float32Array(positions.length);
-    const cut = new Color('#7dd3fc');
-    const rapid = new Color('#94a3b8');
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1];
-      const isRapid = isRapidSegment(toolpath, i);
-      // Hidden rapids stay in their slot as zero-length lines.
-      const b = isRapid && !showRapids ? a : points[i];
-      positions.set([a.x, a.y, a.z, b.x, b.y, b.z], (i - 1) * 6);
-      const c = isRapid ? rapid : cut;
-      colors.set([c.r, c.g, c.b, c.r, c.g, c.b], (i - 1) * 6);
-    }
-    const position = new Float32BufferAttribute(positions, 3);
-    const lines = (material: LineBasicMaterial, withColors: boolean) => {
-      // Both share the positions, each with its own draw range.
-      const geom = new BufferGeometry();
-      geom.setAttribute('position', position);
-      if (withColors) geom.setAttribute('color', new Float32BufferAttribute(colors, 3));
-      const segments = new LineSegments(geom, material);
-      segments.frustumCulled = false;
-      segments.renderOrder = 2;
-      segments.raycast = () => null;
-      return segments;
-    };
-    return {
-      ahead: lines(new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthTest: false }), true),
-      done: lines(new LineBasicMaterial({ color: kJobDoneColor, transparent: true, opacity: 0.6, depthTest: false }), false),
-    };
-  }, [toolpath, showRapids]);
-  useEffect(
-    () => () => {
-      for (const lines of [ahead, done]) {
-        lines.geometry.dispose();
-        (lines.material as LineBasicMaterial).dispose();
+  const lines = useDisposable(
+    () => {
+      const points = toolpath.pathPoints;
+      // Slot i - 1 holds the segment ending at point i, so the draw ranges can split at the playhead.
+      const positions = new Float32Array(Math.max(points.length - 1, 0) * 6);
+      const colors = new Float32Array(positions.length);
+      const cut = new Color('#7dd3fc');
+      const rapid = new Color('#94a3b8');
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const isRapid = isRapidSegment(toolpath, i);
+        // Hidden rapids stay in their slot as zero-length lines.
+        const b = isRapid && !showRapids ? a : points[i];
+        positions.set([a.x, a.y, a.z, b.x, b.y, b.z], (i - 1) * 6);
+        const c = isRapid ? rapid : cut;
+        colors.set([c.r, c.g, c.b, c.r, c.g, c.b], (i - 1) * 6);
+      }
+      const position = new Float32BufferAttribute(positions, 3);
+      const makeLines = (material: LineBasicMaterial, withColors: boolean) => {
+        // Both share the positions, each with its own draw range.
+        const geom = new BufferGeometry();
+        geom.setAttribute('position', position);
+        if (withColors) geom.setAttribute('color', new Float32BufferAttribute(colors, 3));
+        const segments = new LineSegments(geom, material);
+        segments.frustumCulled = false;
+        segments.renderOrder = 2;
+        segments.raycast = () => null;
+        return segments;
+      };
+      return {
+        ahead: makeLines(new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthTest: false }), true),
+        done: makeLines(new LineBasicMaterial({ color: kJobDoneColor, transparent: true, opacity: 0.6, depthTest: false }), false),
+      };
+    },
+    ({ ahead, done }) => {
+      for (const l of [ahead, done]) {
+        l.geometry.dispose();
+        (l.material as LineBasicMaterial).dispose();
       }
     },
-    [ahead, done]
+    [toolpath, showRapids]
   );
   useFrame(() => {
+    if (!lines) return;
     const { index, fraction } = currentPlayhead(toolpath);
-    const count = ahead.geometry.attributes.position.count;
+    const count = lines.ahead.geometry.attributes.position.count;
     // The segment under the tool counts as ahead until it is complete.
     const split = Math.min((fraction >= 1 ? index : Math.max(index - 1, 0)) * 2, count);
-    ahead.geometry.setDrawRange(split, count - split);
-    done.geometry.setDrawRange(0, split);
+    lines.ahead.geometry.setDrawRange(split, count - split);
+    lines.done.geometry.setDrawRange(0, split);
   });
+  if (!lines) return null;
   return (
     <>
-      <primitive object={done} />
-      <primitive object={ahead} />
+      <primitive object={lines.done} />
+      <primitive object={lines.ahead} />
     </>
   );
 }

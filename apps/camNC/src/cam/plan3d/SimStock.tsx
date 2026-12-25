@@ -16,7 +16,14 @@ import {
 import type { ParsedToolpath } from '@/visualize/gcodeParsing';
 import { HeightmapStamper, heightmapSize, type HeightmapDomain } from '@/visualize/stockSim/HeightmapStamper';
 import type { Playhead } from '@/visualize/stockSim/jobTimeline';
-import { kGridVertex, softwareRendering, useAdaptiveGrid, wallGeometry } from '@/visualize/stockSim/stockGrid';
+import {
+  kGridVertex,
+  kSoftwareHeightmap,
+  softwareRendering,
+  useAdaptiveGrid,
+  useDisposable,
+  wallGeometry,
+} from '@/visualize/stockSim/stockGrid';
 import type { ToolShape } from '@/visualize/stockSim/toolShapes';
 import type { BoardRequest, CamPartInfo } from '../camTypes';
 import { designTexture, kCompareTolerance } from './compareMap';
@@ -24,7 +31,6 @@ import { cutsOf, onlyOps, type PlanOp } from './planModel';
 import { kStockColor } from './palette';
 
 const kMaxHeightmap = 2048;
-const kSoftwareHeightmap = 512;
 
 const kSurfaceVertex = /* glsl */ `
   uniform sampler2D uCurrent;
@@ -172,6 +178,7 @@ export function SimStock({
   highlight,
   opacity,
   compare,
+  active = true,
 }: {
   /** Colour the cut against the model: these parts on this board. */
   compare?: { board: BoardRequest; parts: CamPartInfo[] };
@@ -183,8 +190,11 @@ export function SimStock({
   selected: PlanOp[];
   highlight: string;
   opacity: number;
+  /** Keep mounted when hidden (e.g. Toolpath mode) so toggling back skips rebuilding and re-stamping. */
+  active?: boolean;
 }) {
   const gl = useThree(s => s.gl);
+  const invalidate = useThree(s => s.invalidate);
   const [w, h, zTop] = size;
   const domain = useMemo<HeightmapDomain>(() => {
     const pad = Math.max(1, toolShape(undefined).radius) * 2;
@@ -195,17 +205,43 @@ export function SimStock({
     const px = heightmapSize(footprint, Math.min(largest, gl.capabilities.maxTextureSize));
     return { footprint, zTop, zLow, width: px.width, height: px.height };
   }, [w, h, zTop, toolpath, gl, toolShape]);
-  const stamper = useMemo(() => new HeightmapStamper(toolpath, domain, toolShape), [toolpath, domain, toolShape]);
+  const stamper = useDisposable(
+    () => new HeightmapStamper(toolpath, domain, toolShape),
+    s => s.dispose(),
+    [toolpath, domain, toolShape]
+  );
   // The stock after only the selected ops, from fresh stock: where they cut and how deep.
-  const mask = useMemo(
+  const mask = useDisposable(
     () => (selected.length ? new HeightmapStamper(onlyOps(toolpath, selected), domain, toolShape) : null),
+    m => m?.dispose(),
     [toolpath, domain, toolShape, selected]
   );
-  const design = useMemo(() => (compare ? designTexture(compare.board, compare.parts, domain) : null), [compare, domain]);
-  useEffect(() => () => design?.dispose(), [design]);
-  useEffect(() => () => stamper.dispose(), [stamper]);
-  useEffect(() => () => mask?.dispose(), [mask]);
+  const design = useDisposable(
+    () => (compare ? designTexture(compare.board, compare.parts, domain) : null),
+    d => d?.dispose(),
+    [compare, domain]
+  );
+  useEffect(() => {
+    if (!stamper) return;
+    const canvas = gl.domElement;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+    };
+    const onRestored = () => {
+      stamper.reset();
+      mask?.reset();
+      if (design) design.needsUpdate = true;
+      invalidate();
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [gl, stamper, mask, design, invalidate]);
   useFrame(() => {
+    if (!active || !stamper) return;
     stamper.update(gl, playhead);
     mask?.update(gl, { index: toolpath.pathPoints.length - 1, fraction: 1 });
   });
@@ -217,6 +253,8 @@ export function SimStock({
     return !was || was.index !== playhead.index || was.fraction !== playhead.fraction;
   };
 
+  if (!stamper) return null;
+
   return (
     <StockMesh
       domain={domain}
@@ -226,6 +264,7 @@ export function SimStock({
       highlight={highlight}
       opacity={opacity}
       moving={moving}
+      active={active}
     />
   );
 }
@@ -238,6 +277,7 @@ function StockMesh({
   highlight,
   opacity,
   moving,
+  active,
 }: {
   /** The picture changes (besides the camera): draw the coarser grid. */
   moving: () => boolean;
@@ -248,78 +288,85 @@ function StockMesh({
   design: Texture | null;
   highlight: string;
   opacity: number;
+  active: boolean;
 }) {
+  const invalidate = useThree(s => s.invalidate);
   const { footprint } = domain;
   const sizeX = footprint.max.x - footprint.min.x;
   const sizeY = footprint.max.y - footprint.min.y;
   // About a vertex per heightmap texel, so cut walls are as sharp as the simulation. The bottom is flat: one quad,
   // with holes where the cut goes through (per pixel, from the heightmap).
-  const grid = useAdaptiveGrid(domain, moving);
-  const plane = useMemo(() => new PlaneGeometry(sizeX, sizeY), [sizeX, sizeY]);
-  const wall = useMemo(() => wallGeometry(Math.max(domain.width, domain.height)), [domain.width, domain.height]);
-  const materials = useMemo(() => {
-    const stock = new Color(kStockColor);
-    const common = () => ({
-      uCurrent: { value: null as Texture | null },
-      uZRange: { value: new Vector2() },
-      uBottom: { value: 0 },
-      uOpacity: { value: 1 },
-    });
-    const surface = new ShaderMaterial({
-      vertexShader: kSurfaceVertex,
-      fragmentShader: kSurfaceFragment,
-      uniforms: {
-        ...common(),
-        uMask: { value: null },
-        uColor: { value: stock.clone() },
-        uHighlight: { value: new Color() },
-        uHasOp: { value: false },
-        uCompare: { value: false },
-        uDesign: { value: null },
-        uTexel: { value: new Vector2() },
-        uTol: { value: kCompareTolerance },
-        uFootprint: { value: [0, 0, 0, 0] },
-        uCells: { value: new Vector2() },
-      },
-      side: DoubleSide,
-      // Toolpath lines lie right on the cut floors: push the surface back a little so they win the depth test.
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
-    });
-    const bottomFace = new ShaderMaterial({
-      vertexShader: kBottomVertex,
-      fragmentShader: kBottomFragment,
-      uniforms: { ...common(), uColor: { value: stock.clone().multiplyScalar(0.5) } },
-      side: DoubleSide,
-    });
-    const walls = kWalls.map(
-      ({ from, to, shade }) =>
-        new ShaderMaterial({
-          vertexShader: kWallVertex,
-          fragmentShader: kWallFragment,
-          uniforms: {
-            ...common(),
-            uFrom: { value: new Vector2(...from) },
-            uTo: { value: new Vector2(...to) },
-            uFootprint: { value: [0, 0, 0, 0] },
-            uColor: { value: stock.clone().multiplyScalar(shade) },
-          },
-          side: DoubleSide,
-        })
-    );
-    return { surface, bottomFace, walls, all: [surface, bottomFace, ...walls] };
-  }, []);
-  useEffect(
-    () => () => {
-      plane.dispose();
-      wall.dispose();
-    },
-    [plane, wall]
+  const grid = useAdaptiveGrid(domain, moving, active);
+  const plane = useDisposable(
+    () => new PlaneGeometry(sizeX, sizeY),
+    g => g.dispose(),
+    [sizeX, sizeY]
   );
-  useEffect(() => () => materials.all.forEach(m => m.dispose()), [materials]);
+  const wall = useDisposable(
+    () => wallGeometry(Math.max(domain.width, domain.height)),
+    g => g.dispose(),
+    [domain.width, domain.height]
+  );
+  const materials = useDisposable(
+    () => {
+      const stock = new Color(kStockColor);
+      const common = () => ({
+        uCurrent: { value: null as Texture | null },
+        uZRange: { value: new Vector2() },
+        uBottom: { value: 0 },
+        uOpacity: { value: 1 },
+      });
+      const surface = new ShaderMaterial({
+        vertexShader: kSurfaceVertex,
+        fragmentShader: kSurfaceFragment,
+        uniforms: {
+          ...common(),
+          uMask: { value: null },
+          uColor: { value: stock.clone() },
+          uHighlight: { value: new Color() },
+          uHasOp: { value: false },
+          uCompare: { value: false },
+          uDesign: { value: null },
+          uTexel: { value: new Vector2() },
+          uTol: { value: kCompareTolerance },
+          uFootprint: { value: [0, 0, 0, 0] },
+          uCells: { value: new Vector2() },
+        },
+        side: DoubleSide,
+        // Toolpath lines lie right on the cut floors: push the surface back a little so they win the depth test.
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      });
+      const bottomFace = new ShaderMaterial({
+        vertexShader: kBottomVertex,
+        fragmentShader: kBottomFragment,
+        uniforms: { ...common(), uColor: { value: stock.clone().multiplyScalar(0.5) } },
+        side: DoubleSide,
+      });
+      const walls = kWalls.map(
+        ({ from, to, shade }) =>
+          new ShaderMaterial({
+            vertexShader: kWallVertex,
+            fragmentShader: kWallFragment,
+            uniforms: {
+              ...common(),
+              uFrom: { value: new Vector2(...from) },
+              uTo: { value: new Vector2(...to) },
+              uFootprint: { value: [0, 0, 0, 0] },
+              uColor: { value: stock.clone().multiplyScalar(shade) },
+            },
+            side: DoubleSide,
+          })
+      );
+      return { surface, bottomFace, walls, all: [surface, bottomFace, ...walls] };
+    },
+    m => m.all.forEach(mat => mat.dispose()),
+    []
+  );
 
   useEffect(() => {
+    if (!materials) return;
     const { surface, walls, all } = materials;
     const seeThrough = opacity < 1;
     for (const m of all) {
@@ -327,7 +374,7 @@ function StockMesh({
       m.uniforms.uZRange.value.set(domain.zLow, domain.zTop);
       m.uniforms.uBottom.value = 0;
       m.uniforms.uOpacity.value = opacity;
-      if (m.transparent !== seeThrough) {
+      if (active && m.transparent !== seeThrough) {
         m.transparent = seeThrough;
         m.depthWrite = !seeThrough;
         m.needsUpdate = true;
@@ -340,17 +387,27 @@ function StockMesh({
     surface.uniforms.uHasOp.value = mask !== null;
     surface.uniforms.uHighlight.value.set(highlight);
     for (const m of [surface, ...walls]) m.uniforms.uFootprint.value = [footprint.min.x, footprint.min.y, sizeX, sizeY];
-  }, [materials, current, mask, highlight, opacity, domain, footprint, sizeX, sizeY, design]);
+    invalidate();
+  }, [materials, current, mask, highlight, opacity, domain, footprint, sizeX, sizeY, design, active, invalidate]);
+
+  if (!grid.geometry || !plane || !wall || !materials) return null;
 
   const center: [number, number, number] = [(footprint.min.x + footprint.max.x) / 2, (footprint.min.y + footprint.max.y) / 2, 0];
   return (
-    <>
-      <mesh ref={grid.ref} geometry={grid.geometry} material={materials.surface} frustumCulled={false} renderOrder={1} />
-      <mesh geometry={plane} material={materials.bottomFace} position={center} frustumCulled={false} renderOrder={1} />
+    <group visible={active}>
+      <mesh
+        ref={grid.ref}
+        geometry={grid.geometry}
+        material={materials.surface}
+        raycast={() => null}
+        frustumCulled={false}
+        renderOrder={1}
+      />
+      <mesh geometry={plane} material={materials.bottomFace} position={center} raycast={() => null} frustumCulled={false} renderOrder={1} />
       {materials.walls.map((m, i) => (
-        <mesh key={i} geometry={wall} material={m} frustumCulled={false} renderOrder={1} />
+        <mesh key={i} geometry={wall} material={m} raycast={() => null} frustumCulled={false} renderOrder={1} />
       ))}
-    </>
+    </group>
   );
 }
 
@@ -375,40 +432,43 @@ export function SimLines({
   doneOpacity?: number;
   onTop: boolean;
 }) {
+  const invalidate = useThree(s => s.invalidate);
   // Moves in path order, with the path index each one ends at, to split at the playhead.
-  const { lines, ends } = useMemo(() => {
-    const points = toolpath.pathPoints;
-    const cuts = cutsOf(toolpath, ops);
-    const pos: number[] = [];
-    const ends: number[] = [];
-    for (const o of [...ops].sort((a, b) => a.from - b.from))
-      for (let i = o.from; i <= o.to; i++) {
-        if (!cuts(i)) continue;
-        const [a, b] = [points[i - 1], points[i]];
-        pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
-        ends.push(i);
-      }
-    const geom = new BufferGeometry();
-    geom.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    const make = () => {
-      const l = new LineSegments(geom.clone(), new LineBasicMaterial({ transparent: true }));
-      l.frustumCulled = false;
-      l.renderOrder = 3;
-      return l;
-    };
-    geom.dispose();
-    return { lines: { done: make(), ahead: make() }, ends };
-  }, [toolpath, ops]);
-  useEffect(
-    () => () => {
+  const lineData = useDisposable(
+    () => {
+      const points = toolpath.pathPoints;
+      const cuts = cutsOf(toolpath, ops);
+      const pos: number[] = [];
+      const ends: number[] = [];
+      for (const o of [...ops].sort((a, b) => a.from - b.from))
+        for (let i = o.from; i <= o.to; i++) {
+          if (!cuts(i)) continue;
+          const [a, b] = [points[i - 1], points[i]];
+          pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+          ends.push(i);
+        }
+      const geom = new BufferGeometry();
+      geom.setAttribute('position', new Float32BufferAttribute(pos, 3));
+      const make = () => {
+        const l = new LineSegments(geom.clone(), new LineBasicMaterial({ transparent: true }));
+        l.frustumCulled = false;
+        l.renderOrder = 3;
+        return l;
+      };
+      geom.dispose();
+      return { lines: { done: make(), ahead: make() }, ends };
+    },
+    ({ lines }) => {
       for (const l of [lines.done, lines.ahead]) {
         l.geometry.dispose();
         (l.material as LineBasicMaterial).dispose();
       }
     },
-    [lines]
+    [toolpath, ops]
   );
   useEffect(() => {
+    if (!lineData) return;
+    const { lines, ends } = lineData;
     const reached = playhead.fraction >= 1 ? playhead.index : playhead.index - 1;
     let split = 0;
     while (split < ends.length && ends[split] <= reached) split++;
@@ -422,11 +482,13 @@ export function SimLines({
     };
     style(lines.done, color, doneOpacity);
     style(lines.ahead, color, opacity);
-  }, [lines, ends, playhead, color, opacity, doneOpacity, onTop]);
+    invalidate();
+  }, [lineData, playhead, color, opacity, doneOpacity, onTop, invalidate]);
+  if (!lineData) return null;
   return (
     <>
-      <primitive object={lines.done} />
-      <primitive object={lines.ahead} />
+      <primitive object={lineData.lines.done} />
+      <primitive object={lineData.lines.ahead} />
     </>
   );
 }
