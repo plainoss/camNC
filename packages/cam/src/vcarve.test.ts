@@ -1,8 +1,10 @@
+import { areaD, pointInPolygonD, PointInPolygonResult } from 'clipper2-ts';
 import { describe, expect, it } from 'vitest';
 import { camBoard, splitByBit, type BoardSpec } from './board';
 import { distPointSeg, type PathsD } from './geom';
 import { toGcode } from './gcode';
 import { planBoard } from './plan';
+import { checkGcodeSafety } from './safety';
 import { toolIdentityKey } from './toolIdentity';
 import type { Tool } from './toolpaths';
 import { CamInputError } from './validation';
@@ -302,5 +304,118 @@ describe('carvingWork', () => {
     // A 40 mm wide panel closes up 20 mm in, as far as half the artwork's size: 180 rings.
     expect(floorRings([rect(0, 0, 60, 40)])).toBeGreaterThanOrEqual(176);
     expect(floorRings([rect(0, 0, 60, 40)])).toBeLessThanOrEqual(181);
+  });
+});
+
+function inNonzeroRegion(region: PathsD, x: number, y: number): boolean {
+  let winding = 0;
+  const pt = { x, y };
+  for (const loop of region) {
+    const res = pointInPolygonD(pt, loop);
+    if (res === PointInPolygonResult.IsOn) return true;
+    if (res === PointInPolygonResult.IsInside) winding += areaD(loop) > 0 ? 1 : -1;
+  }
+  return winding !== 0;
+}
+
+describe('vcarve Wave 2 regression invariants', () => {
+  it('handles negative coordinates, multi-depth island closures, and nested O-in-hole + H-in-O islands', () => {
+    // Disjoint bars closing at r = 0.15, 0.35, 0.7 plus a nested outer ring -> O -> H in negative coordinates.
+    const thinBar = rect(-120, -80, -102, -79.7);
+    const medBar = rect(-120, -76, -102, -75.3);
+    const wideBar = rect(-120, -72, -102, -70.6);
+    const outerRing: PathsD = [rect(-95, -80, -25, -10), rect(-89, -74, -31, -16).reverse()];
+    const nestedO: PathsD = [rect(-85, -70, -35, -20), rect(-82.5, -67.5, -37.5, -22.5).reverse()];
+    const nestedH: PathsD[number] = [
+      { x: -78, y: -62 },
+      { x: -76.2, y: -62 },
+      { x: -76.2, y: -45.9 },
+      { x: -43.8, y: -45.9 },
+      { x: -43.8, y: -62 },
+      { x: -42, y: -62 },
+      { x: -42, y: -28 },
+      { x: -43.8, y: -28 },
+      { x: -43.8, y: -44.1 },
+      { x: -76.2, y: -44.1 },
+      { x: -76.2, y: -28 },
+      { x: -78, y: -28 },
+    ];
+    const region: PathsD = [thinBar, medBar, wideBar, ...outerRing, ...nestedO, nestedH];
+    const ops = carvingOperations(carving(region, { maxDepth: 6 }), 18);
+    expect(ops.length).toBe(1);
+    const pts = ops[0]!.passes.flatMap(p => p.pts);
+    expect(pts.length).toBeGreaterThan(20);
+    const slope = vSlope(V90);
+    const depths = new Set<number>();
+    for (const [x, y, z] of pts) {
+      expect(inNonzeroRegion(region, x, y)).toBe(true);
+      const coneRadius = (18 - z) / slope;
+      if (x < -100) expect(toOutline(region, x, y)).toBeGreaterThanOrEqual(coneRadius - 1e-3);
+      // Round-arc approximation around inner corners uses arcTol = 0.005 mm plus 1e-4 mm Clipper grid rounding.
+      expect(toOutline(region, x, y)).toBeGreaterThanOrEqual(coneRadius - 1e-2);
+      depths.add(+(18 - z).toFixed(2));
+    }
+    // Thin bar (~0.15), med bar (~0.35), wide bar (~0.70), H (~0.90), O (~1.25), outer ring (3.0)
+    expect(depths.size).toBeGreaterThanOrEqual(5);
+    expect(Math.min(...pts.map(p => p[2]))).toBeCloseTo(15, 1);
+    expect(Math.max(...pts.map(p => p[2]))).toBeGreaterThanOrEqual(18 - 0.16);
+  });
+
+  it('chains > 10 consecutive narrowing stretches in joined() with proper feed transitions and cut depth', () => {
+    // Tapered wedge with a semicircular base of radius 2.6 mm tapering down to 0.15 mm over 24 mm:
+    // consecutive wall rings clip near the apex ~1.96 mm apart (< kMaxJoin = 3 mm) across 12 depths.
+    const wedge: PathsD[number] = [];
+    const baseR = 2.6;
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI / 2 + (Math.PI * i) / 16;
+      wedge.push({ x: baseR * Math.cos(a), y: baseR * Math.sin(a) });
+    }
+    wedge.push({ x: 24, y: -0.15 }, { x: 24, y: 0.15 });
+    const region: PathsD = [wedge];
+    const feed = 1200;
+    const plungeFeed = 300;
+    // Use stepdown: 3 so each stretch is a single-step pass and every mid-pass plunge/join is from joined().
+    const ops = carvingOperations(carving(region, { maxDepth: 6, tool: { ...V90, stepdown: 3 } }), 18, { feed, plungeFeed });
+    expect(ops.length).toBe(1);
+    const passes = ops[0]!.passes;
+    const maxDistinctZInOnePass = Math.max(...passes.map(p => new Set(p.pts.map(q => +q[2].toFixed(3))).size));
+    expect(maxDistinctZInOnePass).toBeGreaterThan(10);
+    const slope = vSlope(V90);
+    for (const pass of passes) {
+      expect(pass.pts.length).toBe(pass.feeds.length);
+      expect(pass.feeds[0]).toBe(plungeFeed);
+      for (let i = 1; i < pass.feeds.length; i++) {
+        expect(pass.feeds[i]).toBe(feed);
+      }
+      for (const [x, y, z] of pass.pts) {
+        expect(inNonzeroRegion(region, x, y)).toBe(true);
+        expect(toOutline(region, x, y)).toBeGreaterThanOrEqual((18 - z) / slope - 1e-2);
+      }
+    }
+  });
+
+  it('completes cleanly and emits safe G-code on an owl-scale ~100-loop ~5000-pt pattern', () => {
+    const circle = (cx: number, cy: number, r: number, n: number, ccw: boolean) => {
+      const loop = Array.from({ length: n }, (_, i) => {
+        const a = ((ccw ? i : n - 1 - i) * 2 * Math.PI) / n;
+        return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+      });
+      return loop;
+    };
+    const region: PathsD = [];
+    // 50 rings (100 loops, 50 vertices each = 5000 pts) on a 200 x 200 board.
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 10; col++) {
+        const cx = 14 + col * 18;
+        const cy = 22 + row * 38;
+        region.push(circle(cx, cy, 7.5, 50, true), circle(cx, cy, 5.0, 50, false));
+      }
+    }
+    const ops = carvingOperations(carving(region, { maxDepth: 2 }), 18);
+    expect(ops.length).toBe(1);
+    expect(ops[0]!.passes.length).toBeGreaterThan(0);
+    expect(ops[0]!.passes.length).toBeLessThanOrEqual(600);
+    const gcode = toGcode({ stockTop: 18, operations: ops, warnings: [] });
+    expect(checkGcodeSafety(gcode, { stockTop: 18, size: [200, 200], minZ: 18 - 2, toolRadius: V90.diameter / 2 })).toEqual([]);
   });
 });

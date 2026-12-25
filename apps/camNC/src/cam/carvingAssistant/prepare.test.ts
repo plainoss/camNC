@@ -152,6 +152,62 @@ describe('generated carving preparation', () => {
     expect(result.report.warnings.join(' ')).toContain('V-bit tip may leave');
   });
 
+  it('preserves narrowLandAreaMm2, removedCutAreaMm2, problemAreas, and tipDiameter invariants under fastOffset cleanup', async () => {
+    // Two wide blocks with a compact 0.5 mm gap between short facing tabs (scaled 0.5x to physical mm).
+    const narrowGap = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'simple',
+      art: svg(
+        '<rect x="0" y="0" width="40" height="100"/><rect x="60" y="0" width="40" height="100"/>' +
+          '<rect x="40" y="45" width="9.5" height="6"/><rect x="50.5" y="45" width="9.5" height="6"/>'
+      ),
+    });
+    expect(narrowGap.report.narrowLandAreaMm2).toBeGreaterThan(0.3);
+    expect(narrowGap.report.narrowLandAreaMm2).toBeLessThan(6);
+    expect(narrowGap.problemAreas?.some(spot => spot.kind === 'narrow')).toBe(true);
+    const wideEnough = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'detailed',
+      art: svg(
+        '<rect x="0" y="0" width="40" height="100"/><rect x="60" y="0" width="40" height="100"/>' +
+          '<rect x="40" y="45" width="9.5" height="6"/><rect x="50.5" y="45" width="9.5" height="6"/>'
+      ),
+    });
+    expect(wideEnough.report.narrowLandAreaMm2).toBeLessThan(0.1);
+    expect(wideEnough.report.narrowLandAreaMm2).toBeLessThan(narrowGap.report.narrowLandAreaMm2 / 10);
+
+    // Compact removed branch reports consistent removedCutAreaMm2, removedCutAreaFraction, and 'removed' spot.
+    const branch = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'simple',
+      art: svg('<rect x="10" y="10" width="40" height="80"/><rect x="50" y="49" width="12" height="1.5"/>'),
+    });
+    expect(branch.report.removedCutAreaMm2).toBeGreaterThan(2);
+    expect(branch.report.removedCutAreaFraction).toBeCloseTo(branch.report.removedCutAreaMm2 / (branch.report.sourceCutAreaMm2 ?? 1), 4);
+    expect(branch.problemAreas?.some(spot => spot.kind === 'removed' && spot.r >= branch.report.minFeatureMm * 2)).toBe(true);
+
+    // Pointed V-bit skips tip warning, while a flat tip wider than the branch reports uncut tip area.
+    const branchArt = svg('<rect x="10" y="10" width="30" height="80"/><rect x="40" y="48" width="20" height="1.5"/>');
+    const pointed = await prepareCarvingArt({ ...options, width: 50, height: 50, detail: 'detailed', art: branchArt });
+    const tipped = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'detailed',
+      art: branchArt,
+      carving: { ...carving, vBit: { ...kDefaultVBit, tipDiameter: 1.2 } },
+    });
+    expect(pointed.report.warnings.join(' ')).not.toContain('V-bit tip may leave');
+    expect(tipped.report.warnings.join(' ')).toContain('V-bit tip may leave');
+    expect(tipped.report.camPasses).toBeGreaterThan(0);
+  });
+
   it('checks the selected flat clearing tool when enabled', async () => {
     const result = await prepareCarvingArt({
       ...options,
