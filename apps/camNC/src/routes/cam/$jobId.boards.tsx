@@ -1,4 +1,3 @@
-import { normalizeAngleDeg, rotatedBox, toPlacementFields } from '@wbcnc/cam/nest';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { PageHeader } from '@/components/page-header';
 import { CamPage } from '@/cam/CamPage';
@@ -18,11 +17,11 @@ import {
   layoutSummary,
   nestBoard,
   newBoard,
-  placedRect,
   relayoutBoard,
   resizedBoard,
   respaceBoard,
   restoreBoards,
+  rotatePart,
   setAsidePart,
   stockTopOf,
   physicalSheetIdOf,
@@ -592,27 +591,9 @@ function BoardsEditor({
         (placed || aside) && {
           allow45: board.rotation === 'free',
           onRotate: (deltaDeg: number) => {
-            if (aside) {
-              const nextAngle = (normalizeAngleDeg(aside.angleDeg, aside.rotated) + deltaDeg) % 360;
-              updateBoard({
-                ...board,
-                setAside: { ...board.setAside, [id]: { x: aside.x, y: aside.y, ...toPlacementFields(nextAngle) } },
-              });
-              return;
-            }
-            if (!placed) return;
-            const nextAngle = (normalizeAngleDeg(placed.angleDeg, placed.rotated) + deltaDeg) % 360;
-            const oldBox = placedRect(placed, inst);
-            const newBox = rotatedBox(inst.size[0], inst.size[1], nextAngle);
-            const cx = placed.x + oldBox.w / 2;
-            const cy = placed.y + oldBox.h / 2;
-            const clampCoord = (v: number, lo: number, hi: number) => (hi >= lo ? Math.max(lo, Math.min(hi, v)) : v);
-            const nx = +clampCoord(cx - newBox.w / 2, nest.margin, nest.board.w - nest.margin - newBox.w).toFixed(1);
-            const ny = +clampCoord(cy - newBox.h / 2, nest.margin, nest.board.h - nest.margin - newBox.h).toFixed(1);
-            const at: PartPosition = { x: nx, y: ny, ...toPlacementFields(nextAngle) };
-            const drop = dropPart(board, instances, plan.bit.diameter, id, at, 0, nestOptions);
-            if (drop.at) place(id, drop.board);
-            else setNote(`${inst.name} doesn’t fit turned ${nextAngle}° on board ${board.name}.`);
+            const res = rotatePart(board, instances, plan.bit.diameter, id, deltaDeg, nestOptions);
+            if (res.rotated) updateBoard(res.board);
+            else setNote(`${inst.name} doesn’t fit turned ${res.angleDeg}° on board ${board.name}.`);
           },
         }),
       onTabsReset: board.tabsAt?.[id]

@@ -369,5 +369,5 @@ export {
   withLayout,
 } from './boards/nest';
 export { layoutSummary } from './boards/summary';
-export { dropPart, notAside, restoreBoards, setAsidePart, spotFree, type PartDrop } from './boards/partDrop';
+export { dropPart, notAside, restoreBoards, rotatePart, setAsidePart, spotFree, type PartDrop } from './boards/partDrop';
 export { autoFillFromStock, withinMachine } from './boards/autoFill';

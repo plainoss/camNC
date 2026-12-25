@@ -1,4 +1,5 @@
-import { normalizeAngleDeg, toPlacementFields, type Placement } from '@wbcnc/cam/nest';
+import { normalizeAngleDeg, rotatedBox, toPlacementFields, type Placement } from '@wbcnc/cam/nest';
+import { fitsMachine } from '@wbcnc/cam/settle';
 import { isCut, nestBoard, type BoardNest, type BoardV1, type NestOptions, type PartInstance, type PartPosition } from '../boards';
 import { clearOfHolds, enclosingHoleParent, insideMargin, partsClear, placedRect } from './placement';
 
@@ -43,7 +44,7 @@ export function setAsidePart(board: BoardV1, item: string, at: PartPosition): Bo
 }
 
 function checkDropSpot(
-  boardSize: { w: number; h: number },
+  boardSize: { w: number; h: number } | undefined,
   margin: number,
   gap: number,
   holds: BoardNest['holds'],
@@ -143,4 +144,82 @@ export function spotFree(nest: BoardNest, instances: PartInstance[], item: strin
   if (!inst) return false;
   const others = nest.placements.filter(p => p.id !== item);
   return checkDropSpot(nest.board, nest.margin, nest.gap, nest.holds, nest.bit, others, instances, inst, at).free;
+}
+
+/**
+ * Rotate or flip a placed (or set-aside) part in place by `deltaDeg` about its center. On a fitted board, grows the
+ * board (within `opts.machine`, if set) when clear of other parts and fixtures. Returns `rotated: false` without falling
+ * back to `0°` when blocked.
+ */
+export function rotatePart(
+  board: BoardV1,
+  instances: PartInstance[],
+  bit: number,
+  item: string,
+  deltaDeg: number,
+  opts: NestOptions = {}
+): { rotated: boolean; angleDeg: number; board: BoardV1 } {
+  const inst = instances.find(i => i.id === item);
+  const aside = board.setAside?.[item];
+  if (aside) {
+    const nextAngle = (normalizeAngleDeg(aside.angleDeg, aside.rotated) + deltaDeg) % 360;
+    return {
+      rotated: true,
+      angleDeg: nextAngle,
+      board: {
+        ...board,
+        setAside: { ...board.setAside, [item]: { x: aside.x, y: aside.y, ...toPlacementFields(nextAngle) } },
+      },
+    };
+  }
+  const now = nestBoard(board, instances, bit, opts);
+  const placed = now.placements.find(p => p.id === item);
+  if (!inst || !placed) return { rotated: false, angleDeg: 0, board };
+  const nextAngle = (normalizeAngleDeg(placed.angleDeg, placed.rotated) + deltaDeg) % 360;
+  const oldBox = placedRect(placed, inst);
+  const newBox = rotatedBox(inst.size[0], inst.size[1], nextAngle);
+  const cx = placed.x + oldBox.w / 2;
+  const cy = placed.y + oldBox.h / 2;
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  const clampCoord = (v: number, lo: number, hi: number) => (hi >= lo ? Math.max(lo, Math.min(hi, v)) : v);
+  const nx = round1(
+    board.size.fit
+      ? Math.max(now.margin, cx - newBox.w / 2)
+      : clampCoord(cx - newBox.w / 2, now.margin, now.board.w - now.margin - newBox.w)
+  );
+  const ny = round1(
+    board.size.fit
+      ? Math.max(now.margin, cy - newBox.h / 2)
+      : clampCoord(cy - newBox.h / 2, now.margin, now.board.h - now.margin - newBox.h)
+  );
+  const at: PartPosition = { x: nx, y: ny, ...toPlacementFields(nextAngle) };
+  const others = now.placements.filter(p => p.id !== item);
+  const checked = checkDropSpot(
+    board.size.fit ? undefined : now.board,
+    now.margin,
+    now.gap,
+    now.holds,
+    now.bit,
+    others,
+    instances,
+    inst,
+    at
+  );
+  if (!checked.free) return { rotated: false, angleDeg: nextAngle, board };
+  const w = board.size.fit ? Math.max(now.board.w, Math.ceil(checked.at.x + newBox.w + now.margin)) : now.board.w;
+  const h = board.size.fit ? Math.max(now.board.h, Math.ceil(checked.at.y + newBox.h + now.margin)) : now.board.h;
+  if (board.size.fit && opts.machine && !fitsMachine(opts.machine, w, h)) return { rotated: false, angleDeg: nextAngle, board };
+  const rest = Object.fromEntries(
+    others.map(p => [p.id, { x: p.x, y: p.y, ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf) }])
+  );
+  const pinned = (board.pinned ?? []).filter(id => id !== item);
+  return {
+    rotated: true,
+    angleDeg: nextAngle,
+    board: {
+      ...board,
+      pinned: [...pinned, item],
+      layout: { w, h, at: { ...rest, [item]: checked.at } },
+    },
+  };
 }
