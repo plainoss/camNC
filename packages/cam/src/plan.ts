@@ -1,6 +1,7 @@
 import { boardWork, camBoard, holdOptionsOf, holdsOnParts, jobHoldClashes, usesTabs, type BoardSpec, type HoldDown } from './board';
-import { dowelClearance, dowelProblem, dowelSpots, sideBSpec, type FlipRegistration } from './flip';
+import { dowelClearance, dowelProblem, dowelSpots, sideBSpec, sideBTransform, type FlipRegistration } from './flip';
 import type { PartFeatures } from './features';
+import { normalizeAngleDeg, toPlacementFields } from './nest';
 import type { Tool } from './toolpathTypes';
 import { holdCheck, holdTimeline } from './hold';
 import type { HoldPoint } from './holdPoints';
@@ -182,6 +183,8 @@ export interface BoardRequest {
     x: number;
     y: number;
     rotated: boolean;
+    angleDeg?: number;
+    inHoleOf?: string;
     /** Tabs dragged into place, part frame, mm. */
     tabsAt?: { x: number; y: number }[];
     /** The user's choices for the middles of its through holes. */
@@ -272,7 +275,7 @@ export function planBoard(
     const parts = spec.parts.filter(p => !cutoutPieces.has(p));
     const b = camBoard(
       sideBSpec({ ...spec, parts, carvings: undefined, rotationDeg: sideRotation(board, true) }, p =>
-        undersideOf(source, p.id, board, p.rotated)
+        undersideOf(source, p.id, board, p.rotated, p.angleDeg)
       ),
       { ...settings, cutThrough: false },
       progress.step(sideB)
@@ -419,11 +422,11 @@ function boardSpec(board: BoardRequest, source: BoardPartSource): BoardSpec {
         name: p.name,
         features,
         // Tabs and skins keep clear of the pockets side B will cut.
-        ...(board.flip && { underside: undersideOf(source, p.id, board, p.rotated) }),
+        ...(board.flip && { underside: undersideOf(source, p.id, board, p.rotated, p.angleDeg) }),
         size,
         x: p.x,
         y: p.y,
-        rotated: p.rotated,
+        ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf),
         ...(p.tabsAt && { tabsAt: p.tabsAt }),
         ...(p.holes && { holes: p.holes }),
       };
@@ -441,9 +444,10 @@ function boardSpec(board: BoardRequest, source: BoardPartSource): BoardSpec {
 const cutoutPieces = new WeakSet<BoardSpec['parts'][number]>();
 
 /** Depths of a part's underside measured from the stock's new top (its old bottom), as side B sees it. */
-function undersideOf(source: BoardPartSource, instanceId: string, board: BoardRequest, rotated: boolean): PartFeatures {
+function undersideOf(source: BoardPartSource, instanceId: string, board: BoardRequest, rotated: boolean, angleDeg?: number): PartFeatures {
   const partId = board.parts.find(p => p.id === instanceId)!.partId;
-  const f = source.underside(partId, rotated);
+  const axisRotated = sideBTransform(normalizeAngleDeg(angleDeg, rotated)).axis === 'y';
+  const f = source.underside(partId, axisRotated);
   const dz = board.stockTop - source.part(partId).size[2];
   return dz
     ? {

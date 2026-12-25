@@ -1,6 +1,19 @@
 import type { HoldDown } from './board';
 import { kDefaultStickout } from './holdPoints';
-import { nestRects, placedSize, type NestResult, type Rect } from './nest';
+import {
+  nestPolygons,
+  nestRects,
+  normalizeAngleDeg,
+  placedSize,
+  polyNetArea,
+  rotatedBox,
+  toPlacementFields,
+  type NestResult,
+  type Poly2D,
+  type PolyNestItem,
+  type Rect,
+  type RotationPolicy,
+} from './nest';
 import { fitsMachine, type Fixture } from './settle';
 
 export type Retention = 'tabs' | 'skin' | 'none';
@@ -9,8 +22,29 @@ export type Retention = 'tabs' | 'skin' | 'none';
 export interface PartPosition {
   x: number;
   y: number;
-  /** Turned 90° counterclockwise. */
+  /** Turned 90° counterclockwise (or 270° when angleDeg === 270). */
   rotated: boolean;
+  /** Canonical angle in [0, 360) deg; omitted for 0° and 90°. */
+  angleDeg?: number;
+  /** Enclosing parent part id when nested inside its through-hole; omitted otherwise. */
+  inHoleOf?: string;
+}
+
+export interface BoardShapeInput {
+  id: string;
+  w: number;
+  h: number;
+  canRotate?: boolean;
+  outlines?: Poly2D[];
+  holes?: Poly2D[];
+  grain?: boolean;
+  anglesDeg?: readonly number[];
+}
+
+export interface BoardNestOptions {
+  rotation?: RotationPolicy;
+  allowInHole?: boolean;
+  inHoleGap?: number;
 }
 
 /** The board's parts as laid out: bodies (instance id) at their spots, on a board of this size. */
@@ -179,36 +213,200 @@ export const ceilMm = (v: number) => Math.ceil(v - EPS);
 
 const kMaxElongation = 2.5;
 
+function hasPolyShapes(items: BoardShapeInput[], opts?: BoardNestOptions): boolean {
+  if (opts?.rotation === 'cardinal' || opts?.rotation === 'free' || opts?.allowInHole) return true;
+  return items.some(it => !!it.outlines?.length || !!it.holes?.length || !!it.anglesDeg?.length || it.grain !== undefined);
+}
+
+function toPolyItems(items: BoardShapeInput[]): PolyNestItem[] {
+  return items.map(it => ({
+    id: it.id,
+    w: it.w,
+    h: it.h,
+    ...(it.canRotate !== undefined && { canRotate: it.canRotate }),
+    outlines:
+      it.outlines && it.outlines.length > 0
+        ? it.outlines
+        : [
+            [
+              [0, 0],
+              [it.w, 0],
+              [it.w, it.h],
+              [0, it.h],
+            ],
+          ],
+    ...(it.holes?.length && { holes: it.holes }),
+    ...(it.grain !== undefined && { grain: it.grain }),
+    ...(it.anglesDeg?.length && { anglesDeg: it.anglesDeg }),
+  }));
+}
+
+function placedNetArea(n: NestResult, items: BoardShapeInput[]): number {
+  const map = new Map(items.map(i => [i.id, i]));
+  let total = 0;
+  for (const p of n.placements) {
+    const it = map.get(p.id);
+    if (!it) continue;
+    total += it.outlines?.length ? polyNetArea(it.outlines, it.holes) : it.w * it.h;
+  }
+  return total;
+}
+
+function rotateResultCCW(res: NestResult, items: BoardShapeInput[]): NestResult {
+  const map = new Map(items.map(i => [i.id, i]));
+  const bh = res.board.h;
+  return {
+    ...res,
+    board: { w: bh, h: res.board.w },
+    placements: res.placements.map(p => {
+      const it = map.get(p.id)!;
+      const a = normalizeAngleDeg(p.angleDeg, p.rotated);
+      const b = rotatedBox(it.w, it.h, a);
+      return {
+        id: p.id,
+        x: bh - p.y - b.h,
+        y: p.x,
+        ...toPlacementFields((a + 90) % 360, p.inHoleOf),
+      };
+    }),
+  };
+}
+
 /**
  * Fit a board to its parts, but not as a strip: the smallest area can be one long row. Beyond 2.5:1, nest on a width
  * near the square root of the parts' area instead.
  */
-export function fitCompact(items: { id: string; w: number; h: number }[], gap: number, margin: number, fixed: Rect[]): NestResult {
+export function fitCompact(items: BoardShapeInput[], gap: number, margin: number, fixed: Rect[], opts: BoardNestOptions = {}): NestResult {
   const grow = (b: { w: number; h: number }) => ({
     w: Math.max(b.w, ...fixed.map(r => r.x + r.w + margin)),
     h: Math.max(b.h, ...fixed.map(r => r.y + r.h + margin)),
   });
-  const first = nestRects(items, { gap, margin, keepOuts: fixed });
-  const fit = { ...first, board: grow(first.board) };
-  const { w, h } = fit.board;
-  if (!items.length || Math.max(w, h) / Math.min(w, h) <= kMaxElongation) return fit;
-  const area = items.reduce((a, i) => a + (i.w + gap) * (i.h + gap), 0);
-  const width = Math.max(...items.map(i => i.w)) + 2 * margin;
-  for (const W of [Math.sqrt(area) * 1.2, Math.sqrt(area) * 1.5, Math.sqrt(area) * 2].map(x =>
-    Math.max(width, Math.ceil(x + 2 * margin))
-  )) {
-    const n = nestRects(items, { gap, margin, keepOuts: fixed, board: { w: W, h: 1e6 } });
-    if (n.unplaced.length) continue;
-    const used = n.placements.map(p => {
-      const i = items.find(x => x.id === p.id)!;
-      return { x: p.x + (p.rotated ? i.h : i.w), y: p.y + (p.rotated ? i.w : i.h) };
-    });
-    const board = grow({ w: Math.max(...used.map(u => u.x)) + margin, h: Math.max(...used.map(u => u.y)) + margin });
-    const partArea = items.reduce((a, i) => a + i.w * i.h, 0);
-    if (Math.max(board.w, board.h) / Math.min(board.w, board.h) <= kMaxElongation)
-      return { ...n, board, yield: partArea / (board.w * board.h) };
+  if (!hasPolyShapes(items, opts)) {
+    const first = nestRects(items, { gap, margin, keepOuts: fixed });
+    const fit = { ...first, board: grow(first.board) };
+    const { w, h } = fit.board;
+    if (!items.length || Math.max(w, h) / Math.min(w, h) <= kMaxElongation) return fit;
+    const area = items.reduce((a, i) => a + (i.w + gap) * (i.h + gap), 0);
+    const width = Math.max(...items.map(i => i.w)) + 2 * margin;
+    for (const W of [Math.sqrt(area) * 1.2, Math.sqrt(area) * 1.5, Math.sqrt(area) * 2].map(x =>
+      Math.max(width, Math.ceil(x + 2 * margin))
+    )) {
+      const n = nestRects(items, { gap, margin, keepOuts: fixed, board: { w: W, h: 1e6 } });
+      if (n.unplaced.length) continue;
+      const used = n.placements.map(p => {
+        const i = items.find(x => x.id === p.id)!;
+        return { x: p.x + (p.rotated ? i.h : i.w), y: p.y + (p.rotated ? i.w : i.h) };
+      });
+      const board = grow({ w: Math.max(...used.map(u => u.x)) + margin, h: Math.max(...used.map(u => u.y)) + margin });
+      const partArea = items.reduce((a, i) => a + i.w * i.h, 0);
+      if (Math.max(board.w, board.h) / Math.min(board.w, board.h) <= kMaxElongation)
+        return { ...n, board, yield: partArea / (board.w * board.h) };
+    }
+    return fit;
   }
-  return fit;
+
+  if (!items.length) {
+    const board = grow({ w: 2 * margin, h: 2 * margin });
+    return { board, placements: [], unplaced: [], yield: 0 };
+  }
+  const polyItems = toPolyItems(items);
+  const allowRot90 = opts.rotation === 'cardinal' || opts.rotation === 'free';
+  const minItemW = Math.max(
+    1,
+    ...polyItems.map(it => {
+      const can90 = it.grain === false || (allowRot90 && it.grain !== true);
+      return can90 ? Math.min(it.w, it.h) : it.w;
+    })
+  );
+  const sumW = Math.max(
+    minItemW,
+    polyItems.reduce((s, it) => s + (it.grain === false || (allowRot90 && it.grain !== true) ? Math.min(it.w, it.h) : it.w) + gap, 0)
+  );
+  const sumNetArea = polyItems.reduce((s, it) => s + polyNetArea(it.outlines, it.holes), 0);
+  const maxH =
+    polyItems.reduce((s, it) => s + Math.max(it.w, it.h) + gap, 0) + 2 * margin + Math.max(0, ...fixed.map(k => k.y + k.h + gap));
+  const rawWs = (
+    polyItems.length > 20
+      ? [minItemW, Math.sqrt(sumNetArea) * 1.15, Math.sqrt(sumNetArea) * 1.4, Math.sqrt(sumNetArea) * 1.65, sumW]
+      : [
+          minItemW,
+          Math.sqrt(sumNetArea) * 1.0,
+          Math.sqrt(sumNetArea) * 1.3,
+          Math.sqrt(sumNetArea) * 1.7,
+          Math.sqrt(sumNetArea) * 2.2,
+          (minItemW + sumW) * 0.5,
+          sumW,
+        ]
+  )
+    .map(w => Math.ceil(Math.max(minItemW, Math.min(sumW, w)) + 2 * margin))
+    .sort((a, b) => a - b);
+  const rectAllowed = polyItems.every(it => !it.anglesDeg?.length || it.anglesDeg.includes(0) || it.anglesDeg.includes(180));
+  const rectBase = rectAllowed
+    ? fitCompact(
+        polyItems.map(it => ({
+          id: it.id,
+          w: it.w,
+          h: it.h,
+          canRotate: it.grain === false || (allowRot90 && it.grain !== true),
+        })),
+        gap,
+        margin,
+        fixed
+      )
+    : undefined;
+  const widths: number[] = [];
+  for (const w of [...rawWs, ...(rectBase ? [rectBase.board.w] : [])].sort((a, b) => a - b))
+    if (!widths.length || w - widths.at(-1)! > 1) widths.push(w);
+  if (fixed.length && widths.length < 8) {
+    const fw = Math.ceil(Math.max(...fixed.map(r => r.x + r.w + margin)));
+    if (fw > widths[0]! && !widths.includes(fw)) widths.push(fw);
+    widths.sort((a, b) => a - b);
+  }
+
+  const elongOf = (b: { w: number; h: number }) => Math.max(b.w, b.h) / Math.max(1e-6, Math.min(b.w, b.h));
+  let bestCompact: NestResult | undefined =
+    rectBase && elongOf(rectBase.board) <= kMaxElongation
+      ? { ...rectBase, yield: rectBase.board.w * rectBase.board.h > 0 ? sumNetArea / (rectBase.board.w * rectBase.board.h) : 0 }
+      : undefined;
+  let bestAny: NestResult | undefined = rectBase
+    ? { ...rectBase, yield: rectBase.board.w * rectBase.board.h > 0 ? sumNetArea / (rectBase.board.w * rectBase.board.h) : 0 }
+    : undefined;
+  const betterResult = (cand: NestResult, cur: NestResult | undefined) => {
+    if (!cur) return true;
+    const ca = cand.board.w * cand.board.h,
+      ba = cur.board.w * cur.board.h;
+    return ca < ba * (1 - 1e-9) || (ca <= ba * (1 + 1e-9) && elongOf(cand.board) < elongOf(cur.board) - 1e-9);
+  };
+
+  for (const W of widths.slice(0, 8)) {
+    const n = nestPolygons(polyItems, {
+      gap,
+      margin,
+      keepOuts: fixed,
+      board: { w: W, h: maxH },
+      quick: true,
+      rotation: opts.rotation,
+      allowInHole: opts.allowInHole,
+      inHoleGap: opts.inHoleGap,
+    });
+    if (n.unplaced.length) continue;
+    const board = grow(usedSize(n, items, margin, fixed));
+    const res: NestResult = { ...n, board, yield: board.w * board.h > 0 ? sumNetArea / (board.w * board.h) : 0 };
+    if (betterResult(res, bestAny)) bestAny = res;
+    if (elongOf(board) <= kMaxElongation && betterResult(res, bestCompact)) bestCompact = res;
+  }
+  if (bestCompact && (!bestAny || bestCompact.board.w * bestCompact.board.h <= bestAny.board.w * bestAny.board.h * 1.08))
+    return bestCompact;
+  if (bestAny) return bestAny;
+  const fallback = nestPolygons(polyItems, {
+    gap,
+    margin,
+    keepOuts: fixed,
+    rotation: opts.rotation,
+    allowInHole: opts.allowInHole,
+    inHoleGap: opts.inHoleGap,
+  });
+  return { ...fallback, board: grow(fallback.board) };
 }
 
 /** The items turned 90°: nested so, each is placed the other way round. */
@@ -220,12 +418,24 @@ export const turnedBack = (n: NestResult): NestResult => ({ ...n, placements: n.
  * room left.
  */
 export function nestOnSize(
-  items: { id: string; w: number; h: number }[],
+  items: BoardShapeInput[],
   size: { w: number; h: number },
   gap: number,
   margin: number,
-  keepOuts: Rect[]
+  keepOuts: Rect[],
+  opts: BoardNestOptions = {}
 ) {
+  if (hasPolyShapes(items, opts)) {
+    return nestPolygons(toPolyItems(items), {
+      gap,
+      margin,
+      keepOuts,
+      board: size,
+      rotation: opts.rotation,
+      allowInHole: opts.allowInHole,
+      inHoleGap: opts.inHoleGap,
+    });
+  }
   const n = nestRects(items, { gap, margin, keepOuts, board: size });
   if (!n.unplaced.length) return n;
   const placed = n.placements.map(p => {
@@ -244,11 +454,12 @@ export function nestOnSize(
 }
 
 /** The extent of the placed parts, plus the margin: what a fitted board is cut to. */
-export function usedSize(n: NestResult, items: { id: string; w: number; h: number }[], margin: number, fixed: Rect[]) {
+export function usedSize(n: NestResult, items: BoardShapeInput[], margin: number, fixed: Rect[]) {
   const rects = [
     ...n.placements.map(p => {
       const i = items.find(x => x.id === p.id)!;
-      return { x: p.x, y: p.y, ...placedSize(i, p.rotated) };
+      const b = rotatedBox(i.w, i.h, normalizeAngleDeg(p.angleDeg, p.rotated));
+      return { x: p.x, y: p.y, w: b.w, h: b.h };
     }),
     ...fixed,
   ];
@@ -275,23 +486,40 @@ export function wholeMm(b: { w: number; h: number }, machine?: { w: number; h: n
  * nested on the work area, the board cut to what's on it, and the parts left over `unplaced`.
  */
 export function fitOnMachine(
-  items: { id: string; w: number; h: number }[],
+  items: BoardShapeInput[],
   gap: number,
   margin: number,
   fixed: Rect[],
-  machine: { w: number; h: number }
+  machine: { w: number; h: number },
+  opts: BoardNestOptions = {}
 ): NestResult {
-  const area = (n: NestResult) =>
-    n.placements.reduce((a, p) => a + items.find(i => i.id === p.id)!.w * items.find(i => i.id === p.id)!.h, 0);
-  const straight = fitCompact(items, gap, margin, fixed);
-  const turned = fixed.length || !items.length ? undefined : turnedBack(fitCompact(turnedItems(items), gap, margin, fixed));
+  if (!hasPolyShapes(items, opts)) {
+    const area = (n: NestResult) =>
+      n.placements.reduce((a, p) => a + items.find(i => i.id === p.id)!.w * items.find(i => i.id === p.id)!.h, 0);
+    const straight = fitCompact(items, gap, margin, fixed);
+    const turned = fixed.length || !items.length ? undefined : turnedBack(fitCompact(turnedItems(items), gap, margin, fixed));
+    const lying = (n: NestResult) => n.board.w >= n.board.h === wideMachine(machine) || n.board.w === n.board.h;
+    const fits = [straight, ...(turned ? [turned] : [])].filter(n => fitsAsIs(machine, n.board));
+    if (fits.length) return fits.find(lying) ?? fits[0]!;
+    const on = (its: typeof items) => nestOnSize(its, machine, gap, margin, fixed);
+    const options = [on(items), ...(fixed.length ? [] : [turnedBack(on(turnedItems(items)))])];
+    const best = options.reduce((a, b) => (area(b) > area(a) ? b : a));
+    const board = usedSize(best, items, margin, fixed);
+    const total = items.reduce((a, i) => a + i.w * i.h, 0);
+    return { ...best, board, yield: total && area(best) / (board.w * board.h) };
+  }
+
+  const straight = fitCompact(items, gap, margin, fixed, opts);
+  const turned = fixed.length || !items.length ? undefined : rotateResultCCW(straight, items);
   const lying = (n: NestResult) => n.board.w >= n.board.h === wideMachine(machine) || n.board.w === n.board.h;
   const fits = [straight, ...(turned ? [turned] : [])].filter(n => fitsAsIs(machine, n.board));
   if (fits.length) return fits.find(lying) ?? fits[0]!;
-  const on = (its: typeof items) => nestOnSize(its, machine, gap, margin, fixed);
-  const options = [on(items), ...(fixed.length ? [] : [turnedBack(on(turnedItems(items)))])];
-  const best = options.reduce((a, b) => (area(b) > area(a) ? b : a));
+  const opt1 = nestOnSize(items, machine, gap, margin, fixed, opts);
+  const opt2 = fixed.length
+    ? undefined
+    : rotateResultCCW(nestOnSize(items, { w: machine.h, h: machine.w }, gap, margin, fixed, opts), items);
+  const best = opt2 && placedNetArea(opt2, items) > placedNetArea(opt1, items) + EPS ? opt2 : opt1;
   const board = usedSize(best, items, margin, fixed);
-  const total = items.reduce((a, i) => a + i.w * i.h, 0);
-  return { ...best, board, yield: total && area(best) / (board.w * board.h) };
+  const placed = placedNetArea(best, items);
+  return { ...best, board, yield: board.w * board.h > 0 ? placed / (board.w * board.h) : 0 };
 }

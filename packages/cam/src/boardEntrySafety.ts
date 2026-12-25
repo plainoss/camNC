@@ -27,44 +27,60 @@ function insideOutline(point: Pt, outline: PathsD[number]): boolean {
 }
 
 /** Complete pocket cutter envelopes, including start disks and implicit direct links, against raw neighbor outlines. */
-export function pocketOperationClashes(operation: Operation, neighbors: PathsD, toBoard: (point: Vec3) => Vec3, tolerance = 0.05): boolean {
+export function pocketOperationClashes(
+  operation: Operation,
+  neighbors: PathsD,
+  toBoard: (point: Vec3) => Vec3,
+  tolerance = 0.05,
+  neighborHoles: PathsD = []
+): boolean {
   if (!neighbors.length) return false;
   const radius = operation.tool.diameter / 2 + tolerance;
   if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(tolerance) || tolerance < 0)
     throw new Error('Pocket neighbor checks require a positive cutter radius and nonnegative finite tolerance');
-  if (neighbors.some(outline => outline.length < 3 || outline.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))))
-    throw new Error('Pocket neighbor keepouts require finite polygon outlines');
-  const obstacles = neighbors.map(outline => ({
-    outline,
-    bounds: outline.reduce(
-      (box, point) => ({
-        x0: Math.min(box.x0, point.x),
-        y0: Math.min(box.y0, point.y),
-        x1: Math.max(box.x1, point.x),
-        y1: Math.max(box.y1, point.y),
-      }),
-      { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
-    ),
-  }));
+  const validLoops = (loops: PathsD) =>
+    loops.every(outline => outline.length >= 3 && outline.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)));
+  if (!validLoops(neighbors) || !validLoops(neighborHoles)) throw new Error('Pocket neighbor keepouts require finite polygon outlines');
+  const toObstacles = (loops: PathsD) =>
+    loops.map(outline => ({
+      outline,
+      bounds: outline.reduce(
+        (box, point) => ({
+          x0: Math.min(box.x0, point.x),
+          y0: Math.min(box.y0, point.y),
+          x1: Math.max(box.x1, point.x),
+          y1: Math.max(box.y1, point.y),
+        }),
+        { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+      ),
+    }));
+  const obstacles = toObstacles(neighbors);
+  const holeObstacles = toObstacles(neighborHoles);
+  const inBounds = (pt: Pt, b: { x0: number; y0: number; x1: number; y1: number }) =>
+    pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1;
+  const segHitsObstacle = (a: Pt, b: Pt, { outline, bounds }: (typeof obstacles)[number]) => {
+    if (
+      Math.max(a.x, b.x) + radius < bounds.x0 ||
+      Math.min(a.x, b.x) - radius > bounds.x1 ||
+      Math.max(a.y, b.y) + radius < bounds.y0 ||
+      Math.min(a.y, b.y) - radius > bounds.y1
+    )
+      return false;
+    return outline.some((point, index) => {
+      const distance = segmentDistance(a, b, point, outline[(index + 1) % outline.length]!);
+      return !Number.isFinite(distance) || distance <= radius;
+    });
+  };
+  const inSolidStock = (pt: Pt) =>
+    obstacles.some(({ outline, bounds }) => inBounds(pt, bounds) && insideOutline(pt, outline)) &&
+    !holeObstacles.some(({ outline, bounds }) => inBounds(pt, bounds) && insideOutline(pt, outline));
   const clashes = (from: Vec3, to: Vec3) => {
     const aa = toBoard(from),
       bb = toBoard(to);
     const a = { x: aa[0], y: aa[1] },
       b = { x: bb[0], y: bb[1] };
-    return obstacles.some(({ outline, bounds }) => {
-      if (
-        Math.max(a.x, b.x) + radius < bounds.x0 ||
-        Math.min(a.x, b.x) - radius > bounds.x1 ||
-        Math.max(a.y, b.y) + radius < bounds.y0 ||
-        Math.min(a.y, b.y) - radius > bounds.y1
-      )
-        return false;
-      if (insideOutline(a, outline) || insideOutline(b, outline)) return true;
-      return outline.some((point, index) => {
-        const distance = segmentDistance(a, b, point, outline[(index + 1) % outline.length]!);
-        return !Number.isFinite(distance) || distance <= radius;
-      });
-    });
+    if (inSolidStock(a) || inSolidStock(b)) return true;
+    return obstacles.some(o => segHitsObstacle(a, b, o)) || holeObstacles.some(h => segHitsObstacle(a, b, h));
   };
   let last: Vec3 | undefined;
   for (const pass of operation.passes) {

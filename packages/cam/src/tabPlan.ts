@@ -2,6 +2,7 @@ import { holdOptionsOf, partToBoard, type BoardPart, type BoardSpec } from './bo
 import type { TurnedOver } from './flip';
 import { maxOf, minOf, type Vec3 } from './geom';
 import { holdState, layerAcross, tabWhole } from './hold';
+import { normalizeAngleDeg, rotatedBox } from './nest';
 import { releaseMetadata } from './releaseMetadata';
 import { ownerOf } from './toolpathTypes';
 import {
@@ -503,8 +504,37 @@ export function curvedSpots(path: P2[], room: number, clear = 0): { at: P2; dir:
 }
 
 /** Board coordinates -> the part's own (inverse of partToBoard). */
-export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'size'>, q: P2): P2 {
-  return p.rotated ? { x: q.y - p.y, y: p.x + p.size[1] - q.x } : { x: q.x - p.x, y: q.y - p.y };
+export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>, q: P2): P2;
+export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>, q: Vec3): Vec3;
+export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>, q: P2 | Vec3): P2 | Vec3 {
+  const isVec3 = !('x' in q);
+  const qx = isVec3 ? q[0] : q.x;
+  const qy = isVec3 ? q[1] : q.y;
+  const a = normalizeAngleDeg(p.angleDeg, p.rotated);
+  let lx: number, ly: number;
+  if (a === 0) {
+    lx = qx - p.x;
+    ly = qy - p.y;
+  } else if (a === 90) {
+    lx = qy - p.y;
+    ly = p.x + p.size[1] - qx;
+  } else if (a === 180) {
+    lx = p.x + p.size[0] - qx;
+    ly = p.y + p.size[1] - qy;
+  } else if (a === 270) {
+    lx = p.y + p.size[0] - qy;
+    ly = qx - p.x;
+  } else {
+    const box = rotatedBox(p.size[0], p.size[1], a);
+    const rad = (a * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const dx = qx - p.x + box.minX;
+    const dy = qy - p.y + box.minY;
+    lx = dx * c + dy * s;
+    ly = -dx * s + dy * c;
+  }
+  return isVec3 ? [lx, ly, q[2]] : { x: lx, y: ly };
 }
 
 /**
