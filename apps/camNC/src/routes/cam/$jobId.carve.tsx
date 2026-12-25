@@ -1,12 +1,10 @@
 import { PageHeader } from '@/components/page-header';
 import { CamPage } from '@/cam/CamPage';
 import { CamJobBar } from '@/cam/CamJobBar';
-import { CarvingArtFields } from '@/cam/CarvingArtFields';
-import { CarvingCutoutBar, CarvingCutoutLine, kCutoutSelection } from '@/cam/CarvingCutout';
+import { kCutoutSelection } from '@/cam/CarvingCutout';
 import {
   carvingProblem,
   cutoutOutline,
-  itemName,
   kEmptyCarving,
   placeItem,
   withItems,
@@ -14,16 +12,15 @@ import {
   type CarvingItemV1,
   type CarvingV1,
 } from '@/cam/carving';
-import { carvingBounds as bounds, carvingPath as pathOf, centred, freeSpot } from '@/cam/carvingView';
+import { carvingBounds as bounds, freeSpot } from '@/cam/carvingView';
 import { outlineArt } from '@/cam/carvingOutline';
 import { CarvingAssistant } from '@/cam/carvingAssistant/CarvingAssistant';
-import { CarvingAssistantBoardLayer } from '@/cam/carvingAssistant/BoardLayer';
 import { useCarvingAssistant } from '@/cam/carvingAssistant/useCarvingAssistant';
 import { applyCarvingProposal, generatedCarvingProblem, type CarvingProposal } from '@/cam/carvingAssistant/proposal';
-import { CarvingInlineText as InlineText } from '@/cam/CarvingInlineText';
+import { CarveBoardCanvas } from '@/cam/carve/CarveBoardCanvas';
 import { CarveEmptyStart, CarveToolbar, type CarvePanel } from '@/cam/carve/CarveTools';
 import { CarveItemsPanel } from '@/cam/carve/CarveItemsPanel';
-import { CarveSettingsPanel, kBoardLeast, kBoardMost } from '@/cam/carve/CarveSettingsPanel';
+import { CarveSettingsPanel } from '@/cam/carve/CarveSettingsPanel';
 import { camKeys, useCamJob, useSaveCamJob } from '@/cam/camQueries';
 import { useQueryClient } from '@tanstack/react-query';
 import type { BoardV1 } from '@/cam/boards';
@@ -34,9 +31,8 @@ import { createFileRoute, Link, useParams } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { LoadingSpinner } from '@wbcnc/ui/components/loading-spinner';
-import { SelectionBar } from '@/cam/boards/SelectionBar';
-import { AlertTriangle, Crosshair, ListOrdered, Redo2, Undo2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { AlertTriangle, ListOrdered, Redo2, Undo2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 export const Route = createFileRoute('/cam/$jobId/carve')({ component: CarveStep });
 
@@ -49,10 +45,6 @@ const typingIn = (target: EventTarget | null) =>
   !!target.closest(
     'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [data-saved])'
   );
-type BoardGrip = 'w' | 'h' | 'wh';
-
-/** A dragged board edge moves in these steps (Shift: 1 mm), between the board size fields' limits. */
-const kBoardSnap = 10;
 
 /**
  * The Carve step of a carving job: the artwork on its board, placed by eye. The artwork is outlined here and saved with
@@ -88,7 +80,6 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
   const [panel, setPanel] = useState<CarvePanel | null>(null);
   const selected = carving.items.find(item => item.id === selectedId);
   const editing = selected && { ...selected, ...pending[selected.id] };
-  const shown = dragged ?? selected;
   const outlining = Object.keys(pending).length > 0 || adding > 0;
   const lastFont = useRef(carving.items.findLast(item => item.art.kind === 'text')?.art);
   const svgInput = useRef<HTMLInputElement>(null);
@@ -160,10 +151,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
       Object.fromEntries([...(was?.items ?? []), ...(back.carving?.items ?? [])].map(i => [i.id, (resets[i.id] ?? 0) + 1]))
     );
     // So do drags under way, of an item or of the board's edges: their release would save over what's restored.
-    drag.current = null;
-    setDragged(null);
-    resize.current = null;
-    setResized(null);
+    cancelInteraction.current?.();
     setHistorySize(n => n + 1);
     save.mutateCurrent(current => ({ ...current, carving: back.carving, boards: back.boards }));
   };
@@ -290,8 +278,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
       return rest;
     });
     if (selectedId === id) setSelectedId(null);
-    drag.current = null;
-    setDragged(null);
+    cancelInteraction.current?.();
     record();
     save.mutateCurrent(current =>
       !current.carving
@@ -311,8 +298,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
       if (e.target instanceof Element && e.target.closest('[role="dialog"], [data-radix-popper-content-wrapper]')) return;
       if (e.key === 'Escape') {
         select(null);
-        drag.current = null;
-        setDragged(null);
+        cancelInteraction.current?.();
       }
       const target = e.target;
       // ⌘Z / Ctrl+Z, and ⇧⌘Z or Ctrl+Y; while text is typed they stay the field's own. A checkbox, a select or a number
@@ -364,133 +350,13 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
     );
   };
 
-  // Drag an item to move it, its corner to size it, or the handle above it to rotate it.
+  const redrawItem = (item: CarvingItemV1, change: Partial<Pick<CarvingItemV1, 'art' | 'height'>>) => {
+    if (change.art?.kind === 'text') lastFont.current = change.art;
+    const now = carving.items.find(i => i.id === item.id) ?? item;
+    return redraw({ ...now, ...pending[item.id], ...change });
+  };
   const svg = useRef<SVGSVGElement>(null);
-  // The selected item's bar floats over the drawing, placed in its pixels: drawn again when the drawing changes size.
-  const view = useRef<HTMLDivElement>(null);
-  const [, setViewSize] = useState(0);
-  useLayoutEffect(() => {
-    const el = view.current;
-    if (!el) return;
-    setViewSize(n => n + 1);
-    const observer = new ResizeObserver(() => setViewSize(n => n + 1));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  /** A board point, mm with Y up, in the drawing's pixels. */
-  const toView = (p: { x: number; y: number }) => {
-    const m = svg.current?.getScreenCTM(),
-      r = view.current?.getBoundingClientRect();
-    if (!m || !r) return null;
-    const q = new DOMPoint(p.x, size.h - p.y).matrixTransform(m);
-    return { x: q.x - r.left, y: q.y - r.top };
-  };
-  const toMm = (e: { clientX: number; clientY: number }) => {
-    const m = svg.current?.getScreenCTM();
-    if (!m) return { x: 0, y: 0 };
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-    return { x: p.x, y: size.h - p.y };
-  };
-  const drag = useRef<{
-    mode: 'move' | 'size' | 'rotate';
-    from: { x: number; y: number };
-    item: CarvingItemV1;
-    preview: CarvingItemV1;
-    pointerId: number;
-  } | null>(null);
-  const box = shown && bounds(shown.outline);
-  const start = (mode: 'move' | 'size' | 'rotate', item: CarvingItemV1) => (e: ReactPointerEvent) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    svg.current?.focus();
-    svg.current?.setPointerCapture(e.pointerId);
-    flushDraft.current?.();
-    select(item.id);
-    pressed.current = item.id;
-    drag.current = { mode, from: toMm(e), item, preview: item, pointerId: e.pointerId };
-    setDragged(item);
-  };
-  const move = (e: ReactPointerEvent) => {
-    if (moveResize(e)) return;
-    const d = drag.current;
-    if (!d || e.pointerId !== d.pointerId) return;
-    const at = toMm(e),
-      item = d.item;
-    let preview = item;
-    if (d.mode === 'move')
-      preview = {
-        ...item,
-        x: Math.max(0, Math.min(size.w, item.x + at.x - d.from.x)),
-        y: Math.max(0, Math.min(size.h, item.y + at.y - d.from.y)),
-      };
-    else if (d.mode === 'size') {
-      const was = Math.max(Math.hypot(d.from.x - item.x, d.from.y - item.y), 1);
-      const now = Math.hypot(at.x - item.x, at.y - item.y);
-      const height = Math.max(5, Math.min(size.h, Math.round((item.height * now) / was)));
-      preview = {
-        ...item,
-        height,
-        outline: item.outline.map(loop => loop.map(p => ({ x: (p.x * height) / item.height, y: (p.y * height) / item.height }))),
-      };
-    } else {
-      const angle =
-        item.rotation + ((Math.atan2(at.y - item.y, at.x - item.x) - Math.atan2(d.from.y - item.y, d.from.x - item.x)) * 180) / Math.PI;
-      preview = { ...item, rotation: rotationOf(e.shiftKey ? angle : Math.round(angle / 15) * 15) };
-    }
-    d.preview = preview;
-    setDragged(preview);
-  };
-  // Drag the board's right or top edge, or the corner between them, to size it: XY zero, lower left, stays.
-  const resize = useRef<{ grip: BoardGrip; x: number; y: number; pxPerMm: number; from: { w: number; h: number } } | null>(null);
-  const startResize = (grip: BoardGrip) => (e: ReactPointerEvent) => {
-    if (e.button !== 0 || !board) return;
-    e.preventDefault();
-    e.stopPropagation();
-    (e.target as Element).setPointerCapture(e.pointerId);
-    flushDraft.current?.();
-    resize.current = { grip, x: e.clientX, y: e.clientY, pxPerMm: svg.current?.getScreenCTM()?.a || 1, from: saved };
-    setResized({ ...saved, from: saved });
-  };
-  const moveResize = (e: ReactPointerEvent) => {
-    const r = resize.current;
-    if (!r) return false;
-    // In steps like the Boards step's edges, Shift for single millimetres.
-    const step = e.shiftKey ? 1 : kBoardSnap;
-    const to = (from: number, by: number) => Math.max(kBoardLeast, Math.min(kBoardMost, Math.round((from + by / r.pxPerMm) / step) * step));
-    setResized({
-      from: r.from,
-      w: r.grip === 'h' ? r.from.w : to(r.from.w, e.clientX - r.x),
-      h: r.grip === 'w' ? r.from.h : to(r.from.h, e.clientY - r.y),
-    });
-    return true;
-  };
-  const endResize = () => {
-    const r = resize.current;
-    if (!r) return false;
-    resize.current = null;
-    if (resized && (resized.w !== r.from.w || resized.h !== r.from.h)) setBoard({ w: resized.w, h: resized.h });
-    setResized(null);
-    return true;
-  };
-  const end = () => {
-    if (endResize()) return;
-    const d = drag.current;
-    drag.current = null;
-    setDragged(null);
-    if (!d) return;
-    if (d.mode === 'size') {
-      // The artwork as saved now: text committed as the drag began may have been outlined since.
-      const now = carving.items.find(item => item.id === d.item.id) ?? d.item;
-      if (d.preview.height !== d.item.height) void redraw({ ...now, ...pending[d.item.id], height: d.preview.height });
-    } else if (d.preview !== d.item) updateItem(d.item.id, { x: d.preview.x, y: d.preview.y, rotation: d.preview.rotation });
-  };
-  const cancel = () => {
-    resize.current = null;
-    setResized(null);
-    drag.current = null;
-    setDragged(null);
-  };
+  const cancelInteraction = useRef<(() => void) | null>(null);
   const region = carving.items.flatMap(item => placeItem(dragged?.id === item.id ? dragged : item));
   const allBox = bounds(region);
   // A file that couldn't be added is reported, but doesn't stop the items already there from being planned.
@@ -520,10 +386,6 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
   const off = allBox && (allBox.x0 < 0 || allBox.y0 < 0 || allBox.x1 > size.w || allBox.y1 > size.h);
   // The cut line as drawn (it follows the artwork once dropped): Plan can't cut the piece out whole while it runs off the board.
   const cutOff = useMemo(() => cutoutPastBoard(cutoutOutline(carving), { w: size.w, h: size.h }), [carving, size.w, size.h]);
-  // While resizing, the view holds still around the top left corner; it fits the board again once dropped.
-  const frame = resized?.from ?? size;
-  const pad = Math.max(frame.w, frame.h) * 0.06;
-  const grip = Math.max(frame.w, frame.h) * 0.025;
 
   return (
     <CamPage className="min-h-dvh md:h-dvh">
@@ -538,285 +400,31 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
         }
       />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div ref={view} className="relative min-h-[320px] flex-1 bg-surface-container/50">
-          <svg
-            ref={svg}
-            role="img"
-            tabIndex={0}
-            aria-label={`Board ${size.w} × ${size.h} mm with the carving`}
-            className="absolute inset-y-0 right-0 left-14 h-full w-[calc(100%-3.5rem)] touch-none overflow-visible select-none"
-            viewBox={`${-pad} ${-pad} ${frame.w + 2 * pad} ${frame.h + 2 * pad}`}
-            onPointerDown={() => {
-              pressed.current = null;
-              select(null);
-            }}
-            onDoubleClick={() => {
-              const item = editing?.id === pressed.current ? editing : undefined;
-              if (item?.art.kind === 'text') setInlineId(item.id);
-              else if (item) chooseSvg(item.id);
-            }}
-            onPointerMove={move}
-            onPointerUp={end}
-            onPointerCancel={cancel}
-            onLostPointerCapture={cancel}>
-            <rect
-              x={0}
-              y={0}
-              width={size.w}
-              height={size.h}
-              rx={1}
-              className="fill-amber-200 stroke-amber-700 dark:fill-amber-900/60"
-              strokeWidth={0.6}
-            />
-            {/* The edges' grips, under the artwork, so a narrow board's edge never takes the artwork's drag. */}
-            {board && (
-              <g className="fill-transparent">
-                <rect
-                  role="presentation"
-                  data-resize="w"
-                  x={size.w - Math.min(grip, size.w / 4)}
-                  y={0}
-                  width={grip + Math.min(grip, size.w / 4)}
-                  height={size.h}
-                  className="cursor-ew-resize"
-                  onPointerDown={startResize('w')}
-                />
-                <rect
-                  role="presentation"
-                  data-resize="h"
-                  x={0}
-                  y={size.h - Math.min(grip, size.h / 4)}
-                  width={size.w}
-                  height={grip + Math.min(grip, size.h / 4)}
-                  className="cursor-ns-resize"
-                  onPointerDown={startResize('h')}
-                />
-              </g>
-            )}
-            {/* While the board's bottom edge is dragged, the items stay with its top edge (`setBoard`). */}
-            <g transform={`translate(0 ${saved.h - size.h})`}>
-              <CarvingCutoutLine
-                carving={carving}
-                size={size}
-                selected={selectedId === kCutoutSelection}
-                onSelect={() => select(kCutoutSelection)}
-                onChange={cutout => saveCarving({ ...carving, cutout })}
-                toMm={toMm}
-              />
-              {/* Each item's box takes a click anywhere inside it, not only on its ink; under all the ink, so ink still picks its own item. */}
-              {carving.items.map(item => {
-                const shownItem = dragged?.id === item.id ? dragged : item;
-                const b = bounds(shownItem.outline);
-                return (
-                  b && (
-                    <rect
-                      key={item.id}
-                      data-testid="carving-item-box"
-                      transform={`translate(${shownItem.x} ${size.h - shownItem.y}) rotate(${-shownItem.rotation})`}
-                      x={b.x0}
-                      y={-b.y1}
-                      width={b.x1 - b.x0}
-                      height={b.y1 - b.y0}
-                      className="cursor-move fill-transparent"
-                      onPointerDown={start('move', item)}
-                    />
-                  )
-                );
-              })}
-              {carving.items.map(item =>
-                item.id === inlineId ? null : (
-                  <path
-                    key={item.id}
-                    d={pathOf(placeItem(dragged?.id === item.id ? dragged : item), size.h)}
-                    data-testid="carving-item"
-                    aria-label={itemName(item)}
-                    className="cursor-move fill-amber-800 stroke-amber-950 dark:fill-amber-500"
-                    strokeWidth={0.15}
-                    fillRule="nonzero"
-                    onPointerDown={start('move', item)}
-                  />
-                )
-              )}
-              {/* While AI artwork replaces the selected item, its box stands for the item: one frame and one size label. */}
-              {box && shown && shown.id !== inlineId && !(assistant.open && assistant.replace.on) && (
-                <g transform={`translate(${shown.x} ${size.h - shown.y}) rotate(${-shown.rotation})`}>
-                  <rect
-                    x={box.x0}
-                    y={-box.y1}
-                    width={box.x1 - box.x0}
-                    height={box.y1 - box.y0}
-                    // The frame drags the selected item too, even where another item lies over it.
-                    className="cursor-move fill-transparent stroke-primary"
-                    strokeWidth={0.4}
-                    strokeDasharray="2 1.5"
-                    onPointerDown={start('move', shown)}
-                  />
-                  <rect
-                    aria-label="Drag to resize"
-                    x={box.x1 - 2.5}
-                    y={-box.y0 - 2.5}
-                    width={5}
-                    height={5}
-                    className="cursor-nwse-resize fill-background stroke-primary"
-                    strokeWidth={0.5}
-                    onPointerDown={start('size', shown)}
-                  />
-                  <line x1={0} y1={-box.y1} x2={0} y2={-box.y1 - 8} className="pointer-events-none stroke-primary" strokeWidth={0.5} />
-                  <circle
-                    aria-label="Drag to rotate"
-                    cx={0}
-                    cy={-box.y1 - 8}
-                    r={2.5}
-                    className="cursor-grab fill-background stroke-primary"
-                    strokeWidth={0.5}
-                    onPointerDown={start('rotate', shown)}
-                  />
-                  <text x={box.x0} y={-box.y1 - 2} className="pointer-events-none fill-primary text-[4px]">
-                    {(box.x1 - box.x0).toFixed(0)} × {(box.y1 - box.y0).toFixed(0)} mm
-                  </text>
-                </g>
-              )}
-              {assistant.open && <CarvingAssistantBoardLayer session={assistant} height={size.h} />}
-            </g>
-            {editing && editing.id === inlineId && editing.art.kind === 'text' && !dragged && (
-              <InlineText
-                key={editing.id}
-                item={editing}
-                text={editing.art}
-                at={`translate(${editing.x} ${saved.h - editing.y}) rotate(${-editing.rotation})`}
-                flush={flushDraft}
-                onText={text => void redraw({ ...editing, art: { ...editing.art, text } as CarvingArt })}
-                onDone={() => {
-                  setInlineId(null);
-                  svg.current?.focus();
-                }}
-              />
-            )}
-            {/* As on the Boards step: grips just outside the right and bottom edges, and the corner between them. */}
-            {board && (
-              <g data-testid="board-resize" className="fill-primary stroke-background">
-                <rect
-                  className="pointer-events-none"
-                  x={size.w + grip * 0.35}
-                  y={size.h / 2 - grip * 1.5}
-                  width={grip * 0.5}
-                  height={grip * 3}
-                  rx={grip * 0.25}
-                  strokeWidth={0.3}
-                />
-                <rect
-                  className="pointer-events-none"
-                  x={size.w / 2 - grip * 1.5}
-                  y={size.h + grip * 0.35}
-                  width={grip * 3}
-                  height={grip * 0.5}
-                  rx={grip * 0.25}
-                  strokeWidth={0.3}
-                />
-                <circle
-                  role="presentation"
-                  data-resize="wh"
-                  cx={size.w + grip * 0.6}
-                  cy={size.h + grip * 0.6}
-                  r={grip * 0.5}
-                  className="cursor-nwse-resize"
-                  strokeWidth={0.3}
-                  onPointerDown={startResize('wh')}
-                />
-                {resized && (
-                  <text
-                    x={size.w}
-                    y={size.h + grip * 1.6 + 4}
-                    textAnchor="end"
-                    className="fill-amber-800 stroke-none text-[4px] dark:fill-amber-300">
-                    {size.w} × {size.h} mm
-                  </text>
-                )}
-              </g>
-            )}
-            <circle cx={0} cy={size.h} r={1.5} className="fill-emerald-500" />
-            <text x={0} y={size.h + 6} className="fill-emerald-600 text-[4px]">
-              XY zero · lower left
-            </text>
-          </svg>
-          {editing &&
-            !dragged &&
-            editing.id !== inlineId &&
-            !resized &&
-            !(assistant.open && assistant.replace.on) &&
-            (() => {
-              // Above the item and its rotate handle.
-              const top = placeItem({
-                ...editing,
-                outline: [[...editing.outline.flat(), { x: 0, y: (bounds(editing.outline)?.y1 ?? 0) + 11 }]],
-              });
-              const pts = top.flat();
-              const at = pts.length
-                ? toView({ x: (Math.min(...pts.map(p => p.x)) + Math.max(...pts.map(p => p.x))) / 2, y: Math.max(...pts.map(p => p.y)) })
-                : null;
-              if (!at) return null;
-              // Keep the AI artwork box visible and reachable while something else is selected.
-              const t = assistant.target;
-              const [a, b] = [toView({ x: t.x - t.w / 2, y: t.y + t.h / 2 }), toView({ x: t.x + t.w / 2, y: t.y - t.h / 2 })];
-              const assistantBox = assistant.open && a && b ? { left: a.x, top: a.y, right: b.x, bottom: b.y } : null;
-              return (
-                <SelectionBar<'height' | 'rotation'>
-                  key={editing.id}
-                  id="carve"
-                  title={editing.art.kind === 'text' ? 'Lettering' : editing.art.fileName}
-                  at={at}
-                  avoid={assistantBox}
-                  fields={[
-                    { key: 'height', label: 'Height', name: 'Height (mm)', value: editing.height, min: 5, max: size.h },
-                    { key: 'rotation', label: 'Angle', name: 'Rotation (°)', value: editing.rotation, unit: '°', min: -360, max: 720 },
-                  ]}
-                  onField={(key, value) => {
-                    if (key === 'height') void redraw({ ...editing, height: value });
-                    else updateItem(editing.id, { rotation: rotationOf(value) });
-                  }}
-                  scopes={[]}
-                  onApply={() => {}}
-                  onDelete={() => deleteItem(editing.id)}
-                  deleteLabel={`Delete ${itemName(editing)}`}
-                  menu={[
-                    {
-                      label: 'Centre on the board',
-                      icon: <Crosshair className="size-4" />,
-                      onSelect: () => updateItem(editing.id, centred(editing, size)),
-                    },
-                  ]}>
-                  <CarvingArtFields
-                    key={artResets[editing.id] ?? 0}
-                    art={editing.art}
-                    onArt={art => {
-                      if (art.kind === 'text') lastFont.current = art;
-                      void redraw({ ...editing, art });
-                    }}
-                    onReplace={() => chooseSvg(editing.id)}
-                    flush={flushDraft}
-                  />
-                </SelectionBar>
-              );
-            })()}
-          {selectedId === kCutoutSelection &&
-            carving.cutout &&
-            !resized &&
-            (() => {
-              // Above the cut line.
-              const at = allBox && toView({ x: (allBox.x0 + allBox.x1) / 2, y: allBox.y1 + carving.cutout.margin + 4 });
-              return (
-                at && (
-                  <CarvingCutoutBar
-                    carving={{ ...carving, cutout: carving.cutout }}
-                    at={at}
-                    onChange={cutout => {
-                      saveCarving({ ...carving, cutout });
-                      if (!cutout) select(null);
-                    }}
-                  />
-                )
-              );
-            })()}
+        <CarveBoardCanvas
+          carving={carving}
+          board={board}
+          size={size}
+          resized={resized}
+          onResizedChange={setResized}
+          selectedId={selectedId}
+          inlineId={inlineId}
+          onInlineIdChange={setInlineId}
+          dragged={dragged}
+          onDraggedChange={setDragged}
+          editing={editing}
+          artResets={artResets}
+          svgRef={svg}
+          pressedRef={pressed}
+          flushDraft={flushDraft}
+          cancelRef={cancelInteraction}
+          assistant={assistant}
+          onSelect={select}
+          onChooseSvg={chooseSvg}
+          onRedraw={redrawItem}
+          onUpdateItem={updateItem}
+          onDeleteItem={deleteItem}
+          onSaveCarving={next => saveCarving(next)}
+          onSetBoard={setBoard}>
           <div className="absolute top-3 right-3 flex gap-1 rounded-full border border-outline-variant/60 bg-surface-container-low/95 p-0.5 shadow-elevation-1">
             <button type="button" aria-label="Undo" title="Undo (⌘Z)" disabled={!undo} onClick={undo} className={kToolButton}>
               <Undo2 className="size-[18px]" />
@@ -873,7 +481,7 @@ function CarveEditor({ job, carving, board }: { job: CamJobV1; carving: CarvingV
               }}
             />
           </div>
-        </div>
+        </CarveBoardCanvas>
         {shownPanel && (
           <aside
             ref={panelRef}
@@ -914,8 +522,6 @@ const kToolButton =
   'flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface disabled:pointer-events-none disabled:opacity-38';
 
 const kPanelNames: Record<CarvePanel, string> = { items: 'Items', settings: 'Board and bit', assistant: 'AI artwork' };
-
-const rotationOf = (degrees: number) => ((degrees % 360) + 360) % 360;
 
 function Shell({ message, loading }: { message?: string; loading?: string }) {
   return (

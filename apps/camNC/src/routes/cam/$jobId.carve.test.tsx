@@ -698,4 +698,77 @@ describe('the Carve step', () => {
     fireEvent.blur(screen.getByLabelText('Deepest (mm)'));
     expect(await screen.findByText(/cone is only 5\.2 mm deep/)).toBeTruthy();
   });
+
+  it('marks flat bottoms in SVG paint order and updates when V-bit or maxDepth changes', async () => {
+    const job = await open();
+    // Replace "Welcome" with a wide 7 mm tall bar (28 × 7 mm) so flat-bottom threshold is easy to cross.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete "Welcome"' }));
+    await waitFor(async () => expect((await getJob(job.id))!.carving!.items).toHaveLength(0));
+    const barSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 10"><rect width="40" height="10"/></svg>';
+    fireEvent.change(screen.getByLabelText('SVG file'), {
+      target: { files: [new File([barSvg], 'bar.svg', { type: 'image/svg+xml' })] },
+    });
+    await screen.findByTestId('carving-item');
+    const heightInput = screen.getByLabelText('Height (mm)');
+    fireEvent.change(heightInput, { target: { value: '7' } });
+    fireEvent.blur(heightInput);
+    await waitFor(async () => expect((await getJob(job.id))!.carving!.items[0].height).toBe(7));
+
+    // At 60° ⌀6 and maxDepth = 3 mm (2 * rCap ≈ 3.46 mm < 7 mm), flat-bottom renders after carving-item and before handles.
+    const item = screen.getByTestId('carving-item');
+    const flatBottom = await screen.findByTestId('carving-flat-bottom');
+    const resizeHandle = screen.getByLabelText('Drag to resize');
+    const initialD = flatBottom.getAttribute('d');
+    expect(initialD).toMatch(/^M/);
+    expect(item.compareDocumentPosition(flatBottom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(flatBottom.compareDocumentPosition(resizeHandle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Switching to 90° ⌀8 (2 * rCap = 6 mm < 7 mm) narrows the flat-bottom region.
+    openPanel('Board and bit');
+    fireEvent.change(screen.getByLabelText('V-bit'), { target: { value: '12' } });
+    await waitFor(() => expect(screen.getByTestId('carving-flat-bottom').getAttribute('d')).not.toBe(initialD));
+
+    // Increasing maxDepth to 4 mm (2 * rCap = 8 mm > 7 mm) eliminates the flat bottom.
+    const depth = screen.getByLabelText('Deepest (mm)');
+    fireEvent.change(depth, { target: { value: '4' } });
+    fireEvent.blur(depth);
+    await waitFor(() => expect(screen.queryByTestId('carving-flat-bottom')).toBeNull());
+  });
+
+  it('shows hover depth and width on pointer move over carved ink and clears outside or on leave', async () => {
+    const job = await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete "Welcome"' }));
+    await waitFor(async () => expect((await getJob(job.id))!.carving!.items).toHaveLength(0));
+    const squareSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100"/></svg>';
+    fireEvent.change(screen.getByLabelText('SVG file'), {
+      target: { files: [new File([squareSvg], 'square.svg', { type: 'image/svg+xml' })] },
+    });
+    await screen.findByTestId('carving-item');
+    await waitFor(async () => expect((await getJob(job.id))!.carving!.items).toHaveLength(1));
+
+    const svg = screen.getByTestId('carving-item').closest('svg')!;
+    const at = (x: number, y: number) => {
+      const p = new DOMPoint(x, 140 - y).matrixTransform(svg.getScreenCTM()!);
+      return { clientX: p.x, clientY: p.y, pointerId: 1 };
+    };
+
+    // Hover center of 40 × 40 mm square at (150, 70): flat bottom at maxDepth = 3 mm, width = 40 mm.
+    fireEvent.pointerMove(svg, at(150, 70));
+    const readout = await screen.findByTestId('carve-hover-depth');
+    expect(readout.textContent).toBe('Depth 3.0 mm · Width 40.0 mm · Flat bottom');
+
+    // Hover 1 mm from the top edge (y = 89): 60° V-bit cuts 1 * sqrt(3) ≈ 1.7 mm deep, width = 2.0 mm, no flat bottom.
+    fireEvent.pointerMove(svg, at(150, 89));
+    expect(screen.getByTestId('carve-hover-depth').textContent).toBe('Depth 1.7 mm · Width 2.0 mm');
+
+    // Moving outside the carved shape clears the readout.
+    fireEvent.pointerMove(svg, at(20, 20));
+    expect(screen.queryByTestId('carve-hover-depth')).toBeNull();
+
+    // Re-enter and then leave the SVG canvas: readout clears.
+    fireEvent.pointerMove(svg, at(150, 70));
+    expect(screen.getByTestId('carve-hover-depth')).toBeTruthy();
+    fireEvent.pointerLeave(svg);
+    expect(screen.queryByTestId('carve-hover-depth')).toBeNull();
+  });
 });
