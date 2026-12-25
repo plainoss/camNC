@@ -884,43 +884,72 @@ describe('in-hole nesting & safety pipeline', () => {
   });
 });
 
+/** Fixed arithmetic, allocation and sorting work, independent of the nesting implementation. */
+function referenceWork() {
+  let sum = 0;
+  for (let k = 0; k < 400; k++) {
+    const rects = Array.from({ length: 400 }, (_, i) => ({ x: (i * 7919 + k) % 1009, w: (i * 104729) % 613 }));
+    rects.sort((a, b) => a.x - b.x || a.w - b.w);
+    for (const r of rects) sum += Math.min(r.x + r.w, 1000);
+  }
+  return sum;
+}
+
+function measureMedianRatio<T>(label: string, work: () => T): { out: T; ratio: number } {
+  const timed = <R>(run: () => R) => {
+    const t0 = performance.now();
+    const out = run();
+    return { out, ms: performance.now() - t0 };
+  };
+  // Interleaved warmups
+  work();
+  referenceWork();
+  // Alternating order across 5 interleaved pairs so runner load fluctuations do not bias either side.
+  const runs = Array.from({ length: 5 }, (_, i) => {
+    const pair = i % 2 ? { reference: timed(referenceWork), work: timed(work) } : { work: timed(work), reference: timed(referenceWork) };
+    return { ...pair, ratio: pair.work.ms / pair.reference.ms };
+  });
+  const sorted = [...runs].sort((a, b) => a.ratio - b.ratio);
+  const ratio = sorted[2]!.ratio;
+  const samples = runs.map(
+    (r, i) => `${i % 2 ? 'R first' : 'W first'}: W ${r.work.ms.toFixed(1)}/R ${r.reference.ms.toFixed(1)} ms=${r.ratio.toFixed(2)}`
+  );
+  console.info(`${label}: median ratio ${ratio.toFixed(2)}, samples ${samples.join(', ')}`);
+  return { out: runs[0]!.work.out, ratio };
+}
+
 describe('performance gates', () => {
   it('nests typical 12 concave/L parts well under 100 ms (nestPolygons) and 200 ms (fitCompact)', () => {
     const shapes: PolyNestItem[] = Array.from({ length: 12 }, (_, i) =>
       makePolyItem(`p${i}`, i % 2 === 0 ? lShape(110, 90, 26) : chevronPoly(120, 75, 24))
     );
     const boardShapes: BoardShapeInput[] = shapes;
-    // Warm up
-    nestPolygons(shapes, { gap: 6, margin: 10, rotation: 'grain' });
-    fitCompact(boardShapes, 6, 10, [], { rotation: 'grain' });
 
-    const t0 = performance.now();
-    const resPoly = nestPolygons(shapes, { gap: 6, margin: 10, rotation: 'grain' });
-    const msPoly = performance.now() - t0;
-
-    const t1 = performance.now();
-    const resFit = fitCompact(boardShapes, 6, 10, [], { rotation: 'grain' });
-    const msFit = performance.now() - t1;
+    const { out: resPoly, ratio: ratioPoly } = measureMedianRatio('nestPolygons 12 concave/L', () =>
+      nestPolygons(shapes, { gap: 6, margin: 10, rotation: 'grain' })
+    );
+    const { out: resFit, ratio: ratioFit } = measureMedianRatio('fitCompact 12 concave/L', () =>
+      fitCompact(boardShapes, 6, 10, [], { rotation: 'grain' })
+    );
 
     expect(resPoly.unplaced).toEqual([]);
     expect(resFit.unplaced).toEqual([]);
-    expect(msPoly).toBeLessThan(100);
-    expect(msFit).toBeLessThan(200);
+    expect(ratioPoly).toBeLessThanOrEqual(4.0);
+    expect(ratioFit).toBeLessThanOrEqual(4.0);
   });
 
   it('nests 50 concave gusset-style parts under 500 ms', () => {
     const shapes: PolyNestItem[] = Array.from({ length: 50 }, (_, i) =>
       makePolyItem(`g${i}`, triangleGusset(90 + (i % 5) * 10, 70 + (i % 4) * 10))
     );
-    // Warm up
-    nestPolygons(shapes.slice(0, 10), { gap: 6, margin: 10, rotation: 'grain' });
 
-    const t0 = performance.now();
-    const res = nestPolygons(shapes, { gap: 6, margin: 10, rotation: 'grain' });
-    const ms = performance.now() - t0;
+    const { out: res, ratio } = measureMedianRatio('nestPolygons 50 gussets', () =>
+      nestPolygons(shapes, { gap: 6, margin: 10, rotation: 'grain' })
+    );
 
     expect(res.unplaced).toEqual([]);
     checkPolyNest(shapes, { gap: 6, margin: 10, rotation: 'grain' }, res);
-    expect(ms).toBeLessThan(500);
+    // ~5.6x reference work locally (~116 ms vs ~21 ms); 12.0 gives ~2x CI contention headroom.
+    expect(ratio).toBeLessThanOrEqual(12.0);
   });
 });

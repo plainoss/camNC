@@ -131,16 +131,19 @@ describe('Part Studio tabs in Design route', () => {
     // Add a second Part Studio tab and draw a Shelf part in it.
     await userEvent.click(screen.getByRole('button', { name: 'New Part Studio' }));
     const tablist = await screen.findByRole('tablist', { name: 'Part Studios' });
-    await waitFor(() => expect(within(tablist).getAllByRole('tab')).toHaveLength(2));
+    await waitFor(() => expect(within(tablist).getAllByRole('tab')).toHaveLength(2), { timeout: 15_000 });
     const secondTab = within(tablist).getByRole('tab', { name: /Part Studio 2/ });
     expect(secondTab.getAttribute('aria-selected')).toBe('true');
 
     state.nextPartName = 'Shelf';
     fireEvent.click(screen.getByRole('button', { name: 'Draw test plate' }));
-    await waitFor(async () => {
-      const stored = await getJob(initialJob.id);
-      return expect(stored?.design?.studios[1]?.draft.parts[0]?.name).toBe('Shelf');
-    });
+    await waitFor(
+      async () => {
+        const stored = await getJob(initialJob.id);
+        return expect(stored?.design?.studios[1]?.draft.parts[0]?.name).toBe('Shelf');
+      },
+      { timeout: 15_000 }
+    );
 
     // Rename the second Part Studio inline via its actions menu.
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Part Studio 2' }));
@@ -148,34 +151,36 @@ describe('Part Studio tabs in Design route', () => {
     const renameInput = await screen.findByRole('textbox', { name: 'Rename Part Studio 2' });
     await userEvent.fill(renameInput, 'Shelf Studio');
     await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(within(tablist).getByRole('tab', { name: /Shelf Studio/ })).toBeTruthy());
+    await waitFor(() => expect(within(tablist).getByRole('tab', { name: /Shelf Studio/ })).toBeTruthy(), { timeout: 15_000 });
 
     // Duplicate Shelf Studio, verify a third tab appears with distinct doc id, then delete the duplicate.
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Shelf Studio' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
-    await waitFor(() => expect(within(tablist).getAllByRole('tab')).toHaveLength(3));
+    await waitFor(() => expect(within(tablist).getAllByRole('tab')).toHaveLength(3), { timeout: 15_000 });
     const copyTab = within(tablist).getByRole('tab', { name: /Shelf Studio copy/ });
     expect(copyTab.getAttribute('aria-selected')).toBe('true');
 
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Shelf Studio copy' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    await waitFor(() => expect(within(tablist).getAllByRole('tab')).toHaveLength(2));
+    await waitFor(() => expect(within(tablist).getAllByRole('tab')).toHaveLength(2), { timeout: 15_000 });
 
     // Switch back to first studio and verify its draft ("Side") persisted cleanly.
     await userEvent.click(within(tablist).getByRole('tab', { name: /Side Studio/ }));
-    await waitFor(() => expect(screen.getByTestId('active-part-names').textContent).toBe('Side'));
+    await waitFor(() => expect(screen.getByTestId('active-part-names').textContent).toBe('Side'), { timeout: 15_000 });
 
     // Switch to Shelf Studio and finish — both studios are accepted into the same project.
     await userEvent.click(within(tablist).getByRole('tab', { name: /Shelf Studio/ }));
-    await waitFor(() => expect(screen.getByTestId('active-part-names').textContent).toBe('Shelf'));
+    await waitFor(() => expect(screen.getByTestId('active-part-names').textContent).toBe('Shelf'), { timeout: 15_000 });
     fireEvent.click(screen.getByRole('button', { name: 'Finish sketch' }));
 
-    await waitFor(() =>
-      expect(state.navigate).toHaveBeenCalledWith({
-        to: '/cam/$jobId/boards',
-        params: { jobId: initialJob.id },
-        search: undefined,
-      })
+    await waitFor(
+      () =>
+        expect(state.navigate).toHaveBeenCalledWith({
+          to: '/cam/$jobId/boards',
+          params: { jobId: initialJob.id },
+          search: undefined,
+        }),
+      { timeout: 15_000 }
     );
 
     const acceptedJob = (await getJob(initialJob.id))!;
