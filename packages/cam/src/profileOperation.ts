@@ -11,6 +11,7 @@ import {
   dist2,
   rotateToNearest,
   closeLoop,
+  minRampPerimeter,
   rampLoop,
   stepdownFor,
   depthLevels,
@@ -306,7 +307,7 @@ export function profileOperation(
       // slope/feed-limited cut, rather than a travel link assumed clear below the previous floor.
       if (previous?.[2] === zFrom) loop = contourFromPoint(baseLoop, previous) ?? baseLoop;
       pass = { ...rampLoop(loop, zFrom, z, { ...s, feed }, tool), entry: 'ramp' };
-      if (pathLength(loop, true) < tool.diameter && zFrom > z) {
+      if (pathLength(loop, true) < minRampPerimeter(tool) && zFrom > z) {
         pass.entry = 'plunge';
         warnings.add('Contour entry loop is too small for a ramp; using a bounded plunge');
       }
@@ -480,7 +481,11 @@ export function profileOperation(
         passes[i]!.pts[0] = [...prevEnd];
     }
   }
-  const plannedPasses = passes.map(pass => scheduledPass(pass, s, tool, pass.phase === 'finish' ? 'finish' : 'cut'));
+  const plannedPasses = passes.map(pass =>
+    scheduledPass(pass, s, tool, pass.phase === 'finish' ? 'finish' : 'cut', {
+      compensateArcWallFeed: inside || pass.phase === 'finish',
+    })
+  );
   return {
     name,
     kind: 'profile',

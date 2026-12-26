@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { PartFeatures } from './features';
 import { difference, distPointSeg, polyArea, union, type PathD, type PathsD, type Vec3 } from './geom';
 import { readGcode } from './analyze';
-import { toGcode } from './gcode';
+import { validateFluidNCOutput, toGcode } from './gcode';
+import { applyFeedPolicy, type MotionPath } from './motion';
+import { checkGcodeSafety } from './safety';
 import { StockModel, type PocketTransitionPolicy } from './stock';
 import { camPart, DEFAULT_SETTINGS } from './toolpaths';
 
@@ -143,4 +145,83 @@ describe('open-edge pocket cutting transitions', () => {
     const region = [rect(50, -8, 100, 12), rect(100.1, -8, 150, 12)];
     expect(occupied(start).certifyCuttingTransition(start, end, 3, { ...policy, region }).reason).toBe('outside-pocket');
   });
+
+  it.each([
+    { width: 12, depth: 9, expectAllowance: true },
+    { width: 40, depth: 3, expectAllowance: true },
+    { width: 12, depth: 0.8, expectAllowance: false },
+  ])(
+    'propagates materialSide on wall-adjacent open-pocket passes and slows 90-degree internal corners ($width x $depth)',
+    ({ width, depth, expectAllowance }) => {
+      const job = camPart(rabbet(width, depth), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+      const op = job.operations[0]!;
+      if (expectAllowance) {
+        expect(op.passes.filter(p => p.phase === 'rough').every(p => p.materialSide === undefined)).toBe(true);
+        const finishSides = new Set(op.passes.filter(p => p.phase === 'finish').map(p => p.materialSide));
+        expect([...finishSides]).toEqual(['right']);
+      } else {
+        // Shallow open pockets (allowance === 0) have no separate finish pass; the final wall row receives materialSide.
+        expect(op.passes.filter(p => p.phase === 'finish')).toHaveLength(0);
+        expect(op.passes.at(-1)!.materialSide).toBe('right');
+        expect(op.passes.slice(0, -1).every(p => p.materialSide === undefined)).toBe(true);
+      }
+
+      const cornerMoves = op.passes.flatMap(p => p.pts.flatMap((pt, i) => (p.roles?.[i] === 'corner' ? [{ pt, feed: p.feeds[i]! }] : [])));
+      expect(cornerMoves.length).toBeGreaterThan(0);
+      for (const move of cornerMoves) {
+        expect(move.feed).toBe(900);
+      }
+
+      const code = toGcode(job, { stockSize: [500, 100, 18] });
+      expect(() => validateFluidNCOutput(code)).not.toThrow();
+      expect(checkGcodeSafety(code, { stockTop: 18, size: [500, 100], minZ: 18 - depth, toolRadius: 3 })).toEqual([]);
+      const moves = readGcode(code).filter(m => !m.rapid && Math.abs(m.from[2] - m.to[2]) < 1e-6);
+      expect(moves.some(m => m.feed === 900)).toBe(true);
+      expect(moves.some(m => m.feed === 1800 && Math.hypot(m.to[0] - m.from[0], m.to[1] - m.from[1]) > 50)).toBe(true);
+
+      // Wall-cutting pass (finish pass when allowance > 0, or last row when allowance === 0) slows down around internal 90-degree corners.
+      const wallPass = expectAllowance ? op.passes.find(p => p.phase === 'finish' && p.pts[0]![2] === 18 - depth)! : op.passes.at(-1)!;
+      expect(wallPass.roles).toContain('corner');
+
+      // Roughing entry rampAlong pass leaves materialSide undefined and emits no 'corner' splits.
+      const rampPass = op.passes.find(p => p.roles?.includes('ramp'))!;
+      expect(rampPass.roles).not.toContain('corner');
+
+      // 180-degree backtrack reversals (like rampAlong's return to line[0]) never emit spurious 'corner' slowdowns for either materialSide.
+      const cornerPolicy = {
+        plungeFeed: 480,
+        rampFeed: 480,
+        leadFeed: 1800,
+        cornerFeed: { factor: 0.5, minAngleDeg: 30, maxRadius: 3, distance: 1.5 },
+      };
+      const backtrackPass: MotionPath = {
+        pts: [
+          [10, 0, 17],
+          [0, 0, 17],
+          [10, 0, 17],
+        ],
+        feeds: [1800, 1800, 1800],
+        link: 'retract',
+      };
+      expect(applyFeedPolicy(backtrackPass, { ...cornerPolicy, materialSide: 'right' }).roles).not.toContain('corner');
+      expect(applyFeedPolicy(backtrackPass, { ...cornerPolicy, materialSide: 'left' }).roles).not.toContain('corner');
+
+      // Reversing a U-shaped open-pocket wall pass with flipped materialSide produces identical physical corner slowdown segments.
+      const rawPts = wallPass.pts.slice(wallPass.roles?.[0] === 'link' ? 1 : 0);
+      const baseRow: MotionPath = { pts: rawPts, feeds: rawPts.map(() => 1800), link: 'retract' };
+      const rightRes = applyFeedPolicy(baseRow, { ...cornerPolicy, materialSide: 'right' });
+      const leftRes = applyFeedPolicy({ ...baseRow, pts: [...rawPts].reverse() }, { ...cornerPolicy, materialSide: 'left' });
+      const cornerEdges = (p: MotionPath) =>
+        p.pts
+          .slice(1)
+          .flatMap((pt, i) =>
+            p.feeds[i + 1] === 900
+              ? [[p.pts[i]!.map(v => +v.toFixed(4)).join(','), pt.map(v => +v.toFixed(4)).join(',')].sort().join('|')]
+              : []
+          )
+          .sort();
+      expect(cornerEdges(rightRes).length).toBeGreaterThan(0);
+      expect(cornerEdges(leftRes)).toEqual(cornerEdges(rightRes));
+    }
+  );
 });

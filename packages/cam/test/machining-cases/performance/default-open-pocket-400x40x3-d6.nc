@@ -1,6 +1,6 @@
 (camNC CAM)
 (default-open-pocket-400x40x3-d6)
-(Plan: cam-plan-v1-11c45c26cd57ea2a)
+(Plan: cam-plan-v1-a8443effc801e4c3)
 (Post: fluidnc. Safe Z23. Retract Z20)
 (Planned bounds: X52.825..447.175 Y-1.01..37 Z15..18)
 (Stock: 500 x 100 x 18 mm)
@@ -144,9 +144,13 @@ X447.175 Y-1.009
 Z19
 G1 Z15 F480
 G2 X447 Y0 I2.815 J1.008 F1800
-G1 Y37
-X53
-Y0
+G1 Y35.5
+Y37 F900
+X445.5
+X54.5 F1800
+X53 F900
+Y35.5
+Y0 F1800
 G2 X52.825 Y-1.009 I-2.983 J-0.001
 G0 Z23
 M5

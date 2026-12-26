@@ -157,13 +157,16 @@ export function extendPassAlongLoopTo(pass: Pass, loop: Loop, z: number, target:
 
 export const closeLoop = (loop: Loop, z: number): Vec3[] => [...loop, loop[0]!].map(p => [p.x, p.y, z]);
 
+/** Minimum closed-loop perimeter for helical ramping; smaller loops fall back to a plunge. */
+export const minRampPerimeter = (tool: Tool): number => Math.max(1.0, tool.diameter * 0.25);
+
 /** Ramp down along a closed loop from zFrom to zTo, then one full lap at zTo. Plunges if the loop is tiny. */
 export function rampLoop(loop: Loop, zFrom: number, zTo: number, s: CamSettings, tool: Tool): Pass {
   const per = pathLength(loop, true);
   const pts: Vec3[] = [];
   const feeds: number[] = [];
   const start = loop[0]!;
-  if (per < tool.diameter || zFrom <= zTo) {
+  if (per < minRampPerimeter(tool) || zFrom <= zTo) {
     pts.push([start.x, start.y, zTo]);
     feeds.push(s.plungeFeed);
   } else {
@@ -247,7 +250,13 @@ export function cuttingWith(tool: Tool, s: CamSettings): CamSettings {
   };
 }
 
-export function scheduledPass(pass: Pass, s: CamSettings, tool: Tool, role: MotionRole = 'cut'): Pass {
+export function scheduledPass(
+  pass: Pass,
+  s: CamSettings,
+  tool: Tool,
+  role: MotionRole = 'cut',
+  options?: { compensateArcWallFeed?: boolean }
+): Pass {
   return applyFeedPolicy(
     { ...pass, phase: pass.phase ?? 'rough' },
     {
@@ -258,6 +267,8 @@ export function scheduledPass(pass: Pass, s: CamSettings, tool: Tool, role: Moti
       transitionFeed: s.transitionFeed ?? s.feed,
       reducedFeed: s.reducedFeed,
       materialSide: pass.materialSide,
+      toolRadius: tool.diameter / 2,
+      compensateArcWallFeed: options?.compensateArcWallFeed ?? (pass.phase === 'finish' || role === 'finish'),
       cornerFeed: s.cornerFeed ?? { factor: 0.5, minAngleDeg: 30, maxRadius: tool.diameter / 2, distance: tool.diameter / 4 },
     },
     role

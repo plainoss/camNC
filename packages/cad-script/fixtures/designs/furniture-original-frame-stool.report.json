@@ -2442,7 +2442,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 44.1,
+    "minutes": 44.2,
     "operations": [
      {
       "label": "2 edge grooves 18 deep",
@@ -2985,7 +2985,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 44.1,
+    "minutes": 44.2,
     "operations": [
      {
       "label": "1 pocket 10 deep + edge groove 10 deep",

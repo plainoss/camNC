@@ -317,13 +317,19 @@ export function openPocketPasses(
     );
   // Where the rows split (the arms of an edge groove), each arm is cut through all its depths before the next.
   const links = regionLinks(rows, tool.diameter + stepover, false);
+  const reversedRows = new Set<PathD>();
   // The row next to the walls is climb; each row before it runs the way that ends where the one it leads into starts.
   for (let k = n - 1; k >= 0; k--)
     rows[k] = rows[k]!.map((l, i) => {
       const succId = links.succs[links.id(k, i)]?.[0];
       const to = succId !== undefined ? links.nodes[succId] : undefined;
       const next = to ? rows[to.group]?.[to.index]?.[0] : rows[k + 1]?.[0]?.[0];
-      return next && dist2(l[0]!, next) < dist2(l[l.length - 1]!, next) ? [...l].reverse() : l;
+      if (next && dist2(l[0]!, next) < dist2(l[l.length - 1]!, next)) {
+        const reversed = [...l].reverse();
+        reversedRows.add(reversed);
+        return reversed;
+      }
+      return l;
     });
   const acc = planAccuracy(s.geometryTolerance, s.sourceTolerance);
   const pathTol = acc.budget.fitting + acc.budget.outputRounding + acc.budget.controllerRounding;
@@ -359,13 +365,21 @@ export function openPocketPasses(
     passes.push(pass);
     last = pass.pts[pass.pts.length - 1]!;
   };
-  const run = (line: PathD, z: number, feed: number, rampFrom?: number, isFinish = false) => {
+  const run = (line: PathD, z: number, feed: number, rampFrom?: number, isFinish = false, isLastRow = false) => {
+    const materialSide: Pass['materialSide'] =
+      isFinish || (allowance === 0 && isLastRow) ? (reversedRows.has(line) ? 'left' : 'right') : undefined;
     if (isFinish) {
-      emit({ pts: line.map(q => [q.x, q.y, z]), feeds: line.map((_, k) => (k === 0 ? s.plungeFeed : feed)), link: 'retract' });
+      emit({
+        pts: line.map(q => [q.x, q.y, z]),
+        feeds: line.map((_, k) => (k === 0 ? s.plungeFeed : feed)),
+        link: 'retract',
+        ...(materialSide && { materialSide }),
+      });
       return;
     }
     if (rampFrom !== undefined) {
       const pass = rampAlong(line, rampFrom, z, s);
+      if (materialSide) pass.materialSide = materialSide;
       const p0 = pass.pts[0]!;
       if (last && last[2] === rampFrom) {
         const hop = Math.hypot(last[0] - p0[0], last[1] - p0[1]);
@@ -388,7 +402,7 @@ export function openPocketPasses(
     if (last && last[2] === z) {
       if (hop <= 1e-9) {
         const pts: Vec3[] = [[...last], ...line.slice(1).map(q => [q.x, q.y, z] as Vec3)];
-        emit({ pts, feeds: pts.map(() => feed), link: 'direct' });
+        emit({ pts, feeds: pts.map(() => feed), link: 'direct', ...(materialSide && { materialSide }) });
         return;
       }
       if (hop <= kMaxOpenBridgeMm) {
@@ -401,6 +415,7 @@ export function openPocketPasses(
               feeds: [cert.feed, ...line.slice(1).map(() => feed)],
               roles: ['link', ...line.slice(1).map(() => 'cut' as const)],
               link: 'direct',
+              ...(materialSide && { materialSide }),
             });
             return;
           }
@@ -429,13 +444,20 @@ export function openPocketPasses(
               localStock.rollback(cp);
               if (allOk) {
                 for (let k = 0; k < m - 1; k++) {
-                  emit({ pts: [qPts[k]!], feeds: [certs[k]!.feed], roles: ['link'], link: 'direct' });
+                  emit({
+                    pts: [qPts[k]!],
+                    feeds: [certs[k]!.feed],
+                    roles: ['link'],
+                    link: 'direct',
+                    ...(materialSide && { materialSide }),
+                  });
                 }
                 emit({
                   pts: line.map(q => [q.x, q.y, z]),
                   feeds: [certs[m - 1]!.feed, ...line.slice(1).map(() => feed)],
                   roles: ['link', ...line.slice(1).map(() => 'cut' as const)],
                   link: 'direct',
+                  ...(materialSide && { materialSide }),
                 });
                 return;
               }
@@ -444,12 +466,17 @@ export function openPocketPasses(
         }
       }
     }
-    emit({ pts: line.map(q => [q.x, q.y, z]), feeds: line.map((_, k) => (k === 0 ? s.plungeFeed : feed)), link: 'retract' });
+    emit({
+      pts: line.map(q => [q.x, q.y, z]),
+      feeds: line.map((_, k) => (k === 0 ? s.plungeFeed : feed)),
+      link: 'retract',
+      ...(materialSide && { materialSide }),
+    });
   };
   forEachRegion(rows, links, false, from, region => {
     let prevZ = topZ;
     for (const z of levels) {
-      region.forEach(({ group, index }, i) => run(rows[group]![index]!, z, s.feed, i === 0 ? prevZ : undefined));
+      region.forEach(({ group, index }, i) => run(rows[group]![index]!, z, s.feed, i === 0 ? prevZ : undefined, false, group === n));
       prevZ = z;
     }
     return last && { x: last[0], y: last[1] };
