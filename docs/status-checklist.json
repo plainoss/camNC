@@ -360,9 +360,9 @@
         },
         {
           "item": "Mirror points, lines, circles and arcs about a straight axis as linked copies",
-          "status": "partial",
-          "evidence": ["sketch/mirror/circle-linked", "sketch/mirror/half-profile"],
-          "note": "Mirror rejects conics, fit splines and Bezier curves."
+          "status": "done",
+          "evidence": ["sketch/mirror/circle-linked", "sketch/mirror/half-profile", "packages/cad/src/mirrorSketch.test.ts"],
+          "note": "Supports points, lines, circles, arcs, ellipses, conics, fit splines and Bézier curves across a straight axis, keeping native symmetry and open-spline tangent handles linked under solver drags."
         },
         {
           "item": "Transform sketch geometry: translate, rotate, scale",

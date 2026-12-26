@@ -1,6 +1,6 @@
-import { addLine, addRectangle, createCadPart } from '@wbcnc/cad';
+import { addBezier, addConic, addEllipse, addLine, addRectangle, addSpline, createCadPart } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
-import { beginModification, transitionModification } from './modificationWorkflow';
+import { beginModification, modificationSourceIds, transitionModification } from './modificationWorkflow';
 
 describe('modification gesture phases', () => {
   it('previews only selected curves and never silently expands one edge to a loop', () => {
@@ -18,6 +18,30 @@ describe('modification gesture phases', () => {
     expect(selected).toMatchObject({ picking: 'axis', entityIds: [line.id] });
     expect(transitionModification(selected, { type: 'complete' })).toMatchObject({ phase: 'mirror', picking: 'entities', entityIds: [] });
     expect(beginModification(sketch, 'mirror', [])).toMatchObject({ picking: 'entities' });
+  });
+  it('accepts ellipses, conics, fit splines and Béziers for mirror while keeping offset and extend restricted', () => {
+    let sketch = addEllipse(createCadPart().sketch, { center: { x: 30, y: 30 }, axis: { x: 60, y: 30 }, through: { x: 30, y: 45 } });
+    sketch = addConic(sketch, { start: { x: 80, y: 10 }, end: { x: 120, y: 10 }, control: { x: 100, y: 40 }, rho: 0.5 });
+    sketch = addBezier(sketch, {
+      points: [
+        { x: 10, y: 60 },
+        { x: 40, y: 90 },
+        { x: 70, y: 60 },
+      ],
+    });
+    sketch = addSpline(sketch, {
+      points: [
+        { x: 80, y: 60 },
+        { x: 100, y: 85 },
+        { x: 120, y: 60 },
+      ],
+    });
+    const curveIds = sketch.entities.filter(e => ['ellipse', 'conic', 'bezier', 'spline'].includes(e.type)).map(e => e.id);
+    expect(curveIds).toHaveLength(4);
+    expect(modificationSourceIds(sketch, curveIds, 'mirror')).toEqual(curveIds);
+    expect(beginModification(sketch, 'mirror', curveIds)).toEqual({ phase: 'mirror', entityIds: curveIds, picking: 'axis' });
+    expect(modificationSourceIds(sketch, curveIds, 'offset')).toEqual([]);
+    expect(modificationSourceIds(sketch, curveIds, 'extend')).toEqual([]);
   });
   it('locks an extend endpoint until completion or cancellation, independent of later pointer position', () => {
     const state = transitionModification({ phase: 'extend' }, { type: 'extendPick', entityId: 'line', end: 'start' });

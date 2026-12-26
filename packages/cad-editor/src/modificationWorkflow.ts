@@ -14,7 +14,7 @@ export function modificationSourceIds(sketch: CadSketch, ids: readonly string[],
       ? ['line', 'circle', 'arc']
       : tool === 'extend'
         ? ['line', 'arc']
-        : ['point', 'line', 'circle', 'arc', 'conic', 'spline', 'bezier'];
+        : ['point', 'line', 'circle', 'arc', 'ellipse', 'conic', 'spline', 'bezier'];
   return [...new Set(ids)].filter(id => sketch.entities.some(entity => entity.id === id && allowed.includes(entity.type)));
 }
 
