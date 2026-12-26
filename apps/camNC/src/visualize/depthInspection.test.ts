@@ -14,6 +14,7 @@ import {
   getStockFootprint,
   guessZeroAt,
   isRapidSegment,
+  parseStockSizeFromGcode,
   withMinContrast,
 } from './depthInspection';
 import { parseGCode } from './gcodeParsing';
@@ -189,8 +190,45 @@ describe('level highlighting', () => {
   });
 });
 
+describe('parseStockSizeFromGcode', () => {
+  it('parses (Stock: W x H x T mm) headers case-insensitively with integer or decimal dimensions', () => {
+    expect(parseStockSizeFromGcode('(camNC CAM)\n(Stock: 400 x 300 x 18 mm)\nG21 G90')).toEqual([400, 300, 18]);
+    expect(parseStockSizeFromGcode('( stock: 120.5 x 80.25 x 12.7 mm )\nG21')).toEqual([120.5, 80.25, 12.7]);
+  });
+
+  it('returns null when G20 inch mode is active, ignoring G20 inside comments', () => {
+    expect(parseStockSizeFromGcode('(Stock: 400 x 300 x 18 mm)\nG20\nG0 X1')).toBeNull();
+    expect(parseStockSizeFromGcode('(G20 note)\n(Stock: 400 x 300 x 18 mm)\nG21\nG0 X1')).toEqual([400, 300, 18]);
+  });
+
+  it('returns null for missing, malformed, or non-positive stock dimensions', () => {
+    expect(parseStockSizeFromGcode('G21 G90\nG0 X0 Y0')).toBeNull();
+    expect(parseStockSizeFromGcode('(Stock: 400 x 300 mm)')).toBeNull();
+    expect(parseStockSizeFromGcode('(Stock: 0 x 300 x 18 mm)')).toBeNull();
+    expect(parseStockSizeFromGcode('(Stock: 400 x -5 x 18 mm)')).toBeNull();
+    expect(parseStockSizeFromGcode('(Stock: abc x 300 x 18 mm)')).toBeNull();
+  });
+});
+
 describe('guessStockHeight', () => {
-  it('takes the deepest cut of a toolpath zeroed on the stock top', () => {
+  it('uses the (Stock: W x H x T mm) thickness first, including Z0=bottom programs', () => {
+    const z0Bottom = [
+      '(camNC CAM)',
+      '(Stock: 200 x 100 x 18 mm)',
+      '(Z0 = stock bottom)',
+      'G21 G90',
+      'G0 X0 Y0 Z23',
+      'G1 Z10 F400',
+      'G1 X20',
+    ].join('\n');
+    expect(guessStockHeight(parseGCode(z0Bottom))).toBe(18);
+  });
+
+  it('ignores the stock header when G20 inch mode is active', () => {
+    expect(guessStockHeight(parseGCode('(Stock: 200 x 100 x 18 mm)\nG20\nG0 X0 Y0 Z1\nG1 Z0.2 F10'))).toBeNull();
+  });
+
+  it('takes the deepest cut of a toolpath zeroed on the stock top when no stock header is present', () => {
     expect(guessStockHeight(parseGCode('G0 X0 Y0 Z5\nG1 Z-6.03 F100\nG1 X10\nG0 Z5'))).toBe(6);
   });
 

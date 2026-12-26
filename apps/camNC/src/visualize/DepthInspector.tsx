@@ -23,11 +23,14 @@ import {
 import { HoverInfo, useDepthView, useHoverInfo, useSelectedLevel, useShowStockVideo, useZeroPlacement } from './depthViewStore';
 import { AxisLabel, BedGrid, DepthRuler, HoverMarker, LevelPlane, StockBlock, ToolPositionMarker } from './DepthSceneParts';
 import { ParsedToolpath } from './gcodeParsing';
+import { parseToolInfo } from './guess-tools';
 import { ProgressSplit, trailBehind } from './jobProgress';
 import { useJobActive, useJobFollowCamera } from './useJobFollowCamera';
 import { useJobProgressSplit } from './useJobProgressSplit';
 import { useSmoothedMachinePos } from './smoothedMachinePos';
 import { SimToolMarker, SimulatedStock } from './stockSim/SimulatedStock';
+import { ToolCutterMesh } from './stockSim/ToolCutterMesh';
+import { resolveToolShape } from './stockSim/toolShapes';
 import { kOrbitDamping } from '@/lib/orbitDamping';
 
 export { DepthHoverReadout, DepthPanel } from './DepthPanel';
@@ -463,7 +466,7 @@ export function DepthScene({ toolpath, view, fitKey }: { toolpath: ParsedToolpat
 
         <DepthRuler levels={levels} x={footprint.min.x} y={footprint.min.y} zScale={zScale} shift={shift} selected={selectedLevel} />
 
-        <MachineToolMarker toolpathOffset={workOrigin} sceneZ={sceneZ} length={axisLength} />
+        <MachineToolMarker toolpath={toolpath} toolpathOffset={workOrigin} sceneZ={sceneZ} length={axisLength} />
         {simEnabled && <PlayheadToolMarker toolpath={toolpath} sceneZ={sceneZ} length={axisLength} />}
 
         {hover && (
@@ -483,12 +486,28 @@ export function DepthScene({ toolpath, view, fitKey }: { toolpath: ParsedToolpat
  * toolpath placement); Z is the work Z, so it lines up with the toolpath when Z was zeroed for this job.
  * Glides between status reports like the top view's marker.
  */
-function MachineToolMarker({ toolpathOffset, sceneZ, length }: { toolpathOffset: Vector3; sceneZ: (z: number) => number; length: number }) {
+function MachineToolMarker({
+  toolpath,
+  toolpathOffset,
+  sceneZ,
+  length,
+}: {
+  toolpath: ParsedToolpath;
+  toolpathOffset: Vector3;
+  sceneZ: (z: number) => number;
+  length: number;
+}) {
   'use no memo';
   const visible = useShowMachinePosMarker();
   const toolDiameter = useToolDiameter();
+  const toolShape = useDepthView(s => s.toolShape);
+  const tools = useMemo(() => parseToolInfo(toolpath.gcode), [toolpath]);
   const cncApi = getCncApi();
   const hasPos = useComputed(() => cncApi.machinePos.value != null && cncApi.workPos.value != null).value;
+  const progress = useJobProgressSplit(toolpath);
+  const firstModalTool = useMemo(() => toolpath.modals.find(m => m?.tool !== undefined)?.tool, [toolpath]);
+  const activeTool = (progress ? toolpath.modals[progress.index]?.tool : undefined) ?? firstModalTool ?? tools[0]?.tool;
+  const shape = resolveToolShape(activeTool, tools, toolDiameter, toolShape);
   const group = useRef<Group>(null);
   useSmoothedMachinePos(group, (mpos, target) => {
     // Work Z from the smoothed machine Z and the current work offset.
@@ -498,7 +517,8 @@ function MachineToolMarker({ toolpathOffset, sceneZ, length }: { toolpathOffset:
   if (!visible || !hasPos) return null;
   return (
     <group ref={group}>
-      <ToolPositionMarker radius={toolDiameter / 2} length={length} />
+      <ToolCutterMesh shape={shape} length={length} color="#fde047" opacity={0.45} />
+      <ToolPositionMarker radius={shape.radius} length={length} />
     </group>
   );
 }

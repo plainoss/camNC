@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Box2, Box3, Vector2, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BoundsInfo, BoundsInfoButton } from './BoundsInfo';
+import { BoundsInfo, BoundsInfoButton, formatToolSummary } from './BoundsInfo';
 import { parseGCode } from './gcodeParsing';
 import { getTimeAgoLocale } from './timeAgoLocale';
 
@@ -246,6 +246,37 @@ describe('BoundsInfo program audit and indicator', () => {
     expect(container.textContent).toContain('Checks');
     expect(container.textContent).toContain('No M3/M4 spindle command');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('formats flat, V-bit, ball, and roundover tool summaries cleanly and shows them in Program stats', () => {
+    expect(formatToolSummary({ tool: 1, diameter: 6, name: 'flat end mill', isFlat: true })).toBe('T1 ⌀6mm');
+    expect(formatToolSummary({ tool: 2, diameter: 6, taper: 45, name: 'V-bit', isFlat: false })).toBe('T2 ⌀6mm 90° V');
+    expect(formatToolSummary({ tool: 3, diameter: 6, cornerRadius: 3, name: 'ball end mill', isFlat: false })).toBe('T3 ⌀6mm ball');
+    expect(formatToolSummary({ tool: 4, diameter: 6, roundoverRadius: 1, tipDiameter: 4, name: 'roundover bit', isFlat: false })).toBe(
+      'T4 ⌀6mm R1 roundover'
+    );
+
+    storeState.current = {
+      toolpath: parseGCode(
+        [
+          '(Tools Table:)',
+          '(T1 D=6 CR=0 - ZMIN=-4 - flat end mill)',
+          '(T2 D=6 CR=0 TAPER=45deg - ZMIN=-2 - 90 deg V-bit)',
+          '(T3 D=6 CR=3 - ZMIN=-3 - ball end mill)',
+          '(T4 D=6 CR=0 ROUNDOVER R=1 TIP=4 - ZMIN=-1 - roundover bit)',
+          'G21 G90',
+          'M3 S12000',
+          'G0 X0 Y0 Z5',
+          'G1 Z-2 F400',
+          'G1 X30 F1000',
+          'M5',
+        ].join('\n')
+      ),
+      stockHeight: 12,
+    };
+
+    const { container } = render(<BoundsInfo />);
+    expect(container.textContent).toContain('T1 ⌀6mm, T2 ⌀6mm 90° V, T3 ⌀6mm ball, T4 ⌀6mm R1 roundover');
   });
 
   it('uses role="alert" for error checks and shows badge on BoundsInfoButton', () => {

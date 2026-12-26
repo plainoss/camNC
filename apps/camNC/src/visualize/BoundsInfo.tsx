@@ -12,6 +12,8 @@ import { useEffect, useMemo, useState } from 'react';
 import TimeAgo from 'react-timeago-i18n';
 import { Vector3 } from 'three';
 import { RecomputePnpButton } from './RecomputePnpButton';
+import { type ToolInfo } from './guess-tools';
+import { shapeFromToolInfo } from './stockSim/toolShapes';
 import { getTimeAgoLocale } from './timeAgoLocale';
 import { auditToolpath, formatAuditDuration, type ToolpathAuditWarning } from './toolpathAudit';
 import {
@@ -35,6 +37,27 @@ function formatLengthMm(mm: number): string {
   if (!Number.isFinite(mm) || mm <= 0) return '0 mm';
   if (mm >= 1000) return `${(mm / 1000).toFixed(2)} m`;
   return `${Math.round(mm)} mm`;
+}
+
+/** Human-readable tool summary preserving `T<n> ⌀<D>mm` and adding V-bit, ball, or roundover geometry. */
+// oxlint-disable-next-line react/only-export-components -- pure formatting helper exported for reuse and unit testing alongside BoundsInfo
+export function formatToolSummary(info: ToolInfo): string {
+  const base = `T${info.tool} ⌀${info.diameter}mm`;
+  const shape = shapeFromToolInfo(info);
+  switch (shape.kind) {
+    case 'vbit': {
+      const included = Number(((shape.halfAngle ?? 45) * 2).toFixed(3));
+      return `${base} ${included}° V`;
+    }
+    case 'ball':
+      return `${base} ball`;
+    case 'roundover': {
+      const r = shape.roundoverRadius;
+      return r !== undefined && r > 0 ? `${base} R${Number(r.toFixed(3))} roundover` : `${base} roundover`;
+    }
+    case 'flat':
+      return base;
+  }
 }
 
 function WarningIcon({ severity }: { severity: ToolpathAuditWarning['severity'] }) {
@@ -279,7 +302,7 @@ export function BoundsInfo() {
             {audit.tools.length > 0 && (
               <div>
                 {audit.tools.length === 1 ? 'Tool' : 'Tools'}:{' '}
-                <span className="font-mono">{audit.tools.map(t => `T${t.tool} ⌀${t.diameter}mm`).join(', ')}</span>
+                <span className="font-mono">{audit.tools.map(formatToolSummary).join(', ')}</span>
               </div>
             )}
           </div>

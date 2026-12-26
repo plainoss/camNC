@@ -25,6 +25,7 @@ import { kJobDoneColor } from '../jobProgress';
 import { HeightmapStamper, heightmapSize } from './HeightmapStamper';
 import { currentPlayhead } from './jobTimeline';
 import { kGridVertex, kSoftwareHeightmap, softwareRendering, useAdaptiveGrid, useDisposable, wallGeometry } from './stockGrid';
+import { ToolCutterMesh } from './ToolCutterMesh';
 import { resolveToolShape } from './toolShapes';
 
 const kStockColor = new Color('#c9a46e');
@@ -455,6 +456,7 @@ export function SimToolMarker({ toolpath, sceneZ, length }: { toolpath: ParsedTo
   const shape = resolveToolShape(tool, tools, toolDiameter, toolShape);
   return (
     <group ref={group}>
+      <ToolCutterMesh shape={shape} length={length} color="#38bdf8" opacity={0.55} />
       <ToolPositionMarker radius={shape.radius} length={length} color="#38bdf8" />
     </group>
   );

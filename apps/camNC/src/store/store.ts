@@ -255,7 +255,7 @@ export const useStore = create(subscribeWithSelector(persist(immer(combine(
       state.stockHeightCheck = guess !== null ? 'guessed' : 'previous';
       const tools = parseToolInfo(gcode);
       console.debug('guessed tools', tools);
-      if (tools.length > 0 && tools[0].isFlat) {
+      if (tools.length > 0 && Number.isFinite(tools[0].diameter) && tools[0].diameter > 0) {
         state.toolDiameter = tools[0].diameter;
       }
     }),

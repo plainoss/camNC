@@ -4,6 +4,7 @@ import { Focus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Vector3 } from 'three';
 import { playheadAt, type Playhead } from '@/visualize/stockSim/jobTimeline';
+import { ToolCutterMesh } from '@/visualize/stockSim/ToolCutterMesh';
 import { shapeFromToolInfo, type ToolShape } from '@/visualize/stockSim/toolShapes';
 import { parseToolInfo } from '@/visualize/guess-tools';
 import type { BoardRequest, CamPartInfo, PlanResult } from '../camTypes';
@@ -340,54 +341,16 @@ function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhea
   const radius = shape.radius;
   const roundTipRadius = shape.kind === 'roundover' ? Math.max(0, Math.min(radius, shape.tipRadius ?? 0)) : 0;
   const roundRadius = shape.kind === 'roundover' ? Math.max(0, Math.min(radius - roundTipRadius, shape.roundoverRadius ?? 0)) : 0;
-  // How far up the tip shape goes before the shank: the ball's radius, the cone's height, or the roundover's radius.
   const tip =
-    shape.kind === 'ball' ? radius : shape.kind === 'vbit' ? radius / Math.tan(((shape.halfAngle ?? 45) * Math.PI) / 180) : roundRadius;
+    shape.kind === 'ball'
+      ? radius
+      : shape.kind === 'vbit'
+        ? radius / Math.tan((Math.max(0.1, Math.min(89.9, shape.halfAngle ?? 45)) * Math.PI) / 180)
+        : roundRadius;
   const length = Math.max(top - p.z - tip, 0) + 20;
-  const material = <meshBasicMaterial color="#f4f4f5" transparent opacity={0.55} depthTest={false} />;
-  const roundBands =
-    shape.kind === 'roundover' && roundRadius > 0
-      ? Array.from({ length: 4 }, (_, k) => {
-          const z0 = (k / 4) * roundRadius;
-          const z1 = ((k + 1) / 4) * roundRadius;
-          const r0 = roundTipRadius + roundRadius - Math.sqrt(Math.max(0, roundRadius * roundRadius - z0 * z0));
-          const r1 = roundTipRadius + roundRadius - Math.sqrt(Math.max(0, roundRadius * roundRadius - z1 * z1));
-          return { zMid: (z0 + z1) / 2, height: z1 - z0, r0, r1 };
-        })
-      : [];
   return (
     <group position={[p.x, p.y, p.z]} renderOrder={4}>
-      <mesh position={[0, 0, tip + length / 2]} rotation={[Math.PI / 2, 0, 0]} renderOrder={4}>
-        <cylinderGeometry args={[radius, radius, length, 24]} />
-        {material}
-      </mesh>
-      {shape.kind === 'ball' && (
-        // The lower half of a sphere; three.js spheres stand on Y, the view on Z.
-        <mesh position={[0, 0, radius]} rotation={[Math.PI / 2, 0, 0]} renderOrder={4}>
-          <sphereGeometry args={[radius, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2]} />
-          {material}
-        </mesh>
-      )}
-      {shape.kind === 'vbit' && (
-        // A cone with its point at the cut.
-        <mesh position={[0, 0, tip / 2]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
-          <coneGeometry args={[radius, tip, 24]} />
-          {material}
-        </mesh>
-      )}
-      {roundBands.map((band, k) =>
-        band.r0 <= 0 ? (
-          <mesh key={k} position={[0, 0, band.zMid]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
-            <coneGeometry args={[band.r1, band.height, 24]} />
-            {material}
-          </mesh>
-        ) : (
-          <mesh key={k} position={[0, 0, band.zMid]} rotation={[Math.PI / 2, 0, 0]} renderOrder={4}>
-            <cylinderGeometry args={[band.r1, band.r0, band.height, 24]} />
-            {material}
-          </mesh>
-        )
-      )}
+      <ToolCutterMesh shape={shape} length={length} color="#f4f4f5" opacity={0.55} />
     </group>
   );
 }

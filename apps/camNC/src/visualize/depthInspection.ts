@@ -1,4 +1,5 @@
 import { Box2, Color, Vector2, Vector3 } from 'three';
+import { detectGcodeModes } from './gcodeChecks';
 import { ParsedToolpath } from './gcodeParsing';
 import { getZHeightColors } from './toolpathColors';
 
@@ -139,11 +140,33 @@ export function getCutZRange(toolpath: ParsedToolpath): { min: number; max: numb
   return { min, max: highestLevel !== undefined && highestLevel > min ? highestLevel : max };
 }
 
+const kStockSizeRe =
+  /\(\s*stock:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*x\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*x\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*mm\s*\)/i;
+
 /**
- * Stock height guessed from a toolpath zeroed on the stock top: the depth of the deepest cut, which is the stock
- * height for jobs that cut through. Null for toolpaths zeroed at the bottom, which do not tell.
+ * Parse `(Stock: W x H x T mm)` from G-code header comments. Returns `null` when missing,
+ * malformed, non-positive, or when `G20` inch mode is active.
+ */
+export function parseStockSizeFromGcode(gcode: string): [number, number, number] | null {
+  if (!gcode || detectGcodeModes(gcode).hasG20) return null;
+  const match = kStockSizeRe.exec(gcode);
+  if (!match) return null;
+  const w = Number(match[1]);
+  const h = Number(match[2]);
+  const t = Number(match[3]);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || !Number.isFinite(t) || w <= 0 || h <= 0 || t <= 0) {
+    return null;
+  }
+  return [w, h, t];
+}
+
+/**
+ * Stock height guessed from the G-code `(Stock: W x H x T mm)` header when in mm mode, otherwise from the deepest cut
+ * of a toolpath zeroed on the stock top. Null for toolpaths zeroed at the bottom without a stock header.
  */
 export function guessStockHeight(toolpath: ParsedToolpath): number | null {
+  const headerThickness = !detectGcodeModes(toolpath.gcode).hasG20 ? parseStockSizeFromGcode(toolpath.gcode)?.[2] : undefined;
+  if (headerThickness !== undefined) return headerThickness;
   const { min } = getCutZRange(toolpath);
   if (!Number.isFinite(min) || min >= -kOvercutTolerance) return null;
   return Math.round(-min * 10) / 10;
