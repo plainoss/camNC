@@ -228,12 +228,19 @@ export class HeightmapStamper {
   private readonly ends: Float32Array;
   private readonly tools: Float32Array;
   private readonly count: number;
+  // Sorted, strictly ascending 1-based path point indices packed into starts/ends/tools when `ranges` is given.
+  private readonly segmentPointIndices: Int32Array | null;
   private disposed = false;
   // Segments 0..done-1 are stamped completely, plus `partialFraction` of segment `done`.
   private done = -1;
   private partialFraction = 0;
 
-  constructor(toolpath: ParsedToolpath, domain: HeightmapDomain, toolShapeOf: (tool: number | undefined) => ToolShape) {
+  constructor(
+    toolpath: ParsedToolpath,
+    domain: HeightmapDomain,
+    toolShapeOf: (tool: number | undefined) => ToolShape,
+    ranges?: readonly { from: number; to: number }[]
+  ) {
     this.domain = domain;
     const depthTexture = new DepthTexture(domain.width, domain.height, FloatType);
     this.target = new WebGLRenderTarget(domain.width, domain.height, {
@@ -243,16 +250,31 @@ export class HeightmapStamper {
       depthTexture,
     });
 
-    // Instance i is the segment ending at path point i + 1.
+    // Instance i is the segment ending at path point p (where p = i + 1 when un-ranged, or segmentPointIndices[i]).
     const points = toolpath.pathPoints;
-    this.count = Math.max(points.length - 1, 0);
+    const maxPoint = Math.max(points.length - 1, 0);
+    if (ranges !== undefined) {
+      const merged = normalizeRanges(ranges, maxPoint);
+      let count = 0;
+      for (const r of merged) count += r.to - r.from + 1;
+      this.count = count;
+      const pointIndices = new Int32Array(count);
+      let k = 0;
+      for (const r of merged) for (let p = r.from; p <= r.to; p++) pointIndices[k++] = p;
+      this.segmentPointIndices = pointIndices;
+    } else {
+      this.count = maxPoint;
+      this.segmentPointIndices = null;
+    }
+
     this.starts = new Float32Array(this.count * 3);
     this.ends = new Float32Array(this.count * 3);
     this.tools = new Float32Array(this.count * 4);
     const toolValues = new Map<number | undefined, [number, number, number, number]>();
     for (let i = 0; i < this.count; i++) {
-      const a = points[i];
-      const b = points[i + 1];
+      const p = this.segmentPointIndices ? this.segmentPointIndices[i] : i + 1;
+      const a = points[p - 1];
+      const b = points[p];
       const j = i * 3;
       const tj = i * 4;
       this.starts[j] = a.x;
@@ -261,7 +283,7 @@ export class HeightmapStamper {
       this.ends[j] = b.x;
       this.ends[j + 1] = b.y;
       this.ends[j + 2] = b.z;
-      const toolNumber = toolpath.modals[i + 1]?.tool;
+      const toolNumber = toolpath.modals[p]?.tool;
       let t = toolValues.get(toolNumber);
       if (!t) {
         t = toolData(toolShapeOf(toolNumber), false);
@@ -269,7 +291,7 @@ export class HeightmapStamper {
       }
       // Rapids are not stamped: moves before the first position is known (from the assumed origin) and machine
       // coordinate moves (G53, G28) are reported as work coordinate rapids and would cut into the stock.
-      const skip = isRapidSegment(toolpath, i + 1);
+      const skip = isRapidSegment(toolpath, p);
       this.tools[tj] = t[0];
       this.tools[tj + 1] = skip ? -1 : t[1];
       this.tools[tj + 2] = t[2];
@@ -318,10 +340,41 @@ export class HeightmapStamper {
 
   /** Brings the heightmap to the state at `playhead`. */
   update(renderer: WebGLRenderer, { index, fraction }: Playhead) {
-    if (this.disposed || renderer.getContext().isContextLost?.() || this.count === 0) return;
-    // Complete segments: instances 0 .. full - 1. At index <= 0 no segment has started yet.
-    const full = Math.max(0, Math.min(fraction >= 1 ? index : index - 1, this.count));
-    const partialFraction = index <= 0 || fraction >= 1 ? 0 : Math.max(0, fraction);
+    if (this.disposed || renderer.getContext().isContextLost?.()) return;
+    if (this.count === 0) {
+      // Clear once even when no segments are packed so untouched stock starts at depth 1.0 (zTop), not 0.0.
+      if (this.done >= 0) return;
+      const previousTarget = renderer.getRenderTarget();
+      const autoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setRenderTarget(this.target);
+      renderer.clear(false, true, false);
+      renderer.setRenderTarget(previousTarget);
+      renderer.autoClear = autoClear;
+      this.done = 0;
+      this.partialFraction = 0;
+      return;
+    }
+
+    let full: number;
+    let partialFraction: number;
+    if (this.segmentPointIndices) {
+      const pts = this.segmentPointIndices;
+      const reached = fraction >= 1 ? index : index - 1;
+      let lo = 0;
+      let hi = pts.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (pts[mid] <= reached) lo = mid + 1;
+        else hi = mid;
+      }
+      full = lo;
+      partialFraction = index > 0 && fraction < 1 && lo < pts.length && pts[lo] === index ? Math.max(0, fraction) : 0;
+    } else {
+      // Complete segments: instances 0 .. full - 1. At index <= 0 no segment has started yet.
+      full = Math.max(0, Math.min(fraction >= 1 ? index : index - 1, this.count));
+      partialFraction = index <= 0 || fraction >= 1 ? 0 : Math.max(0, fraction);
+    }
     if (full === this.done && partialFraction === this.partialFraction) return;
 
     const previousTarget = renderer.getRenderTarget();
@@ -392,6 +445,26 @@ export class HeightmapStamper {
     for (const chunk of this.chunks) chunk.geometry.dispose();
     this.partial.dispose();
   }
+}
+
+function normalizeRanges(ranges: readonly { from: number; to: number }[], maxPoint: number): { from: number; to: number }[] {
+  if (maxPoint < 1 || ranges.length === 0) return [];
+  const clamped: { from: number; to: number }[] = [];
+  for (const r of ranges) {
+    const from = Math.max(1, Math.ceil(r.from));
+    const to = Math.min(maxPoint, Math.floor(r.to));
+    if (from <= to) clamped.push({ from, to });
+  }
+  if (clamped.length === 0) return [];
+  clamped.sort((a, b) => a.from - b.from || a.to - b.to);
+  const merged = [clamped[0]];
+  for (let i = 1; i < clamped.length; i++) {
+    const prev = merged[merged.length - 1];
+    const next = clamped[i];
+    if (next.from <= prev.to + 1) prev.to = Math.max(prev.to, next.to);
+    else merged.push(next);
+  }
+  return merged;
 }
 
 function toolData(shape: ToolShape, skip: boolean): [number, number, number, number] {

@@ -27,7 +27,7 @@ import {
 import type { ToolShape } from '@/visualize/stockSim/toolShapes';
 import type { BoardRequest, CamPartInfo } from '../camTypes';
 import { designTexture, kCompareTolerance } from './compareMap';
-import { cutsOf, onlyOps, type PlanOp } from './planModel';
+import { cutsOf, type PlanOp } from './planModel';
 import { kStockColor } from './palette';
 
 const kMaxHeightmap = 2048;
@@ -212,7 +212,7 @@ export function SimStock({
   );
   // The stock after only the selected ops, from fresh stock: where they cut and how deep.
   const mask = useDisposable(
-    () => (selected.length ? new HeightmapStamper(onlyOps(toolpath, selected), domain, toolShape) : null),
+    () => (selected.length ? new HeightmapStamper(toolpath, domain, toolShape, selected) : null),
     m => m?.dispose(),
     [toolpath, domain, toolShape, selected]
   );
@@ -462,15 +462,15 @@ export function SimLines({
           ends[k] = i;
           k++;
         }
-      const geom = new BufferGeometry();
-      geom.setAttribute('position', new Float32BufferAttribute(pos, 3));
+      const posAttr = new Float32BufferAttribute(pos, 3);
       const make = () => {
-        const l = new LineSegments(geom.clone(), new LineBasicMaterial({ transparent: true }));
+        const geom = new BufferGeometry();
+        geom.setAttribute('position', posAttr);
+        const l = new LineSegments(geom, new LineBasicMaterial({ transparent: true }));
         l.frustumCulled = false;
         l.renderOrder = 3;
         return l;
       };
-      geom.dispose();
       return { lines: { done: make(), ahead: make() }, ends };
     },
     ({ lines }) => {

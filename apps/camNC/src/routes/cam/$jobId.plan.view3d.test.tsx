@@ -329,4 +329,75 @@ describe('CAM plan step, 3D view', () => {
       resetSpy.mockRestore();
     }
   }, 120_000);
+
+  it('shows active-op readout and supports Space / [ / ] keyboard playback & op-stepping', async () => {
+    const bytes = await (await fetch(stepUrl)).arrayBuffer();
+    const job = await createJob(new File([bytes], 'besteckkasten.step'));
+    params.jobId = job.id;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PlanStep />
+      </QueryClientProvider>
+    );
+
+    const view = await screen.findByRole('region', { name: /^3D view of board/ }, { timeout: 90_000 });
+    expect(view.getAttribute('tabindex')).toBe('-1');
+    const playhead = within(view).getByRole('slider', { name: 'Playhead' });
+    const total = Number(playhead.getAttribute('aria-valuemax'));
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(total);
+    expect(within(view).queryByTestId('active-op-readout')).toBeNull();
+    expect(description(within(view).getByRole('button', { name: 'Play' }))).toMatch(/Space/);
+
+    // `[` from the end jumps to the last op and reveals its active-op swatch + label + aria-valuetext.
+    fireEvent.keyDown(view, { key: '[' });
+    const afterBack = Number(playhead.getAttribute('aria-valuenow'));
+    expect(afterBack).toBeLessThan(total);
+    const readout = within(view).getByTestId('active-op-readout');
+    const firstLabel = readout.textContent!.trim();
+    expect(firstLabel.length).toBeGreaterThan(0);
+    expect(readout.querySelector('span[style]')?.getAttribute('style')).toMatch(/background/);
+    expect(playhead.getAttribute('aria-valuetext')).toContain(firstLabel);
+
+    // `[` again steps to an earlier op; `]` steps forward back toward the end.
+    fireEvent.keyDown(view, { key: '[' });
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(afterBack);
+    fireEvent.keyDown(view, { key: ']' });
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(afterBack);
+    fireEvent.keyDown(view, { key: ']' });
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(total);
+    expect(within(view).queryByTestId('active-op-readout')).toBeNull();
+
+    // `Space` at the end restarts from 0 and starts playing; `Space` again pauses.
+    fireEvent.keyDown(view, { key: ' ' });
+    const pauseBtn = within(view).getByRole('button', { name: 'Pause' });
+    expect(description(pauseBtn)).toMatch(/Space/);
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBeLessThan(total);
+    fireEvent.keyDown(view, { key: ' ' });
+    expect(within(view).getByRole('button', { name: 'Play' })).toBeTruthy();
+
+    // Modifiers and interactive targets do not trigger shortcuts.
+    const pausedAt = Number(playhead.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(view, { key: ' ', ctrlKey: true });
+    fireEvent.keyDown(view, { key: ']', metaKey: true });
+    fireEvent.keyDown(view, { key: '[', altKey: true });
+    expect(within(view).getByRole('button', { name: 'Play' })).toBeTruthy();
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(pausedAt);
+
+    const speedSelect = within(view).getByRole('combobox', { name: 'Speed' });
+    fireEvent.keyDown(speedSelect, { key: ' ' });
+    fireEvent.keyDown(speedSelect, { key: '[' });
+    expect(within(view).getByRole('button', { name: 'Play' })).toBeTruthy();
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(pausedAt);
+
+    const playBtn = within(view).getByRole('button', { name: 'Play' });
+    fireEvent.keyDown(playBtn, { key: ']' });
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(pausedAt);
+
+    // Toolpath mode ignores shortcuts (`!timed`).
+    fireEvent.click(within(within(view).getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Toolpath' }));
+    expect(view.dataset.mode).toBe('toolpath');
+    const ev = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    view.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  }, 120_000);
 });

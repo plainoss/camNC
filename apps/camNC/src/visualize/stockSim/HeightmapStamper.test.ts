@@ -13,6 +13,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import { loadIntoMachineView } from '@/cam/showOnMachine';
+import { onlyOps } from '@/cam/plan3d/planModel';
 import { useStore } from '@/store/store';
 import { useDepthView } from '@/visualize/depthViewStore';
 import { parseGCode } from '../gcodeParsing';
@@ -371,6 +372,159 @@ describe('HeightmapStamper', () => {
         stockHeight: prevStore.stockHeight,
         toolDiameter: prevStore.toolDiameter,
       });
+    }
+  });
+
+  it('matches onlyOps pixel-for-pixel when ranges overlap, touch, are out of order, or span gaps/partials/rewinds', () => {
+    const multiGcode = [
+      'G0 X-5 Y-6 Z1',
+      'G1 Z-2 F200', // pt 2
+      'G1 X5 Y-6 F400', // pt 3 (op A)
+      'G0 Z1', // pt 4 (gap)
+      'G0 X8 Y0', // pt 5 (gap)
+      'G1 Z-3 F200', // pt 6 (op B1)
+      'G1 X18 Y0 F400', // pt 7 (op B1)
+      'G1 X18 Y5 Z-4 F400', // pt 8 (op B2 adjacent)
+      'G0 Z1', // pt 9 (gap)
+      'G0 X0 Y6', // pt 10 (gap)
+      'G1 Z-1.5 F200', // pt 11 (op C)
+      'G1 X12 Y6 F400', // pt 12 (op C)
+      'G0 Z1', // pt 13
+    ].join('\n');
+    const shape: ToolShape = { kind: 'flat', radius: 3 };
+    const toolpath = parseGCode(multiGcode);
+    const domain: HeightmapDomain = {
+      footprint: new Box2(new Vector2(-10, -10), new Vector2(30, 10)),
+      zTop: 0,
+      zLow: -11,
+      width: 80,
+      height: 40,
+    };
+    const ops = [
+      { from: 11, to: 12 }, // out of order
+      { from: 6, to: 7 }, // adjacent to [8..8]
+      { from: 6, to: 8 }, // overlaps [6..7]
+      { from: 100, to: 120 }, // out of bounds
+      { from: 5, to: 4 }, // inverted
+    ];
+    const ranged = new HeightmapStamper(toolpath, domain, () => shape, ops);
+    const refToolpath = onlyOps(toolpath, [
+      { from: 6, to: 8 },
+      { from: 11, to: 12 },
+    ]);
+    const ref = new HeightmapStamper(refToolpath, domain, () => shape);
+
+    const expectSamePixels = (playhead: { index: number; fraction: number }) => {
+      ranged.update(renderer, playhead);
+      ref.update(renderer, playhead);
+      const a = readHeights(ranged);
+      const b = readHeights(ref);
+      let maxDiff = 0;
+      for (let ty = 0; ty < 40; ty += 2) {
+        for (let tx = 0; tx < 80; tx += 2) {
+          maxDiff = Math.max(maxDiff, Math.abs(a(tx, ty) - b(tx, ty)));
+        }
+      }
+      expect(maxDiff).toBeLessThan(1e-3);
+    };
+
+    // Outside range (before op B), on partial segment inside op B, in gap between B and C, inside op C, end, then rewind.
+    expectSamePixels({ index: 3, fraction: 0.5 });
+    expectSamePixels({ index: 7, fraction: 0.4 });
+    expectSamePixels({ index: 10, fraction: 0.6 });
+    expectSamePixels({ index: 12, fraction: 0.5 });
+    expectSamePixels({ index: toolpath.pathPoints.length - 1, fraction: 1 });
+    expectSamePixels({ index: 7, fraction: 0.7 });
+
+    // Unchanged playhead and same-gap playhead are no-ops.
+    const renderSpy = vi.spyOn(renderer, 'render');
+    try {
+      ranged.update(renderer, { index: 7, fraction: 0.7 });
+      expect(renderSpy).not.toHaveBeenCalled();
+      ranged.update(renderer, { index: 9, fraction: 0.2 });
+      ranged.update(renderer, { index: 10, fraction: 0.8 });
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      renderSpy.mockRestore();
+      ranged.dispose();
+      ref.dispose();
+    }
+  });
+
+  it('clears depth to zTop once for empty or rapid-only ranges and skips subsequent no-op updates', () => {
+    const toolpath = parseGCode('G0 X0 Y0 Z1\nG0 X10 Y0 Z1\nG1 Z-4 F200\nG1 X20 Y0 F400\n');
+    const domain: HeightmapDomain = {
+      footprint: new Box2(new Vector2(-10, -10), new Vector2(30, 10)),
+      zTop: 0,
+      zLow: -11,
+      width: 40,
+      height: 20,
+    };
+    for (const ranges of [[], [{ from: 50, to: 60 }]]) {
+      const stamper = new HeightmapStamper(toolpath, domain, () => ({ kind: 'flat', radius: 3 }), ranges);
+      const clearSpy = vi.spyOn(renderer, 'clear');
+      try {
+        stamper.update(renderer, { index: toolpath.pathPoints.length - 1, fraction: 1 });
+        expect(clearSpy).toHaveBeenCalledTimes(1);
+        const heightAt = readHeights(stamper);
+        for (let ty = 0; ty < 20; ty += 4) {
+          for (let tx = 0; tx < 40; tx += 4) {
+            expect(heightAt(tx, ty)).toBeCloseTo(0, 4);
+          }
+        }
+        clearSpy.mockClear();
+        stamper.update(renderer, { index: 1, fraction: 0.5 });
+        expect(clearSpy).not.toHaveBeenCalled();
+      } finally {
+        clearSpy.mockRestore();
+        stamper.dispose();
+      }
+    }
+
+    // Rapid-only range: clears once on first update, leaves stock untouched at zTop, and skips unchanged playhead.
+    const rapidStamper = new HeightmapStamper(toolpath, domain, () => ({ kind: 'flat', radius: 3 }), [{ from: 1, to: 1 }]);
+    const rapidClearSpy = vi.spyOn(renderer, 'clear');
+    try {
+      const end = { index: toolpath.pathPoints.length - 1, fraction: 1 };
+      rapidStamper.update(renderer, end);
+      expect(rapidClearSpy).toHaveBeenCalledTimes(1);
+      const heightAt = readHeights(rapidStamper);
+      for (let ty = 0; ty < 20; ty += 4) {
+        for (let tx = 0; tx < 40; tx += 4) {
+          expect(heightAt(tx, ty)).toBeCloseTo(0, 4);
+        }
+      }
+      rapidClearSpy.mockClear();
+      rapidStamper.update(renderer, end);
+      expect(rapidClearSpy).not.toHaveBeenCalled();
+    } finally {
+      rapidClearSpy.mockRestore();
+      rapidStamper.dispose();
+    }
+  });
+
+  it('packs and draws only the covered range segments on large multi-chunk toolpaths', () => {
+    const lines = ['G0 X0 Y0 Z1', 'G1 Z-2 F200'];
+    for (let i = 0; i < 4600; i++) {
+      lines.push(`G1 X${(i % 20) + 1} Y${(i % 10) - 5} Z-2`);
+    }
+    const toolpath = parseGCode(lines.join('\n'));
+    const domain: HeightmapDomain = {
+      footprint: new Box2(new Vector2(-10, -10), new Vector2(30, 10)),
+      zTop: 0,
+      zLow: -11,
+      width: 40,
+      height: 20,
+    };
+    const stamper = new HeightmapStamper(toolpath, domain, () => ({ kind: 'flat', radius: 2 }), [{ from: 4100, to: 4109 }]);
+    const drawSpy = vi.spyOn(WebGL2RenderingContext.prototype, 'drawElementsInstanced');
+    try {
+      stamper.update(renderer, { index: toolpath.pathPoints.length - 1, fraction: 1 });
+      expect(drawSpy).toHaveBeenCalledTimes(1);
+      expect(drawSpy.mock.calls[0]?.[4]).toBe(10);
+    } finally {
+      drawSpy.mockRestore();
+      stamper.dispose();
     }
   });
 });

@@ -4,7 +4,7 @@ import { Pause, Play } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import { formatDuration } from '@/visualize/stockSim/jobTimeline';
 import { Hint } from '../Hint';
-import { timelineLayout, timeToX, xToTime, type PlanModel } from './planModel';
+import { opAtTime, timelineLayout, timeToX, xToTime, type PlanModel } from './planModel';
 
 const kSpeeds = [5, 20, 60, 200];
 
@@ -43,10 +43,13 @@ export function PlanTimeline({
   };
   const x = timeToX(knots, time);
   const step = model.total / 200;
+  const activeOp = opAtTime(model, time);
+  const activeGroup = activeOp ? model.groups[activeOp.group] : null;
+  const valueText = activeGroup ? `${formatDuration(time)} — ${activeGroup.label}` : formatDuration(time);
 
   return (
-    <div className="flex items-center gap-3 border-t border-outline-variant/60 bg-surface-container-low px-3.5 py-2.5">
-      <Hint text={playing ? 'Pause the simulated cut.' : 'Play the cut in the view, at the speed on the right.'}>
+    <div className="flex items-center gap-2.5 border-t border-outline-variant/60 bg-surface-container-low px-3.5 py-2.5 sm:gap-3">
+      <Hint text={playing ? 'Pause the simulated cut (Space).' : 'Play the cut in the view (Space), at the speed on the right.'}>
         <Button
           size="icon"
           variant="secondary"
@@ -58,7 +61,7 @@ export function PlanTimeline({
       </Hint>
       <div
         ref={track}
-        className="relative h-7 min-w-0 flex-1 cursor-pointer touch-none select-none"
+        className="relative h-7 min-w-16 flex-1 cursor-pointer touch-none select-none"
         onPointerDown={e => {
           e.currentTarget.setPointerCapture(e.pointerId);
           // A click on a band selects its op; anywhere else the playhead goes there.
@@ -109,7 +112,7 @@ export function PlanTimeline({
           aria-valuemin={0}
           aria-valuemax={Math.round(model.total)}
           aria-valuenow={Math.round(time)}
-          aria-valuetext={formatDuration(time)}
+          aria-valuetext={valueText}
           onKeyDown={e => {
             const d = { ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step }[e.key];
             if (d !== undefined) onTime(Math.min(Math.max(time + d, 0), model.total));
@@ -124,6 +127,19 @@ export function PlanTimeline({
           <span className="absolute -top-0.5 -left-1.5 size-3 rounded-full border-2 border-white bg-zinc-900 shadow dark:border-zinc-950 dark:bg-white" />
         </div>
       </div>
+      {activeGroup && (
+        <div
+          data-testid="active-op-readout"
+          title={activeGroup.label}
+          className="flex min-w-0 max-w-24 shrink items-center gap-1.5 text-xs text-on-surface sm:max-w-44">
+          <span
+            aria-hidden
+            className="size-2.5 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/15"
+            style={{ background: activeGroup.color }}
+          />
+          <span className="truncate font-medium">{activeGroup.label}</span>
+        </div>
+      )}
       <div className="min-w-20 shrink-0 text-right text-xs whitespace-nowrap text-on-surface-variant tabular-nums">
         {formatDuration(time)} / {formatDuration(model.total)}
       </div>

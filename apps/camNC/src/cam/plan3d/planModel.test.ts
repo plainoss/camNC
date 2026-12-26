@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OpSummary, PlanResult, ReleaseProgram } from '../camTypes';
 import { isRapidSegment } from '@/visualize/depthInspection';
-import { buildPlanModel, onlyOps, timelineLayout, timeToX, xToTime } from './planModel';
+import { buildPlanModel, onlyOps, opAtTime, stepOpTime, timelineLayout, timeToX, xToTime, type PlanModel } from './planModel';
 import { kOpPalette } from './palette';
 
 const op = (label: string, kind: OpSummary['kind'] = 'pocket'): OpSummary => ({
@@ -201,5 +201,90 @@ describe('timeline layout', () => {
       expect(x).toBeGreaterThanOrEqual(last);
       last = x;
     }
+  });
+});
+
+describe('opAtTime and stepOpTime', () => {
+  function syntheticModel(ops: { start: number; end: number; group?: number }[], total: number): PlanModel {
+    return {
+      ...buildPlanModel(plan()),
+      total,
+      ops: ops.map((o, index) => ({
+        index,
+        from: index * 2 + 1,
+        to: index * 2 + 2,
+        start: o.start,
+        end: o.end,
+        group: o.group ?? 0,
+      })),
+    };
+  }
+
+  it('finds the active op at time and returns null outside ops or at/past total', () => {
+    const m = syntheticModel(
+      [
+        { start: 2, end: 10 },
+        { start: 10, end: 10 },
+        { start: 10, end: 20 },
+        { start: 25, end: 40 },
+      ],
+      45
+    );
+    expect(opAtTime(m, -1)).toBeNull();
+    expect(opAtTime(m, 0)).toBeNull();
+    expect(opAtTime(m, 1.99)).toBeNull();
+    expect(opAtTime(m, 2)?.index).toBe(0);
+    expect(opAtTime(m, 9.5)?.index).toBe(0);
+    // Exact boundary skips zero-duration op[1] and selects active non-empty op[2].
+    expect(opAtTime(m, 10)?.index).toBe(2);
+    expect(opAtTime(m, 19.9)?.index).toBe(2);
+    // Rapid gap between op[2] and op[3].
+    expect(opAtTime(m, 20)).toBeNull();
+    expect(opAtTime(m, 22)).toBeNull();
+    expect(opAtTime(m, 25)?.index).toBe(3);
+    // Rapid tail and end of program.
+    expect(opAtTime(m, 40)).toBeNull();
+    expect(opAtTime(m, 45)).toBeNull();
+    expect(opAtTime(m, 50)).toBeNull();
+    expect(opAtTime(syntheticModel([], 10), 5)).toBeNull();
+  });
+
+  it('steps cleanly forward and backward across op starts, gaps, and endpoints', () => {
+    const m = syntheticModel(
+      [
+        { start: 2, end: 10 },
+        { start: 12, end: 20 },
+        { start: 20, end: 35 },
+      ],
+      40
+    );
+    expect(stepOpTime(m, 40, -1)).toBe(20);
+    expect(stepOpTime(m, 25, -1)).toBe(20);
+    expect(stepOpTime(m, 20.0005, -1)).toBe(12);
+    expect(stepOpTime(m, 20, -1)).toBe(12);
+    expect(stepOpTime(m, 11, -1)).toBe(2);
+    expect(stepOpTime(m, 2, -1)).toBe(0);
+    expect(stepOpTime(m, 0, -1)).toBe(0);
+
+    expect(stepOpTime(m, 0, 1)).toBe(2);
+    expect(stepOpTime(m, 2, 1)).toBe(12);
+    expect(stepOpTime(m, 2.0005, 1)).toBe(12);
+    expect(stepOpTime(m, 11, 1)).toBe(12);
+    expect(stepOpTime(m, 12, 1)).toBe(20);
+    expect(stepOpTime(m, 20, 1)).toBe(40);
+    expect(stepOpTime(m, 40, 1)).toBe(40);
+
+    const empty = syntheticModel([], 40);
+    expect(stepOpTime(empty, 15, -1)).toBe(0);
+    expect(stepOpTime(empty, 15, 1)).toBe(40);
+  });
+
+  it('matches real buildPlanModel ops along the timeline', () => {
+    const m = buildPlanModel(plan());
+    for (const o of m.ops) {
+      if (o.end > o.start) expect(opAtTime(m, (o.start + o.end) / 2)?.index).toBe(o.index);
+    }
+    expect(opAtTime(m, m.total)).toBeNull();
+    expect(stepOpTime(m, m.total, -1)).toBe(m.ops.at(-1)!.start);
   });
 });

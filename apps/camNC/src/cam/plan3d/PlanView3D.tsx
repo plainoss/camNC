@@ -13,7 +13,7 @@ import { PartGhost, StockBox } from './BoardGhosts';
 import { CameraRig } from './CameraRig';
 import type { PlanPlayback } from './planPlayback';
 import { kViewBackground } from './palette';
-import { boardBox, cutBounds, groupOpsOf, type PlanModel } from './planModel';
+import { boardBox, cutBounds, groupOpsOf, stepOpTime, type PlanModel } from './planModel';
 import { projectionOf, usePlan3dView } from './plan3dViewStore';
 import { kCompareTolerance } from './compareMap';
 import { PlanTimeline } from './PlanTimeline';
@@ -68,11 +68,49 @@ export function PlanView3D({
         ? `${label} on its own`
         : 'Click an operation to isolate it';
 
+  const jumpToTime = (t: number) => {
+    setPlaying(false);
+    setTime(t);
+  };
+
+  const togglePlaying = (p: boolean) => {
+    if (p && time >= model.total) setTime(0);
+    setPlaying(p);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!timed || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target;
+    if (
+      target instanceof Element &&
+      (target.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"])') ||
+        (target instanceof HTMLElement && target.isContentEditable))
+    ) {
+      return;
+    }
+    if (e.key === ' ') {
+      if (e.repeat) return;
+      e.preventDefault();
+      togglePlaying(!playing);
+    } else if (e.key === '[') {
+      e.preventDefault();
+      jumpToTime(stepOpTime(model, time, -1));
+    } else if (e.key === ']') {
+      e.preventDefault();
+      jumpToTime(stepOpTime(model, time, 1));
+    }
+  };
+
   return (
     <section
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
       aria-label={`3D view of board ${board.name}`}
       data-mode={mode}
-      className={cn('flex flex-col overflow-hidden rounded-[16px] border border-outline-variant/60 shadow-elevation-1', className)}>
+      className={cn(
+        'flex flex-col overflow-hidden rounded-[16px] border border-outline-variant/60 shadow-elevation-1 outline-none',
+        className
+      )}>
       <div className="flex h-[420px] min-w-0 flex-col md:h-auto md:min-h-0 md:flex-1">
         <div className="relative min-h-0 flex-1" style={{ background: kViewBackground }}>
           <Canvas dpr={[1, 2]} frameloop="demand" className="absolute! inset-0">
@@ -183,15 +221,9 @@ export function PlanView3D({
           <PlanTimeline
             model={model}
             time={time}
-            onTime={t => {
-              setPlaying(false);
-              setTime(t);
-            }}
+            onTime={jumpToTime}
             playing={playing}
-            onPlaying={p => {
-              if (p && time >= model.total) setTime(0);
-              setPlaying(p);
-            }}
+            onPlaying={togglePlaying}
             speed={speed}
             onSpeed={setSpeed}
             selected={selected}
