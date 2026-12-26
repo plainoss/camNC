@@ -101,6 +101,7 @@
   "src/calibration/machinePlane.test.ts",
   "src/cam/boardHoldPlan.test.ts",
   "src/cam/boards/spacing.test.ts",
+  "src/cam/boards/standingShelfYield.test.ts",
   "src/cam/boards/table.test.ts",
   "src/cam/carvingAssistant/curveMerge.test.ts",
   "src/cam/carvingAssistant/generation.test.ts",
