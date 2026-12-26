@@ -70,6 +70,8 @@ export interface ReleaseProgram {
   setupSheet?: string;
   tool: number;
   diameter: number;
+  /** Physical tool identity key (`toolIdentityKey`) for queue ordering and swap detection. */
+  toolKey?: string;
   /** Stops for a person: holding a part, taking one out. The spindle confirmation every program starts with doesn't count. */
   pauses: number;
   /** "8 pauses: take out each part". */
@@ -105,6 +107,8 @@ export interface PlanResult {
   programs: {
     tool: number;
     diameter: number;
+    /** Physical tool identity key (`toolIdentityKey`) for queue ordering and swap detection. */
+    toolKey?: string;
     /** The bit's name, for people: "90° V-bit ⌀6". */
     name?: string;
     /** A bit that isn't a flat end mill: "v", "ball" or "roundover". */

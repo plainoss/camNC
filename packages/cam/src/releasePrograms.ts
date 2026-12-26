@@ -5,6 +5,7 @@ import { setupSheet } from './setupSummary';
 import { freePartsProgram, kDefaultSkin } from './tabPlan';
 import { tabRemovalProgram } from './tabRemoval';
 import { estimateProgramTime } from './timing';
+import { toolIdentityKey } from './toolIdentity';
 import { DEFAULT_SETTINGS, stepdownFor, type CamSettings, type PartCam } from './toolpaths';
 import type { BoardRequest, ReleaseProgram } from './plan';
 import { opSummaries } from './planSummary';
@@ -122,6 +123,7 @@ function releaseProgram(
     setupSheet: setupSheet(setup),
     tool: tool.number,
     diameter: tool.diameter,
+    toolKey: toolIdentityKey(tool),
     pauses,
     note,
     ops: opSummaries(cam, cam.stockTop).map(op => ({ ...op, program: { kind, title, note } })),

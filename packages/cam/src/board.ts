@@ -8,7 +8,7 @@ import {
   type XY,
 } from './boardOrdering';
 import { readGcode } from './analyze';
-import { toolProgramKey } from './toolIdentity';
+import { toolIdentityKey, toolProgramKey } from './toolIdentity';
 import { pocketOperationClashes } from './boardEntrySafety';
 import { finalizePlan } from './finalizePlan';
 import { geometryTolerances } from './accuracy';
@@ -709,31 +709,10 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
 /** Bits in the order a board program uses them. */
 export const boardBits = (cam: PartCam) => splitByBit(cam).map(program => program.operations[0]!.tool.diameter);
 
-/**
- * Board queue that reuses the bit in the collet: start with boards whose first bit is `startBit` (or the smallest),
- * and after each board pick one that starts with the bit the last one ended with -- preferring one that also ends
- * with it, so the bit stays in for the boards after it too. Stable otherwise.
- */
-export function orderBoardQueue<T extends { bits: number[] }>(boards: T[], startBit?: number): T[] {
-  const left = [...boards];
-  const out: T[] = [];
-  let bit = startBit ?? Math.min(...boards.flatMap(b => b.bits.slice(0, 1)));
-  while (left.length) {
-    const keeps = left.findIndex(b => b.bits[0] === bit && b.bits.at(-1) === bit);
-    const i =
-      keeps >= 0
-        ? keeps
-        : Math.max(
-            0,
-            left.findIndex(b => b.bits[0] === bit)
-          );
-    const [next] = left.splice(i, 1);
-    if (!next) continue;
-    out.push(next);
-    bit = next.bits.at(-1) ?? bit;
-  }
-  return out;
-}
+/** Physical tool identity keys in the order a board program uses them. */
+export const boardToolKeys = (cam: PartCam): string[] => splitByBit(cam).map(program => toolIdentityKey(program.operations[0]!.tool));
+
+export { orderBoardQueue } from './boardQueue';
 
 /**
  * One program per bit, in cutting order. FluidNC can't jog, probe or set Z while a program is paused at M0, so a

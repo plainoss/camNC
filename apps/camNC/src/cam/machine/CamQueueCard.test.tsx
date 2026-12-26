@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanResult, ReleaseProgram } from '../camTypes';
 import type { JobBoard } from '../useJobBoards';
 import { currentEntry, machineQueue, useCamMachine, type QueueContext, type QueueEntry } from './camMachine';
+import { loadedToolKey } from '../showOnMachine';
 import { CamQueueCard } from './CamQueueCard';
 
 const hook = vi.hoisted(() => ({ value: {} as Record<string, unknown>, use: (): unknown => undefined }));
@@ -410,5 +411,96 @@ describe('the machine queue card', () => {
     setQueue([board('A')], [plan([3.175, 6])]);
     rerender(view());
     expect(card().queryByText(/Measure its/)).toBeNull();
+  });
+
+  it('invalidates Z zero and shows Swap the bit for equal-diameter swaps (flat <-> V-bit, T1 <-> T2, custom-named V-bit)', () => {
+    const api = getCncApi();
+    const flatKey = '[null,1,6,null,null,null]';
+    const vbitKey = '[null,3,6,null,null,null,"v",90,0]';
+    const altFlatKey = '[null,2,6,null,null,null]';
+    const p = {
+      ...plan([6, 6, 6]),
+      programs: [
+        { tool: 1, diameter: 6, toolKey: flatKey, gcode: gcodeOf('flat 6 T1'), timeMin: 1 },
+        { tool: 3, diameter: 6, shape: 'v' as const, name: 'Chamfer 90', toolKey: vbitKey, gcode: gcodeOf('vbit 6 T3'), timeMin: 1 },
+        { tool: 2, diameter: 6, toolKey: altFlatKey, gcode: gcodeOf('flat 6 T2'), timeMin: 1 },
+      ],
+    };
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+    expect(loadedToolKey()).toBe(flatKey);
+
+    // 1. 6 mm flat -> 6 mm custom-named V-bit: invalidates Z0 and shows V-bit swap label.
+    api.zZeroedAt.value = 111;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    expect(loadedToolKey()).toBe(vbitKey);
+    expect(card().getByText(/Swap the bit to the Chamfer 90/)).toBeTruthy();
+
+    // 2. 6 mm V-bit -> 6 mm flat (T2): invalidates Z0 and shows Swap the bit to ⌀6 mm.
+    api.zZeroedAt.value = 222;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:2');
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    expect(loadedToolKey()).toBe(altFlatKey);
+    expect(card().getByText(/Swap the bit to ⌀6 mm/)).toBeTruthy();
+
+    // 3. T2 6 mm -> T1 6 mm via Prev button (load()): invalidates Z0 even when jumping back to flat.
+    // First test unnamed shape:'v' fallback label when switching back to A:bit:1.
+    const unnamedV = {
+      ...p,
+      programs: [
+        p.programs[0],
+        { tool: 3, diameter: 6, shape: 'v' as const, toolKey: vbitKey, gcode: gcodeOf('vbit 6 T3'), timeMin: 1 },
+        p.programs[2],
+      ],
+    };
+    setQueue([board('A')], [unnamedV]);
+    rerender(view());
+    api.zZeroedAt.value = 333;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Previous board' }));
+    setQueue([board('A')], [unnamedV]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    expect(card().getByText(/Swap the bit to the ⌀6 mm V-bit/)).toBeTruthy();
+
+    // External toolpath mutation clears loadedToolKey() cleanly.
+    useStore.getState().updateToolpath(gcodeOf('external'), 'external.gcode');
+    expect(loadedToolKey()).toBeNull();
+  });
+
+  it('does not show Swap the bit or clear Z0 when two programs share the same tool identity', () => {
+    const api = getCncApi();
+    const sharedKey = '[null,1,3.175,null,null,null]';
+    const p = {
+      ...plan([3.175, 3.175]),
+      programs: [
+        { tool: 1, diameter: 3.175, toolKey: sharedKey, gcode: gcodeOf('p1'), timeMin: 1 },
+        { tool: 1, diameter: 3.175, toolKey: sharedKey, gcode: gcodeOf('p2'), timeMin: 1 },
+      ],
+    };
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+    api.zZeroedAt.value = 444;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(api.zZeroedAt.value).toBe(444);
+    expect(api.zInvalidatedReason.value).toBeNull();
+    expect(card().queryByText(/Swap the bit/)).toBeNull();
   });
 });

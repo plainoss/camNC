@@ -135,6 +135,7 @@ export type { OnProgress } from './progress';
 export {
   camBoard,
   boardBits,
+  boardToolKeys,
   holdOptionsOf,
   holdsOnParts,
   jobHoldClashes,

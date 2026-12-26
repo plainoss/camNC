@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { SetupStep } from '@/components/machine/SetupStep';
 import { Hint } from '../Hint';
 import { NumberInput } from '../NumberInput';
+import * as showOnMachine from '../showOnMachine';
 import { clearMachineView, loadIntoMachineView } from '../showOnMachine';
 import { stockTopOf } from '../boards';
 import { Vector3 } from 'three';
@@ -21,6 +22,7 @@ import {
   entrySide,
   entryTitle,
   nextEntry,
+  sameProgramTool,
   useCamMachine,
   type QueueEntry,
 } from './camMachine';
@@ -80,13 +82,20 @@ export function CamQueueCard() {
     const gcode = gcodeOf(e);
     if (program && gcode) {
       if (force || useStore.getState().toolpath?.gcode !== gcode) {
+        const currentToolKey = showOnMachine.loadedToolKey?.() ?? null;
         // Auto-loading another bit clears Z zero, just like switching entries directly.
         if (
           program.diameter !== useStore.getState().toolDiameter ||
-          (e.key !== active && e.bitBefore !== undefined && program.diameter !== e.bitBefore)
+          (currentToolKey !== null && program.toolKey !== undefined && program.toolKey !== currentToolKey) ||
+          (e.key !== active &&
+            e.bitBefore !== undefined &&
+            !sameProgramTool({ diameter: e.bitBefore, tool: e.toolBefore, shape: e.toolShapeBefore, toolKey: e.toolKeyBefore }, program))
         )
           invalidateBitSwapZ();
-        loadIntoMachineView({ gcode, size: e.plan!.size, bits: [program.diameter] }, `${job?.name} ${entryTitle(e)}.gcode`);
+        loadIntoMachineView(
+          { gcode, size: e.plan!.size, bits: [program.diameter], toolKey: program.toolKey },
+          `${job?.name} ${entryTitle(e)}.gcode`
+        );
       }
     } else clearMachineView();
     // Where this board was placed on the bed before: its program goes there again.
@@ -129,8 +138,14 @@ export function CamQueueCard() {
   };
   const load = (e: QueueEntry) => {
     if (isManufacturingLocked()) return;
-    const bit = entryProgram(e)?.diameter;
-    if (e.key !== active && bit !== undefined && e.bitBefore !== undefined && bit !== e.bitBefore) invalidateBitSwapZ();
+    const program = entryProgram(e);
+    if (
+      e.key !== active &&
+      program !== undefined &&
+      e.bitBefore !== undefined &&
+      !sameProgramTool({ diameter: e.bitBefore, tool: e.toolBefore, shape: e.toolShapeBefore, toolKey: e.toolKeyBefore }, program)
+    )
+      invalidateBitSwapZ();
     setActive(e.key);
     show(e, true);
   };
@@ -191,16 +206,20 @@ export function CamQueueCard() {
   // A V-bit is named: its diameter alone would read like a flat bit's. After another tool of its diameter, it's a swap too.
   // A ball end, likewise: "⌀6 mm ball end".
   const vBit =
-    program?.name && /V-bit/.test(program.name)
-      ? program.name
-      : program?.shape === 'ball'
-        ? `⌀${program.diameter} mm ball end`
-        : program?.shape === 'roundover'
-          ? (program.name ?? `⌀${program.diameter} mm roundover bit`)
+    program?.shape === 'ball'
+      ? `⌀${program.diameter} mm ball end`
+      : program?.shape === 'roundover'
+        ? (program.name ?? `⌀${program.diameter} mm roundover bit`)
+        : program?.shape === 'v' || (program?.name && /V-bit/.test(program.name))
+          ? (program.name ?? `⌀${program.diameter} mm V-bit`)
           : undefined;
   const swap =
     bit !== undefined &&
-    (bit !== current?.bitBefore || (!!vBit && current?.toolBefore !== undefined && program?.tool !== current.toolBefore));
+    (current?.bitBefore === undefined ||
+      !sameProgramTool(
+        { diameter: current.bitBefore, tool: current.toolBefore, shape: current.toolShapeBefore, toolKey: current.toolKeyBefore },
+        program!
+      ));
   const swapText =
     current?.bitBefore === undefined
       ? `Put in the ${vBit ?? `⌀${bit} mm bit`}`
