@@ -73,6 +73,15 @@ describe('CncApi', () => {
     it('lifts by the fixed distance while the travel is unknown', async () => {
       expect(await ready(-40, false, false)).toEqual(['G91 G0 Z10.000', 'G90', 'G90 G0 X0 Y0']);
     });
+
+    it.each([
+      [2.95, ['G90 G0 X0 Y0']],
+      [2.98, ['G90 G0 X0 Y0']],
+      [3.1, ['G90 G0 X0 Y0']],
+      [2.9, ['G91 G0 Z0.100', 'G90', 'G90 G0 X0 Y0']],
+    ])('handles unhomed Z lift near travel.z.max at mpos.z=%s', async (mposZ, expected) => {
+      expect(await ready(mposZ, false)).toEqual(expected);
+    });
   });
 
   it('jogs, zeroes and probes with the expected commands', async () => {
@@ -780,6 +789,75 @@ describe('CncApi', () => {
       const before = fake2.received.length;
       await api2.unlock();
       expect(fake2.received.slice(before)).toEqual(['$X']);
+    });
+  });
+
+  describe('ensureModals', () => {
+    it('queries $G once per connection while idle, skips non-idle states, and resets on reset/disconnect', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      const countG = () => fake.received.filter(l => l === '$G').length;
+      const initialG = countG();
+
+      // Not idle yet (status is null) -> does not send $G.
+      api.ensureModals();
+      expect(countG()).toBe(initialG);
+
+      // Hold -> does not send $G.
+      fake.state = 'Hold:0';
+      fake.pushStatus();
+      await until(() => api.state.value === 'Hold');
+      api.ensureModals();
+      expect(countG()).toBe(initialG);
+
+      // Idle -> sends $G once, and subsequent calls in the same connection are idempotent.
+      fake.state = 'Idle';
+      fake.pushStatus();
+      await until(() => api.state.value === 'Idle');
+      fake.respond = line => (line === '$G' ? ['[GC:G0 G55 G17 G21 G90 G94 M5 M9 T0 F0 S0]', 'ok'] : undefined);
+      api.ensureModals();
+      api.ensureModals();
+      await until(() => api.currentOffsetModal.value === 'G55');
+      expect(countG()).toBe(initialG + 1);
+      api.ensureModals();
+      expect(countG()).toBe(initialG + 1);
+
+      // Reset banner clears modalsRead so the next ensureModals() while Idle queries $G again.
+      fake.respond = line => (line === '$G' ? ['[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]', 'ok'] : undefined);
+      fake.emit(["Grbl 4.1 [FluidNC v4.1.1 (fake) '$' for help]"]);
+      await until(() => countG() >= initialG + 2);
+      const afterResetG = countG();
+      api.ensureModals();
+      await until(() => countG() === afterResetG + 1);
+      expect(api.currentOffsetModal.value).toBe('G54');
+
+      // Disconnect clears modalsRead so reconnecting can query $G again.
+      api.disconnect();
+      api.ensureModals();
+      expect(countG()).toBe(afterResetG + 1);
+    });
+
+    it('clears modalsRead if $G rejects so a later call can retry', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      fake.pushStatus();
+      await until(() => api.state.value === 'Idle');
+
+      let fail = true;
+      fake.respond = line => {
+        if (line !== '$G') return undefined;
+        return fail ? ['error:8'] : ['[GC:G0 G56 G17 G21 G90 G94 M5 M9 T0 F0 S0]', 'ok'];
+      };
+      const before = fake.received.filter(l => l === '$G').length;
+      api.ensureModals();
+      await until(() => fake.received.filter(l => l === '$G').length === before + 1);
+      // Allow error rejection microtask to clear modalsRead.
+      await new Promise(resolve => setTimeout(resolve, 10));
+
+      fail = false;
+      api.ensureModals();
+      await until(() => api.currentOffsetModal.value === 'G56');
+      expect(fake.received.filter(l => l === '$G').length).toBe(before + 2);
     });
   });
 });

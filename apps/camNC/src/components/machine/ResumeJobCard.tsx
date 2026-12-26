@@ -2,7 +2,7 @@ import { getCncApi } from '@/lib/fluidnc/machine';
 import { workOffsetCommand } from '@/lib/fluidnc/work-offset';
 import { dismissInterruptedJob, interruptedJob } from '@/lib/machine/jobRecovery';
 import { errorText, prepareResume, runResume } from '@/lib/machine/jobs';
-import { findRestartLine, parseProgram, passContaining, passStarts, type PassStart } from '@/lib/machine/resume';
+import { findRestartLine, parseProgram, passContaining, passStarts, wcsOffsetNumber, type PassStart } from '@/lib/machine/resume';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,7 +82,10 @@ export function ResumeJobCard() {
   useEffect(() => setLine(suggested), [suggested]);
   // The resume moves are checked against the travel, and the retract height comes from it.
   useEffect(() => {
-    if (job && idle) api.ensureTravel();
+    if (job && idle) {
+      api.ensureTravel();
+      api.ensureModals?.();
+    }
   }, [api, job, idle]);
 
   const preview = useMemo(() => {
@@ -116,14 +119,20 @@ export function ResumeJobCard() {
   const xyOk = !!delta && Math.abs(delta.x) <= kZeroTolerance && Math.abs(delta.y) <= kZeroTolerance;
   const zReZeroed = api.zZeroedAt.value !== null && api.zZeroedAt.value > job.progress.at;
   const zOk = !!delta && (Math.abs(delta.z) <= kZeroTolerance || zReZeroed);
-  const wcs = api.currentOffsetModal.value ?? 'G54';
-  const p = Number(wcs.slice(1)) - 53;
-  const restore = (axes: ('x' | 'y' | 'z')[]) =>
-    report(api.send(workOffsetCommand(Object.fromEntries(axes.map(a => [a, saved[a]])), p)), 'Restoring the zero').then(() =>
-      api.getCurrentZero().catch(() => {})
-    );
   const restartLine = line !== null ? program.lines[line] : null;
-  const ready = idle && homedOk && xyOk && zOk && !!restartLine?.motion;
+  const activeWcs = api.currentOffsetModal.value ?? null;
+  const explicitTargetWcs = restartLine?.before.wcsExplicit ? restartLine.before.wcs : null;
+  const targetWcs = explicitTargetWcs ?? activeWcs ?? 'G54';
+  const p = wcsOffsetNumber(targetWcs);
+  const wcsMismatch = !!explicitTargetWcs && !!activeWcs && activeWcs !== explicitTargetWcs;
+  const activeWcsOk = !wcsMismatch;
+  const zeroOk = xyOk && zOk && activeWcsOk;
+  const restore = (axes: ('x' | 'y' | 'z')[]) => {
+    if (p === null) return Promise.resolve();
+    const cmd = workOffsetCommand(Object.fromEntries(axes.map(a => [a, saved[a]])), p);
+    return report(Promise.all([api.send(cmd), api.send(targetWcs)]), 'Restoring the zero').then(() => api.getCurrentZero().catch(() => {}));
+  };
+  const ready = idle && homedOk && xyOk && zOk && activeWcsOk && !!restartLine?.motion;
   const name = job.record.toolpathName ?? 'Job';
 
   return (
@@ -175,8 +184,13 @@ export function ResumeJobCard() {
           )}
         </Step>
 
-        <Step ok={xyOk && zOk} title={xyOk && zOk ? 'Same work zero as the job' : 'Get the job’s work zero back'}>
-          {delta && !(xyOk && zOk) && (
+        <Step ok={zeroOk} title={zeroOk ? 'Same work zero as the job' : 'Get the job’s work zero back'}>
+          {wcsMismatch && (
+            <span role="alert" className="text-xs text-amber-800 dark:text-amber-300">
+              Controller is using {activeWcs}, but the job uses {targetWcs}. Restore the zero to switch to {targetWcs} before resuming.
+            </span>
+          )}
+          {delta && !zeroOk && (
             <>
               <span className="text-xs text-muted-foreground font-mono">
                 Now off by X {fmt(delta.x)} Y {fmt(delta.y)} Z {zReZeroed ? '(re-zeroed)' : fmt(delta.z)}
@@ -184,17 +198,22 @@ export function ResumeJobCard() {
               <div className="flex flex-row flex-wrap gap-1">
                 <Button
                   size="sm"
-                  disabled={!idle || !homedOk}
+                  disabled={!idle || !homedOk || p === null}
                   onClick={() => restore(['x', 'y', 'z'])}
-                  title={`G10 L2 P${p} with the job's offset`}>
+                  title={p !== null ? `G10 L2 P${p} with the job's offset` : `${targetWcs} cannot be restored with G10 L2`}>
                   Restore XY and Z
                 </Button>
                 {!xyOk && (
-                  <Button size="sm" variant="outline" disabled={!idle || !homedOk} onClick={() => restore(['x', 'y'])}>
+                  <Button size="sm" variant="outline" disabled={!idle || !homedOk || p === null} onClick={() => restore(['x', 'y'])}>
                     Restore XY only
                   </Button>
                 )}
               </div>
+              {p === null && (
+                <span className="text-xs text-amber-800 dark:text-amber-300">
+                  Automatic offset restoration only supports G54–G59; restore {targetWcs} manually before resuming.
+                </span>
+              )}
               <span className="text-xs text-muted-foreground">
                 Restoring needs the machine homed the same way as for the job. If Z may have changed (bit slipped, tool swapped), restore XY
                 only and probe or zero Z below.

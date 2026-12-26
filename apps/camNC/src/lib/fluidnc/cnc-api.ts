@@ -162,6 +162,7 @@ export class CncApi {
   /** Axis travel of the connected controller (null per axis when unknown), read on demand while idle. */
   public readonly travel = signal<MachineTravel | null>(null);
   private travelRead: Promise<void> | null = null;
+  private modalsRead: Promise<void> | null = null;
   private lastObservedWcoZ: number | null = null;
   private lastSavedWcoZ: number | null = null;
   private restoredZForConnection = false;
@@ -226,6 +227,7 @@ export class CncApi {
     this.lockAbort = null;
     this.protocol?.stop();
     this.protocol = null;
+    this.modalsRead = null;
     this.pendingAbsoluteMode = false;
     this.releaseLock?.();
     this.releaseLock = null;
@@ -292,6 +294,7 @@ export class CncApi {
     this.attempt++;
     this.protocol?.stop();
     this.protocol = null;
+    this.modalsRead = null;
     this.pendingAbsoluteMode = false;
     this.releaseLock = null;
     batch(() => {
@@ -304,6 +307,7 @@ export class CncApi {
     this.maxRateXY = null;
     this.travel.value = null;
     this.travelRead = null;
+    this.modalsRead = null;
     this.lastObservedWcoZ = null;
     this.lastSavedWcoZ = null;
     this.restoredZForConnection = false;
@@ -418,7 +422,10 @@ export class CncApi {
       this.homed.value = false;
       this.recordAlarm(host, alarm.code);
     });
-    protocol.on('reset', () => (this.homed.value = false));
+    protocol.on('reset', () => {
+      this.homed.value = false;
+      if (this.protocol === protocol) this.modalsRead = null;
+    });
     protocol.on('message', message => {
       // Until 'connected', messages answer camNC's connect-time queries (see lastMessage).
       if (this.connection.value === 'connected') this.lastMessage.value = message;
@@ -491,6 +498,19 @@ export class CncApi {
       .catch(() => {
         // Try again next time.
         if (this.protocol === protocol) this.travelRead = null;
+      });
+  }
+
+  /** Read the active modal state (`$G`) once per connection/reset while idle. */
+  ensureModals() {
+    if (this.modalsRead || !this.isConnected.value || this.state.value !== 'Idle') return;
+    const protocol = this.protocol;
+    if (!protocol) return;
+    this.modalsRead = protocol
+      .send('$G')
+      .then(() => {})
+      .catch(() => {
+        if (this.protocol === protocol) this.modalsRead = null;
       });
   }
 
@@ -658,6 +678,7 @@ export class CncApi {
       if (at < safe) await this.api.send(`G53 G0 Z${safe}`);
       return;
     }
+    if (limits && at !== undefined && limits.max - at <= 0.05) return;
     const room = limits && at !== undefined ? limits.max - at : kLiftUnhomed;
     const lift = Math.min(kLiftUnhomed, room);
     if (lift <= 0) return;

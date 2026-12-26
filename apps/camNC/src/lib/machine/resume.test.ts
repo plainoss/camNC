@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { pauseHint } from './pauseHints';
-import { buildResumeProgram, findRestartLine, parseProgram, passContaining, passStarts, programBounds, resumeWarnings } from './resume';
+import {
+  buildResumeProgram,
+  findRestartLine,
+  parseProgram,
+  passContaining,
+  passStarts,
+  programBounds,
+  resumeWarnings,
+  wcsOffsetNumber,
+} from './resume';
 
 // A small external CAM-style program: tool change, spindle on with a pause, two passes around a 20 x 10 rectangle.
 const kJob = [
@@ -145,6 +154,28 @@ describe('parseProgram', () => {
     expect(program.lines[2]!.motion).toBe(false);
     expect(program.lines[3]!.motion).toBe(false);
   });
+
+  it('tracks wcsExplicit only once G54-G59 or G59.x appears', () => {
+    const implicit = parseProgram('G21 G90\nG0 X0 Y0 Z5\n');
+    expect(implicit.lines[0]!.before.wcs).toBe('G54');
+    expect(implicit.lines[0]!.before.wcsExplicit).toBe(false);
+    expect(implicit.lines[1]!.before.wcsExplicit).toBe(false);
+
+    const switched = parseProgram('G21 G90\nG55\nG0 X0 Y0\nG59.2\nG1 X5 F300\n');
+    expect(switched.lines[1]!.before).toMatchObject({ wcs: 'G54', wcsExplicit: false });
+    expect(switched.lines[2]!.before).toMatchObject({ wcs: 'G55', wcsExplicit: true });
+    expect(switched.lines[4]!.before).toMatchObject({ wcs: 'G59.2', wcsExplicit: true });
+  });
+});
+
+describe('wcsOffsetNumber', () => {
+  it('maps G54-G59 to P1-P6 and returns null for extended or invalid WCS', () => {
+    expect(['G54', 'G55', 'G56', 'G57', 'G58', 'G59'].map(wcsOffsetNumber)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(wcsOffsetNumber(' g55 ')).toBe(2);
+    for (const invalid of ['G59.1', 'G59.2', 'G59.3', 'G53', 'G92', 'G540', '']) {
+      expect(wcsOffsetNumber(invalid)).toBeNull();
+    }
+  });
 });
 
 describe('findRestartLine', () => {
@@ -171,6 +202,31 @@ describe('findRestartLine', () => {
     // (0,0,-2) is the end of line 14 (plunge) and the start of line 15: the earlier one re-cuts rather than skips.
     const percent = (byteAfter(kJob, 18) / program.totalBytes) * 100;
     expect(findRestartLine(program, percent, { x: 0, y: 0, z: -2 })!.line).toBe(14);
+  });
+
+  it('finds a post-G53 vertical plunge/rapid with finite distance and skips ramped/unknown-XY moves', () => {
+    const toolChange = [
+      'G21 G90 G17',
+      'G0 X0 Y0 Z5',
+      'G53 G0 Z0',
+      'T2 M6',
+      'S18000 M3',
+      'G0 X30 Y40', // 5: XY move while Z is NaN
+      'G0 Z5', // 6: vertical rapid down, start.z is NaN
+      'G1 Z-2 F300', // 7: plunge
+    ].join('\n');
+    const parsed = parseProgram(toolChange);
+    const restart = findRestartLine(parsed, 100, { x: 30, y: 40, z: 12 });
+    expect(restart).not.toBeNull();
+    expect(restart!.line).toBe(6);
+    expect(Number.isFinite(restart!.distance)).toBe(true);
+    expect(restart!.distance).toBe(0);
+
+    // Ramped move after G53 (start.x !== end.x while start.z is NaN) is skipped, never yielding NaN distance.
+    const rampedOnly = parseProgram('G21 G90 G17\nG0 X0 Y0 Z5\nG53 G0 Z0\nG0 X10 Y10\nG1 X20 Z-1 F300\n');
+    const fallback = findRestartLine(rampedOnly, 100, { x: 20, y: 10, z: -1 });
+    expect(fallback?.line).toBe(1);
+    expect(Number.isFinite(fallback?.distance)).toBe(true);
   });
 });
 
@@ -237,6 +293,59 @@ describe('buildResumeProgram', () => {
   it('refuses a restart where the position is unknown', () => {
     const p = parseProgram('G0 X1 Y1 Z1\nG28\nG1 X5 F100\n');
     expect(() => buildResumeProgram(p, { line: 2, safeZMachine: -1 })).toThrow(/not known/);
+  });
+
+  it('allows vertical XY-stationary G90 restarts after G53/G28/G30 and keeps ramped, helical, G91, or unknown-XY moves refused', () => {
+    const afterG53 = parseProgram(
+      ['G21 G90 G17', 'G0 X0 Y0 Z5', 'G53 G0 Z0', 'T2 M6', 'S18000 M3', 'G0 X30 Y40', 'G1 Z-2 F300', 'G1 X50 F1200'].join('\n')
+    );
+    const resumePlunge = buildResumeProgram(afterG53, { line: 6, safeZMachine: -1 });
+    expect(resumePlunge.start).toEqual({ x: 30, y: 40, z: -2 });
+    expect(resumePlunge.gcode.split('\n').slice(0, resumePlunge.preambleLines)).toContain('G0 Z0');
+    expect(resumePlunge.gcode.split('\n').slice(0, resumePlunge.preambleLines)).toContain('G1 Z-2 F300');
+
+    // Horizontal move after post-G53 vertical plunge inherits that plunge's F300 feed rather than F1200.
+    const resumeCut = buildResumeProgram(afterG53, { line: 7, safeZMachine: -1 });
+    expect(resumeCut.gcode.split('\n').slice(0, resumeCut.preambleLines)).toContain('G1 Z-2 F300');
+
+    // G28 followed by G90 XY positioning then vertical rapid/plunge works.
+    const afterG28 = parseProgram('G21 G90 G17\nG1 Z-1 F250\nG28\nG90 G0 X12 Y15\nG0 Z5\nG1 Z-1 F250\n');
+    expect(buildResumeProgram(afterG28, { line: 4, safeZMachine: -1 }).start).toEqual({ x: 12, y: 15, z: 5 });
+    const directG28Plunge = parseProgram('G21 G90 G17\nG28\nG90 G0 X12 Y15\nG1 Z-1 F250\n');
+    expect(buildResumeProgram(directG28Plunge, { line: 3, safeZMachine: -1 }).start).toEqual({ x: 12, y: 15, z: -1 });
+
+    // Ramped, helical (even full-circle), G91, and unknown-XY moves while Z or XY is NaN remain refused.
+    const ramped = parseProgram('G21 G90 G17\nG0 X0 Y0 Z5\nG53 G0 Z0\nG1 X10 Z-1 F300\n');
+    expect(() => buildResumeProgram(ramped, { line: 3, safeZMachine: -1 })).toThrow(/not known/);
+
+    const helical = parseProgram('G21 G90 G17\nG0 X10 Y0 Z5\nG53 G0 Z0\nG2 X10 Y0 Z-1 I-10 J0 F300\n');
+    expect(() => buildResumeProgram(helical, { line: 3, safeZMachine: -1 })).toThrow(/not known/);
+
+    const incremental = parseProgram('G21 G90 G17\nG0 X10 Y10 Z5\nG53 G0 Z0\nG91 G1 Z-1 F300\n');
+    expect(() => buildResumeProgram(incremental, { line: 3, safeZMachine: -1 })).toThrow(/not known/);
+
+    const unknownXy = parseProgram('G21 G90 G17\nG0 X10 Y10 Z5\nG30\nG1 Z-1 F300\n');
+    expect(() => buildResumeProgram(unknownXy, { line: 3, safeZMachine: -1 })).toThrow(/not known/);
+  });
+
+  it('clamps plunge approach Z to maxWorkZ and omits G0 Z when headroom is <= 1e-6', () => {
+    const p = parseProgram('G21 G90 G17\nG0 X0 Y0 Z41\nG1 Z40 F300\n');
+    // Clamped from 41 + 2 = 43 down to maxWorkZ = 42.
+    const clamped = buildResumeProgram(p, { line: 2, safeZMachine: 2, maxWorkZ: 42 });
+    const clampedPreamble = clamped.gcode.split('\n').slice(0, clamped.preambleLines);
+    expect(clampedPreamble).toContain('G0 Z42');
+    expect(clampedPreamble).toContain('G1 Z41 F300');
+
+    // Zero or negative headroom above resumeZ: omit G0 Z entirely.
+    const zeroHeadroom = buildResumeProgram(p, { line: 2, safeZMachine: 2, maxWorkZ: 41 });
+    const zeroPreamble = zeroHeadroom.gcode.split('\n').slice(0, zeroHeadroom.preambleLines);
+    expect(zeroPreamble.some(l => l.startsWith('G0 Z'))).toBe(false);
+    expect(zeroPreamble).toContain('G1 Z41 F300');
+
+    const negativeHeadroom = buildResumeProgram(p, { line: 2, safeZMachine: 2, maxWorkZ: 40 });
+    const negPreamble = negativeHeadroom.gcode.split('\n').slice(0, negativeHeadroom.preambleLines);
+    expect(negPreamble.some(l => l.startsWith('G0 Z'))).toBe(false);
+    expect(negPreamble).toContain('G1 Z41 F300');
   });
 
   it('includes the resume moves in the bounds', () => {

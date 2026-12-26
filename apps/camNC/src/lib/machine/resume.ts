@@ -18,6 +18,8 @@ export interface ModalState {
   distance: 'G90' | 'G91';
   plane: 'G17' | 'G18' | 'G19';
   wcs: string;
+  /** Whether a WCS word (`G54`–`G59`, `G59.x`) appeared explicitly before this line. */
+  wcsExplicit: boolean;
   motion: 'G0' | 'G1' | 'G2' | 'G3' | null;
   feedMode: 'G93' | 'G94';
   /** In the program's units per minute. */
@@ -58,6 +60,7 @@ const kInitialState: ModalState = {
   distance: 'G90',
   plane: 'G17',
   wcs: 'G54',
+  wcsExplicit: false,
   motion: null,
   feedMode: 'G94',
   feed: null,
@@ -169,8 +172,10 @@ export function parseProgram(gcode: string): ParsedProgram {
       if (g === 'G20' || g === 'G21') next.units = g;
       else if (g === 'G90' || g === 'G91') next.distance = g;
       else if (g === 'G17' || g === 'G18' || g === 'G19') next.plane = g;
-      else if (/^G5[4-9]/.test(g)) next.wcs = g;
-      else if (g === 'G93' || g === 'G94') next.feedMode = g;
+      else if (/^G5[4-9](?:\.\d+)?$/.test(g)) {
+        next.wcs = g;
+        next.wcsExplicit = true;
+      } else if (g === 'G93' || g === 'G94') next.feedMode = g;
       else if (g === 'G0' || g === 'G1' || g === 'G2' || g === 'G3') next.motion = g;
       else if (g === 'G80') next.motion = null;
     }
@@ -209,6 +214,7 @@ export function parseProgram(gcode: string): ParsedProgram {
     } else if (hasAxis && nonModal) {
       // G53 moves in machine coordinates, G92 changes the coordinates: the axes named are no longer known.
       if (nonModal === 'G53' || nonModal === 'G92') {
+        pos = { ...pos };
         for (const axis of ['X', 'Y', 'Z'] as const) if (axis in param) pos[axis.toLowerCase() as 'x' | 'y' | 'z'] = NaN;
       }
     } else if ((hasAxis || (!nonModal && (next.motion === 'G2' || next.motion === 'G3') && hasArcCenter)) && next.motion) {
@@ -252,7 +258,28 @@ function distanceToPath(p: Point3, path: Point3[]) {
   return best;
 }
 
-const isKnown = (p: Point3) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+const isKnownXY = (p: Point3) => Number.isFinite(p.x) && Number.isFinite(p.y);
+const isKnown = (p: Point3) => isKnownXY(p) && Number.isFinite(p.z);
+
+/** Vertical XY-stationary G0/G1 plunge or rapid after a G53/G28/G30 retract where only Z became unknown. */
+function isVerticalZRestart(line: GcodeLine) {
+  const code = motionCode(line);
+  return (
+    (code === 'G0' || code === 'G1') &&
+    isKnownXY(line.start) &&
+    isKnown(line.end) &&
+    line.start.x === line.end.x &&
+    line.start.y === line.end.y
+  );
+}
+
+const isResumableMove = (line: GcodeLine) => isKnown(line.end) && (isKnown(line.start) || isVerticalZRestart(line));
+
+/** G10 L2 P-number (1–6) for G54–G59, or null for extended/invalid WCS (e.g. G59.1–G59.3). */
+export function wcsOffsetNumber(wcs: string): number | null {
+  const match = /^G5([4-9])$/.exec(wcs.trim().toUpperCase());
+  return match ? Number(match[1]) - 3 : null;
+}
 
 /**
  * Motion lines looked at before the reported read position. FluidNC reads ahead of the tool by its planner buffer
@@ -290,8 +317,11 @@ export function findRestartLine(program: ParsedProgram, percent: number, lastWor
     const line = program.lines[i]!;
     if (!line.motion) continue;
     seen++;
-    if (!isKnown(line.start) || !isKnown(line.end)) continue;
-    const distance = distanceToPath(lastWorkPos, line.path);
+    if (!isResumableMove(line)) continue;
+    const path = isKnown(line.start)
+      ? line.path
+      : [{ x: line.end.x, y: line.end.y, z: Number.isFinite(lastWorkPos.z) ? Math.max(line.end.z, lastWorkPos.z) : line.end.z }, line.end];
+    const distance = distanceToPath(lastWorkPos, path);
     candidates.push({ line: i, distance });
     if (!best || distance < best.distance) best = { line: i, distance };
   }
@@ -306,6 +336,8 @@ export interface ResumeOptions {
   line: number;
   /** Machine Z to retract to before any XY move (`G53 G0 Z…`). */
   safeZMachine: number;
+  /** Highest work Z allowed for the plunge clearance approach (clamps `resumeZ + plungeClearance`). */
+  maxWorkZ?: number;
   /** Seconds to wait after starting the spindle. */
   spindleDwell?: number;
   /** Rapid down to this far (mm) above the restart point, then feed down. */
@@ -369,7 +401,7 @@ function plungeFeedMm(program: ParsedProgram, line: number): number | null {
     const l = program.lines[i]!;
     const code = l.motion ? motionCode(l) : null;
     if (code !== 'G1' && code !== 'G2' && code !== 'G3') continue;
-    if (l.end.z < l.start.z) {
+    if (l.end.z < l.start.z || (code === 'G1' && Number.isNaN(l.start.z) && isVerticalZRestart(l))) {
       const feed = lineFeedMm(l);
       if (feed !== null) return feed;
     }
@@ -382,13 +414,14 @@ function plungeFeedMm(program: ParsedProgram, line: number): number | null {
  * modal state → retract (G53) → over the restart point → confirm (M0) → spindle → plunge → the rest.
  */
 export function buildResumeProgram(program: ParsedProgram, options: ResumeOptions): ResumeProgram {
-  const { line, safeZMachine, spindleDwell = 5, plungeClearance = 2 } = options;
+  const { line, safeZMachine, maxWorkZ, spindleDwell = 5, plungeClearance = 2 } = options;
   const target = program.lines[line];
   if (!target) throw new Error(`Line ${line + 1} is past the end of the program`);
   if (!target.motion) throw new Error(`Line ${line + 1} is not a move`);
-  if (!isKnown(target.start)) throw new Error(`The position before line ${line + 1} is not known (after a G53/G28 move)`);
+  if (!isResumableMove(target)) throw new Error(`The position before line ${line + 1} is not known (after a G53/G28 move)`);
   const state = target.before;
-  const start = target.start;
+  const resumeZ = Number.isFinite(target.start.z) ? target.start.z : target.end.z;
+  const start: Point3 = { x: target.start.x, y: target.start.y, z: resumeZ };
   const plungeMm = plungeFeedMm(program, line);
   if (plungeMm === null) throw new Error('Cannot resume without a known positive feed rate in units per minute (G94)');
 
@@ -404,8 +437,11 @@ export function buildResumeProgram(program: ParsedProgram, options: ResumeOption
   }
   if (state.mist) out.push('M7');
   if (state.flood) out.push('M8');
-  out.push(`G0 Z${fmt(start.z + plungeClearance)}`);
-  out.push(`G1 Z${fmt(start.z)} F${fmt(plungeMm)}`);
+  const uncappedApproach = resumeZ + plungeClearance;
+  const cappedApproach = maxWorkZ !== undefined && Number.isFinite(maxWorkZ) ? Math.min(uncappedApproach, maxWorkZ) : uncappedApproach;
+  const approachZ = Math.max(resumeZ, cappedApproach);
+  if (approachZ > resumeZ + 1e-6) out.push(`G0 Z${fmt(approachZ)}`);
+  out.push(`G1 Z${fmt(resumeZ)} F${fmt(plungeMm)}`);
   // The program's own modes for the rest.
   out.push(
     [state.units, state.distance, state.plane, state.feedMode, state.feed !== null ? `F${fmt(state.feed)}` : ''].filter(Boolean).join(' ')
@@ -492,7 +528,7 @@ export function passStarts(program: ParsedProgram): PassStart[] {
       const l = lines[j]!;
       if (!l.motion) continue;
       if (firstMove < 0) firstMove = j;
-      if (motionCode(l) !== 'G0' && isKnown(l.start)) {
+      if (motionCode(l) !== 'G0' && isResumableMove(l)) {
         firstFeed = j;
         break;
       }

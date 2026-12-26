@@ -516,9 +516,15 @@ export function prepareResume(job: InterruptedJob, line: number) {
   const api = getCncApi();
   const safeZMachine = resumeSafeZ();
   if (safeZMachine === null) throw new Error('The machine position is not known yet');
-  const resume = buildResumeProgram(parseProgram(job.record.gcode), { line, safeZMachine, name: job.record.toolpathName ?? undefined });
   const travel = api.travel.value;
   const wco = api.status.value?.wco;
+  const maxWorkZ = wco ? (travel?.z ? Math.min(safeZMachine, travel.z.max) : safeZMachine) - wco.z : undefined;
+  const resume = buildResumeProgram(parseProgram(job.record.gcode), {
+    line,
+    safeZMachine,
+    maxWorkZ,
+    name: job.record.toolpathName ?? undefined,
+  });
   const check =
     travel && wco
       ? checkTravel({ toolpathBounds: programBounds(parseProgram(resume.gcode)), workOffset: wco, travel, gcode: resume.gcode })
