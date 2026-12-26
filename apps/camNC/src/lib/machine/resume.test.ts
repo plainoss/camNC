@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { pauseHint } from './pauseHints';
 import { buildResumeProgram, findRestartLine, parseProgram, passContaining, passStarts, programBounds, resumeWarnings } from './resume';
 
 // A small external CAM-style program: tool change, spindle on with a pause, two passes around a 20 x 10 rectangle.
@@ -88,6 +89,62 @@ describe('parseProgram', () => {
     const ys = program.lines[1]!.path.map(p => p.y);
     expect(Math.min(...ys)).toBeCloseTo(-10, 0);
   });
+
+  it('samples G18 (XZ) CW and CCW arcs with I/K and R', () => {
+    const ccw = parseProgram('G18\nG0 X0 Y0 Z10\nG3 X0 Z-10 I0 K-10 F500\n');
+    const cw = parseProgram('G18\nG0 X0 Y0 Z10\nG2 X0 Z-10 I0 K-10 F500\n');
+    // Right-hand rule around +Y: from +Z to -Z, CCW (G3) passes through +X and CW (G2) through -X.
+    expect(programBounds(ccw).max.x).toBeCloseTo(10, 0);
+    expect(programBounds(ccw).min.x).toBeCloseTo(0, 1);
+    expect(programBounds(cw).min.x).toBeCloseTo(-10, 0);
+    expect(programBounds(cw).max.x).toBeCloseTo(0, 1);
+
+    const rArc = parseProgram('G18\nG0 X0 Y0 Z10\nG3 X0 Z-10 R10 F500\n');
+    expect(programBounds(rArc).max.x).toBeCloseTo(10, 0);
+    const onG18Arc = { x: 10 * Math.sin(Math.PI / 4), y: 0, z: 10 * Math.cos(Math.PI / 4) };
+    expect(findRestartLine(ccw, 100, onG18Arc)).toEqual({ line: 2, distance: expect.closeTo(0, 1) });
+  });
+
+  it('samples G19 (YZ) CW and CCW arcs with J/K and R', () => {
+    const ccw = parseProgram('G19\nG0 X0 Y10 Z0\nG3 Y-10 Z0 J-10 K0 F500\n');
+    const cw = parseProgram('G19\nG0 X0 Y10 Z0\nG2 Y-10 Z0 J-10 K0 F500\n');
+    // Right-hand rule around +X: from +Y to -Y, CCW (G3) passes through +Z and CW (G2) through -Z.
+    expect(programBounds(ccw).max.z).toBeCloseTo(10, 0);
+    expect(programBounds(ccw).min.z).toBeCloseTo(0, 1);
+    expect(programBounds(cw).min.z).toBeCloseTo(-10, 0);
+    expect(programBounds(cw).max.z).toBeCloseTo(0, 1);
+
+    const rArc = parseProgram('G19\nG0 X0 Y10 Z0\nG2 Y-10 Z0 R10 F500\n');
+    expect(programBounds(rArc).min.z).toBeCloseTo(-10, 0);
+    const onG19Arc = { x: 0, y: 10 * Math.cos(Math.PI / 4), z: 10 * Math.sin(Math.PI / 4) };
+    expect(findRestartLine(ccw, 100, onG19Arc)).toEqual({ line: 2, distance: expect.closeTo(0, 1) });
+  });
+
+  it('detects full-circle G2/G3 near (-R, 0) straddling ±π and zero-axis G2 I10', () => {
+    const straddleCcw = parseProgram('G0 X-10 Y0.00001 Z-1\nG3 X-10 Y-0.00001 I10 J-0.00001 F500\n');
+    expect(programBounds(straddleCcw).max.x).toBeCloseTo(10, 0);
+    expect(programBounds(straddleCcw).min.y).toBeCloseTo(-10, 0);
+    expect(programBounds(straddleCcw).max.y).toBeCloseTo(10, 0);
+
+    const straddleCw = parseProgram('G0 X-10 Y-0.00001 Z-1\nG2 X-10 Y0.00001 I10 J0.00001 F500\n');
+    expect(programBounds(straddleCw).max.x).toBeCloseTo(10, 0);
+    expect(programBounds(straddleCw).min.y).toBeCloseTo(-10, 0);
+    expect(programBounds(straddleCw).max.y).toBeCloseTo(10, 0);
+
+    const noAxis = parseProgram('G0 X-10 Y0 Z-1\nG2 I10 F500\n');
+    expect(noAxis.lines[1]!.motion).toBe(true);
+    expect(noAxis.lines[1]!.end).toEqual({ x: -10, y: 0, z: -1 });
+    expect(programBounds(noAxis).max.x).toBeCloseTo(10, 0);
+    expect(programBounds(noAxis).min.y).toBeCloseTo(-10, 0);
+    expect(programBounds(noAxis).max.y).toBeCloseTo(10, 0);
+  });
+
+  it('does not treat non-modal G10/G4 lines as motion when arc mode is active', () => {
+    const program = parseProgram('G0 X0 Y0 Z0\nG2 X10 Y0 I5 J0 F500\nG10 L2 P1 I5\nG4 P1\n');
+    expect(program.lines[1]!.motion).toBe(true);
+    expect(program.lines[2]!.motion).toBe(false);
+    expect(program.lines[3]!.motion).toBe(false);
+  });
 });
 
 describe('findRestartLine', () => {
@@ -123,13 +180,13 @@ describe('buildResumeProgram', () => {
   it('retracts, moves over the restart point, starts the spindle, plunges and continues', () => {
     const resume = buildResumeProgram(program, { line: 16, safeZMachine: -1, name: 'pocket' });
     const lines = resume.gcode.split('\n');
+    expect(resume.preambleLines).toBe(11);
     expect(lines.slice(0, resume.preambleLines)).toEqual([
       '(camNC resume of pocket from line 17)',
       'G21 G90 G17 G94 G54',
       'G53 G0 Z-1',
       'G0 X20 Y0',
-      '(MSG,Resume: check the bit is clear and the right tool is in, then Resume)',
-      'M0',
+      'M0 (MSG,Resume: check the bit is clear and the right tool is in, then Resume)',
       'M3 S18000',
       'G4 P5',
       'G0 Z0',
@@ -141,6 +198,18 @@ describe('buildResumeProgram', () => {
     expect(lines[resume.preambleLines]).toBe('G1 Y10');
     expect(lines.slice(resume.preambleLines + 1)).toEqual(kJob.split('\n').slice(17));
     expect(resume.start).toEqual({ x: 20, y: 0, z: -2 });
+  });
+
+  it('surfaces the resume checklist via pauseHint at the M0 line', () => {
+    const resume = buildResumeProgram(program, { line: 16, safeZMachine: -1, name: 'pocket' });
+    const lines = resume.gcode.split('\n');
+    const m0Line = lines.findIndex(l => l.startsWith('M0 '));
+    expect(m0Line).toBe(4);
+    const totalBytes = new TextEncoder().encode(resume.gcode).length;
+    const pctAtM0 = (byteAfter(resume.gcode, m0Line) / totalBytes) * 100;
+    const hint = pauseHint(resume.gcode, pctAtM0);
+    expect(hint?.line).toBe(m0Line + 1);
+    expect(hint?.reason).toContain('Resume: check the bit is clear and the right tool is in, then Resume');
   });
 
   it('continues along the same path as the original', () => {
@@ -205,6 +274,33 @@ describe('buildResumeProgram', () => {
   it.each(['G1 Z-1', 'G1 Z-1 F0', 'G93 G1 Z-1 F10'])('refuses an unknown or unusable plunge feed: %s', move => {
     const program = parseProgram(`G21 G90\nG0 X0 Y0 Z5\n${move}`);
     expect(() => buildResumeProgram(program, { line: 2, safeZMachine: -1 })).toThrow(/known.*feed rate/);
+  });
+
+  it('uses the most recent helical or ramped descent feed instead of horizontal cutting feed', () => {
+    const helical = parseProgram(
+      [
+        'G21 G90 G17',
+        'G0 X0 Y0 Z5',
+        'G1 Z-1 F200', // earlier operation plunge
+        'G1 X20 F1200',
+        'G0 Z5',
+        'G3 X10 Y0 Z-3 I-5 J0 F420', // latest helical entry
+        'G1 X60 F1800', // 6: fast horizontal cut
+        'G0 Z5', // 7: rapid after helical cut
+      ].join('\n')
+    );
+    const resumeCut = buildResumeProgram(helical, { line: 6, safeZMachine: -1 });
+    expect(resumeCut.gcode.split('\n').slice(0, resumeCut.preambleLines)).toContain('G1 Z-3 F420');
+    const resumeRapid = buildResumeProgram(helical, { line: 7, safeZMachine: -1 });
+    expect(resumeRapid.gcode.split('\n').slice(0, resumeRapid.preambleLines)).toContain('G1 Z-3 F420');
+
+    const ramped = parseProgram('G21 G90 G17\nG0 X0 Y0 Z5\nG1 X20 Y0 Z-3 F420\nG1 X60 F1800\n');
+    const resumeRamp = buildResumeProgram(ramped, { line: 3, safeZMachine: -1 });
+    expect(resumeRamp.gcode.split('\n').slice(0, resumeRamp.preambleLines)).toContain('G1 Z-3 F420');
+
+    const helicalG2 = parseProgram('G21 G90 G17\nG0 X10 Y0 Z5\nG2 X10 Y0 Z-2 I-10 J0 F360\nG0 Z5\n');
+    const resumeG2 = buildResumeProgram(helicalG2, { line: 3, safeZMachine: -1 });
+    expect(resumeG2.gcode.split('\n').slice(0, resumeG2.preambleLines)).toContain('G1 Z-2 F360');
   });
 });
 
