@@ -170,6 +170,8 @@ interface PartPlanningContext {
     /** How long an operation takes the machine. */
     minutes: (operation: Operation) => number;
   };
+  /** Internal board-planning flag: `camBoard` runs `finalizePlan` once on the assembled board. */
+  skipFinalize?: boolean;
 }
 
 const kClearings = new WeakMap<PathD, Map<string, { clearing: Operation; addMinutes: number }>>();
@@ -492,19 +494,17 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
     .map((op, i) => ({ op, i }))
     .sort((a, b) => stage(a.op) - stage(b.op) || a.op.tool.diameter - b.op.tool.diameter || a.i - b.i)
     .map(x => x.op);
-  return finalizePlan(
-    {
-      stockTop: top,
-      safeZ: top + s.safeHeight,
-      retractZ: top + s.retractHeight,
-      operations,
-      warnings,
-      ...(holeMiddles.length && { holeMiddles }),
-      ...(outlineNotches.length && { outlineNotches }),
-    },
-    s,
-    s.blankFootprint
-  );
+  const plan: PartCam = {
+    stockTop: top,
+    safeZ: top + s.safeHeight,
+    retractZ: top + s.retractHeight,
+    operations,
+    warnings,
+    ...(holeMiddles.length && { holeMiddles }),
+    ...(outlineNotches.length && { outlineNotches }),
+  };
+  if (context.skipFinalize) return plan;
+  return finalizePlan(plan, s, s.blankFootprint);
 }
 
 /**

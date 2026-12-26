@@ -1,3 +1,12 @@
+import {
+  flushReadyHeldHoles,
+  opExitPoint,
+  orderFinishingEntries,
+  orderGroupParts,
+  orderPartStageOps,
+  type BoardOpsEntry,
+  type XY,
+} from './boardOrdering';
 import { readGcode } from './analyze';
 import { toolProgramKey } from './toolIdentity';
 import { pocketOperationClashes } from './boardEntrySafety';
@@ -391,8 +400,6 @@ export function transformOperation(operation: Operation, transform: (point: Vec3
   };
 }
 
-const kFeatureOrder = { pocket: 0, hole: 1, outline: 2 } as const;
-
 /**
  * About how long planning a part's toolpaths takes, in milliseconds on a fast laptop: it grows with the points of its
  * outlines, holes and pockets. Only good for weighing the steps of a plan against each other.
@@ -422,8 +429,7 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
   const stockTop = board.stockTop ?? board.thickness;
   const turn = rotateAboutOrigin(board.rotationDeg ?? 0);
   const warnings: string[] = [];
-  type OpsEntry = { op: Operation; part: BoardPart; index: number; waitForChildren?: Set<string> };
-  const ops: OpsEntry[] = [];
+  const ops: BoardOpsEntry[] = [];
   const holeMiddles: HoleMiddle[] = [];
   const outlineNotches: OutlineNotches[] = [];
   const partOutlinesBoard = new Map<string, { x: number; y: number }[][]>();
@@ -521,6 +527,7 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
             estimateProgramTime(toGcode({ stockTop, operations: [operation], warnings: [] })).estimatedAutomaticSeconds / 60,
         },
       }),
+      skipFinalize: true,
     };
     const cam = camPart(part.features, requested, context);
     // The usual allowance fits the required gap; more can push the roughing path into a neighbor.
@@ -542,8 +549,13 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
     holeMiddles.push(...(cam.holeMiddles ?? []).map(m => ({ ...m, part: part.id })));
     outlineNotches.push(...(cam.outlineNotches ?? []).map(n => ({ ...n, part: part.id })));
     cam.operations.forEach((op, index) => {
-      const holeMatch = op.kind === 'profile' && op.feature === 'hole' ? /^Hole (\d+)$/.exec(op.name) : null;
-      const waitForChildren = holeMatch ? holeChildrenMap.get(`${part.id}:${Number(holeMatch[1]) - 1}`) : undefined;
+      const holeMatch = op.feature === 'hole' ? /^Hole (\d+)( middle)?$/.exec(op.name) : null;
+      const holeIndex = holeMatch ? Number(holeMatch[1]) - 1 : undefined;
+      const isHoleClearing = Boolean(holeMatch?.[2]);
+      const waitForChildren =
+        op.kind === 'profile' && op.feature === 'hole' && !isHoleClearing && holeIndex !== undefined
+          ? holeChildrenMap.get(`${part.id}:${holeIndex}`)
+          : undefined;
       ops.push({
         op: {
           ...transformOperation(op, q => turn(partToBoard(part, q))),
@@ -553,22 +565,29 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
         },
         part,
         index,
+        ...(holeIndex !== undefined && { holeIndex }),
+        ...(isHoleClearing && { isHoleClearing }),
         ...(waitForChildren?.size && { waitForChildren }),
       });
     });
     progress.done(partWork(part.features));
   }
   // Rounded edges are finished with their own ball or roundover bit, in a stage of their own (below).
-  const rounding = (o: OpsEntry) => o.op.tool.shape === 'ball' || o.op.tool.shape === 'roundover';
+  const rounding = (o: BoardOpsEntry) => o.op.tool.shape === 'ball' || o.op.tool.shape === 'roundover';
   const finishing = ops.filter(rounding);
   ops.splice(0, ops.length, ...ops.filter(o => !rounding(o)));
   const diameters = [...new Set(ops.map(o => o.op.tool.diameter))].sort((a, b) => a - b);
   const operations: Operation[] = [];
+  let pos: XY = { x: 0, y: 0 };
   // Pin holes first, with the first bit: the board is still whole.
   if (board.dowels) {
     const pins = dowelOperations(board, board.dowels, settings);
     warnings.push(...fluteWarnings(pins, stockTop));
-    operations.push(...pins.map(op => transformOperation(op, turn)));
+    for (const raw of pins) {
+      const op = transformOperation(raw, turn);
+      operations.push(op);
+      pos = opExitPoint(op) ?? pos;
+    }
   }
   // Carvings next, also on the whole board: each one's flat bit, then its V-bit.
   for (const carving of board.carvings ?? []) {
@@ -576,37 +595,26 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
     const carved = carvingOperations(carving, stockTop, settings, progress.step(cost));
     progress.done(cost);
     warnings.push(...carved.flatMap(op => op.warnings ?? []).map(w => `${carving.name}: ${w}`));
-    operations.push(...carved.map(op => transformOperation(op, turn)));
+    for (const raw of carved) {
+      const op = transformOperation(raw, turn);
+      operations.push(op);
+      pos = opExitPoint(op) ?? pos;
+    }
   }
-  let pos = { x: 0, y: 0 };
   const pendingChildOps = new Map<string, number>();
   for (const entry of ops) {
     if (!entry.waitForChildren) pendingChildOps.set(entry.part.id, (pendingChildOps.get(entry.part.id) ?? 0) + 1);
   }
-  const heldHoles: OpsEntry[] = [];
-  const childrenReady = (entry: OpsEntry) =>
+  const heldHoles: BoardOpsEntry[] = [];
+  const childrenReady = (entry: BoardOpsEntry) =>
     !entry.waitForChildren || [...entry.waitForChildren].every(cid => (pendingChildOps.get(cid) ?? 0) === 0);
-  const emitEntry = (entry: OpsEntry) => {
+  const emitEntry = (entry: BoardOpsEntry): XY => {
     operations.push(entry.op);
     if (!entry.waitForChildren) {
       pendingChildOps.set(entry.part.id, Math.max(0, (pendingChildOps.get(entry.part.id) ?? 0) - 1));
     }
-    const last = entry.op.passes.at(-1)?.pts.at(-1);
-    if (last) pos = { x: last[0], y: last[1] };
-  };
-  const flushReadyHeldHoles = (diameter?: number) => {
-    let progressed = true;
-    while (progressed) {
-      progressed = false;
-      for (let i = 0; i < heldHoles.length; i++) {
-        const entry = heldHoles[i]!;
-        if ((diameter !== undefined && entry.op.tool.diameter !== diameter) || !childrenReady(entry)) continue;
-        heldHoles.splice(i, 1);
-        emitEntry(entry);
-        progressed = true;
-        break;
-      }
-    }
+    pos = opExitPoint(entry.op) ?? pos;
+    return pos;
   };
   // Per bit, inner features before outlines. When every part keeps a layer until the end, the inner features of every
   // bit come before any outline: no pocket is cut into a part whose outline is already down to its skin.
@@ -631,51 +639,45 @@ export function camBoard(board: BoardSpec, settings: Partial<CamSettings>, onPro
       : 0;
   const pushRounds = () => {
     // Per bit, the rounds before the slopes: they go down from the face, the slopes are finished last.
-    for (const key of [...new Set(finishing.map(o => toolProgramKey(o.op.tool)))])
-      operations.push(
-        ...finishing
-          .filter(o => toolProgramKey(o.op.tool) === key)
-          .sort((a, b) => Number(!!a.op.surfaceFinish) - Number(!!b.op.surfaceFinish))
-          .map(o => o.op)
-      );
+    pos = orderFinishingEntries(finishing, pos, op => {
+      operations.push(op);
+      return opExitPoint(op);
+    });
+  };
+  const partCenter = (p: BoardPart): XY => {
+    const c = turn(partToBoard(p, [p.size[0] / 2, p.size[1] / 2, 0]));
+    return { x: c[0], y: c[1] };
   };
   for (const [at, { d, stage }] of stages.entries()) {
     if (at === roundsAt) pushRounds();
-    {
-      const rawGroup = ops.filter(o => o.op.tool.diameter === d && (o.op.feature === 'outline') === (stage === 'outline'));
-      const group: OpsEntry[] = [];
-      for (const entry of rawGroup) {
-        if (!childrenReady(entry)) heldHoles.push(entry);
-        else group.push(entry);
-      }
-      // Nearest part next; a part's own operations keep their order (deeper pockets start at the floor above).
-      const left = [...new Set(group.map(o => o.part))];
-      while (left.length) {
-        const hasPendingParentHole = (p: BoardPart) => heldHoles.some(h => h.part.id === p.id);
-        const candidates = left.some(p => !hasPendingParentHole(p)) ? left.filter(p => !hasPendingParentHole(p)) : left;
-        let bestPart = candidates[0]!,
-          bd = Infinity;
-        for (const p of candidates) {
-          const c = turn(partToBoard(p, [p.size[0] / 2, p.size[1] / 2, 0]));
-          const dd = (c[0] - pos.x) ** 2 + (c[1] - pos.y) ** 2;
-          if (dd < bd) {
-            bd = dd;
-            bestPart = p;
-          }
-        }
-        left.splice(left.indexOf(bestPart), 1);
-        const mine = group
-          .filter(o => o.part === bestPart)
-          .sort((a, b) => kFeatureOrder[a.op.feature] - kFeatureOrder[b.op.feature] || a.index - b.index);
-        for (const entry of mine) emitEntry(entry);
-        flushReadyHeldHoles(d);
-      }
-      flushReadyHeldHoles(d);
+    const rawGroup = ops.filter(o => o.op.tool.diameter === d && (o.op.feature === 'outline') === (stage === 'outline'));
+    const group: BoardOpsEntry[] = [];
+    for (const entry of rawGroup) {
+      if (!childrenReady(entry)) heldHoles.push(entry);
+      else group.push(entry);
     }
+    // Open-TSP + 2-opt over ready parts (gated <= partCenter rapid); a part's own operations keep their order.
+    const left = [...new Set(group.map(o => o.part))];
+    while (left.length) {
+      const hasPendingParentHole = (p: BoardPart) => heldHoles.some(h => h.part.id === p.id);
+      const candidates = left.some(p => !hasPendingParentHole(p)) ? left.filter(p => !hasPendingParentHole(p)) : left;
+      const orderedParts = orderGroupParts(candidates, group, pos, partCenter);
+      const batch = heldHoles.length > 0 ? orderedParts.slice(0, 1) : orderedParts;
+      for (const bestPart of batch) {
+        left.splice(left.indexOf(bestPart), 1);
+        const { ordered } = orderPartStageOps(
+          group.filter(o => o.part === bestPart),
+          pos
+        );
+        for (const entry of ordered) emitEntry(entry);
+        pos = flushReadyHeldHoles(heldHoles, pos, childrenReady, emitEntry, d);
+      }
+    }
+    pos = flushReadyHeldHoles(heldHoles, pos, childrenReady, emitEntry, d);
   }
   if (roundsAt === stages.length) pushRounds();
-  for (const d of diameters) flushReadyHeldHoles(d);
-  flushReadyHeldHoles();
+  for (const d of diameters) pos = flushReadyHeldHoles(heldHoles, pos, childrenReady, emitEntry, d);
+  pos = flushReadyHeldHoles(heldHoles, pos, childrenReady, emitEntry);
   const blank = [
     [
       [0, 0, 0],
