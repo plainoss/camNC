@@ -297,13 +297,14 @@ function makeCanJoin(region: PathsD, reach: (depth: number) => number, stockTop:
   };
 }
 
-function pushOrJoinPass(out: Pass[], pass: Pass, canJoin: (from: Vec3, to: Vec3) => boolean, feed: number) {
+function pushOrJoinPass(out: Pass[], pass: Pass, canJoin: (from: Vec3, to: Vec3) => boolean, feed: number, plungeFeed = feed) {
   const last = out.at(-1),
     from = last?.pts.at(-1);
   if (last && from && canJoin(from, pass.pts[0]!)) {
+    const linkFeed = pass.pts[0]![2] < from[2] - 1e-6 ? plungeFeed : feed;
     for (let k = 0; k < pass.pts.length; k++) last.pts.push(pass.pts[k]!);
     if (pass.feeds.length > 0) {
-      last.feeds.push(feed);
+      last.feeds.push(linkFeed);
       for (let k = 1; k < pass.feeds.length; k++) last.feeds.push(pass.feeds[k]!);
     }
   } else {
@@ -408,7 +409,8 @@ function orderAndJoinClosedLoops(
   z: number,
   feed: number,
   plunge: number,
-  canJoin: (from: Vec3, to: Vec3) => boolean
+  canJoin: (from: Vec3, to: Vec3) => boolean,
+  joinPlunge = plunge
 ) {
   const n = loops.length;
   if (n === 0) return;
@@ -443,7 +445,8 @@ function orderAndJoinClosedLoops(
       passes,
       loopPass(bestV === 0 ? chosen : [...chosen.slice(bestV), ...chosen.slice(0, bestV)], z, feed, plunge),
       canJoin,
-      feed
+      feed,
+      joinPlunge
     );
     const end = passes.at(-1)!.pts.at(-1)!;
     ax = end[0];
@@ -724,6 +727,10 @@ export function carvingOperations(
     const left = clearTool
       ? fastOffset(fastOffset(difference(flat, fastOffset(fastOffset(flat, -R), R - kCovered)), -kSliver / 2), kSliver / 2 + flatStep)
       : undefined;
+    const floorSteps = Math.max(1, Math.ceil(cap / stepdown - 1e-9));
+    // Keep single-layer (cap <= stepdown) jobs bit-identical on wall-to-floor links; multi-step floors plunge at plungeFeed.
+    const floorLinkPlunge = floorSteps > 1 ? plunge : feed;
+    const flatRings: PathsD[] = [];
     let activeFlat = islands(flat);
     for (let d = flatStep; activeFlat.length > 0; d += flatStep) {
       if (clearTool && d > R + flatStep) break;
@@ -737,15 +744,32 @@ export function carvingOperations(
       }
       activeFlat = nextActiveFlat;
       if (!level.length) break;
-      if (left) {
-        const end = passes.at(-1)?.pts.at(-1);
-        const ordered = nearestFirst(
-          clipLines(closeLoops(level), left).map(path => linePass(path, floorZ, feed, plunge)),
-          end ? { x: end[0], y: end[1] } : { x: 0, y: 0 }
-        );
-        for (const p of ordered) pushOrJoinPass(passes, p, canJoin, feed);
-      } else orderAndJoinClosedLoops(passes, level, floorZ, feed, plunge, canJoin);
+      flatRings.push(level);
       ring(estimate.walls + estimate.floor);
+    }
+    if (flatRings.length) {
+      if (left) {
+        const clippedRings = flatRings.map(level => clipLines(closeLoops(level), left));
+        for (let k = 0; k < floorSteps; k++) {
+          const z = k === floorSteps - 1 ? floorZ : stockTop - ((k + 1) * cap) / floorSteps;
+          const rings = k % 2 === 0 ? clippedRings : [...clippedRings].reverse();
+          for (const stretches of rings) {
+            if (!stretches.length) continue;
+            const end = passes.at(-1)?.pts.at(-1);
+            const ordered = nearestFirst(
+              stretches.map(path => linePass(path, z, feed, plunge)),
+              end ? { x: end[0], y: end[1] } : { x: 0, y: 0 }
+            );
+            for (const p of ordered) pushOrJoinPass(passes, p, canJoin, feed, floorLinkPlunge);
+          }
+        }
+      } else {
+        for (let k = 0; k < floorSteps; k++) {
+          const z = k === floorSteps - 1 ? floorZ : stockTop - ((k + 1) * cap) / floorSteps;
+          const rings = k % 2 === 0 ? flatRings : [...flatRings].reverse();
+          for (const level of rings) orderAndJoinClosedLoops(passes, level, z, feed, plunge, canJoin, floorLinkPlunge);
+        }
+      }
     }
     if (clearTool) {
       const clear = pocketOperation(`${carving.name}: clear flat bottoms`, flat, stockTop, floorZ, clearTool, s);

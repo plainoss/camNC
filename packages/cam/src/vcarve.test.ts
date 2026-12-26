@@ -609,3 +609,149 @@ describe('vcarve Wave 7 Milestone 1 regressions', () => {
     expect(checkGcodeSafety(gcode, { stockTop: 18, size: [100, 40], minZ: 18 - 1, toolRadius: V90.diameter / 2 })).toEqual([]);
   });
 });
+
+describe('vcarve Wave 19 Milestone 1 regressions', () => {
+  it.each([
+    { label: 'V90 maxDepth=3', tool: V90, maxDepth: 3, region: bar(12), size: [100, 40] as [number, number], expectedDepths: [1.5, 3] },
+    {
+      label: 'V60 maxDepth=4.5',
+      tool: V60,
+      maxDepth: 4.5,
+      region: [rect(10, 10, 60, 32)],
+      size: [80, 50] as [number, number],
+      expectedDepths: [1.5, 3, 4.5],
+    },
+  ])(
+    'steps down flat-bottom clearing without clearTool in bounded axial steps ($label)',
+    ({ tool, maxDepth, region, size, expectedDepths }) => {
+      const feed = 1200;
+      const plungeFeed = 300;
+      const ops = carvingOperations(carving(region, { tool, maxDepth }), 18, { feed, plungeFeed });
+      expect(ops.map(o => o.kind)).toEqual(['vcarve']);
+      const passes = ops[0]!.passes;
+      const slope = vSlope(tool);
+      const rCap = maxDepth / slope;
+      const floorPasses = passes.filter(p => p.pts.some(([x, y]) => toOutline(region, x, y) > rCap + 0.01));
+      // Alternating inward/outward flat rings across layers join at gap=0 without redundant retracts.
+      expect(floorPasses.length).toBeLessThanOrEqual(2);
+      expect(passes.length).toBeLessThanOrEqual(6);
+
+      const floorDepths = new Set<number>();
+      let maxGouge = 0;
+      let downwardFloorJoins = 0;
+
+      for (const pass of passes) {
+        expect(pass.pts.length).toBe(pass.feeds.length);
+        expect(pass.feeds[0]).toBe(plungeFeed);
+        for (let i = 0; i < pass.pts.length; i++) {
+          const [x, y, z] = pass.pts[i]!;
+          expect(inNonzeroRegion(region, x, y)).toBe(true);
+          const dist = toOutline(region, x, y);
+          const coneR = (18 - z) / slope;
+          maxGouge = Math.max(maxGouge, coneR - dist);
+          if (dist > rCap + 0.01) floorDepths.add(+(18 - z).toFixed(3));
+          if (i > 0) {
+            const dzDown = pass.pts[i - 1]![2] - z;
+            if (dzDown > 1e-6) {
+              expect(dzDown).toBeLessThanOrEqual(1.5 + 1e-6);
+              if (dist > rCap + 0.01) {
+                expect(pass.feeds[i]).toBe(plungeFeed);
+                downwardFloorJoins++;
+              }
+            } else if (Math.abs(dzDown) <= 1e-6) {
+              expect(pass.feeds[i]).toBe(feed);
+            }
+          }
+        }
+      }
+
+      for (const d of expectedDepths) expect(floorDepths).toContain(d);
+      expect(downwardFloorJoins).toBeGreaterThanOrEqual(expectedDepths.length - 1);
+      expect(maxGouge).toBeLessThanOrEqual(0.01);
+      const gcode = toGcode({ stockTop: 18, operations: ops, warnings: [] });
+      expect(checkGcodeSafety(gcode, { stockTop: 18, size, minZ: 18 - maxDepth, toolRadius: tool.diameter / 2 })).toEqual([]);
+    }
+  );
+
+  it('steps down corner cleanup (left) with clearTool at plungeFeed on downward links (V60 maxDepth=4.5, FLAT)', () => {
+    const region: PathsD = [rect(10, 10, 50, 32)];
+    const feed = 1200;
+    const plungeFeed = 300;
+    const ops = carvingOperations(carving(region, { tool: V60, maxDepth: 4.5, clearTool: FLAT }), 18, { feed, plungeFeed });
+    expect(ops.map(o => o.kind)).toEqual(['pocket', 'vcarve']);
+    const vOp = ops[1]!;
+    expect(vOp.passes.length).toBeGreaterThan(0);
+    expect(vOp.passes.length).toBeLessThanOrEqual(320);
+
+    const slope = vSlope(V60);
+    const rCap = 4.5 / slope;
+    const cornerDepths = new Set<number>();
+    let maxGouge = 0;
+
+    for (const pass of vOp.passes) {
+      expect(pass.pts.length).toBe(pass.feeds.length);
+      expect(pass.feeds[0]).toBe(plungeFeed);
+      for (let i = 0; i < pass.pts.length; i++) {
+        const [x, y, z] = pass.pts[i]!;
+        expect(inNonzeroRegion(region, x, y)).toBe(true);
+        const dist = toOutline(region, x, y);
+        const coneR = (18 - z) / slope;
+        maxGouge = Math.max(maxGouge, coneR - dist);
+        if (dist > rCap + 0.01) cornerDepths.add(+(18 - z).toFixed(3));
+        if (i > 0) {
+          const dzDown = pass.pts[i - 1]![2] - z;
+          if (dzDown > 1e-6) {
+            expect(dzDown).toBeLessThanOrEqual(1.5 + 1e-6);
+            if (dist > rCap + 0.01) expect(pass.feeds[i]).toBe(plungeFeed);
+          }
+        }
+      }
+    }
+
+    for (const d of [1.5, 3, 4.5]) expect(cornerDepths).toContain(d);
+    expect(maxGouge).toBeLessThanOrEqual(0.01);
+    for (const op of ops) {
+      const gcode = toGcode({ stockTop: 18, operations: [op], warnings: [] });
+      expect(checkGcodeSafety(gcode, { stockTop: 18, size: [70, 50], minZ: 18 - 4.5, toolRadius: op.tool.diameter / 2 })).toEqual([]);
+    }
+  });
+
+  it('keeps single-layer parity for maxDepth <= stepdown and equal axial steps for non-multiple maxDepth', () => {
+    const region: PathsD = [rect(10, 10, 50, 32)];
+    for (const clearTool of [undefined, FLAT]) {
+      const single = carvingOperations(carving(region, { tool: V90, maxDepth: 1.5, clearTool }), 18);
+      const vOp = single.find(o => o.kind === 'vcarve')!;
+      const floorZs = new Set(
+        vOp.passes.flatMap(p => p.pts.filter(([x, y]) => toOutline(region, x, y) > 1.51).map(([, , z]) => +z.toFixed(4)))
+      );
+      expect([...floorZs]).toEqual([16.5]);
+      if (!clearTool) expect(vOp.passes.length).toBeLessThanOrEqual(4);
+      for (const op of single) {
+        const gcode = toGcode({ stockTop: 18, operations: [op], warnings: [] });
+        expect(checkGcodeSafety(gcode, { stockTop: 18, size: [70, 50], minZ: 16.5, toolRadius: op.tool.diameter / 2 })).toEqual([]);
+      }
+    }
+
+    // Non-multiple depth: 4 mm with default 1.5 mm stepdown -> 3 equal steps of 4/3 mm, ending at exact floorZ = 14.
+    const seen: number[] = [];
+    const job = carving(region, { tool: V60, maxDepth: 4 });
+    const multi = carvingOperations(job, 18, {}, f => {
+      expect(f).toBeGreaterThanOrEqual(seen.at(-1) ?? 0);
+      expect(f).toBeLessThanOrEqual(1);
+      seen.push(f);
+    });
+    expect(seen.at(-1)).toBe(1);
+    expect(multi).toEqual(carvingOperations(job, 18));
+    const rCap = 4 / vSlope(V60);
+    const floorDepths = [
+      ...new Set(
+        multi[0]!.passes.flatMap(p =>
+          p.pts.filter(([x, y]) => toOutline(region, x, y) > rCap + 0.01).map(([, , z]) => +(18 - z).toFixed(4))
+        )
+      ),
+    ].sort((a, b) => a - b);
+    expect(floorDepths).toEqual([+(4 / 3).toFixed(4), +(8 / 3).toFixed(4), 4]);
+    const gcode = toGcode({ stockTop: 18, operations: multi, warnings: [] });
+    expect(checkGcodeSafety(gcode, { stockTop: 18, size: [70, 50], minZ: 14, toolRadius: V60.diameter / 2 })).toEqual([]);
+  });
+});
