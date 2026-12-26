@@ -315,8 +315,8 @@
       "programs": [
         {
           "file": "pocket-island.nc",
-          "sha256": "9f35024477db28601e80bdf709925324bcdc3f6271f7977abf37a569fe870516",
-          "bytes": 8488,
+          "sha256": "5404399fd7687d202f6b2084caed193feadc1b59a0e33dbc2db3913debba6867",
+          "bytes": 8683,
           "operations": 1,
           "passes": 16,
           "toolNumbers": [
@@ -324,7 +324,7 @@
           ],
           "setup": {
             "schemaVersion": 1,
-            "planFingerprint": "cam-plan-v1-5dedd25f1e7ed8c3",
+            "planFingerprint": "cam-plan-v1-1a743fad14bcde11",
             "programName": "pocket-island",
             "units": "mm",
             "origin": {
@@ -383,10 +383,8 @@
                 "feeds": [
                   360,
                   480,
-                  700,
                   703.842,
                   720,
-                  800,
                   1800
                 ],
                 "passes": 16,
@@ -404,12 +402,10 @@
                 },
                 "roles": {
                   "approach": 10,
-                  "ramp": 585,
+                  "ramp": 789,
                   "cut": 813,
                   "corner": 725,
-                  "link": 12,
-                  "lead-in": 68,
-                  "lead-out": 68
+                  "link": 12
                 }
               }
             ],
@@ -429,17 +425,17 @@
               "pocket z=3: 2.2mm² left in corners/narrow spots with D=3.175"
             ],
             "statistics": {
-              "bytes": 8488,
-              "executableBlocks": 369,
-              "motionBlocks": 361,
+              "bytes": 8683,
+              "executableBlocks": 380,
+              "motionBlocks": 372,
               "arcBlocks": 144,
-              "cuttingLineBlocks": 185,
-              "feedChanges": 126,
+              "cuttingLineBlocks": 196,
+              "feedChanges": 122,
               "tinyCuttingLines": 0,
               "tinySegmentThresholdMm": 0.1,
               "unresolvedCuttingLines": 0,
-              "minimumCuttingLineMm": 0.5279999999999987,
-              "averageCuttingLineMm": 4.632388546061196,
+              "minimumCuttingLineMm": 0.7070000000000007,
+              "averageCuttingLineMm": 4.840853525469659,
               "maximumLineBytes": 73
             }
           }

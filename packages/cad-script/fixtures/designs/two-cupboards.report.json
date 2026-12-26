@@ -7942,14 +7942,14 @@
      "name": "Bottom",
      "how": "placed",
      "tabs": 4,
-     "anchored": 4,
+     "anchored": 3,
      "ok": true
     },
     {
      "name": "Top",
      "how": "placed",
      "tabs": 4,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {
@@ -7963,7 +7963,7 @@
      "name": "Shelf 2",
      "how": "placed",
      "tabs": 4,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {
@@ -7991,14 +7991,14 @@
      "name": "Bottom",
      "how": "placed",
      "tabs": 3,
-     "anchored": 4,
+     "anchored": 3,
      "ok": true
     },
     {
      "name": "Top",
      "how": "placed",
      "tabs": 3,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {
@@ -8012,7 +8012,7 @@
      "name": "Shelf 2",
      "how": "placed",
      "tabs": 3,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {

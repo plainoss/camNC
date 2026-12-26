@@ -576,3 +576,85 @@ describe('curved and dense-polygon pocket wall leads', () => {
     expect(minPolygonClearance(gcode, peanut, cam.stockTop)).toBeGreaterThanOrEqual(3 - 0.05);
   });
 });
+
+describe('closed pocket wall allowance and island retract/plunge invariants', () => {
+  const hasUnrampedPlunge = (passes: Pass[]) =>
+    passes.some(p => {
+      if (p.link !== 'retract') return false;
+      const roles = p.roles ?? [];
+      // A retracted pass in roughing/wall-0 that starts directly at cut depth without ramp/lead-in is an un-ramped plunge.
+      return p.phase !== 'finish' && !roles.includes('ramp') && !roles.includes('lead-in') && p.entry !== 'plunge';
+    });
+
+  const closedCases = [
+    {
+      name: 'rect',
+      size: [120, 100] as [number, number],
+      region: [rect(44, 34, 76, 66)],
+      floorZ: 4,
+      thickness: 10,
+    },
+    {
+      name: 'island',
+      size: [120, 100] as [number, number],
+      region: [rect(10, 10, 110, 90), [...rect(40, 35, 80, 65)].reverse()],
+      floorZ: 4,
+      thickness: 10,
+    },
+    {
+      name: '2islands',
+      size: [160, 100] as [number, number],
+      region: [rect(10, 10, 150, 90), [...rect(30, 35, 65, 65)].reverse(), [...rect(95, 35, 130, 65)].reverse()],
+      floorZ: 4,
+      thickness: 10,
+    },
+  ];
+
+  for (const tc of closedCases) {
+    it.each([0, 0.2, 0.5])(
+      `${tc.name} (pocketWallAllowance=%s) has zero retractedLinks, zero un-ramped plunges, and passes safety`,
+      allow => {
+        const outline = rect(0, 0, tc.size[0], tc.size[1]);
+        const features = pocketPart(outline, tc.region, tc.floorZ, tc.thickness);
+        const cam = camPart(features, { cutThrough: false, pocketWallAllowance: allow });
+        const op = cam.operations[0]!;
+        const retracts = op.passes.filter(p => p.link === 'retract').length;
+        const gcode = toGcode(cam, { stockSize: [tc.size[0], tc.size[1], tc.thickness] });
+        const safety = checkGcodeSafety(gcode, {
+          stockTop: cam.stockTop,
+          size: tc.size,
+          minZ: 0,
+          toolRadius: op.tool.diameter / 2,
+        });
+        expect(cam.stockSummary!.retractedLinks).toBe(0);
+        expect(safety).toEqual([]);
+        expect(hasUnrampedPlunge(op.passes)).toBe(false);
+        // Every finish pass with wall leads keeps lead-in/lead-out and zero un-ramped wall plunges when leads fit.
+        if (allow > 0) {
+          const finishPasses = op.passes.filter(p => p.phase === 'finish');
+          expect(finishPasses.length).toBeGreaterThan(0);
+          for (const fp of finishPasses) {
+            expect(fp.roles?.includes('lead-in')).toBe(true);
+            expect(fp.roles?.includes('lead-out')).toBe(true);
+          }
+        }
+        if (tc.name === 'rect' && allow === 0) {
+          expect(retracts).toBeLessThanOrEqual(4);
+        }
+        if (tc.name === 'rect' && allow > 0) {
+          // Roughing contributes <= 4 retracts (1 per Z level); finish adds only top-level up-retract and floorZ retract (stock.certifyLink depthPlane = floorZ - verticalTolerance).
+          expect(retracts).toBeLessThanOrEqual(6);
+        }
+        if (tc.name === 'island') {
+          expect(retracts).toBeLessThanOrEqual(allow === 0 ? 50 : 50);
+        }
+        if (tc.name === '2islands') {
+          expect(retracts).toBeLessThanOrEqual(allow === 0 ? 75 : 65);
+        }
+        const m = metrics(readGcode(gcode), cam.stockTop);
+        expect(m.plunges).toBe(retracts);
+        expect(m.plunges).toBeGreaterThan(0);
+      }
+    );
+  }
+});

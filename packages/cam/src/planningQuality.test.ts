@@ -9,7 +9,8 @@ describe('integrated stock and geometry planning', () => {
     const cam = camPart(machiningCases.island(), { cutThrough: false, maxStepdown: 1.5 });
     expect(cam.stockFootprint).toBeUndefined();
     expect(cam.accuracy!.scope).toBe('features');
-    expect(cam.stockSummary!.retractedLinks).toBeGreaterThan(0);
+    expect(cam.stockSummary!.retractedLinks).toBe(0);
+    expect(cam.stockSummary!.cuttingTransitions).toBeGreaterThan(0);
     checkAccuracyBudget(cam.accuracy!.budget);
     for (const operation of cam.operations)
       for (let i = 1; i < operation.passes.length; i++) {

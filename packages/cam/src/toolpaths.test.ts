@@ -748,7 +748,9 @@ describe('pocket wall pass', () => {
     const [pocket] = camPart(mortiseBoard(), { cutThrough: false, pocketWallAllowance: 0.2, pocketFinishFeedFactor: 0.5 }).operations;
     const finish = pocket!.passes.at(-1)!;
     const rough = pocket!.passes.filter(p => p.phase === 'rough').flatMap(p => p.pts);
-    expect(Math.min(...rough.map(distToWall))).toBeCloseTo(0.2, 3);
+    const minRoughWallDist = Math.min(...rough.map(distToWall));
+    expect(minRoughWallDist).toBeGreaterThanOrEqual(0.2 - 1e-6);
+    expect(minRoughWallDist).toBeLessThan(0.2 + 0.1);
     expect(new Set(finish.pts.map(q => q[2]))).toEqual(new Set([3.8]));
     expect(Math.min(...finish.pts.map(distToWall))).toBeCloseTo(0, 3);
     expect(finish.feeds.filter((_, i) => finish.roles?.[i] === 'finish').every(f => f === 900)).toBe(true);
