@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { distPointSeg, polyArea, type PathD, type Pt } from './geom';
+import { difference, distPointSeg, intersect, polyArea, type PathD, type Pt } from './geom';
 import { StockModel, sweptCapsule, type PocketTransitionPolicy } from './stock';
+import { kGridGuard } from './stockTypes';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): PathD => [
   { x: x0, y: y0 },
@@ -522,5 +523,229 @@ describe('StockModel Wave 2 regression invariants', () => {
     expect(() => stock.prepareCuttingTransition(tooFewPts)([117.5, 123, 5], [118.2, 123, 5], 2)).toThrow(/at least three points/);
     expect(() => stock.certifyCuttingTransition([117.5, 123, 5], [118.2, 123, 5], 2, nonFinitePt)).toThrow(/finite points/);
     expect(() => stock.prepareCuttingTransition(nonFinitePt)([117.5, 123, 5], [118.2, 123, 5], 2)).toThrow(/finite points/);
+  });
+});
+
+describe('StockModel spatial certificate acceleration & parity', () => {
+  const unprunedRemaining = (
+    from: Pt,
+    to: Pt,
+    radius: number,
+    tolerance: number,
+    sweeps: readonly { a: Pt; b: Pt; r: number }[],
+    footprint?: PathD[]
+  ) => {
+    const outer = [sweptCapsule(from, to, radius, tolerance, 'outer')];
+    const material = footprint ? intersect(outer, footprint) : outer;
+    if (!material.length) return [];
+    const capsules = sweeps.map(s => sweptCapsule(s.a, s.b, s.r, tolerance, 'inner')).filter(c => c.length > 2);
+    return capsules.length ? difference(material, capsules) : material;
+  };
+
+  it('matches unpruned subtraction parity across 30..280 overlapping sweeps for certifyLink and measureMove', () => {
+    for (const count of [40, 280]) {
+      const stock = new StockModel({ stockTop: 10 });
+      const recorded: { a: Pt; b: Pt; r: number }[] = [];
+      // Build overlapping transverse sweeps (r=1.2 < queryRadius=1.4) so capsuleInterval cannot short-circuit.
+      for (let i = 0; i < count; i++) {
+        const x = (i / (count - 1)) * 28;
+        const y0 = -2.5 + (i % 5) * 0.15;
+        const y1 = 2.5 - (i % 4) * 0.15;
+        stock.recordPath(
+          [
+            [x, y0, 5],
+            [x, y1, 5],
+          ],
+          1.2
+        );
+        recorded.push({ a: { x, y: y0 }, b: { x, y: y1 }, r: 1.2 });
+      }
+      // Fully covered link across [2, 0] -> [26, 0] with radius 1.4
+      const certClear = stock.certifyLink([2, 0, 5], [26, 0, 5], 1.4);
+      const refClear = unprunedRemaining({ x: 2, y: 0 }, { x: 26, y: 0 }, 1.4, stock.tolerance, recorded);
+      expect(refClear).toEqual([]);
+      expect(certClear).toMatchObject({ clear: true, reason: 'swept-region', unclearedArea: 0 });
+      expect(stock.measureMove([2, 0, 5], [26, 0, 5], 1.4).newArea).toBeCloseTo(0, 4);
+
+      // Partially uncovered link: leave a gap at x in [10.5..12.6] (t ~ 0.39, between witness points 0.25 and 0.5)
+      // so hasUncoveredWitness is false and certifyLink exercises subtractSweeps exact area.
+      const stockGap = new StockModel({ stockTop: 10 });
+      const recordedGap: { a: Pt; b: Pt; r: number }[] = [];
+      for (let i = 0; i < count; i++) {
+        const x = (i / (count - 1)) * 28;
+        if (x > 9.4 && x < 13.8) continue;
+        const y0 = -2.5 + (i % 5) * 0.15;
+        const y1 = 2.5 - (i % 4) * 0.15;
+        stockGap.recordPath(
+          [
+            [x, y0, 5],
+            [x, y1, 5],
+          ],
+          1.2
+        );
+        recordedGap.push({ a: { x, y: y0 }, b: { x, y: y1 }, r: 1.2 });
+      }
+      const certPartial = stockGap.certifyLink([2, 0, 5], [26, 0, 5], 1.4);
+      const refPartial = unprunedRemaining({ x: 2, y: 0 }, { x: 26, y: 0 }, 1.4, stockGap.tolerance, recordedGap);
+      const refArea = Math.max(0, polyArea(refPartial));
+      expect(refArea).toBeGreaterThan(0.5);
+      expect(certPartial.clear).toBe(false);
+      expect(certPartial.reason).toBe('uncleared');
+      expect(certPartial.unclearedArea).toBeCloseTo(refArea, 2);
+      expect(stockGap.measureMove([2, 0, 5], [26, 0, 5], 1.4).newArea).toBeCloseTo(refArea, 2);
+      expect(stock.measureMove([2, 0, 5], [31, 0, 5], 1.4).newArea).toBeCloseTo(
+        Math.max(0, polyArea(unprunedRemaining({ x: 2, y: 0 }, { x: 31, y: 0 }, 1.4, stock.tolerance, recorded))),
+        2
+      );
+    }
+  });
+
+  it('prunes irrelevant sweeps when footprint clips material bbox smaller than [a, b]', () => {
+    // Footprint only exists in [24..34, -4..4], while link spans [-5, 0] -> [36, 0].
+    const footprint = [rect(24, -4, 34, 4)];
+    const stock = new StockModel({ stockTop: 10, footprint });
+    const recorded: { a: Pt; b: Pt; r: number }[] = [];
+    // Record 50 sweeps in [-5..20] (far from clipped material bbox) plus sweeps covering [24..31].
+    for (let i = 0; i < 50; i++) {
+      const x = -4 + i * 0.48;
+      stock.recordPath(
+        [
+          [x, -3, 5],
+          [x, 3, 5],
+        ],
+        1.5
+      );
+      recorded.push({ a: { x, y: -3 }, b: { x, y: 3 }, r: 1.5 });
+    }
+    for (let i = 0; i < 30; i++) {
+      const x = 23.5 + i * 0.25;
+      stock.recordPath(
+        [
+          [x, -3, 5],
+          [x, 3, 5],
+        ],
+        1.5
+      );
+      recorded.push({ a: { x, y: -3 }, b: { x, y: 3 }, r: 1.5 });
+    }
+    const certPartial = stock.certifyLink([-5, 0, 5], [36, 0, 5], 1.4);
+    const refPartial = unprunedRemaining({ x: -5, y: 0 }, { x: 36, y: 0 }, 1.4, stock.tolerance, recorded, footprint);
+    const refArea = Math.max(0, polyArea(refPartial));
+    expect(refArea).toBeGreaterThan(2);
+    expect(certPartial.clear).toBe(false);
+    expect(certPartial.unclearedArea).toBeCloseTo(refArea, 2);
+    expect(stock.measureMove([-5, 0, 5], [36, 0, 5], 1.4).newArea).toBeCloseTo(refArea, 2);
+
+    // Clear the remaining [31..35] end inside footprint too.
+    for (let x = 31; x <= 35; x += 0.5) {
+      stock.recordPath(
+        [
+          [x, -3, 5],
+          [x, 3, 5],
+        ],
+        1.5
+      );
+    }
+    expect(stock.certifyLink([-5, 0, 5], [36, 0, 5], 1.4)).toMatchObject({ clear: true, reason: 'swept-region', unclearedArea: 0 });
+    expect(stock.measureMove([-5, 0, 5], [36, 0, 5], 1.4).newArea).toBeCloseTo(0, 4);
+  });
+
+  it('triggers rem.length > 0 fallback without dropping sub-grid thin leftover slivers or >256 candidate batches', () => {
+    // 1. Sub-grid thin web inside footprint with >30 overlapping sweeps around both sides
+    const footprint = [rect(-10, -5, 40, 5)];
+    const thinWebStock = new StockModel({ stockTop: 10, footprint });
+    // Leave an untouched 0.0005 mm web centered at x=15 (left cleared up to 14.99975, right from 15.00025).
+    for (let i = 0; i < 20; i++) {
+      const y = -2 + i * 0.2;
+      thinWebStock.recordPath(
+        [
+          [-2, y, 5],
+          [13.99975, y, 5],
+        ],
+        1
+      );
+      thinWebStock.recordPath(
+        [
+          [16.00025, y, 5],
+          [32, y, 5],
+        ],
+        1
+      );
+    }
+    const webCert = thinWebStock.certifyLink([0, 0, 5], [30, 0, 5], 0.8);
+    expect(webCert.clear).toBe(false);
+    expect(webCert.reason).toBe('uncleared');
+    expect(webCert.unclearedArea).toBeGreaterThan(0);
+
+    // 2. >256 overlapping sweeps (r = 0.9 < query radius 1.2 so capsuleInterval cannot short-circuit)
+    const manyStock = new StockModel({ stockTop: 10 });
+    for (let i = 0; i < 270; i++) {
+      const x = -0.5 + (i / 269) * 21;
+      const yShift = (i % 5) * 0.01;
+      manyStock.recordPath(
+        [
+          [x, -1.5 + yShift, 5],
+          [x, 1.5 + yShift, 5],
+        ],
+        0.9
+      );
+    }
+    // Sweeps cover y in [-2.4, +2.4], so query radius 1.2 along y=0 is cleared via swept-region
+    const manyClear = manyStock.certifyLink([1, 0, 5], [19, 0, 5], 1.2);
+    expect(manyClear).toMatchObject({ clear: true, reason: 'swept-region', unclearedArea: 0 });
+    // Extending x to 24 leaves an uncleared region
+    const manyPartial = manyStock.certifyLink([1, 0, 5], [24, 0, 5], 1.2);
+    expect(manyPartial.clear).toBe(false);
+    expect(manyPartial.unclearedArea).toBeGreaterThan(1);
+    // Verify soundness margin: radius > 2.4 + kGridGuard is never falsely cleared
+    expect(manyStock.certifyLink([1, 0, 5], [19, 0, 5], 2.45 + 2 * kGridGuard).clear).toBe(false);
+  });
+
+  it('deterministically completes 120 dense multi-depth >200-candidate spatial certificate queries within budget', () => {
+    const stock = new StockModel({ stockTop: 16, footprint: [rect(-5, -5, 65, 45)] });
+    // Record 240 distinct overlapping sweeps across 8 Z levels (vertical passes + horizontal turns)
+    for (let level = 0; level < 8; level++) {
+      const z = 14 - level * 1.5;
+      const xShift = level * 0.11;
+      for (let lane = 0; lane < 22; lane++) {
+        const x = 4 + lane * 2.2 + xShift;
+        stock.recordPath(
+          [
+            [x, 0, z],
+            [x, 40, z],
+          ],
+          1.6
+        );
+      }
+      for (let seg = 0; seg < 8; seg++) {
+        const x0 = 4 + seg * 5.8 + xShift;
+        stock.recordPath(
+          [
+            [x0, -0.5, z],
+            [x0 + 5.8, -0.5, z],
+          ],
+          1.6
+        );
+      }
+    }
+    const runQueries = () => {
+      const out: { clear: boolean; area: number }[] = [];
+      for (let q = 0; q < 120; q++) {
+        const y = 2 + (q % 15) * 2.4;
+        const x0 = 5 + (q % 4) * 1.5;
+        const x1 = 42 - (q % 3) * 1.5;
+        const cert = stock.certifyLink([x0, y, 3.5], [x1, y, 3.5], 1.4);
+        const meas = stock.measureMove([x0, y, 3.5], [x1, y, 3.5], 1.4);
+        out.push({ clear: cert.clear, area: +meas.newArea.toFixed(6) });
+      }
+      return out;
+    };
+    const t0 = performance.now();
+    const first = runQueries();
+    const elapsed = performance.now() - t0;
+    const second = runQueries();
+    expect(first).toEqual(second);
+    expect(first.every(r => r.clear && r.area === 0)).toBe(true);
+    expect(elapsed).toBeLessThan(5000);
   });
 });

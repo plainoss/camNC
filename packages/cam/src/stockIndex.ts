@@ -1,6 +1,7 @@
-import { unionMany, type PathD, type PathsD, type Pt } from './geom';
+import { pointInPolygonD, PointInPolygonResult } from 'clipper2-ts';
+import { PRECISION, unionMany, type PathD, type PathsD, type Pt } from './geom';
 import { below, boxOverlapsXY, hashSweep5, segmentDistanceXY, sweptCapsule } from './stockGeometry';
-import { kEpsilon, kGridGuard, kIndexCell, type Sweep } from './stockTypes';
+import { kEpsilon, kGridGuard, kIndexCell, type Box2D, type Sweep } from './stockTypes';
 
 const kCellOffset = 0x2000000;
 const kCellStride = 0x4000000;
@@ -219,4 +220,239 @@ export class StockSweepIndex {
     const capsules = this.innerCapsules(sweeps, tolerance, unionGuard);
     return capsules.length ? unionMany(capsules) : [];
   }
+}
+
+export function pathsBBox(paths: PathsD): Box2D | undefined {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (let i = 0; i < paths.length; i++) {
+    const path = paths[i]!;
+    for (let j = 0; j < path.length; j++) {
+      const p = path[j]!;
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x;
+      if (p.y > y1) y1 = p.y;
+    }
+  }
+  return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : undefined;
+}
+
+export function filterSweepsByBox(sweeps: readonly Sweep[], box: Box2D, pad: number): Sweep[] {
+  const bx0 = box.x0 - pad,
+    by0 = box.y0 - pad,
+    bx1 = box.x1 + pad,
+    by1 = box.y1 + pad;
+  const out: Sweep[] = [];
+  for (let i = 0; i < sweeps.length; i++) {
+    const s = sweeps[i]!;
+    const r = s.radius;
+    const sx0 = (s.fx < s.tx ? s.fx : s.tx) - r;
+    const sx1 = (s.fx > s.tx ? s.fx : s.tx) + r;
+    const sy0 = (s.fy < s.ty ? s.fy : s.ty) - r;
+    const sy1 = (s.fy > s.ty ? s.fy : s.ty) + r;
+    if (sx1 >= bx0 && sx0 <= bx1 && sy1 >= by0 && sy0 <= by1) out.push(s);
+  }
+  return out;
+}
+
+export function pathsBoxes(paths: PathsD): Box2D[] {
+  const boxes: Box2D[] = [];
+  for (let i = 0; i < paths.length; i++) {
+    const path = paths[i]!;
+    if (!path.length) continue;
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (let j = 0; j < path.length; j++) {
+      const p = path[j]!;
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x;
+      if (p.y > y1) y1 = p.y;
+    }
+    if (x0 <= x1 && y0 <= y1) boxes.push({ x0, y0, x1, y1 });
+  }
+  return boxes;
+}
+
+export function filterSweepsByBoxes(sweeps: readonly Sweep[], boxes: readonly Box2D[], pad: number, skip?: Uint8Array): Sweep[] {
+  const out: Sweep[] = [];
+  for (let i = 0; i < sweeps.length; i++) {
+    if (skip?.[i]) continue;
+    const s = sweeps[i]!;
+    const r = s.radius + pad;
+    const sx0 = (s.fx < s.tx ? s.fx : s.tx) - r;
+    const sx1 = (s.fx > s.tx ? s.fx : s.tx) + r;
+    const sy0 = (s.fy < s.ty ? s.fy : s.ty) - r;
+    const sy1 = (s.fy > s.ty ? s.fy : s.ty) + r;
+    for (let b = 0; b < boxes.length; b++) {
+      const box = boxes[b]!;
+      if (sx1 >= box.x0 && sx0 <= box.x1 && sy1 >= box.y0 && sy0 <= box.y1) {
+        out.push(s);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+function pointSegDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax,
+    dy = by - ay;
+  const square = dx * dx + dy * dy;
+  let t = square ? ((px - ax) * dx + (py - ay) * dy) / square : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const ex = px - (ax + t * dx),
+    ey = py - (ay + t * dy);
+  return ex * ex + ey * ey;
+}
+
+function pointInPaths(x: number, y: number, paths: PathsD): boolean {
+  let parity = 0;
+  const pt = { x, y };
+  for (let i = 0; i < paths.length; i++) {
+    if (pointInPolygonD(pt, paths[i]!, PRECISION) !== PointInPolygonResult.IsOutside) parity ^= 1;
+  }
+  return parity === 1;
+}
+
+export function sampleCoveragePoints(paths: PathsD, a?: Pt, b?: Pt): number[] {
+  const pts: number[] = [];
+  for (let pIdx = 0; pIdx < paths.length; pIdx++) {
+    const path = paths[pIdx]!;
+    const len = path.length;
+    if (!len) continue;
+    let sx = 0,
+      sy = 0;
+    const stride = Math.max(1, Math.floor(len / 24));
+    for (let i = 0; i < len; i++) {
+      const p = path[i]!;
+      sx += p.x;
+      sy += p.y;
+      if (i % stride === 0) {
+        const q = path[(i + 1) % len]!;
+        pts.push(p.x, p.y, 0.5 * (p.x + q.x), 0.5 * (p.y + q.y));
+      }
+    }
+    const cx = sx / len,
+      cy = sy / len;
+    if (paths.length === 1 || pointInPaths(cx, cy, paths)) pts.push(cx, cy);
+    const half = len >> 1;
+    for (let i = 0; i < half; i += stride) {
+      const p = path[i]!,
+        q = path[i + half]!;
+      const mx = 0.5 * (p.x + q.x),
+        my = 0.5 * (p.y + q.y);
+      if (paths.length === 1 || pointInPaths(mx, my, paths)) pts.push(mx, my);
+    }
+  }
+  if (a && b) {
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      len = Math.hypot(dx, dy);
+    const nx = len > kEpsilon ? -dy / len : 0,
+      ny = len > kEpsilon ? dx / len : 0;
+    const steps = Math.min(36, Math.max(6, Math.ceil(len / 1.0)));
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      const x = a.x + t * dx,
+        y = a.y + t * dy;
+      if (pointInPaths(x, y, paths)) pts.push(x, y);
+      if (len > kEpsilon) {
+        if (pointInPaths(x + 0.5 * nx, y + 0.5 * ny, paths)) pts.push(x + 0.5 * nx, y + 0.5 * ny);
+        if (pointInPaths(x - 0.5 * nx, y - 0.5 * ny, paths)) pts.push(x - 0.5 * nx, y - 0.5 * ny);
+      }
+    }
+  }
+  return pts;
+}
+
+/** Deterministically pick up to `limit` sweeps maximizing new coverage over `pts` (inscribed polygon apothem). */
+export function selectCoveringSweeps(
+  sweeps: readonly Sweep[],
+  pts: readonly number[],
+  limit: number,
+  tolerance: number
+): { picked: Sweep[]; used: Uint8Array } {
+  const n = sweeps.length;
+  const nPts = pts.length >> 1;
+  const used = new Uint8Array(n);
+  if (!n || !nPts || limit <= 0) return { picked: [], used };
+
+  const sx0 = new Float64Array(n);
+  const sx1 = new Float64Array(n);
+  const sy0 = new Float64Array(n);
+  const sy1 = new Float64Array(n);
+  const rEff2 = new Float64Array(n);
+  const exhausted = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = sweeps[i]!,
+      r = s.radius;
+    const rEff = Math.max(0, r - kGridGuard - Math.min(tolerance, r * 0.25));
+    rEff2[i] = rEff * rEff;
+    if (rEff <= 0) {
+      exhausted[i] = 1;
+      continue;
+    }
+    sx0[i] = (s.fx < s.tx ? s.fx : s.tx) - r;
+    sx1[i] = (s.fx > s.tx ? s.fx : s.tx) + r;
+    sy0[i] = (s.fy < s.ty ? s.fy : s.ty) - r;
+    sy1[i] = (s.fy > s.ty ? s.fy : s.ty) + r;
+  }
+
+  const remPts = new Int32Array(nPts);
+  for (let p = 0; p < nPts; p++) remPts[p] = p;
+  let remCount = nPts;
+  const picked: Sweep[] = [];
+
+  for (let step = 0; step < limit && remCount > 0; step++) {
+    let bestIdx = -1,
+      bestGain = 0;
+    for (let i = 0; i < n; i++) {
+      if (exhausted[i]) continue;
+      const s = sweeps[i]!,
+        x0 = sx0[i]!,
+        x1 = sx1[i]!,
+        y0 = sy0[i]!,
+        y1 = sy1[i]!,
+        r2 = rEff2[i]!;
+      const fx = s.fx,
+        fy = s.fy,
+        tx = s.tx,
+        ty = s.ty;
+      let gain = 0;
+      for (let k = 0; k < remCount; k++) {
+        const p = remPts[k]!;
+        const px = pts[2 * p]!,
+          py = pts[2 * p + 1]!;
+        if (px >= x0 && px <= x1 && py >= y0 && py <= y1 && pointSegDistSq(px, py, fx, fy, tx, ty) <= r2) gain++;
+      }
+      if (gain === 0) exhausted[i] = 1;
+      else if (gain > bestGain) {
+        bestGain = gain;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) break;
+    used[bestIdx] = 1;
+    exhausted[bestIdx] = 1;
+    const chosen = sweeps[bestIdx]!;
+    picked.push(chosen);
+    const fx = chosen.fx,
+      fy = chosen.fy,
+      tx = chosen.tx,
+      ty = chosen.ty,
+      r2 = rEff2[bestIdx]!;
+    let nextCount = 0;
+    for (let k = 0; k < remCount; k++) {
+      const p = remPts[k]!;
+      if (pointSegDistSq(pts[2 * p]!, pts[2 * p + 1]!, fx, fy, tx, ty) > r2) remPts[nextCount++] = p;
+    }
+    remCount = nextCount;
+  }
+  return { picked, used };
 }

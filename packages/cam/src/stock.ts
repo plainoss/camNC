@@ -10,7 +10,15 @@ import {
   positiveRadius,
   sweptCapsule,
 } from './stockGeometry';
-import { StockSweepIndex } from './stockIndex';
+import {
+  filterSweepsByBox,
+  filterSweepsByBoxes,
+  pathsBBox,
+  pathsBoxes,
+  sampleCoveragePoints,
+  selectCoveringSweeps,
+  StockSweepIndex,
+} from './stockIndex';
 import {
   kEpsilon,
   kGridGuard,
@@ -156,11 +164,45 @@ export class StockModel {
     return intersect(query, this.footprint);
   }
 
-  private subtractSweeps(material: PathsD, candidates: Sweep[]): PathsD {
-    if (!candidates.length) return material;
-    if (candidates.length > 256) return difference(material, this.index.removal(candidates, this.tolerance));
-    const capsules = this.index.innerCapsules(candidates, this.tolerance, 0);
-    return capsules.length ? difference(material, capsules) : material;
+  private subtractSweeps(material: PathsD, candidates: Sweep[], a?: Pt, b?: Pt): PathsD {
+    if (!candidates.length || !material.length) return material;
+    const matBox = pathsBBox(material);
+    if (!matBox) return material;
+    const pad = Math.max(0.05, this.tolerance + 2 * kGridGuard);
+    const overlapping = filterSweepsByBox(candidates, matBox, pad);
+    if (!overlapping.length) return material;
+    const kTopSweepLimit = 24;
+    const subtractExact = (sweeps: Sweep[]): PathsD => {
+      if (sweeps.length > 256) return difference(material, this.index.removal(sweeps, this.tolerance));
+      const capsules = this.index.innerCapsules(sweeps, this.tolerance, 0);
+      return capsules.length ? difference(material, capsules) : material;
+    };
+    if (overlapping.length <= kTopSweepLimit) return subtractExact(overlapping);
+    const { picked: initial, used } = selectCoveringSweeps(
+      overlapping,
+      sampleCoveragePoints(material, a, b),
+      kTopSweepLimit,
+      this.tolerance
+    );
+    if (!initial.length) return subtractExact(overlapping);
+    let active = initial;
+    let rem = subtractExact(active);
+    if (!rem.length) return [];
+    let pool = filterSweepsByBoxes(overlapping, pathsBoxes(rem), pad, used);
+    if (!pool.length) return rem;
+    // Refine against the original `material` (never chaining differences onto `rem`) so sliver polygons stay drift-free.
+    for (let round = 0; round < 2; round++) {
+      if (active.length + pool.length <= 48) return subtractExact([...active, ...pool]);
+      const { picked: extra, used: usedPool } = selectCoveringSweeps(pool, sampleCoveragePoints(rem), 24, this.tolerance);
+      if (!extra.length) break;
+      active = [...active, ...extra];
+      rem = subtractExact(active);
+      if (!rem.length) return [];
+      const nextPool = filterSweepsByBoxes(pool, pathsBoxes(rem), pad, usedPool);
+      if (!nextPool.length) return rem;
+      pool = nextPool;
+    }
+    return subtractExact([...active, ...pool]);
   }
 
   certifyLink(from: Vec3, to: Vec3, radius: number): LinkCertificate {
@@ -201,7 +243,7 @@ export class StockModel {
     }
     const material = this.queryMaterial(a, b, queryRadius);
     if (!material.length) return { clear: true, reason: 'swept-region', depthPlane, unclearedArea: 0 };
-    const remaining = this.subtractSweeps(material, candidates);
+    const remaining = this.subtractSweeps(material, candidates, a, b);
     return {
       clear: remaining.length === 0,
       reason: remaining.length ? 'uncleared' : 'swept-region',
@@ -326,7 +368,7 @@ export class StockModel {
     const material = this.queryMaterial(a, b, radius + this.pathTolerance);
     const sweptArea = material.length ? Math.max(0, polyArea(material)) : 0;
     if (!material.length) return { length, sweptArea: 0, newArea: 0, averageWidth: 0 };
-    const newArea = Math.max(0, polyArea(this.subtractSweeps(material, this.index.at(this.sweeps, z, a, b, radius))));
+    const newArea = Math.max(0, polyArea(this.subtractSweeps(material, this.index.at(this.sweeps, z, a, b, radius), a, b)));
     return { length, sweptArea, newArea, averageWidth: length > 0 ? newArea / length : Infinity };
   }
 }
