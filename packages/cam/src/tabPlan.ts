@@ -74,6 +74,24 @@ export function planTabs(
     }
     const r = outline.tool.diameter / 2;
     const loop = final.pts.map(q => ({ x: q[0], y: q[1] }));
+    const holeLoops: { loop: P2[]; r: number }[] = [];
+    for (const holeOp of cuts.get(part.id)!) {
+      if (holeOp.feature !== 'hole') continue;
+      const holeFinal = holeOp.passes.at(-1);
+      if (!holeFinal?.pts.length) continue;
+      const roles = holeFinal.roles;
+      const pts = (
+        roles
+          ? holeFinal.pts.filter((_, i) => {
+              const role = roles[i];
+              return role !== 'plunge' && role !== 'lead-in' && role !== 'lead-out' && role !== 'link';
+            })
+          : holeFinal.pts
+      ).map(q => ({ x: q[0], y: q[1] }));
+      if (pts.length < 2) continue;
+      if (Math.hypot(pts[0]!.x - pts.at(-1)!.x, pts[0]!.y - pts.at(-1)!.y) > 1e-6) pts.push(pts[0]!);
+      holeLoops.push({ loop: pts, r: holeOp.tool.diameter / 2 });
+    }
     // The bit's path goes round the part: the part is on its left if it runs counterclockwise.
     const ccw = loop.reduce((s, p, i) => (i ? s + loop[i - 1]!.x * p.y - p.x * loop[i - 1]!.y : s), 0) > 0;
     // Not where the pass starts and ends: a tab across that seam would be cut in two.
@@ -104,7 +122,7 @@ export function planTabs(
         .filter(c => reachable(c, loop, hull));
     const spots = usable(candidates(loop, room, kCornerClear));
     // Not on a thin finger (a hook, a tongue) when the part has sturdier spots: it flexes, and the part pivots about it.
-    const thick = new Map(spots.map(c => [c, widthBehind(c, loop, r)]));
+    const thick = new Map(spots.map(c => [c, widthBehind(c, loop, r, holeLoops)]));
     const thickest = Math.max(0, ...thick.values());
     const sturdy = spots.filter(c => thick.get(c)! >= Math.min(kThinFinger, thickest / 2));
     // Asked only of the spots tried (a part has a thousand), once each.
@@ -117,7 +135,13 @@ export function planTabs(
     if (picked.length < minTabs) {
       const straight = new Set(spots.filter(hf).map(c => c.out.side));
       const round = usable(curvedSpots(loop, room, kCornerClear)).filter(c => !straight.has(c.out.side));
-      ({ tabs: picked, wanted } = pickTabs([...spots, ...round], hf, loop, tabs.minCount, room, centre));
+      const roundThick = new Map(round.map(c => [c, widthBehind(c, loop, r, holeLoops)]));
+      const thickestOverall = Math.max(thickest, ...roundThick.values());
+      const minThickOverall = Math.min(kThinFinger, thickestOverall / 2);
+      const sturdyStraight = spots.filter(c => thick.get(c)! >= minThickOverall);
+      const sturdyRound = round.filter(c => roundThick.get(c)! >= minThickOverall);
+      ({ tabs: picked, wanted } = pickTabs([...sturdyStraight, ...sturdyRound], hf, loop, tabs.minCount, room, centre));
+      if (picked.length < minTabs) ({ tabs: picked, wanted } = pickTabs([...spots, ...round], hf, loop, tabs.minCount, room, centre));
     }
     // Fallback when primary corner-clear spots leave the part unheld (e.g. all-edges finger joints or small keys):
     // relax corner clearance and straight-flat length while keeping seam, reachability, pocket, opposite-edge, and
@@ -129,7 +153,7 @@ export function planTabs(
       };
       const pickPool = (raw: { at: P2; dir: P2 }[]) => {
         const all = usable(raw);
-        const allThick = new Map(all.map(c => [c, widthBehind(c, loop, r)]));
+        const allThick = new Map(all.map(c => [c, widthBehind(c, loop, r, holeLoops)]));
         const maxThick = Math.max(0, ...allThick.values());
         const firm = all.filter(c => allThick.get(c)! >= Math.min(kThinFinger, maxThick / 2));
         for (const group of [firm.filter(onHull), firm, all.filter(onHull), all]) {
@@ -239,7 +263,7 @@ function pickTabs(
   // The long sides, unless the part's centre of mass ends up outside its tabs there (it tips about them) and the ends
   // hold it better.
   const tries = usable.map(pair => tabsOnPair(pair, spots, holds, minCount, minApart));
-  return tries.find(t => surrounds(t.tabs, centre)) ?? tries[0]!;
+  return tries.find(t => t.balanced && surrounds(t.tabs, centre)) ?? tries.find(t => surrounds(t.tabs, centre)) ?? tries[0]!;
 }
 
 type Pair = { sides: [Side, Side]; len: number; along: 'x' | 'y' };
@@ -250,7 +274,7 @@ function tabsOnPair(
   holds: (s: Spot) => boolean,
   minCount: number,
   minApart: number
-): { tabs: P2[]; wanted: number } {
+): { tabs: P2[]; wanted: number; balanced: boolean } {
   const per = pair.len >= kTwoTabEdge ? 2 : 1;
   const total = Math.max(minCount, 2 * per);
   const key = (p: P2) => p[pair.along];
@@ -270,6 +294,7 @@ function tabsOnPair(
       if (best) out.push(best.at);
     }
   });
+  const balanced = out.length >= total;
   // Short of the count (short edges, few spots that hold): more wherever there's room, each as far from the others as
   // can be (the other two sides too).
   while (out.length < total) {
@@ -282,7 +307,7 @@ function tabsOnPair(
     if (!next) break;
     out.push(next.c.at);
   }
-  return { tabs: out, wanted: total };
+  return { tabs: out, wanted: total, balanced };
 }
 
 /** The centre is inside the tabs' polygon (two tabs: a line, can't tell, so yes). */
@@ -320,8 +345,8 @@ function inside(p: P2, poly: P2[]): boolean {
   return c;
 }
 
-/** How far along p + t·d (t > 0.5 mm, below max) the ray first crosses the loop; Infinity if it doesn't. */
-function rayHit(p: P2, d: P2, loop: P2[], max: number): number {
+/** How far along p + t·d (t > minT, below max) the ray first crosses the loop; Infinity if it doesn't. */
+function rayHit(p: P2, d: P2, loop: P2[], max: number, minT = 0.5): number {
   let best = Infinity;
   for (let i = 1; i < loop.length; i++) {
     const a = loop[i - 1]!,
@@ -332,7 +357,7 @@ function rayHit(p: P2, d: P2, loop: P2[], max: number): number {
     if (Math.abs(den) < 1e-12) continue;
     const t = ((a.x - p.x) * ey - (a.y - p.y) * ex) / den;
     const u = ((a.x - p.x) * d.y - (a.y - p.y) * d.x) / den;
-    if (t > 0.5 && t < Math.min(max, best) && u >= 0 && u <= 1) best = t;
+    if (t > minT && t < Math.min(max, best) && u >= 0 && u <= 1) best = t;
   }
   return best;
 }
@@ -360,18 +385,134 @@ function reachable(c: Spot, loop: P2[], hull: P2[]): boolean {
   });
 }
 
+type LoopGuide = {
+  open: P2[];
+  from: number[];
+  length: number;
+  isCorner: boolean[];
+  ccw: boolean;
+};
+
+const loopGuideCache = new WeakMap<P2[], LoopGuide | null>();
+
+function getLoopGuide(loop: P2[]): LoopGuide | null {
+  const cached = loopGuideCache.get(loop);
+  if (cached !== undefined) return cached;
+  if (loop.length < 3) {
+    loopGuideCache.set(loop, null);
+    return null;
+  }
+  const closed = Math.hypot(loop[0]!.x - loop[loop.length - 1]!.x, loop[0]!.y - loop[loop.length - 1]!.y) < 1e-6;
+  const raw = closed ? loop.slice(0, -1) : loop;
+  const open = raw.filter((p, i) => Math.hypot(p.x - raw.at(i - 1)!.x, p.y - raw.at(i - 1)!.y) > 1e-6);
+  const n = open.length;
+  if (n < 3) {
+    loopGuideCache.set(loop, null);
+    return null;
+  }
+  const from = [0];
+  let area2 = 0;
+  for (let i = 1; i <= n; i++) {
+    const a = open[i - 1]!,
+      b = open[i % n]!;
+    from.push(from[i - 1]! + Math.hypot(b.x - a.x, b.y - a.y));
+    area2 += a.x * b.y - b.x * a.y;
+  }
+  const length = from[n]!;
+  const turn = open.map((p, i) => {
+    const [a, b] = [open.at(i - 1)!, open[(i + 1) % n]!];
+    const v = Math.atan2(b.y - p.y, b.x - p.x) - Math.atan2(p.y - a.y, p.x - a.x);
+    return (Math.abs(Math.atan2(Math.sin(v), Math.cos(v))) * 180) / Math.PI;
+  });
+  const isCorner = open.map((_, i) => {
+    if (turn[i]! > kCornerTurn) return true;
+    let total = 0;
+    for (let j = 0; j < n; j++) {
+      const off = Math.abs(from[j]! - from[i]!);
+      if (Math.min(off, length - off) > kCornerClear) continue;
+      total += turn[j]!;
+      if (total > kCurveTurn) return true;
+    }
+    return false;
+  });
+  const guide: LoopGuide = { open, from, length, isCorner, ccw: area2 > 0 };
+  loopGuideCache.set(loop, guide);
+  return guide;
+}
+
+/** Walk `offset` mm along `loop` from `at`; returns `undefined` if walking past a corner. */
+function walkAlongLoop(guide: LoopGuide, at: P2, offset: number): { origin: P2; dir: P2 } | undefined {
+  const { open, from, length, isCorner, ccw } = guide;
+  const n = open.length;
+  if (length <= 1e-6 || Math.abs(offset) >= length) return undefined;
+  let bestS = 0,
+    bestD = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = open[i]!,
+      b = open[(i + 1) % n]!;
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.y - a.y) * dy) / l2)) : 0;
+    const d = Math.hypot(a.x + t * dx - at.x, a.y + t * dy - at.y);
+    if (d < bestD) {
+      bestD = d;
+      bestS = from[i]! + t * Math.sqrt(l2);
+    }
+  }
+  const dist = Math.abs(offset);
+  if (offset > 0) {
+    for (let j = 0; j < n; j++) {
+      if (!isCorner[j]) continue;
+      const ahead = (from[j]! - bestS + length) % length;
+      if (ahead > 1e-4 && ahead <= dist + 1e-4) return undefined;
+    }
+  } else {
+    for (let j = 0; j < n; j++) {
+      if (!isCorner[j]) continue;
+      const behind = (bestS - from[j]! + length) % length;
+      if (behind > 1e-4 && behind <= dist + 1e-4) return undefined;
+    }
+  }
+  const target = (((bestS + offset) % length) + length) % length;
+  let seg = 0;
+  while (seg < n - 1 && from[seg + 1]! < target) seg++;
+  const a = open[seg]!,
+    b = open[(seg + 1) % n]!;
+  const segLen = from[seg + 1]! - from[seg]!;
+  const t = segLen > 0 ? (target - from[seg]!) / segLen : 0;
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    l = Math.hypot(dx, dy) || 1;
+  // Inward normal: left of a counterclockwise loop, right of a clockwise one.
+  const dir = ccw ? { x: -dy / l, y: dx / l } : { x: dy / l, y: -dx / l };
+  return { origin: { x: a.x + t * dx, y: a.y + t * dy }, dir };
+}
+
 /**
  * The part's width behind the tab, mm: straight across to its other side, path to path less the bit both sides; the
  * least of the tab's middle and `kWidthBand` mm either side along the edge, so a tab by the root of a finger counts
  * as on it.
  */
-function widthBehind(c: Spot, loop: P2[], r: number): number {
+function widthBehind(c: Spot, loop: P2[], r: number, holes: { loop: P2[]; r: number }[] = []): number {
   const n = awayFrom(c);
+  const centerDir = { x: -n.x, y: -n.y };
+  const guide = getLoopGuide(loop);
   const l = Math.hypot(c.dir.x, c.dir.y) || 1;
   return Math.min(
-    ...[-kWidthBand, 0, kWidthBand].map(
-      o => rayHit({ x: c.at.x + (c.dir.x / l) * o, y: c.at.y + (c.dir.y / l) * o }, { x: -n.x, y: -n.y }, loop, 1e5) - 2 * r
-    )
+    ...[-kWidthBand, 0, kWidthBand].map(o => {
+      const sample =
+        o === 0
+          ? { origin: c.at, dir: centerDir }
+          : guide
+            ? walkAlongLoop(guide, c.at, o)
+            : { origin: { x: c.at.x + (c.dir.x / l) * o, y: c.at.y + (c.dir.y / l) * o }, dir: centerDir };
+      if (!sample) return Infinity;
+      return Math.min(
+        rayHit(sample.origin, sample.dir, loop, 1e5) - 2 * r,
+        ...holes.map(h => rayHit(sample.origin, sample.dir, h.loop, 1e5, 1e-6) - r - h.r)
+      );
+    })
   );
 }
 const kWidthBand = 15;

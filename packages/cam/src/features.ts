@@ -14,6 +14,7 @@ import {
   type Mesh,
   type PathD,
 } from './geom';
+import { components } from './passPlanning';
 import { kSlopeSurfaceMargin, type SlopeSurface } from './slopeFinish';
 import { slopeTerraces, type SlopeTerrace } from './slopeTerraces';
 
@@ -291,7 +292,11 @@ export function extractFeatures(mesh: Mesh, thickness: number, extendOpen = 2): 
     if (level.z >= top - Z_TOL || level.z <= Z_TOL) continue;
     // A pocket's floor stops at the foot of every slope: the slopes are cut in steps afterwards.
     const higher = higherThan(level.z, slopedRegion);
-    const strictRegion = difference(cleanRegion(difference(footprint, higher), 0.01, 0.5), higher);
+    const rawStrict = difference(cleanRegion(difference(footprint, higher), 0.01, 0.5), higher);
+    // Drop standalone sub-0.5 mm² boundary slivers introduced by subtracting `higher`, while keeping <0.5 mm² boss holes paired with larger pockets.
+    const strictRegion = components(rawStrict)
+      .filter(c => polyArea(c) >= 0.5)
+      .flat();
     if (!strictRegion.length) continue;
     const pocket = { floorZ: level.z, strictRegion, above: higher, area: polyArea(strictRegion) };
     pockets.push({ ...pocket, region: openPocketRegion(outlines, pocket, extendOpen) });
