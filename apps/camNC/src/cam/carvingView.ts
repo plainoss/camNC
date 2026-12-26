@@ -37,3 +37,45 @@ export const centred = (item: CarvingItemV1, size: { w: number; h: number }) => 
   if (!box) return { x: size.w / 2, y: size.h / 2 };
   return { x: item.x + size.w / 2 - (box.x0 + box.x1) / 2, y: item.y + size.h / 2 - (box.y0 + box.y1) / 2 };
 };
+
+export const centreX = (item: CarvingItemV1, size: { w: number; h: number }) => {
+  const box = carvingBounds(placeItem(item));
+  if (!box) return { x: size.w / 2, y: item.y };
+  return { x: item.x + size.w / 2 - (box.x0 + box.x1) / 2, y: item.y };
+};
+
+export const centreY = (item: CarvingItemV1, size: { w: number; h: number }) => {
+  const box = carvingBounds(placeItem(item));
+  if (!box) return { x: item.x, y: size.h / 2 };
+  return { x: item.x, y: item.y + size.h / 2 - (box.y0 + box.y1) / 2 };
+};
+
+export function snapCarveMove(
+  item: CarvingItemV1,
+  rawX: number,
+  rawY: number,
+  size: { w: number; h: number },
+  options?: { snapMm?: number; disableSnap?: boolean }
+): { x: number; y: number; snappedX: boolean; snappedY: boolean } {
+  const clampedX = Math.max(0, Math.min(size.w, rawX));
+  const clampedY = Math.max(0, Math.min(size.h, rawY));
+  if (options?.disableSnap) return { x: clampedX, y: clampedY, snappedX: false, snappedY: false };
+  const snapMm = options?.snapMm ?? 4;
+  const box = carvingBounds(placeItem({ ...item, x: clampedX, y: clampedY }));
+  const centerX = box ? (box.x0 + box.x1) / 2 : clampedX;
+  const centerY = box ? (box.y0 + box.y1) / 2 : clampedY;
+  const snappedX = Math.abs(centerX - size.w / 2) <= snapMm;
+  const snappedY = Math.abs(centerY - size.h / 2) <= snapMm;
+  return {
+    x: snappedX ? size.w / 2 - (centerX - clampedX) : clampedX,
+    y: snappedY ? size.h / 2 - (centerY - clampedY) : clampedY,
+    snappedX,
+    snappedY,
+  };
+}
+
+export function itemOverhangsBoard(item: CarvingItemV1, size: { w: number; h: number }, eps = 1e-3): boolean {
+  const box = carvingBounds(placeItem(item));
+  if (!box) return false;
+  return box.x0 < -eps || box.x1 > size.w + eps || box.y0 < -eps || box.y1 > size.h + eps;
+}

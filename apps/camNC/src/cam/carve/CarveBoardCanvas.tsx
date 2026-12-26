@@ -6,8 +6,16 @@ import type { BoardV1 } from '@/cam/boards';
 import { itemName, placeItem, type CarvingArt, type CarvingItemV1, type CarvingV1 } from '@/cam/carving';
 import { CarvingAssistantBoardLayer } from '@/cam/carvingAssistant/BoardLayer';
 import type { useCarvingAssistant } from '@/cam/carvingAssistant/useCarvingAssistant';
-import { carvingBounds as bounds, carvingPath as pathOf, centred } from '@/cam/carvingView';
-import { Crosshair } from 'lucide-react';
+import {
+  carvingBounds as bounds,
+  carvingPath as pathOf,
+  centred,
+  centreX,
+  centreY,
+  itemOverhangsBoard,
+  snapCarveMove,
+} from '@/cam/carvingView';
+import { AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, Crosshair } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { kBoardLeast, kBoardMost } from './CarveSettingsPanel';
 import { carveDepthAt, carveFlatBottoms, type CarveDepthReading } from './carveDepthPreview';
@@ -57,6 +65,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   const view = useRef<HTMLDivElement>(null);
   const [, setViewSize] = useState(0);
   const [hover, setHover] = useState<CarveDepthReading | null>(null);
+  const [snap, setSnap] = useState({ snappedX: false, snappedY: false });
   useLayoutEffect(() => {
     const el = view.current;
     if (!el) return;
@@ -91,6 +100,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     e.preventDefault();
     e.stopPropagation();
     setHover(null);
+    setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
     svgRef.current?.focus();
     svgRef.current?.setPointerCapture(e.pointerId);
     p.flushDraft.current?.();
@@ -128,13 +138,14 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
       const at = toMm(e),
         { item } = d;
       let preview: CarvingItemV1;
-      if (d.mode === 'move')
-        preview = {
-          ...item,
-          x: Math.max(0, Math.min(size.w, item.x + at.x - d.from.x)),
-          y: Math.max(0, Math.min(size.h, item.y + at.y - d.from.y)),
-        };
-      else if (d.mode === 'size') {
+      if (d.mode === 'move') {
+        const next = snapCarveMove(item, item.x + at.x - d.from.x, item.y + at.y - d.from.y, size, { disableSnap: e.shiftKey });
+        setSnap(prev =>
+          prev.snappedX === next.snappedX && prev.snappedY === next.snappedY ? prev : { snappedX: next.snappedX, snappedY: next.snappedY }
+        );
+        preview = { ...item, x: next.x, y: next.y };
+      } else if (d.mode === 'size') {
+        setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
         const height = Math.max(
           5,
           Math.min(
@@ -150,6 +161,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           outline: item.outline.map(loop => loop.map(pt => ({ x: (pt.x * height) / item.height, y: (pt.y * height) / item.height }))),
         };
       } else {
+        setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
         const angle =
           item.rotation + ((Math.atan2(at.y - item.y, at.x - item.x) - Math.atan2(d.from.y - item.y, d.from.x - item.x)) * 180) / Math.PI;
         preview = { ...item, rotation: rotationOf(e.shiftKey ? angle : Math.round(angle / 15) * 15) };
@@ -172,6 +184,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     const d = drag.current;
     drag.current = null;
     p.onDraggedChange(null);
+    setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
     if (!d) return;
     if (d.mode === 'size') {
       if (d.preview.height !== d.item.height) void p.onRedraw(d.item, { height: d.preview.height });
@@ -183,6 +196,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     p.onResizedChange(null);
     drag.current = null;
     p.onDraggedChange(null);
+    setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
     setHover(null);
   };
   p.cancelRef.current = cancel;
@@ -191,6 +205,14 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     () => (carving.region.length ? carveFlatBottoms(carving.region, carving.vBit, carving.maxDepth) : []),
     [carving.region, carving.vBit, carving.maxDepth]
   );
+  const overhangingIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of carving.items) {
+      const active = dragged?.id === item.id ? dragged : item;
+      if (itemOverhangsBoard(active, size)) ids.add(item.id);
+    }
+    return ids;
+  }, [carving.items, dragged, size]);
 
   const pad = Math.max(saved.w, saved.h) * 0.06,
     grip = Math.max(saved.w, saved.h) * 0.025;
@@ -307,6 +329,30 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
               className="pointer-events-none fill-amber-950/65 dark:fill-amber-300/35"
             />
           )}
+          {snap.snappedX && (
+            <line
+              data-testid="carve-guide-x"
+              x1={size.w / 2}
+              y1={0}
+              x2={size.w / 2}
+              y2={size.h}
+              className="pointer-events-none stroke-primary"
+              strokeWidth={0.4}
+              strokeDasharray="2 1.5"
+            />
+          )}
+          {snap.snappedY && (
+            <line
+              data-testid="carve-guide-y"
+              x1={0}
+              y1={size.h / 2}
+              x2={size.w}
+              y2={size.h / 2}
+              className="pointer-events-none stroke-primary"
+              strokeWidth={0.4}
+              strokeDasharray="2 1.5"
+            />
+          )}
           {box && shown && shown.id !== inlineId && !(assistant.open && assistant.replace.on) && (
             <g transform={`translate(${shown.x} ${size.h - shown.y}) rotate(${-shown.rotation})`}>
               <rect
@@ -314,7 +360,12 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
                 y={-box.y1}
                 width={box.x1 - box.x0}
                 height={box.y1 - box.y0}
-                className="cursor-move fill-transparent stroke-primary"
+                data-overhang={overhangingIds.has(shown.id) ? 'true' : undefined}
+                className={
+                  overhangingIds.has(shown.id)
+                    ? 'cursor-move fill-transparent stroke-red-600 dark:stroke-red-400'
+                    : 'cursor-move fill-transparent stroke-primary'
+                }
                 strokeWidth={0.4}
                 strokeDasharray="2 1.5"
                 onPointerDown={start('move', shown)}
@@ -416,6 +467,16 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
               icon: <Crosshair className="size-4" />,
               onSelect: () => p.onUpdateItem(barAt.item.id, centred(barAt.item, size)),
             },
+            {
+              label: 'Centre horizontally',
+              icon: <AlignCenterVertical className="size-4" />,
+              onSelect: () => p.onUpdateItem(barAt.item.id, centreX(barAt.item, size)),
+            },
+            {
+              label: 'Centre vertically',
+              icon: <AlignCenterHorizontal className="size-4" />,
+              onSelect: () => p.onUpdateItem(barAt.item.id, centreY(barAt.item, size)),
+            },
           ]}>
           <CarvingArtFields
             key={p.artResets[barAt.item.id] ?? 0}
@@ -441,6 +502,14 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           data-testid="carve-hover-depth"
           className="pointer-events-none absolute right-3 bottom-3 z-10 rounded-full border border-outline-variant/60 bg-surface-container-low/95 px-3 py-1 text-xs font-medium text-on-surface shadow-elevation-1 tabular-nums">
           Depth {hover.depthMm.toFixed(1)} mm · Width {hover.widthMm.toFixed(1)} mm{hover.flatBottom ? ' · Flat bottom' : ''}
+        </div>
+      )}
+      {overhangingIds.size > 0 && (
+        <div
+          data-testid="carve-overhang-warning"
+          className="pointer-events-none absolute bottom-3 left-16 z-10 flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-50/95 px-3 py-1 text-xs font-medium text-red-700 shadow-elevation-1 dark:border-red-400/40 dark:bg-red-950/90 dark:text-red-200">
+          <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+          Artwork extends outside board
         </div>
       )}
       {p.children}
