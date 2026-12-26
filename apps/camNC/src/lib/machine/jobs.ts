@@ -4,7 +4,7 @@ import { useStore, getMachineBounds } from '@/store/store';
 import { Vector3 } from 'three';
 import { signal } from '@preact/signals-react';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import {
   invalidateJobRecovery,
   JobRecord,
@@ -407,6 +407,26 @@ async function dispatchExecution(context: RunContext, dispatch: Dispatch) {
   }
 }
 
+type DepthViewStore = typeof import('@/visualize/depthViewStore').useDepthView;
+let depthViewStore: DepthViewStore | null = null;
+let depthViewPromise: Promise<DepthViewStore | null> | null = null;
+
+function loadDepthViewStore(): Promise<DepthViewStore | null> {
+  if (depthViewStore) return Promise.resolve(depthViewStore);
+  if (!depthViewPromise) {
+    depthViewPromise = import('@/visualize/depthViewStore')
+      .then(mod => {
+        depthViewStore = mod.useDepthView;
+        return depthViewStore;
+      })
+      .catch(() => null);
+  }
+  return depthViewPromise;
+}
+
+// Preload eagerly in normal runtime; partial @/store/store test mocks (e.g. jobs.homing.test.ts) fall back safely.
+void loadDepthViewStore();
+
 async function startProgram(setXYZero: boolean) {
   const api = getCncApi();
   const { toolpath, toolpathName, stockHeight } = useStore.getState();
@@ -414,7 +434,11 @@ async function startProgram(setXYZero: boolean) {
   if (isManufacturingLocked()) throw new Error('Review or dismiss the original machine job before starting another program.');
   assertInsideTravel();
   const safeStockHeight = stockHeight ?? 0;
-  const zeroAt = typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined;
+  const depthView = depthViewStore ?? (await loadDepthViewStore());
+  const chosenZeroAt = depthView?.getState().zeroAt ?? null;
+  const zeroAt =
+    chosenZeroAt ??
+    (typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined);
   assertProgramSafety(toolpath.gcode, safeStockHeight, zeroAt);
   const context = captureRunContext(api),
     pendingZero = api.currentZero?.value,
@@ -618,6 +642,24 @@ export function useJobChecklist() {
   const toolpath = useStore(s => s.toolpath);
   const offset = useStore(s => s.toolpathOffset);
   const stockHeight = useStore(s => s.stockHeight);
+  const chosenZeroAt = useSyncExternalStore(
+    onStoreChange => {
+      if (depthViewStore) return depthViewStore.subscribe(onStoreChange);
+      let unsubscribe: (() => void) | undefined;
+      let active = true;
+      void loadDepthViewStore().then(store => {
+        if (!active || !store) return;
+        unsubscribe = store.subscribe(onStoreChange);
+        onStoreChange();
+      });
+      return () => {
+        active = false;
+        unsubscribe?.();
+      };
+    },
+    () => depthViewStore?.getState().zeroAt ?? null,
+    () => null
+  );
   const homed = api.homed.value;
   const zZeroed = api.zZeroedAt.value !== null;
   const machineZero = api.currentZero.value;
@@ -633,7 +675,9 @@ export function useJobChecklist() {
   if (!toolpath) return [];
   const bounds = toolpath.getBounds();
   const safeStockHeight = stockHeight ?? 0;
-  const zeroAt = typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined;
+  const zeroAt =
+    chosenZeroAt ??
+    (typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined);
   const zTier = resolveZZeroTier({
     zZeroedAt: api.zZeroedAt.value,
     gcodeSetsZ: hasProbeOrZeroCommand(toolpath.gcode),

@@ -40,8 +40,8 @@ export interface ToolpathAudit {
   warnings: ToolpathAuditWarning[];
 }
 
-// Outer key: ParsedToolpath identity; inner key: coerced non-negative stockHeight.
-const auditCache = new WeakMap<ParsedToolpath, Map<number, ToolpathAudit>>();
+// Outer key: ParsedToolpath identity; inner key: `${safeStockHeight}:${zeroAtOverride ?? 'auto'}`.
+const auditCache = new WeakMap<ParsedToolpath, Map<string, ToolpathAudit | null>>();
 
 function coerceStockHeight(stockHeight: number): number {
   return Number.isFinite(stockHeight) && stockHeight > 0 ? stockHeight : 0;
@@ -152,24 +152,30 @@ export function auditGcodeSafety(input: GcodeSafetyAuditInput): ToolpathAuditWar
 
 /**
  * Audit a parsed G-code toolpath for acceleration-aware timing, cut/rapid distances, tool metadata,
- * modal unit/distance hazards, and FluidNC/router safety issues. Cached per `(toolpath, stockHeight)`.
+ * modal unit/distance hazards, and FluidNC/router safety issues. Cached per `(toolpath, stockHeight, zeroAtOverride)`.
  */
-export function auditToolpath(toolpath: ParsedToolpath | null | undefined, stockHeight: number): ToolpathAudit | null {
+export function auditToolpath(
+  toolpath: ParsedToolpath | null | undefined,
+  stockHeight: number,
+  zeroAtOverride?: ZeroAt | null
+): ToolpathAudit | null {
   if (!toolpath || typeof toolpath.gcode !== 'string' || !toolpath.gcode.trim()) return null;
 
   const safeStockHeight = coerceStockHeight(stockHeight);
+  const cacheKey = `${safeStockHeight}:${zeroAtOverride ?? 'auto'}`;
   let byStock = auditCache.get(toolpath);
-  const cached = byStock?.get(safeStockHeight);
-  if (cached) return cached;
+  const cached = byStock?.get(cacheKey);
+  if (cached !== undefined) return cached;
 
   const gcode = toolpath.gcode;
   const modes = detectGcodeModes(gcode);
   const tools = parseToolInfo(gcode);
   const moves = readGcode(gcode);
-  const zeroAt =
+  const guessed =
     typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function'
       ? guessZeroAt(toolpath, safeStockHeight)
       : inferZeroAtFromMoves(moves, safeStockHeight);
+  const zeroAt = zeroAtOverride ?? guessed;
   const timing = estimateProgramTime(gcode, LOWRIDER_V4_REFERENCE_PROFILE, { initialWorkPosition: [0, 0, 0] });
   const metricsStockTop = safeStockHeight > 0 && zeroAt === 'bottom' ? safeStockHeight : 0;
   const programMetrics = metrics(moves, metricsStockTop);
@@ -202,7 +208,7 @@ export function auditToolpath(toolpath: ParsedToolpath | null | undefined, stock
     byStock = new Map();
     auditCache.set(toolpath, byStock);
   }
-  byStock.set(safeStockHeight, audit);
+  byStock.set(cacheKey, audit);
   return audit;
 }
 

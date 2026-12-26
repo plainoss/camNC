@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import TimeAgo from 'react-timeago-i18n';
 import { Vector3 } from 'three';
 import { RecomputePnpButton } from './RecomputePnpButton';
+import { useDepthView } from './depthViewStore';
 import { type ToolInfo } from './guess-tools';
 import { shapeFromToolInfo } from './stockSim/toolShapes';
 import { getTimeAgoLocale } from './timeAgoLocale';
@@ -173,8 +174,9 @@ export function BoundsInfo() {
   const finiteBounds = hasFiniteXYBounds(bounds) ? bounds : null;
   const fit = finiteBounds && machineBounds && toolpathOffset ? checkToolpathBedFit(finiteBounds, toolpathOffset, machineBounds) : null;
   const fitsInBed = finiteBounds && machineBounds ? canFitInMachineBounds(finiteBounds, machineBounds) : true;
+  const chosenZeroAt = useDepthView(s => s.zeroAt);
   const canUpdateOffset = typeof setToolpathOffset === 'function';
-  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight, chosenZeroAt), [toolpath, stockHeight, chosenZeroAt]);
 
   function applyOffset(next: { x: number; y: number; z: number }) {
     if (isManufacturingLocked() || setupLocked) return;
@@ -382,7 +384,8 @@ export function BoundsInfoButton() {
   const isOld = pnp ? Date.now() - pnp.lastPnPTime > 60_000 : false;
   const toolpath = useStore(s => s.toolpath);
   const stockHeight = useStore(s => s.stockHeight ?? 0);
-  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+  const chosenZeroAt = useDepthView(s => s.zeroAt);
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight, chosenZeroAt), [toolpath, stockHeight, chosenZeroAt]);
   const hasAuditError = audit?.warnings.some(w => w.severity === 'error') ?? false;
   const hasAuditWarn = audit?.warnings.some(w => w.severity === 'warn') ?? false;
 

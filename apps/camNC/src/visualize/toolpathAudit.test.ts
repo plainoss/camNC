@@ -136,6 +136,38 @@ describe('auditToolpath', () => {
     expect(partialAudit?.zeroAt).toBe('bottom');
     expect(partialAudit?.warnings).toEqual(fullAudit?.warnings);
   });
+
+  it('honors explicit zeroAtOverride and caches auto, top, and bottom independently', () => {
+    // G0 Z8 is safe when Z0=top (stock top is Z0), but rapid-in-stock when Z0=bottom (stock top is Z12).
+    const tp = parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z15\nG0 X10 Y10 Z8\nG1 Z2 F400\nG1 X30 F1000\nM5');
+
+    const autoAudit = auditToolpath(tp, 12);
+    const nullAudit = auditToolpath(tp, 12, null);
+    const bottomAudit = auditToolpath(tp, 12, 'bottom');
+    const topAudit = auditToolpath(tp, 12, 'top');
+
+    expect(autoAudit?.zeroAt).toBe('bottom');
+    expect(autoAudit?.warnings.some(w => w.id === 'rapid-in-stock' && w.severity === 'error')).toBe(true);
+    expect(nullAudit).toBe(autoAudit);
+
+    expect(bottomAudit?.zeroAt).toBe('bottom');
+    expect(bottomAudit?.warnings.some(w => w.id === 'rapid-in-stock' && w.severity === 'error')).toBe(true);
+
+    expect(topAudit?.zeroAt).toBe('top');
+    expect(topAudit?.warnings.some(w => w.id === 'rapid-in-stock')).toBe(false);
+
+    // Cache separation & hit identity across modes.
+    expect(topAudit).not.toBe(bottomAudit);
+    expect(topAudit).not.toBe(autoAudit);
+    expect(bottomAudit).not.toBe(autoAudit);
+    expect(auditToolpath(tp, 12, 'top')).toBe(topAudit);
+    expect(auditToolpath(tp, 12, 'bottom')).toBe(bottomAudit);
+
+    // Partial { gcode } mock without getBounds() also honors zeroAtOverride.
+    const partial = { gcode: tp.gcode } as ParsedToolpath;
+    expect(auditToolpath(partial, 12, 'top')?.zeroAt).toBe('top');
+    expect(auditToolpath(partial, 12, 'top')?.warnings.some(w => w.id === 'rapid-in-stock')).toBe(false);
+  });
 });
 
 describe('auditGcodeSafety', () => {

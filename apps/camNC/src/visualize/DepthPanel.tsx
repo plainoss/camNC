@@ -224,7 +224,7 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
   const levels = useMemo(() => getCutDepthLevels(toolpath), [toolpath]);
   const range = useMemo(() => getCutZRange(toolpath), [toolpath]);
   const bounds = toolpath.getBounds();
-  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight, zeroAt), [toolpath, stockHeight, zeroAt]);
   const auditErrors = useMemo(() => audit?.warnings.filter(w => w.severity === 'error') ?? [], [audit]);
   // Depth of the deepest cut below the stock bottom, in toolpath Z.
   const belowStock = stockHeight > 0 ? -stockHeight - shift - bounds.min.z : 0;

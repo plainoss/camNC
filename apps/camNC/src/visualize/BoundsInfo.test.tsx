@@ -8,11 +8,12 @@ import type { CncApi } from '@/lib/fluidnc/cnc-api';
 import { setExistingCncApi } from '@/lib/fluidnc/machineInstance';
 import { resetTraceBoundsState, traceBoundsState } from '@/lib/machine/traceBounds';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Box2, Box3, Vector2, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BoundsInfo, BoundsInfoButton, formatToolSummary } from './BoundsInfo';
+import { useDepthView } from './depthViewStore';
 import { parseGCode } from './gcodeParsing';
 import { getTimeAgoLocale } from './timeAgoLocale';
 import { checkToolpathBedFit } from './toolpathTravel';
@@ -79,6 +80,7 @@ afterEach(() => {
   storeState.current = { toolpath: undefined };
   useCamMachine.setState(useCamMachine.getInitialState(), true);
   useBedEdit.setState(useBedEdit.getInitialState(), true);
+  useDepthView.setState({ zeroAt: null });
   setExistingCncApi(null);
   resetTraceBoundsState();
   traceSpies.traceJobBounds.mockClear();
@@ -333,6 +335,47 @@ describe('BoundsInfo program audit and indicator', () => {
     };
     rerender(<BoundsInfoButton />);
     expect(screen.queryByTestId('bounds-info-badge')).toBeNull();
+  });
+
+  it('reacts to useDepthView zeroAt overrides in both BoundsInfo and BoundsInfoButton', () => {
+    storeState.current = {
+      toolpath: parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z15\nG0 X10 Y10 Z8\nG1 Z2 F400\nG1 X30 F1000\nM5'),
+      stockHeight: 12,
+    };
+
+    render(<BoundsInfo />);
+    expect(screen.getByRole('alert').textContent).toMatch(/rapid/i);
+
+    act(() => useDepthView.getState().setZeroAt('top'));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    cleanup();
+    useDepthView.setState({ zeroAt: null });
+    render(<BoundsInfoButton />);
+    expect(screen.getByTestId('bounds-info-badge').className).toContain('bg-error');
+
+    act(() => useDepthView.getState().setZeroAt('top'));
+    expect(screen.queryByTestId('bounds-info-badge')).toBeNull();
+
+    // Guessed-top program overridden to bottom also surfaces error in BoundsInfo and BoundsInfoButton.
+    cleanup();
+    useDepthView.setState({ zeroAt: null });
+    storeState.current = {
+      toolpath: parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z8\nG0 X10 Y10 Z8\nG1 Z2 F400\nG1 X20 F1000\nM5'),
+      stockHeight: 12,
+    };
+
+    render(<BoundsInfo />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => useDepthView.getState().setZeroAt('bottom'));
+    expect(screen.getByRole('alert').textContent).toMatch(/rapid/i);
+
+    cleanup();
+    useDepthView.setState({ zeroAt: null });
+    render(<BoundsInfoButton />);
+    expect(screen.queryByTestId('bounds-info-badge')).toBeNull();
+    act(() => useDepthView.getState().setZeroAt('bottom'));
+    expect(screen.getByTestId('bounds-info-badge').className).toContain('bg-error');
   });
 });
 

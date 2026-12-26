@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useCamMachine } from '@/cam/machine/camMachine';
+import { useDepthView } from '@/visualize/depthViewStore';
+import { parseGCode, type ParsedToolpath } from '@/visualize/gcodeParsing';
+import type { StateCreator } from 'zustand';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { rememberExecutionProgram } from './executionProgram';
 import type { InterruptedJob } from './jobRecovery';
-import { prepareResume, runningJobTitle } from './jobs';
+import { prepareResume, runningJobTitle, uploadAndRun, useJobChecklist } from './jobs';
 
-const apiState = vi.hoisted(() => ({
-  travel: {
+const apiState = vi.hoisted(() => {
+  const travel = {
     x: { min: 0, max: 300, softLimits: true },
     y: { min: 0, max: 300, softLimits: true },
     z: { min: -97, max: 3, softLimits: true },
@@ -12,30 +16,148 @@ const apiState = vi.hoisted(() => ({
     x: { min: number; max: number; softLimits: boolean } | null;
     y: { min: number; max: number; softLimits: boolean } | null;
     z: { min: number; max: number; softLimits: boolean } | null;
-  } | null,
-  status: {
+  } | null;
+  const status = {
+    state: 'Idle' as const,
     mpos: { x: 10, y: 10, z: 2 },
     wco: { x: 0, y: 0, z: -40 },
   } as {
+    state?: 'Idle';
     mpos: { x: number; y: number; z: number };
     wco: { x: number; y: number; z: number };
-  } | null,
+  } | null;
+
+  const mockApi = {
+    host: { value: 'jobs-test' },
+    isConnected: { value: true },
+    state: { value: 'Idle' as string | null },
+    homed: { value: true },
+    zZeroedAt: { value: 1000 as number | null },
+    currentZero: { value: null as { x: number; y: number; z: number } | null },
+    jobProgress: { value: null as unknown },
+    jobStartedAt: { value: null as unknown },
+    zInvalidatedReason: { value: null as string | null },
+    ensureTravel: vi.fn(),
+    uploadGcode: vi.fn(async () => {}),
+    runFile: vi.fn(async () => {}),
+    getCurrentZero: vi.fn(async () => mockApi.currentZero.value ?? mockApi.status.value?.wco ?? null),
+    travel: { value: travel },
+    status: { value: status },
+  };
+  return mockApi;
+});
+
+const storeState = vi.hoisted(() => ({
+  toolpath: null as ParsedToolpath | { gcode: string } | null,
+  toolpathName: 'test-job.nc' as string | null,
+  toolpathOffset: { x: 0, y: 0, z: 0 },
+  stockHeight: 12,
+  toolDiameter: 3.175,
+  setIsToolpathDragging: () => {},
+  setToolpathOffset: () => {},
+}));
+
+vi.mock('react', async importOriginal => {
+  const actual = await importOriginal<typeof import('react')>();
+  const useEffect = () => {};
+  const useSyncExternalStore = (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot();
+  return {
+    ...actual,
+    default: { ...actual, useEffect, useSyncExternalStore },
+    useEffect,
+    useSyncExternalStore,
+  };
+});
+
+vi.mock('zustand', async importOriginal => {
+  const actual = await importOriginal<typeof import('zustand')>();
+  const makeBound = <T>(initializer: StateCreator<T, [], []>) => {
+    const store = actual.createStore<T>(initializer);
+    const useBound = (selector: (s: T) => unknown = s => s) => selector(store.getState());
+    return Object.assign(useBound, store);
+  };
+  return {
+    ...actual,
+    create: <T>(initializer?: StateCreator<T, [], []>) =>
+      initializer ? makeBound(initializer) : (fn: StateCreator<T, [], []>) => makeBound(fn),
+  };
+});
+
+vi.mock('@/lib/demo/demo-storage', () => {
+  const mem = new Map<string, string>();
+  return {
+    demoStorage: {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => mem.set(k, v),
+      removeItem: (k: string) => mem.delete(k),
+    },
+  };
+});
+
+const jobRecordState = vi.hoisted(() => ({ stored: null as unknown }));
+
+vi.mock('./jobRecord', async importOriginal => {
+  const actual = await importOriginal<typeof import('./jobRecord')>();
+  return {
+    ...actual,
+    readJobRecordHead: vi.fn(async () => ({ record: jobRecordState.stored, stored: jobRecordState.stored })),
+    saveJobRecordAtHead: vi.fn(async (_head: unknown, next: unknown) => {
+      jobRecordState.stored = next;
+      return true;
+    }),
+    invalidateJobRecovery: vi.fn(async () => {
+      jobRecordState.stored = null;
+    }),
+    clearJobRecord: vi.fn(async () => {
+      jobRecordState.stored = null;
+    }),
+  };
+});
+
+vi.mock('@/store/store', () => ({
+  useStore: Object.assign((selector: (s: typeof storeState) => unknown) => selector(storeState), {
+    getState: () => storeState,
+  }),
+  getMachineBounds: () => null,
+  useIsCameraReady: () => false,
+}));
+
+vi.mock('@wbcnc/ui/components/sonner', () => ({
+  toast: { error: vi.fn(), promise: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
 vi.mock('@/lib/fluidnc/machine', () => ({
-  getCncApi: () => ({
-    travel: { value: apiState.travel },
-    status: { value: apiState.status },
-  }),
+  getExistingCncApi: () => null,
+  getCncApi: () => apiState,
 }));
 
+beforeAll(async () => {
+  await vi.dynamicImportSettled();
+});
+
 afterEach(() => {
-  apiState.travel = {
+  jobRecordState.stored = null;
+  useCamMachine.setState(useCamMachine.getInitialState(), true);
+  useDepthView.setState({ zeroAt: null });
+  vi.clearAllMocks();
+  apiState.isConnected.value = true;
+  apiState.state.value = 'Idle';
+  apiState.homed.value = true;
+  apiState.zZeroedAt.value = 1000;
+  apiState.currentZero.value = null;
+  apiState.jobProgress.value = null;
+  apiState.jobStartedAt.value = null;
+  apiState.zInvalidatedReason.value = null;
+  storeState.toolpath = null;
+  storeState.stockHeight = 12;
+  storeState.toolpathOffset = { x: 0, y: 0, z: 0 };
+  apiState.travel.value = {
     x: { min: 0, max: 300, softLimits: true },
     y: { min: 0, max: 300, softLimits: true },
     z: { min: -97, max: 3, softLimits: true },
   };
-  apiState.status = {
+  apiState.status.value = {
+    state: 'Idle',
     mpos: { x: 10, y: 10, z: 2 },
     wco: { x: 0, y: 0, z: -40 },
   };
@@ -96,13 +218,82 @@ describe('prepareResume', () => {
   });
 
   it('omits G0 Z approach when restart Z is already at maxWorkZ and falls back to safeZMachine when travel is null', () => {
-    apiState.travel = null;
-    apiState.status = { mpos: { x: 10, y: 10, z: 2 }, wco: { x: 0, y: 0, z: -40 } };
+    apiState.travel.value = null;
+    apiState.status.value = { mpos: { x: 10, y: 10, z: 2 }, wco: { x: 0, y: 0, z: -40 } };
     // safeZMachine = mpos.z = 2 => maxWorkZ = 42; restart Z = 42 leaves zero headroom.
     const job = makeJob('G21 G90 G17\nG0 X10 Y10 Z42\nG1 Z40 F300\n');
     const resume = prepareResume(job, 2);
     const preamble = resume.gcode.split('\n').slice(0, resume.preambleLines);
     expect(preamble.some(l => l.startsWith('G0 Z'))).toBe(false);
     expect(preamble).toContain('G1 Z42 F300');
+  });
+});
+
+describe('zeroAt override in useJobChecklist and startProgram', () => {
+  // Guessed zeroAt is 'bottom' (min.z=2 >= -0.5, max.z=15 > 12), where G0 Z8 is a rapid inside 12mm stock.
+  const guessedBottomRapidAtZ8 = 'G21 G90\nM3 S12000\nG0 X0 Y0 Z15\nG0 X10 Y10 Z8\nG1 Z2 F400\nG1 X30 F1000\nM5';
+  // Guessed zeroAt is 'top' (max.z=8 <= 12), where G0 X10 Y10 Z8 is safe for Z0=top but rapid-in-stock for Z0=bottom.
+  const guessedTopRapidAtZ8 = 'G21 G90\nM3 S12000\nG0 X0 Y0 Z8\nG0 X10 Y10 Z8\nG1 Z2 F400\nG1 X20 F1000\nM5';
+
+  it('useJobChecklist honors useDepthView zeroAt override while keeping zeroAt=null default invariant', () => {
+    expect(useJobChecklist()).toEqual([]);
+
+    storeState.stockHeight = 12;
+    storeState.toolpath = parseGCode(guessedBottomRapidAtZ8);
+
+    // Default (zeroAt === null): guessed 'bottom' flags rapid-in-stock as blocking.
+    let safetyItem = useJobChecklist().find(i => i.id === 'program-safety');
+    expect(safetyItem).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+
+    // User overrides to 'top': rapid at Z8 is above stock top (Z0), so safety block clears.
+    useDepthView.getState().setZeroAt('top');
+    expect(useJobChecklist().find(i => i.id === 'program-safety')).toBeUndefined();
+
+    // Guessed 'top' overridden to 'bottom' catches rapid at Z8 inside 12mm stock.
+    useDepthView.getState().setZeroAt(null);
+    storeState.toolpath = parseGCode(guessedTopRapidAtZ8);
+    expect(useJobChecklist().find(i => i.id === 'program-safety')).toBeUndefined();
+
+    useDepthView.getState().setZeroAt('bottom');
+    safetyItem = useJobChecklist().find(i => i.id === 'program-safety');
+    expect(safetyItem).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+  });
+
+  it('startProgram (uploadAndRun) honors useDepthView zeroAt override and preserves partial { gcode } guard', async () => {
+    storeState.stockHeight = 12;
+    storeState.toolpath = parseGCode(guessedBottomRapidAtZ8);
+
+    // Default (zeroAt === null): guessed 'bottom' blocks before upload/run.
+    await expect(uploadAndRun()).rejects.toThrow(/Cannot run program/);
+    expect(apiState.uploadGcode).not.toHaveBeenCalled();
+    expect(apiState.runFile).not.toHaveBeenCalled();
+
+    // Override to 'top': same program is safe and runs.
+    useDepthView.getState().setZeroAt('top');
+    await uploadAndRun();
+    expect(apiState.uploadGcode).toHaveBeenCalledOnce();
+    expect(apiState.runFile).toHaveBeenCalledOnce();
+
+    vi.clearAllMocks();
+
+    // Guessed 'top' overridden to 'bottom': blocks before upload/run.
+    useDepthView.getState().setZeroAt(null);
+    storeState.toolpath = parseGCode(guessedTopRapidAtZ8);
+    await uploadAndRun();
+    expect(apiState.runFile).toHaveBeenCalledOnce();
+
+    vi.clearAllMocks();
+    useDepthView.getState().setZeroAt('bottom');
+    await expect(uploadAndRun()).rejects.toThrow(/Cannot run program/);
+    expect(apiState.uploadGcode).not.toHaveBeenCalled();
+    expect(apiState.runFile).not.toHaveBeenCalled();
+
+    // Partial { gcode } mock without getBounds() still works safely with zeroAt=null and explicit override.
+    useDepthView.getState().setZeroAt(null);
+    storeState.toolpath = { gcode: guessedBottomRapidAtZ8 };
+    await expect(uploadAndRun()).rejects.toThrow(/Cannot run program/);
+    useDepthView.getState().setZeroAt('top');
+    await uploadAndRun();
+    expect(apiState.runFile).toHaveBeenCalledOnce();
   });
 });
