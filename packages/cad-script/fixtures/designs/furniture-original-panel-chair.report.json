@@ -1033,7 +1033,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 69.2,
+    "minutes": 69.1,
     "operations": [
      {
       "label": "3 edge grooves 9.2 deep",
@@ -1580,7 +1580,7 @@
      "ok": true
     }
    ],
-   "minutes": 103,
+   "minutes": 102.9,
    "operations": [
     {
      "label": "3 edge grooves 9.2 deep",
@@ -1645,7 +1645,7 @@
      "ok": true
     }
    ],
-   "minutes": 69.2,
+   "minutes": 69.1,
    "operations": [
     {
      "label": "Outline + finish lap",

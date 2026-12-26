@@ -180,7 +180,9 @@ describe('open-edge pocket cutting transitions', () => {
       expect(moves.some(m => m.feed === 1800 && Math.hypot(m.to[0] - m.from[0], m.to[1] - m.from[1]) > 50)).toBe(true);
 
       // Wall-cutting pass (finish pass when allowance > 0, or last row when allowance === 0) slows down around internal 90-degree corners.
-      const wallPass = expectAllowance ? op.passes.find(p => p.phase === 'finish' && p.pts[0]![2] === 18 - depth)! : op.passes.at(-1)!;
+      const wallPass = expectAllowance
+        ? op.passes.find(p => p.phase === 'finish' && p.pts.some((pt, i) => p.roles?.[i] === 'finish' && pt[2] === 18 - depth))!
+        : op.passes.at(-1)!;
       expect(wallPass.roles).toContain('corner');
 
       // Roughing entry rampAlong pass leaves materialSide undefined and emits no 'corner' splits.
@@ -224,4 +226,147 @@ describe('open-edge pocket cutting transitions', () => {
       expect(cornerEdges(leftRes)).toEqual(cornerEdges(rightRes));
     }
   );
+});
+
+describe('open-pocket closed island finish leads and reduced finish retracts', () => {
+  const customOpenPart = (outline: PathD, region: PathsD, floorZ: number, thickness = 18): PartFeatures => {
+    const upper = difference([outline], region);
+    return {
+      thickness,
+      outlines: [outline],
+      footprint: [outline],
+      throughHoles: [],
+      levels: [{ z: thickness, region: upper, area: polyArea(upper) }],
+      pockets: [{ floorZ, region, strictRegion: region, above: upper, area: polyArea(region) }],
+      bottomFaces: [],
+      slopedArea: 0,
+    };
+  };
+
+  const distToRect = (x: number, y: number, [x0, y0, x1, y1]: [number, number, number, number]) => {
+    const edges: [number, number, number, number][] = [
+      [x0, y0, x1, y0],
+      [x1, y0, x1, y1],
+      [x1, y1, x0, y1],
+      [x0, y1, x0, y0],
+    ];
+    return Math.min(...edges.map(([ax, ay, bx, by]) => distPointSeg(x, y, ax, ay, bx, by)));
+  };
+
+  const hasDiagonalFinishDescent = (passes: { phase?: string; pts: Vec3[] }[]) =>
+    passes
+      .filter(p => p.phase === 'finish')
+      .some(p =>
+        p.pts.slice(1).some((pt, i) => {
+          const prev = p.pts[i]!;
+          return pt[2] < prev[2] - 1e-6 && Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 1e-6;
+        })
+      );
+
+  it.each([true, false])(
+    'emits tangent leads on closed island finish loops, keeps materialSide=right, and slashes retracts (climb=%s)',
+    climb => {
+      const outline = rect(0, 0, 100, 100);
+      const islandBox: [number, number, number, number] = [40, 40, 60, 60];
+      const region = [rect(-1, 10, 101, 90), rect(...islandBox).reverse()];
+      const job = camPart(customOpenPart(outline, region, 12, 18), {
+        cutThrough: false,
+        pocketWallAllowance: 0.3,
+        climb,
+      });
+      const op = job.operations[0]!;
+      const toolRadius = op.tool.diameter / 2;
+      const finishPasses = op.passes.filter(p => p.phase === 'finish');
+      expect(finishPasses).toHaveLength(12);
+      expect(finishPasses.every(p => p.materialSide === 'right')).toBe(true);
+
+      // Closed island finish passes emit tangent lead-in/lead-out in the cleared cavity and zero per-depth island retracts.
+      const islandFinishPasses = finishPasses.filter(
+        p => p.roles?.includes('lead-in') && p.roles?.includes('lead-out') && p.pts.length > 60
+      );
+      expect(islandFinishPasses).toHaveLength(4);
+      expect(islandFinishPasses[0]!.link).toBe('retract');
+      for (const pass of islandFinishPasses.slice(1)) {
+        expect(pass.link).toBe('direct');
+      }
+      for (const pass of islandFinishPasses) {
+        const entry = pass.pts[0]!;
+        const exit = pass.pts[pass.pts.length - 1]!;
+        expect(distToRect(entry[0], entry[1], islandBox)).toBeGreaterThan(toolRadius);
+        expect(distToRect(exit[0], exit[1], islandBox)).toBeGreaterThan(toolRadius);
+      }
+
+      // Total finish retracts drop sharply from the 12-retract baseline.
+      const finishRetracts = finishPasses.filter(p => p.link === 'retract').length;
+      expect(finishRetracts).toBeLessThanOrEqual(3);
+      expect(hasDiagonalFinishDescent(op.passes)).toBe(false);
+      expect(job.stockSummary!.retractedLinks).toBe(0);
+
+      const code = toGcode(job, { stockSize: [100, 100, 18] });
+      expect(() => validateFluidNCOutput(code)).not.toThrow();
+      expect(checkGcodeSafety(code, { stockTop: 18, size: [100, 100], minZ: 12, toolRadius })).toEqual([]);
+    }
+  );
+
+  it('reduces multi-depth finish retracts on a C-shaped open pocket while certifying every direct link', () => {
+    const outline = rect(0, 0, 100, 100);
+    const region = [rect(-1, 20, 80, 80)];
+    const job = camPart(customOpenPart(outline, region, 12, 18), {
+      cutThrough: false,
+      pocketWallAllowance: 0.3,
+    });
+    const op = job.operations[0]!;
+    const toolRadius = op.tool.diameter / 2;
+    const finishPasses = op.passes.filter(p => p.phase === 'finish');
+    expect(finishPasses).toHaveLength(4);
+    expect(finishPasses.every(p => p.materialSide === 'right')).toBe(true);
+    expect(finishPasses.filter(p => p.link === 'retract').length).toBeLessThan(4);
+    expect(hasDiagonalFinishDescent(op.passes)).toBe(false);
+    expect(job.stockSummary!.retractedLinks).toBe(0);
+
+    const code = toGcode(job, { stockSize: [100, 100, 18] });
+    expect(() => validateFluidNCOutput(code)).not.toThrow();
+    expect(checkGcodeSafety(code, { stockTop: 18, size: [100, 100], minZ: 12, toolRadius })).toEqual([]);
+  });
+
+  it('falls back gracefully when a narrow channel prevents closed-loop profile leads', () => {
+    const outline = rect(0, 0, 100, 100);
+    // 3.3 mm channels above and below the island allow a 3.175 mm bit to pass, leaving too little width for profile leads.
+    const region = [rect(-1, 31.7, 101, 68.3), rect(20, 35, 80, 65).reverse()];
+    const job = camPart(customOpenPart(outline, region, 14, 18), {
+      cutThrough: false,
+      pocketWallAllowance: 0.2,
+    });
+    const op = job.operations[0]!;
+    const toolRadius = op.tool.diameter / 2;
+    const finishPasses = op.passes.filter(p => p.phase === 'finish');
+    expect(finishPasses.length).toBeGreaterThan(0);
+    expect(finishPasses.every(p => p.materialSide === 'right')).toBe(true);
+    expect(hasDiagonalFinishDescent(op.passes)).toBe(false);
+    expect(job.stockSummary!.retractedLinks).toBe(0);
+
+    const code = toGcode(job, { stockSize: [100, 100, 18] });
+    expect(() => validateFluidNCOutput(code)).not.toThrow();
+    expect(checkGcodeSafety(code, { stockTop: 18, size: [100, 100], minZ: 14, toolRadius })).toEqual([]);
+  });
+
+  it('handles pocketWallAllowance > toolRadius on closed island open pockets with zero retractedLinks', () => {
+    const outline = rect(0, 0, 100, 100);
+    const region = [rect(-1, 10, 101, 90), rect(40, 40, 60, 60).reverse()];
+    const job = camPart(customOpenPart(outline, region, 14, 18), {
+      cutThrough: false,
+      pocketWallAllowance: 2.0,
+    });
+    const op = job.operations[0]!;
+    const toolRadius = op.tool.diameter / 2;
+    const finishPasses = op.passes.filter(p => p.phase === 'finish');
+    expect(finishPasses.length).toBeGreaterThan(0);
+    expect(finishPasses.every(p => p.materialSide === 'right')).toBe(true);
+    expect(hasDiagonalFinishDescent(op.passes)).toBe(false);
+    expect(job.stockSummary!.retractedLinks).toBe(0);
+
+    const code = toGcode(job, { stockSize: [100, 100, 18] });
+    expect(() => validateFluidNCOutput(code)).not.toThrow();
+    expect(checkGcodeSafety(code, { stockTop: 18, size: [100, 100], minZ: 14, toolRadius })).toEqual([]);
+  });
 });
