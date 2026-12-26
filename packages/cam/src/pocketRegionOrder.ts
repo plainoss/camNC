@@ -62,8 +62,9 @@ export function regionLinks(groups: PathD[][], reach: number, closed: boolean): 
  * it follows is cut, and the nearest ready one goes next. With no split there is one region, in the original order.
  *
  * A group's paths that follow the same paths, directly or through each other (the rings either side of an island), are
- * one band, as are a group's first paths that lead into the same ones. A region is a run of bands that each lead into
- * exactly one band, and are the only band leading into it.
+ * one band, as are a group's first paths that lead into the same ones. When `closed` is false (open pockets), only
+ * pred-less first paths union via shared `succs`, never via `preds`, keeping diverging groove arms separate. A region
+ * is a run of bands that each lead into exactly one band, and are the only band leading into it.
  */
 export function forEachRegion(
   groups: PathD[][],
@@ -85,7 +86,11 @@ export function forEachRegion(
       return root;
     };
     const ids = paths.map((_, i) => id(g, i));
-    for (const n of ids) for (const m of preds[n]!.length ? preds[n]! : succs[n]!) parent.set(find(n), find(m));
+    if (closed) {
+      for (const n of ids) for (const m of preds[n]!.length ? preds[n]! : succs[n]!) parent.set(find(n), find(m));
+    } else {
+      for (const n of ids) if (!preds[n]!.length) for (const m of succs[n]!) parent.set(find(n), find(m));
+    }
     const byRoot = new Map<number, number>();
     for (const n of ids) {
       const root = find(n);

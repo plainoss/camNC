@@ -161,4 +161,41 @@ describe('pocket regions', () => {
     const lobes = [[square(0, 0, 1)], [square(0, 0, 3), square(100, 0, 1)], [rect(-5, -5, 105, 5)]];
     expect(regions(lobes)).toEqual([['0.0', '1.0'], ['1.1'], ['2.0']]);
   });
+
+  it('keeps diverging open-groove arms separated when closed is false while preserving closed=true unioning', () => {
+    const line = (x: number, y0: number, y1: number): PathD => [
+      { x, y: y0 },
+      { x, y: y1 },
+    ];
+    // Center row x=10 splits into two parallel diverging wall arms at x=8 and x=12, continuing to x=6 and x=14.
+    const groove = [[line(10, 0, 50)], [line(8, 0, 50), line(12, 0, 50)], [line(6, 0, 50), line(14, 0, 50)]];
+    const openLinks = regionLinks(groove, 2.5, false);
+    const openOut: string[][] = [];
+    forEachRegion(groove, openLinks, false, { x: 11, y: 0 }, region => {
+      openOut.push(region.map(({ group, index }) => `${group}.${index}`));
+      const last = region[region.length - 1]!;
+      return groove[last.group]![last.index]![0];
+    });
+    expect(openOut).toEqual([['0.0'], ['1.0', '2.0'], ['1.1', '2.1']]);
+
+    // First pred-less rows that share a downstream successor still merge into one band when closed=false.
+    const converging = [[line(8, 0, 50), line(12, 0, 50)], [line(10, 0, 50)]];
+    const convLinks = regionLinks(converging, 2.5, false);
+    const convOut: string[][] = [];
+    forEachRegion(converging, convLinks, false, { x: 0, y: 0 }, region => {
+      convOut.push(region.map(({ group, index }) => `${group}.${index}`));
+      const last = region[region.length - 1]!;
+      return converging[last.group]![last.index]![0];
+    });
+    expect(convOut).toEqual([['0.0', '0.1', '1.0']]);
+
+    // When closed=true, nodes sharing a predecessor still union into one band.
+    const closedOut: string[][] = [];
+    forEachRegion(groove, regionLinks(groove, 2.5, true), true, { x: 11, y: 0 }, region => {
+      closedOut.push(region.map(({ group, index }) => `${group}.${index}`));
+      const last = region[region.length - 1]!;
+      return groove[last.group]![last.index]![0];
+    });
+    expect(closedOut).toEqual([['0.0', '1.0', '1.1'], ['2.1'], ['2.0']]);
+  });
 });

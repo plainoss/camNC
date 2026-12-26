@@ -1194,7 +1194,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 86,
+    "minutes": 85.3,
     "operations": [
      {
       "label": "Edge groove 6 deep",
@@ -2010,7 +2010,7 @@
      "ok": true
     }
    ],
-   "minutes": 263.1,
+   "minutes": 263.4,
    "operations": [
     {
      "label": "Edge groove 6 deep",

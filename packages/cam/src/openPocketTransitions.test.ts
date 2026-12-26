@@ -369,4 +369,33 @@ describe('open-pocket closed island finish leads and reduced finish retracts', (
     expect(() => validateFluidNCOutput(code)).not.toThrow();
     expect(checkGcodeSafety(code, { stockTop: 18, size: [100, 100], minZ: 14, toolRadius })).toEqual([]);
   });
+
+  it('keeps diverging open-groove arms continuous with bounded passes, retracts, zero retractedLinks, and safe G-code', () => {
+    // 120x80x16 mm dual-groove block: two 30 mm wide double-ended open grooves (floorZ=6), each splitting from center out.
+    const outline = rect(0, 0, 120, 80);
+    const dualGrooves = [rect(21, -2, 51, 82), rect(70, -2, 100, 82)];
+    const part = customOpenPart(outline, dualGrooves, 6, 16);
+    const job = camPart(part, { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+    const op = job.operations[0]!;
+    const roughPasses = op.passes.filter(p => p.phase === 'rough');
+    const roughRetracts = roughPasses.filter(p => p.link === 'retract').length;
+    expect(roughPasses.length).toBeLessThanOrEqual(120);
+    expect(roughRetracts).toBeLessThanOrEqual(32);
+    expect(job.stockSummary!.retractedLinks).toBe(0);
+
+    // Each groove cuts left and right wall arms cleanly per Z level without alternating across the center cavity.
+    const leftArmRough = roughPasses.filter(p => p.pts.every(q => q[0] < 35 && q[0] > 21));
+    const rightArmRough = roughPasses.filter(p => p.pts.every(q => q[0] > 37 && q[0] < 51));
+    expect(leftArmRough.length).toBeGreaterThan(4);
+    expect(rightArmRough.length).toBeGreaterThan(4);
+    const firstRightIdx = roughPasses.indexOf(rightArmRough[0]!);
+    const lastLeftIdx = roughPasses.indexOf(leftArmRough.at(-1)!);
+    const firstLeftIdx = roughPasses.indexOf(leftArmRough[0]!);
+    const lastRightIdx = roughPasses.indexOf(rightArmRough.at(-1)!);
+    expect(lastLeftIdx < firstRightIdx || lastRightIdx < firstLeftIdx).toBe(true);
+
+    const code = toGcode(job, { stockSize: [120, 80, 16] });
+    expect(() => validateFluidNCOutput(code)).not.toThrow();
+    expect(checkGcodeSafety(code, { stockTop: 16, size: [120, 80], minZ: 6, toolRadius: 3 })).toEqual([]);
+  });
 });

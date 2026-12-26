@@ -3,6 +3,7 @@ import { extractFeatures } from './features';
 import { cross, sub, type Mesh, type Vec3 } from './geom';
 import { camBoard, splitByBit } from './board';
 import { toGcode } from './gcode';
+import { checkGcodeSafety } from './safety';
 import { camPart } from './toolpaths';
 import type { Tool } from './toolpathTypes';
 
@@ -242,5 +243,82 @@ describe('sloped faces finished with a ball end', () => {
 
   it('is left out without a ball end', () => {
     expect(camPart(features, {}).operations.some(op => op.surfaceFinish)).toBe(false);
+  });
+
+  it('chains continuous arms on a 100x100x16 ring bevel with <= 8 retracts, zero gouges, and safe G-code', () => {
+    // 100x100x16 mm block with a 4-sided bevelled pocket: top 10..90 at z=16 sloping down to 16..84 at z=10.
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, outward: Vec3) => {
+      const n = cross(sub(b, a), sub(c, a));
+      const order = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+      const base = pos.length / 3;
+      pos.push(...a, ...b, ...c, ...d);
+      idx.push(...order.map(k => base + k));
+    };
+    const [T, B, ZT, ZB] = [10, 16, 16, 10];
+    // Bottom & outer walls
+    quad([0, 0, 0], [100, 0, 0], [100, 100, 0], [0, 100, 0], [0, 0, -1]);
+    quad([0, 0, 0], [100, 0, 0], [100, 0, ZT], [0, 0, ZT], [0, -1, 0]);
+    quad([100, 0, 0], [100, 100, 0], [100, 100, ZT], [100, 0, ZT], [1, 0, 0]);
+    quad([100, 100, 0], [0, 100, 0], [0, 100, ZT], [100, 100, ZT], [0, 1, 0]);
+    quad([0, 100, 0], [0, 0, 0], [0, 0, ZT], [0, 100, ZT], [-1, 0, 0]);
+    // Top rim (4 strips around 10..90)
+    quad([0, 0, ZT], [100, 0, ZT], [90, T, ZT], [T, T, ZT], [0, 0, 1]);
+    quad([100, 0, ZT], [100, 100, ZT], [90, 90, ZT], [90, T, ZT], [0, 0, 1]);
+    quad([100, 100, ZT], [0, 100, ZT], [T, 90, ZT], [90, 90, ZT], [0, 0, 1]);
+    quad([0, 100, ZT], [0, 0, ZT], [T, T, ZT], [T, 90, ZT], [0, 0, 1]);
+    // 4 bevelled walls
+    quad([T, T, ZT], [90, T, ZT], [84, B, ZB], [B, B, ZB], [0, 1, 1]);
+    quad([90, T, ZT], [90, 90, ZT], [84, 84, ZB], [84, B, ZB], [-1, 0, 1]);
+    quad([90, 90, ZT], [T, 90, ZT], [B, 84, ZB], [84, 84, ZB], [0, -1, 1]);
+    quad([T, 90, ZT], [T, T, ZT], [B, B, ZB], [B, 84, ZB], [1, 0, 1]);
+    // Pocket floor
+    quad([B, B, ZB], [84, B, ZB], [84, 84, ZB], [B, 84, ZB], [0, 0, 1]);
+
+    const ringFeatures = extractFeatures({ positions: Float64Array.from(pos), indices: Uint32Array.from(idx), faceRanges: [] }, 16);
+    const ringCam = camPart(ringFeatures, { roundBall: ball });
+    const ringFinish = ringCam.operations.filter(op => op.surfaceFinish);
+    expect(ringFinish).toHaveLength(1);
+    const retracts = ringFinish[0]!.passes.filter(p => p.link === 'retract').length;
+    expect(retracts).toBeLessThanOrEqual(8);
+
+    // Exact surface gouge check against the 4-sided ring bevel profile.
+    const profileDist = (s: number, z: number) => {
+      const segs: [number, number, number, number][] = [
+        [0, ZT, T, ZT],
+        [T, ZT, B, ZB],
+        [B, ZB, 84, ZB],
+        [84, ZB, 90, ZT],
+        [90, ZT, 100, ZT],
+      ];
+      let best = Infinity;
+      for (const [ax, az, bx, bz] of segs) {
+        const [dx, dz] = [bx - ax, bz - az];
+        const t = Math.max(0, Math.min(1, ((s - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+        best = Math.min(best, Math.hypot(ax + t * dx - s, az + t * dz - z));
+      }
+      return best;
+    };
+    for (const pass of ringFinish[0]!.passes) {
+      for (let i = 0; i < pass.pts.length; i++) {
+        const a = pass.pts[i === 0 ? 0 : i - 1]!;
+        const b = pass.pts[i]!;
+        const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.2));
+        for (let k = 0; k <= n; k++) {
+          const x = a[0] + ((b[0] - a[0]) * k) / n;
+          const y = a[1] + ((b[1] - a[1]) * k) / n;
+          const z = a[2] + ((b[2] - a[2]) * k) / n;
+          // Nearest distance to the ring bevel walls in cross-section: symmetry around center (50, 50)
+          const d = Math.max(Math.abs(x - 50), Math.abs(y - 50));
+          expect(profileDist(50 - d, z + r)).toBeGreaterThan(r - 0.02);
+        }
+      }
+    }
+
+    const gcode = toGcode(splitByBit(ringCam).find(p => p.operations.some(op => op.surfaceFinish))!, {
+      stockSize: [100, 100, 16],
+    });
+    expect(checkGcodeSafety(gcode, { stockTop: 16, size: [100, 100], minZ: 10, toolRadius: r })).toEqual([]);
   });
 });

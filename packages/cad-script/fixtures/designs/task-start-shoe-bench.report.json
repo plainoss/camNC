@@ -687,7 +687,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 55,
+    "minutes": 53.5,
     "operations": [
      {
       "label": "2 edge grooves 8 deep",
@@ -1090,7 +1090,7 @@
      "ok": true
     }
    ],
-   "minutes": 147.7,
+   "minutes": 144.8,
    "operations": [
     {
      "label": "2 edge grooves 8 deep",

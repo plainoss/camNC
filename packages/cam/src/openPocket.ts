@@ -388,7 +388,7 @@ export function openPocketPasses(
       scope
     );
   // Where the rows split (the arms of an edge groove), each arm is cut through all its depths before the next.
-  const links = regionLinks(rows, tool.diameter + stepover, false);
+  const links = regionLinks(rows, 1.5 * stepover, false);
   const reversedRows = new Set<PathD>();
   // The row next to the walls is climb; each row before it runs the way that ends where the one it leads into starts.
   for (let k = n - 1; k >= 0; k--)
