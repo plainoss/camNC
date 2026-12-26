@@ -5,6 +5,7 @@ import { ParsedToolpath } from './gcodeParsing';
 export const kJobDoneColor = '#22c55e';
 
 const fileMaps = new WeakMap<ParsedToolpath, { lineEnds: Uint32Array; totalBytes: number }>();
+const textEncoder = new TextEncoder();
 
 /** Byte offset (in the uploaded file) where each source line ends, computed once per toolpath. */
 function getFileMap(toolpath: ParsedToolpath) {
@@ -12,15 +13,23 @@ function getFileMap(toolpath: ParsedToolpath) {
   if (!map) {
     const lines = toolpath.gcode.split('\n');
     const lineEnds = new Uint32Array(lines.length);
-    const encoder = new TextEncoder();
+    const totalBytes = textEncoder.encode(toolpath.gcode).length;
+    const ascii = totalBytes === toolpath.gcode.length;
     let offset = 0;
     // FluidNC reports progress in bytes, so multi-byte characters (comments in non-ASCII) count.
-    lines.forEach((line, i) => {
-      offset += encoder.encode(line).length + 1;
-      lineEnds[i] = offset;
-    });
+    if (ascii) {
+      for (let i = 0; i < lines.length; i++) {
+        offset += lines[i]!.length + 1;
+        lineEnds[i] = offset;
+      }
+    } else {
+      for (let i = 0; i < lines.length; i++) {
+        offset += textEncoder.encode(lines[i]!).length + 1;
+        lineEnds[i] = offset;
+      }
+    }
     // No newline after the last line.
-    map = { lineEnds, totalBytes: encoder.encode(toolpath.gcode).length };
+    map = { lineEnds, totalBytes };
     fileMaps.set(toolpath, map);
   }
   return map;
@@ -115,4 +124,73 @@ export function trailBehind(points: Vector3[], split: ProgressSplit, length: num
     prev = p;
   }
   return trail.reverse();
+}
+
+interface CachedProgressSplit {
+  file: string;
+  percent: number;
+  mposX: number | undefined;
+  mposY: number | undefined;
+  mposZ: number | undefined;
+  wcoZ: number;
+  offsetX: number;
+  offsetY: number;
+  result: ProgressSplit | null;
+}
+
+const progressSplitCache = new WeakMap<ParsedToolpath, CachedProgressSplit>();
+
+function sameScalar(a: number | undefined, b: number | undefined): boolean {
+  return a === b || (Number.isNaN(a) && Number.isNaN(b));
+}
+
+/**
+ * Resolves and caches the tool-snapped `ProgressSplit` for a scalar snapshot so simultaneous consumers
+ * sharing the same `(toolpath, file, percent, mpos, wcoZ, offset)` snapshot reuse one object without
+ * re-running `progressPointIndex` or `snapProgressToTool`.
+ */
+export function resolveJobProgressSplit(
+  toolpath: ParsedToolpath,
+  file: string,
+  percent: number,
+  mpos: { x: number; y: number; z: number } | null | undefined,
+  wcoZ: number,
+  offset: { x: number; y: number }
+): ProgressSplit | null {
+  const mposX = mpos?.x;
+  const mposY = mpos?.y;
+  const mposZ = mpos?.z;
+  const cached = progressSplitCache.get(toolpath);
+  if (
+    cached &&
+    cached.file === file &&
+    sameScalar(cached.percent, percent) &&
+    sameScalar(cached.mposX, mposX) &&
+    sameScalar(cached.mposY, mposY) &&
+    sameScalar(cached.mposZ, mposZ) &&
+    sameScalar(cached.wcoZ, wcoZ) &&
+    sameScalar(cached.offsetX, offset.x) &&
+    sameScalar(cached.offsetY, offset.y)
+  ) {
+    return cached.result;
+  }
+  const readIndex = progressPointIndex(toolpath, percent);
+  // Same placement as the tool marker: XY relative to where the toolpath sits on the bed, Z in work coordinates.
+  const tool =
+    mposX !== undefined && mposY !== undefined && mposZ !== undefined
+      ? new Vector3(mposX - offset.x, mposY - offset.y, mposZ - wcoZ)
+      : null;
+  const result = snapProgressToTool(toolpath.pathPoints, readIndex, tool);
+  progressSplitCache.set(toolpath, {
+    file,
+    percent,
+    mposX,
+    mposY,
+    mposZ,
+    wcoZ,
+    offsetX: offset.x,
+    offsetY: offset.y,
+    result,
+  });
+  return result;
 }

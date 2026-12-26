@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGCode } from './gcodeParsing';
 import { Vector3 } from 'three';
-import { progressPointIndex, snapProgressToTool, trailBehind } from './jobProgress';
+import { progressPointIndex, resolveJobProgressSplit, snapProgressToTool, trailBehind } from './jobProgress';
 
 describe('job progress', () => {
   const gcode = 'G21\nG90\nG0 X0 Y0\nG1 X10 Y0 F100\nG1 X10 Y10\nG1 X0 Y10\nG1 X0 Y0\n';
@@ -68,6 +68,132 @@ describe('job progress', () => {
         [10, 0, -1],
         [10, 4, -1],
       ]);
+    });
+  });
+
+  describe('ASCII fast-path byte offset parity', () => {
+    function referenceProgressPointIndex(text: string, lines: number[], pointCount: number, percent: number): number {
+      if (!pointCount) return 0;
+      const encoder = new TextEncoder();
+      const rawLines = text.split('\n');
+      const lineEnds = new Uint32Array(rawLines.length);
+      let offset = 0;
+      for (let i = 0; i < rawLines.length; i++) {
+        offset += encoder.encode(rawLines[i]!).length + 1;
+        lineEnds[i] = offset;
+      }
+      const totalBytes = encoder.encode(text).length;
+      const byte = (percent / 100) * totalBytes;
+      let linesRead = 0;
+      if (byte >= totalBytes) {
+        linesRead = lineEnds.length;
+      } else {
+        let lo = 0;
+        let hi = lineEnds.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (lineEnds[mid]! <= byte) lo = mid + 1;
+          else hi = mid;
+        }
+        linesRead = lo;
+      }
+      if (linesRead === 0) return 0;
+      let lo = 0;
+      let hi = lines.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (lines[mid]! <= linesRead) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
+
+    it('matches UTF-8 byte offsets identically for ASCII G-code with and without trailing newline', () => {
+      const asciiWithNewline = [
+        '(header comment)',
+        'G21 G90',
+        'G0 X0 Y0 Z5',
+        'G1 Z-1 F200',
+        'G1 X25 Y0 F600',
+        'G3 X25 Y20 I0 J10',
+        'G1 X0 Y20',
+        'G1 X0 Y0',
+        '',
+      ].join('\n');
+      const asciiNoTrailing = asciiWithNewline.slice(0, -1);
+
+      for (const text of [asciiWithNewline, asciiNoTrailing]) {
+        const tp = parseGCode(text);
+        const total = text.length;
+        for (let b = 0; b <= total; b++) {
+          const pct = (b / total) * 100;
+          expect(progressPointIndex(tp, pct)).toBe(referenceProgressPointIndex(text, tp.lines, tp.pathPoints.length, pct));
+        }
+      }
+    });
+
+    it('matches UTF-8 byte offsets identically for multi-byte UTF-8 G-code', () => {
+      const utf8Text = [
+        '(Fräsen € — テスト 🛠️)',
+        'G21 G90',
+        'G0 X0 Y0 Z5',
+        '(Übergang 日本語)',
+        'G1 Z-1 F200',
+        'G1 X15 Y0',
+        'G3 X15 Y10 I0 J5',
+        'G1 X0 Y10',
+      ].join('\n');
+      const tp = parseGCode(utf8Text);
+      const totalBytes = new TextEncoder().encode(utf8Text).length;
+      expect(totalBytes).toBeGreaterThan(utf8Text.length);
+      for (let b = 0; b <= totalBytes; b++) {
+        const pct = (b / totalBytes) * 100;
+        expect(progressPointIndex(tp, pct)).toBe(referenceProgressPointIndex(utf8Text, tp.lines, tp.pathPoints.length, pct));
+      }
+    });
+  });
+
+  describe('resolveJobProgressSplit snapshot cache', () => {
+    it('reuses cached ProgressSplit for identical scalar snapshots and invalidates on any scalar change', () => {
+      const tpA = parseGCode('G21 G90\nG0 X0 Y0 Z5\nG1 Z-1 F200\nG1 X20 Y0 F500\nG1 X20 Y20\nG1 X0 Y20\n');
+      const tpB = parseGCode('G21 G90\nG0 X0 Y0 Z5\nG1 Z-1 F200\nG1 X30 Y0 F500\nG1 X30 Y30\n');
+
+      const first = resolveJobProgressSplit(tpA, 'sd/camnc.gcode', 75, { x: 10, y: 0, z: -1 }, 0, { x: 0, y: 0 });
+      expect(first).not.toBeNull();
+      expect(first!.point.x).toBeCloseTo(10);
+
+      // Fresh wrapper objects with identical scalar coordinates hit the cache and return the exact same object.
+      const hit = resolveJobProgressSplit(tpA, 'sd/camnc.gcode', 75, { x: 10, y: 0, z: -1 }, 0, { x: 0, y: 0 });
+      expect(hit).toBe(first);
+
+      // Changing any scalar field invalidates and returns a freshly computed split.
+      const byPercent = resolveJobProgressSplit(tpA, 'sd/camnc.gcode', 85, { x: 10, y: 0, z: -1 }, 0, { x: 0, y: 0 });
+      expect(byPercent).not.toBe(first);
+
+      const base = resolveJobProgressSplit(tpA, 'sd/camnc.gcode', 85, { x: 10, y: 0, z: -1 }, 0, { x: 0, y: 0 });
+      expect(base).toBe(byPercent);
+
+      expect(resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 10, y: 0, z: -1 }, 0, { x: 0, y: 0 })).not.toBe(base);
+      expect(resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0, z: -1 }, 0, { x: 0, y: 0 })).not.toBeNull();
+
+      const preX = resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0, z: -1 }, 0, { x: 0, y: 0 });
+      expect(resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1 }, 0, { x: 0, y: 0 })).not.toBe(preX);
+
+      const preZ = resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1 }, 0, { x: 0, y: 0 });
+      expect(resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1.5 }, 0, { x: 0, y: 0 })).not.toBe(preZ);
+
+      const preWco = resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1.5 }, 0, { x: 0, y: 0 });
+      expect(resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1.5 }, 2, { x: 0, y: 0 })).not.toBe(preWco);
+
+      const preOffset = resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1.5 }, 2, { x: 0, y: 0 });
+      expect(resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1.5 }, 2, { x: 5, y: 0 })).not.toBe(preOffset);
+      expect(resolveJobProgressSplit(tpA, 'sd/other.gcode', 85, { x: 11, y: 0.5, z: -1.5 }, 2, { x: 5, y: 4 })).not.toBe(preOffset);
+
+      // Null result (0% progress) is also cached cleanly.
+      const null1 = resolveJobProgressSplit(tpB, 'sd/camnc.gcode', 0, null, 0, { x: 0, y: 0 });
+      const null2 = resolveJobProgressSplit(tpB, 'sd/camnc.gcode', 0, null, 0, { x: 0, y: 0 });
+      expect(null1).toBeNull();
+      expect(null2).toBeNull();
     });
   });
 });
