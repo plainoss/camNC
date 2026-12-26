@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { addArc, addBezier, addCircle, addConstraint, addLine, addPoint, addSpline, createCadPart, newCadId, originId } from './document';
-import { evaluateCurvePoint } from './curves';
+import {
+  addArc,
+  addBezier,
+  addCircle,
+  addConic,
+  addConstraint,
+  addLine,
+  addPoint,
+  addSpline,
+  createCadDocument,
+  createCadPart,
+  newCadId,
+  originId,
+} from './document';
+import { addEllipse } from './ellipse';
+import { closestCurvePoint, evaluateCurvePoint } from './curves';
 import { extendSketchCurve, type CadExtendOptions } from './extend';
-import type { CadArcEntity, CadLineEntity, CadPointEntity, CadSketch } from './types';
+import { validateCadDocument } from './geometry';
+import { splineHandleId } from './splineHandles';
+import type { CadArcEntity, CadBezierEntity, CadConicEntity, CadLineEntity, CadPointEntity, CadSketch, CadSplineEntity } from './types';
 
 const point = (sketch: CadSketch, id: string) =>
   sketch.entities.find((entity): entity is CadPointEntity => entity.id === id && entity.type === 'point')!;
@@ -315,5 +331,260 @@ describe('atomic endpoint extension', () => {
     expect(result.sketch.constraints).toContainEqual(
       expect.objectContaining({ type: 'pointOnLine', pointId: result.pointId, entityId: boundary.id })
     );
+  });
+
+  it('rejects closed curves (circle, ellipse, closed spline) with a clear message and leaves source untouched', () => {
+    let sketch = addCircle(createCadPart().sketch, { x: 20, y: 20, radius: 10 });
+    sketch = addEllipse(sketch, { center: { x: 60, y: 20 }, axis: { x: 80, y: 20 }, through: { x: 60, y: 30 } });
+    sketch = addSpline(sketch, {
+      closed: true,
+      points: [
+        { x: 100, y: 0 },
+        { x: 120, y: 20 },
+        { x: 100, y: 40 },
+        { x: 80, y: 20 },
+      ],
+    });
+    const before = structuredClone(sketch);
+    for (const entity of sketch.entities) {
+      if (entity.type === 'point') continue;
+      const res = extendSketchCurve(sketch, { entityId: entity.id, end: 'end', target: { x: 200, y: 200 } });
+      expect(res).toEqual({
+        ok: false,
+        message: 'Extend supports open curves: lines, arcs, conics, Beziers, and open splines.',
+      });
+    }
+    expect(sketch).toEqual(before);
+  });
+
+  it('extends and shortens conics along their exact analytic branch without mutating shared/fixed controlId', () => {
+    // 90° circular conic from (10,0) to (0,10) with center (0,0), rho = sqrt(2) - 1
+    const rho = Math.SQRT2 - 1;
+    const sketch = addConic(createCadPart().sketch, {
+      start: { x: 10, y: 0 },
+      end: { x: 0, y: 10 },
+      control: { x: 10, y: 10 },
+      rho,
+    });
+    const conic = sketch.entities.find((e): e is CadConicEntity => e.type === 'conic')!;
+    point(sketch, conic.controlId).fixed = true;
+    const oldCtrl = { ...point(sketch, conic.controlId) };
+    const sourceMap = new Map(sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+
+    // Free extend end to ~135° (-10*cos45, 10*sin45)
+    const target = { x: -10 * Math.SQRT1_2, y: 10 * Math.SQRT1_2 };
+    const ext = apply(sketch, { entityId: conic.id, end: 'end', target });
+    const nextConic = ext.sketch.entities.find((e): e is CadConicEntity => e.type === 'conic')!;
+    expect(nextConic.controlId).not.toBe(conic.controlId);
+    expect(point(ext.sketch, conic.controlId)).toEqual(oldCtrl);
+    expect(point(ext.sketch, nextConic.controlId)).toMatchObject({ construction: true, standalone: false });
+    expect(validateCadDocument({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch: ext.sketch }] })).toEqual([]);
+    const extMap = new Map(ext.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    for (let i = 0; i <= 10; i++) {
+      const pt = evaluateCurvePoint(nextConic, extMap, i / 10);
+      expect(Math.hypot(pt.x, pt.y)).toBeCloseTo(10, 6);
+    }
+
+    // Shortening from start stays on exact original locus
+    const sh = apply(sketch, { entityId: conic.id, end: 'start', target: evaluateCurvePoint(conic, sourceMap, 0.4) });
+    const shConic = sh.sketch.entities.find((e): e is CadConicEntity => e.type === 'conic')!;
+    const shMap = new Map(sh.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    const shStart = evaluateCurvePoint(shConic, shMap, 0);
+    const origAt04 = evaluateCurvePoint(conic, sourceMap, 0.4);
+    expect(Math.hypot(shStart.x - origAt04.x, shStart.y - origAt04.y)).toBeLessThan(1e-5);
+    for (let i = 0; i <= 10; i++) {
+      const actual = evaluateCurvePoint(shConic, shMap, i / 10);
+      expect(closestCurvePoint(conic, sourceMap, actual).distance).toBeLessThan(1e-5);
+    }
+
+    // Crossing opposite endpoint deletes the conic
+    const del = apply(sketch, { entityId: conic.id, end: 'end', target: { x: 10, y: 0 } });
+    expect(del.kind).toBe('delete');
+    expect(del.removedEntityIds).toContain(conic.id);
+  });
+
+  it('guards conic extension at >= 180° antipode and hyperbola asymptotes while allowing valid boundary contacts', () => {
+    const rho = Math.SQRT2 - 1;
+    let sketch = addConic(createCadPart().sketch, {
+      start: { x: 10, y: 0 },
+      end: { x: 0, y: 10 },
+      control: { x: 10, y: 10 },
+      rho,
+    });
+    const conic = sketch.entities.find((e): e is CadConicEntity => e.type === 'conic')!;
+    // Target past 180° (-10, 0) fails cleanly
+    expect(extendSketchCurve(sketch, { entityId: conic.id, end: 'end', target: { x: -10, y: -3 } }).ok).toBe(false);
+    expect(extendSketchCurve(sketch, { entityId: conic.id, end: 'end', target: { x: -10, y: 0 } }).ok).toBe(false);
+
+    // Explicit boundary past 180° fails cleanly
+    sketch = addLine(sketch, { x1: -15, y1: -2, x2: 5, y2: -2 });
+    const farLine = lines(sketch)[0]!;
+    expect(extendSketchCurve(sketch, { entityId: conic.id, end: 'end', target: { x: -10, y: -2 }, boundaryId: farLine.id }).ok).toBe(false);
+
+    // Valid boundary before 180° at x = -5 (120°) succeeds even with off-axis pointer
+    sketch = addLine(sketch, { x1: -5, y1: -5, x2: -5, y2: 15 });
+    const hitLine = lines(sketch)[1]!;
+    const hit = apply(sketch, { entityId: conic.id, end: 'end', target: { x: -5, y: 0 }, boundaryId: hitLine.id });
+    expect(hit.boundaryId).toBe(hitLine.id);
+    expect(hit.point?.x).toBeCloseTo(-5, 6);
+    expect(hit.point?.y).toBeCloseTo(Math.sqrt(75), 6);
+    expect(hit.sketch.constraints).toContainEqual(
+      expect.objectContaining({ type: 'pointOnLine', pointId: hit.pointId, entityId: hitLine.id })
+    );
+
+    // Hyperbolic conic (rho = 0.75): valid extension succeeds, asymptote boundary rejected
+    const hypSketch = addConic(createCadPart().sketch, {
+      start: { x: 0, y: 0 },
+      end: { x: 20, y: 0 },
+      control: { x: 10, y: 20 },
+      rho: 0.75,
+    });
+    const hyp = hypSketch.entities.find((e): e is CadConicEntity => e.type === 'conic')!;
+    const hypExt = apply(hypSketch, { entityId: hyp.id, end: 'end', target: { x: 24, y: -15 } });
+    expect(hypExt.point!.x).toBeGreaterThan(20);
+    expect(validateCadDocument({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch: hypExt.sketch }] })).toEqual([]);
+  });
+
+  it('extends, shortens, and deletes Beziers while preserving degree and fixed interior poles', () => {
+    let sketch = addBezier(createCadPart().sketch, {
+      points: [
+        { x: 0, y: 0 },
+        { x: 20, y: 40 },
+        { x: 60, y: 40 },
+        { x: 80, y: 0 },
+      ],
+    });
+    const bezier = sketch.entities.find((e): e is CadBezierEntity => e.type === 'bezier')!;
+    point(sketch, bezier.controlPointIds[1]!).fixed = true;
+    const fixedPole = { ...point(sketch, bezier.controlPointIds[1]!) };
+
+    // Add off-axis boundary line at y = -30 (crossed cleanly as the cubic continues past (80,0))
+    sketch = addLine(sketch, { x1: 60, y1: -30, x2: 130, y2: -30 });
+    const boundary = lines(sketch)[0]!;
+    const ext = apply(sketch, { entityId: bezier.id, end: 'end', target: { x: 110, y: -30 }, boundaryId: boundary.id });
+    const nextBezier = ext.sketch.entities.find((e): e is CadBezierEntity => e.type === 'bezier')!;
+    expect(nextBezier.controlPointIds).toHaveLength(4);
+    expect(ext.point?.y).toBeCloseTo(-30, 6);
+    expect(ext.point?.x).toBeGreaterThan(80);
+    expect(point(ext.sketch, bezier.controlPointIds[1]!)).toEqual(fixedPole);
+    expect(ext.sketch.constraints).toContainEqual(
+      expect.objectContaining({ type: 'pointOnLine', pointId: ext.pointId, entityId: boundary.id })
+    );
+    expect(validateCadDocument({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch: ext.sketch }] })).toEqual([]);
+
+    // Shortening from start and crossing opposite end
+    const map = new Map(sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    const mid = evaluateCurvePoint(bezier, map, 0.5);
+    const sh = apply(sketch, { entityId: bezier.id, end: 'start', target: mid });
+    const shBezier = sh.sketch.entities.find((e): e is CadBezierEntity => e.type === 'bezier')!;
+    const shMap = new Map(sh.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    expect(evaluateCurvePoint(shBezier, shMap, 0).x).toBeCloseTo(mid.x, 5);
+    expect(evaluateCurvePoint(shBezier, shMap, 0).y).toBeCloseTo(mid.y, 5);
+
+    const del = apply(sketch, { entityId: bezier.id, end: 'end', target: { x: 0, y: 0 } });
+    expect(del.kind).toBe('delete');
+    expect(del.removedEntityIds).toContain(bezier.id);
+  });
+
+  it('extends and shortens open splines cleanly, rehydrates handles, remaps pointOnCurve, and enforces caps', () => {
+    let sketch = addSpline(createCadPart().sketch, {
+      points: [
+        { x: 0, y: 0 },
+        { x: 30, y: 40 },
+        { x: 70, y: 20 },
+        { x: 100, y: 0 },
+      ],
+    });
+    const spline = sketch.entities.find((e): e is CadSplineEntity => e.type === 'spline')!;
+    // Constrain the end handle line and attach a pointOnCurve to verify cleanup & remapping
+    const endHandleId = splineHandleId(spline.id, 'end');
+    const endHandle = sketch.entities.find((e): e is CadLineEntity => e.id === endHandleId)!;
+    sketch = addConstraint(sketch, { type: 'horizontal', entityId: endHandleId });
+    sketch = addConstraint(sketch, {
+      type: 'distance',
+      pointAId: endHandle.startId,
+      pointBId: endHandle.endId,
+      sourceEntityId: endHandleId,
+      value: 15,
+    });
+    const sMap = new Map(sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    const pocPt = evaluateCurvePoint(spline, sMap, 0.5);
+    sketch = addPoint(sketch, pocPt);
+    const pocId = sketch.entities.at(-1)!.id;
+    sketch = addConstraint(sketch, { type: 'pointOnCurve', pointId: pocId, entityId: spline.id, parameter: 0.5 });
+
+    // Share old endId with another line to verify non-aliasing + pointOnCurve retention
+    sketch = addLine(sketch, { x1: 100, y1: 0, x2: 100, y2: -30 });
+    sketch = addLine(sketch, { x1: 140, y1: -50, x2: 140, y2: 50 });
+    const boundary = lines(sketch).at(-1)!;
+
+    const ext = apply(sketch, { entityId: spline.id, end: 'end', target: { x: 140, y: 10 }, boundaryId: boundary.id });
+    const nextSpline = ext.sketch.entities.find((e): e is CadSplineEntity => e.type === 'spline')!;
+    expect(validateCadDocument({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch: ext.sketch }] })).toEqual([]);
+    expect(ext.point?.x).toBeCloseTo(140, 5);
+    expect(nextSpline.fitPointIds).toEqual([spline.startId, spline.fitPointIds[1], spline.fitPointIds[2], ext.pointId]);
+    expect(nextSpline.fitPointIds).not.toContain(spline.endId);
+    for (const id of nextSpline.controlPointIds.slice(1, -1)) {
+      expect(nextSpline.fitPointIds).not.toContain(id);
+      expect(id).not.toBe(spline.endId);
+    }
+    expect(ext.sketch.constraints).toContainEqual(
+      expect.objectContaining({ type: 'pointOnCurve', pointId: spline.endId, entityId: spline.id })
+    );
+    const remappedPoc = ext.sketch.constraints.find(c => c.type === 'pointOnCurve' && c.pointId === pocId);
+    expect(remappedPoc).toBeDefined();
+    if (remappedPoc?.type === 'pointOnCurve') {
+      const nMap = new Map(ext.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+      const evalPoc = evaluateCurvePoint(nextSpline, nMap, remappedPoc.parameter);
+      expect(Math.hypot(evalPoc.x - pocPt.x, evalPoc.y - pocPt.y)).toBeLessThan(1e-5);
+    }
+    // Obsolete handle constraints were removed and handles re-hydrated
+    expect(ext.sketch.entities.some(e => e.type === 'line' && e.id === endHandleId && e.startId === nextSpline.endId)).toBe(true);
+
+    // Shortening drops out-of-range pointOnCurve and fit points while preserving remaining curve
+    const sh = apply(sketch, { entityId: spline.id, end: 'end', target: evaluateCurvePoint(spline, sMap, 0.3) });
+    const shSpline = sh.sketch.entities.find((e): e is CadSplineEntity => e.type === 'spline')!;
+    expect(validateCadDocument({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch: sh.sketch }] })).toEqual([]);
+    expect(sh.sketch.constraints.some(c => c.type === 'pointOnCurve' && c.pointId === pocId)).toBe(false);
+    expect(shSpline.fitPointIds.length).toBeLessThan(spline.fitPointIds.length);
+
+    // Pole cap check: 382 poles + 3 new extension poles (> 384) must fail cleanly
+    const capped = structuredClone(sketch);
+    const capSpline = capped.entities.find((e): e is CadSplineEntity => e.type === 'spline')!;
+    const extraCount = 382 - capSpline.controlPointIds.length;
+    const extraIds: string[] = [];
+    for (let i = 0; i < extraCount; i++) {
+      const pid = newCadId();
+      capped.entities.push({ id: pid, type: 'point', x: 50, y: 20, construction: true, standalone: false });
+      extraIds.push(pid);
+    }
+    capSpline.controlPointIds = [...capSpline.controlPointIds.slice(0, 2), ...extraIds, ...capSpline.controlPointIds.slice(2)];
+    capSpline.weights = Array(capSpline.controlPointIds.length).fill(1);
+    capSpline.knots = [
+      0,
+      0,
+      0,
+      0,
+      ...Array.from({ length: capSpline.controlPointIds.length - 4 }, (_, i) => (i + 1) / (capSpline.controlPointIds.length - 3)),
+      1,
+      1,
+      1,
+      1,
+    ];
+    const capRes = extendSketchCurve(capped, { entityId: capSpline.id, end: 'end', target: { x: 140, y: 0 } });
+    expect(capRes.ok).toBe(false);
+
+    // Extending from 'start' and deleting by crossing opposite endpoint cleans up handles and handle constraints
+    const startExt = apply(sketch, { entityId: spline.id, end: 'start', target: { x: -30, y: -20 } });
+    const startExtSpline = startExt.sketch.entities.find((e): e is CadSplineEntity => e.type === 'spline')!;
+    expect(validateCadDocument({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch: startExt.sketch }] })).toEqual([]);
+    expect(startExtSpline.endId).toBe(spline.endId);
+    expect(startExtSpline.fitPointIds[0]).toBe(startExt.pointId);
+
+    const del = apply(sketch, { entityId: spline.id, end: 'end', target: { x: 0, y: 0 } });
+    expect(del.kind).toBe('delete');
+    expect(del.removedEntityIds).toEqual(expect.arrayContaining([spline.id, endHandleId, splineHandleId(spline.id, 'start')]));
+    expect(del.sketch.entities.some(e => e.id === endHandleId || e.id === spline.id)).toBe(false);
+    expect(validateCadDocument({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch: del.sketch }] })).toEqual([]);
   });
 });

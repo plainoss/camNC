@@ -1,8 +1,10 @@
 import {
   addConstraint,
   addPoint,
+  curveEndpointIds,
   splitSketchCurve,
   sketchPatternOwner,
+  sketchSlotOwner,
   isClosedSketchCurve,
   evaluateCurvePoint,
   extendSketchCurve,
@@ -194,7 +196,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     const hit = pickSketchSnap(
       sketch,
       { x: event.clientX, y: event.clientY },
-      { project: projectPoint, pointRadiusPx: -1, includeMidpoints: false }
+      { project: projectPoint, pointRadiusPx: -1, includeMidpoints: false, preferredCurveId: directEntityId }
     );
     const curveId = hit?.entityId;
     if (modification.phase === 'offset') {
@@ -230,10 +232,18 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       }
     } else if (!modification.entityId) {
       const curve = sketch.entities.find(entity => entity.id === curveId);
-      if (!curve || (curve.type !== 'line' && curve.type !== 'arc')) return setMessage('Select near an endpoint of a line or arc.');
+      if (curve && isOwnedSplineHandle(curve))
+        return setMessage('Spline tangent handles belong to their curve and cannot be extended separately.');
+      if (curve?.faceEdge)
+        return setMessage('The edges of the face this part is drawn on stay as they are. Draw your own geometry onto them instead.');
+      if (curve && sketchSlotOwner(sketch, curve.id)) return setMessage('Remove the slot relation before extending its geometry.');
+      if (curve && sketchPatternOwner(sketch, curve.id))
+        return setMessage('Remove the pattern relation before extending its finite geometry.');
+      const endpoints = curve ? curveEndpointIds(curve) : [];
+      if (!curve || endpoints.length !== 2) return setMessage('Select near an endpoint of a line, arc, conic, Bezier, or open spline.');
       const points = pointsOf(sketch),
-        start = points.get(curve.startId)!,
-        end = points.get(curve.endId)!;
+        start = points.get(endpoints[0]!)!,
+        end = points.get(endpoints[1]!)!;
       const endName = Math.hypot(p.x - start.x, p.y - start.y) <= Math.hypot(p.x - end.x, p.y - end.y) ? 'start' : 'end';
       setModification(previous => transitionModification(previous, { type: 'extendPick', entityId: curve.id, end: endName }));
       setSelected([curve.id]);

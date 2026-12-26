@@ -1,3 +1,4 @@
+import { extendRationalCurve } from './extendRational';
 import { sketchSlotOwner } from './slot';
 import { sketchPatternOwner } from './pattern';
 import { constraintEntityIds, entityPointIds, newCadId, originId, removeEntity } from './document';
@@ -137,7 +138,7 @@ function selectedLineBoundary(
 
 function firstContact(
   sketch: CadSketch,
-  source: OpenCurve,
+  source: Curve,
   points: ReadonlyMap<string, CadPointEntity>,
   maximum: number,
   contacts: (boundary: CadEntity) => CadPoint[],
@@ -226,7 +227,12 @@ function replaceEndpoint(
       const other = sketch.entities.find(
         entity => entity.id === (constraint.entityAId === source.id ? constraint.entityBId : constraint.entityAId)
       );
-      if (other && isNurbsCurve(other) && !equivalent.match(curveEndpointIds(replacement), curveEndpointIds(other))) return [];
+      if (
+        other &&
+        (isNurbsCurve(source) || isNurbsCurve(other)) &&
+        !equivalent.match(curveEndpointIds(replacement), curveEndpointIds(other))
+      )
+        return [];
     }
     return [constraint];
   });
@@ -302,7 +308,7 @@ function replaceEndpoint(
   });
 }
 
-/** Extend a picked line/arc endpoint atomically; the same detached result serves preview and commit. */
+/** Extend a picked open curve endpoint atomically; the same detached result serves preview and commit. */
 export function extendSketchCurve(sketch: CadSketch, options: CadExtendOptions): CadExtendResult {
   if (sketchSlotOwner(sketch, options.entityId)) return { ok: false, message: 'Remove the slot relation before extending its geometry.' };
   if (sketchPatternOwner(sketch, options.entityId))
@@ -315,8 +321,15 @@ export function extendSketchCurve(sketch: CadSketch, options: CadExtendOptions):
     };
   if (source && isOwnedSplineHandle(source))
     return { ok: false, message: 'Spline tangent handles belong to their curve and cannot be extended separately.' };
-  if (!source || (source.type !== 'line' && source.type !== 'arc'))
-    return { ok: false, message: 'Extend supports a straight line or a finite circular arc.' };
+  if (
+    !source ||
+    (source.type !== 'line' &&
+      source.type !== 'arc' &&
+      source.type !== 'conic' &&
+      source.type !== 'bezier' &&
+      !(source.type === 'spline' && !source.closed))
+  )
+    return { ok: false, message: 'Extend supports open curves: lines, arcs, conics, Beziers, and open splines.' };
   if (!finite(options.target) || !['start', 'end'].includes(options.end))
     return { ok: false, message: 'Choose a finite target for the picked endpoint.' };
   const points = new Map(
@@ -324,13 +337,26 @@ export function extendSketchCurve(sketch: CadSketch, options: CadExtendOptions):
   );
   const moving = points.get(options.end === 'start' ? source.startId : source.endId);
   const fixed = points.get(options.end === 'start' ? source.endId : source.startId);
-  if (!moving || !fixed || !finite(moving) || !finite(fixed) || distance(moving, fixed) <= epsilon)
+  if (
+    !moving ||
+    !fixed ||
+    !finite(moving) ||
+    !finite(fixed) ||
+    ((source.type === 'line' || source.type === 'arc') && distance(moving, fixed) <= epsilon) ||
+    entityPointIds(source).some(id => {
+      const pt = points.get(id);
+      return !pt || !finite(pt);
+    })
+  )
     return { ok: false, message: 'Repair this curve’s endpoints before extending.' };
   const boundary = options.boundaryId
     ? sketch.entities.find(entity => entity.id === options.boundaryId && entity.id !== source.id)
     : undefined;
   if (options.boundaryId && !boundary) return { ok: false, message: 'The selected boundary is no longer available.' };
   try {
+    if (source.type === 'conic' || source.type === 'bezier' || source.type === 'spline') {
+      return extendRationalCurve(sketch, source, options, points, moving, boundary, firstContact, result);
+    }
     if (source.type === 'line') {
       const length = distance(moving, fixed);
       const unit = { x: (moving.x - fixed.x) / length, y: (moving.y - fixed.y) / length };

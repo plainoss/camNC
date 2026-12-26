@@ -348,9 +348,15 @@
         },
         {
           "item": "Extend line and arc ends",
-          "status": "partial",
-          "evidence": ["sketch/extend/line-to-edge", "sketch/extend/arc-keeps-center", "sketch/extend/skips-construction"],
-          "note": "An explicitly selected construction boundary can keep a persistent contact. Rational curves can bound an extend but can't be extended."
+          "status": "done",
+          "evidence": [
+            "sketch/extend/line-to-edge",
+            "sketch/extend/arc-keeps-center",
+            "sketch/extend/skips-construction",
+            "packages/cad/src/extend.native.test.ts",
+            "apps/camNC/src/cad/CadEditor.extendUX.test.tsx"
+          ],
+          "note": "Supports lines, arcs, conics, fit splines and Bézier curves; an explicitly selected construction boundary can keep a persistent contact."
         },
         {
           "item": "Offset lines, circles, arcs and closed line/arc loops by one signed distance",

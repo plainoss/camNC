@@ -1,4 +1,4 @@
-import type { CadPoint, CadSketch } from '@wbcnc/cad';
+import { curveEndpointIds, isOwnedSplineHandle, type CadPoint, type CadSketch } from '@wbcnc/cad';
 import type { CadSelectionBox } from './boxSelection';
 import type { HandleDrag } from './editorGestures';
 import { pointsOf } from './fitSketchView';
@@ -142,8 +142,9 @@ export function SketchExtendEndpoint({
   pixelScale: number;
 }) {
   const curve = sketch.entities.find(e => e.id === entityId);
-  const point =
-    curve && (curve.type === 'line' || curve.type === 'arc') && pointsOf(sketch).get(end === 'start' ? curve.startId : curve.endId);
+  const endpoints = curve && !isOwnedSplineHandle(curve) ? curveEndpointIds(curve) : [];
+  const endpointId = endpoints.length === 2 ? (end === 'start' ? endpoints[0] : endpoints[1]) : undefined;
+  const point = endpointId ? pointsOf(sketch).get(endpointId) : undefined;
   return point ? (
     <circle
       data-extend-endpoint={end}
