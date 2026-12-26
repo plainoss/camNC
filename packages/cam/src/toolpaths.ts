@@ -462,20 +462,38 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
       outlineNotches.push(...loopNotches(o, i, tools[0]!.diameter, offsetToleranceFor(s)));
     });
   // Edges the design rounds over, once the walls below them are cut: a roundover bit of the round's radius for each.
-  const balls: Operation[] = [];
-  (features.rounds ?? []).forEach((round, i) => {
-    const name = `Round over ${i + 1}`;
+  const roundEntries = (features.rounds ?? []).map((round, i) => ({
+    name: `Round over ${i + 1}`,
+    round,
     // A roundover bit of the round's radius cuts it in one lap; otherwise a ball end finishes it in laps.
-    const bit = roundoverBitFor(round, s.roundoverBits) ?? s.roundBall;
-    if (!bit) return warnings.push(`edge round ${i + 1}: no ${round2(round.radius)} mm roundover bit, so the edge stays sharp`);
+    bit: roundoverBitFor(round, s.roundoverBits) ?? s.roundBall,
+    index: i,
+  }));
+  const ballRoundsCount = roundEntries.filter(
+    entry => entry.bit?.shape === 'ball' && !(!s.cutThrough && entry.round.material === 'inside')
+  ).length;
+  const balls: Operation[] = [];
+  for (const { name, round, bit, index } of roundEntries) {
+    if (!bit) {
+      warnings.push(`edge round ${index + 1}: no ${round2(round.radius)} mm roundover bit, so the edge stays sharp`);
+      continue;
+    }
     // An outline's wall is only there once it's cut through.
-    if (!s.cutThrough && round.material === 'inside')
-      return warnings.push(`edge round ${i + 1}: the outline isn't cut, so the edge stays sharp`);
-    const op = bit.shape === 'ball' ? ballRoundOperation(name, round, bit, s) : roundoverOperation(name, round, bit, s);
-    if ('problem' in op) return warnings.push(op.problem);
+    if (!s.cutThrough && round.material === 'inside') {
+      warnings.push(`edge round ${index + 1}: the outline isn't cut, so the edge stays sharp`);
+      continue;
+    }
+    const op =
+      bit.shape === 'ball'
+        ? ballRoundOperation(name, round, bit, s, { separateLaps: ballRoundsCount >= 2 })
+        : roundoverOperation(name, round, bit, s);
+    if ('problem' in op) {
+      warnings.push(op.problem);
+      continue;
+    }
     if (bit.shape === 'ball') balls.push(op);
     else ops.push(op);
-  });
+  }
   ops.push(...interleavedRounds(balls));
   if (features.bottomFaces.length && s.cutThrough)
     warnings.push(`bottom-side features at z=${features.bottomFaces.map(b => b.z).join(', ')}: need a second (flipped) setup`);

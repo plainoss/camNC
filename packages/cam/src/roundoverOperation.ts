@@ -1,7 +1,8 @@
 import { areaD, type PathD } from 'clipper2-ts';
 import type { PartRound } from './features';
 import { offset, type Vec3 } from './geom';
-import { cuttingWith, offsetToleranceFor } from './passPlanning';
+import type { MotionRole } from './motion';
+import { cuttingWith, offsetToleranceFor, rotateToNearest } from './passPlanning';
 import type { CamSettings, Operation, Tool } from './toolpathTypes';
 
 /** How far, in mm, a roundover bit's radius may be from the round's for it to cut that round. */
@@ -61,7 +62,13 @@ const kRoundScallop = 0.01;
  * circle further from the wall and up into the face, the ball's tip on the round all the way. It needs the wall below
  * the edge cut first, and room beside it for the ball, in the waste a pocket or the outline cleared.
  */
-export function ballRoundOperation(name: string, round: PartRound, bit: Tool, settings: CamSettings): Operation | { problem: string } {
+export function ballRoundOperation(
+  name: string,
+  round: PartRound,
+  bit: Tool,
+  settings: CamSettings,
+  options?: { separateLaps?: boolean }
+): Operation | { problem: string } {
   const s = cuttingWith(bit, settings);
   if (!round.down) return { problem: `${name}: a round on the underside needs the part turned over` };
   const r = round.radius,
@@ -81,7 +88,13 @@ export function ballRoundOperation(name: string, round: PartRound, bit: Tool, se
   );
   const climbCcw = (round.material === 'outside') === s.climb;
   const feed = s.finishFeed ?? s.feed;
+  const separate = !!options?.separateLaps;
   const passes: Operation['passes'] = [];
+  const mergedPts: Vec3[] = [];
+  const mergedFeeds: number[] = [];
+  const mergedRoles: MotionRole[] = [];
+  const stepFeed = Math.min(s.plungeFeed, feed);
+  let prevEnd: { x: number; y: number } | undefined;
   // From the face down the round to the wall, each lap a little deeper: the ball never dives beside the wall.
   for (let k = laps; k >= 0; k--) {
     const angle = ((Math.PI / 2) * k) / laps;
@@ -91,11 +104,32 @@ export function ballRoundOperation(name: string, round: PartRound, bit: Tool, se
     const paths = Math.abs(out) < 1e-9 ? [round.loop] : offset([round.loop], outward * out, offsetToleranceFor(s));
     const path = paths.sort((a, b) => Math.abs(areaD(b)) - Math.abs(areaD(a)))[0];
     if (!path || path.length < 3) return { problem: `${name}: the ${bit.diameter} mm ball end doesn't fit beside the round` };
-    const loop: PathD = areaD(path) > 0 === climbCcw ? path : [...path].reverse();
-    const pts: Vec3[] = [...loop, loop[0]!].map(p => [p.x, p.y, tip]);
+    let loop: PathD = areaD(path) > 0 === climbCcw ? path : [...path].reverse();
+    if (separate) {
+      const pts: Vec3[] = [...loop, loop[0]!].map(p => [p.x, p.y, tip]);
+      passes.push({
+        pts,
+        feeds: [s.plungeFeed, ...pts.slice(1).map(() => feed)],
+        materialSide: s.climb ? 'right' : 'left',
+        phase: 'finish',
+        entry: 'plunge',
+        link: 'retract',
+      });
+    } else {
+      if (prevEnd) loop = rotateToNearest(loop, prevEnd);
+      const lapPts: Vec3[] = [...loop, loop[0]!].map(p => [p.x, p.y, tip]);
+      const isFirst = mergedPts.length === 0;
+      mergedPts.push(...lapPts);
+      mergedFeeds.push(isFirst ? s.plungeFeed : stepFeed, ...lapPts.slice(1).map(() => feed));
+      mergedRoles.push(isFirst ? 'approach' : 'link', ...lapPts.slice(1).map(() => 'finish' as const));
+      prevEnd = loop[0]!;
+    }
+  }
+  if (!separate) {
     passes.push({
-      pts,
-      feeds: [s.plungeFeed, ...pts.slice(1).map(() => feed)],
+      pts: mergedPts,
+      feeds: mergedFeeds,
+      roles: mergedRoles,
       materialSide: s.climb ? 'right' : 'left',
       phase: 'finish',
       entry: 'plunge',

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { profileFeatures } from './cutFeatures';
-import { camPart } from './toolpaths';
+import { readGcode } from './analyze';
+import { checkGcodeSafety } from './safety';
+import { certifyStockLinks } from './stockPlan';
+import { ballRoundOperation } from './roundoverOperation';
+import { camPart, DEFAULT_SETTINGS, type PartCam } from './toolpaths';
 import type { Tool } from './toolpathTypes';
 import { boardBits, camBoard, splitByBit } from './board';
 import { toGcode } from './gcode';
@@ -69,6 +73,7 @@ describe('rounding over edges', () => {
     expect(cam.operations[0]).toBe(rounds[0]);
     const [op] = rounds;
     expect(op!.title).toBe('R1 round, ball end ⌀6 ×2');
+    expect(op!.passes.every(pass => pass.link === 'retract' && pass.entry === 'plunge')).toBe(true);
     const outer = op!.passes.filter((_, i) => i % 2 === 0),
       inner = op!.passes.filter((_, i) => i % 2 === 1);
     for (const laps of [outer, inner]) {
@@ -189,5 +194,86 @@ describe('rounding over edges', () => {
   it('never uses a roundover bit for pockets or outlines', () => {
     const { features } = cup();
     expect(() => camPart(features, { tools: [endMill, roundover] })).toThrow(/roundoverBits/);
+  });
+
+  it('keeps a single-rim ball-end edge round down in one continuous pass with one retract and <0.05mm stock accuracy', () => {
+    const r = 2,
+      ballR = 3;
+    const outline = circle(0, 0, 38.9);
+    const { features, offset } = profileFeatures({ thickness: 20, outline, holes: [], cuts: [] });
+    const moved = outline.map(p => ({ x: p.x - offset.x, y: p.y - offset.y }));
+    const centre = { x: -offset.x, y: -offset.y };
+    features.rounds = [{ loop: moved, z: 20, down: true, radius: r, material: 'inside' }];
+    const ball: Tool = { number: 21, diameter: 2 * ballR, shape: 'ball', name: 'ball end mill ⌀6' };
+
+    // Standalone default: 1 continuous pass with link stepovers <= plungeFeed.
+    const standalone = ballRoundOperation('Round over 1', features.rounds[0]!, ball, DEFAULT_SETTINGS);
+    expect('problem' in standalone).toBe(false);
+    if ('problem' in standalone) throw new Error(standalone.problem);
+    expect(standalone.passes).toHaveLength(1);
+    const [mergedPass] = standalone.passes;
+    expect(mergedPass!.link).toBe('retract');
+    expect(mergedPass!.entry).toBe('plunge');
+    expect(mergedPass!.roles?.[0]).toBe('approach');
+    const stepovers = mergedPass!.roles!.flatMap((role, i) => (role === 'link' ? [i] : []));
+    expect(stepovers.length).toBeGreaterThanOrEqual(4);
+    for (const i of stepovers) expect(mergedPass!.feeds[i]).toBeLessThanOrEqual(DEFAULT_SETTINGS.plungeFeed);
+    expect(mergedPass!.roles!.includes('finish')).toBe(true);
+
+    // Explicit separateLaps: true keeps separate retract passes.
+    const separate = ballRoundOperation('Round over 1', features.rounds[0]!, ball, DEFAULT_SETTINGS, { separateLaps: true });
+    expect('problem' in separate).toBe(false);
+    if ('problem' in separate) throw new Error(separate.problem);
+    expect(separate.passes).toHaveLength(stepovers.length + 1);
+    expect(separate.passes.every(p => p.link === 'retract' && p.entry === 'plunge')).toBe(true);
+
+    // Through camPart: single-rim round merges to 1 pass, survives certifyStockLinks & toGcode with 1 retract.
+    const cam = camPart(features, { tools: [endMill], roundBall: ball });
+    const roundOp = cam.operations[0]!;
+    expect(roundOp.tool).toBe(ball);
+    expect(roundOp.passes).toHaveLength(1);
+    const singleProgram: PartCam = { stockTop: 20, safeZ: 25, retractZ: 22, warnings: [], operations: [roundOp] };
+    const certified = certifyStockLinks(singleProgram, { plungeFeed: DEFAULT_SETTINGS.plungeFeed, pathTolerance: 0.02 });
+    expect(certified.retractedLinks).toBe(0);
+    const gcode = toGcode(singleProgram);
+    const workMoves = readGcode(gcode);
+    const retractCount = workMoves.filter(
+      (m, i) => m.rapid && m.to[2] > 20 && (i === 0 || m.to[2] > m.from[2]) && i < workMoves.length - 1
+    ).length;
+    expect(retractCount).toBe(1);
+    expect(gcode).toMatch(/^G[23] X/m);
+    expect(checkGcodeSafety(gcode, { stockTop: 20, size: [90, 90], minZ: -0.3, toolRadius: ballR })).toEqual([]);
+
+    // Simulated stock height accuracy across the single-rim R=2 round (< 0.05 mm).
+    const segments = cam.operations.flatMap(op =>
+      op.passes.flatMap(pass => pass.pts.slice(1).map((b, i) => ({ a: pass.pts[i]!, b, tool: op.tool })))
+    );
+    const height = (rho: number) => {
+      const px = centre.x + rho,
+        py = centre.y;
+      let z = 20;
+      for (const { a, b, tool } of segments) {
+        const radius = tool.diameter / 2;
+        if (Math.min(a[1], b[1]) - radius > py || Math.max(a[1], b[1]) + radius < py) continue;
+        for (let k = 0; k <= 8; k++) {
+          const x = a[0] + ((b[0] - a[0]) * k) / 8,
+            y = a[1] + ((b[1] - a[1]) * k) / 8,
+            tz = a[2] + ((b[2] - a[2]) * k) / 8;
+          const d = Math.hypot(x - px, y - py);
+          if (d > radius) continue;
+          z = Math.min(z, tool.shape === 'ball' ? tz + radius - Math.sqrt(radius * radius - d * d) : tz);
+        }
+      }
+      return z;
+    };
+    const ideal = (rho: number) => {
+      const into = 38.9 - rho;
+      return into >= r ? 20 : 20 - r + Math.sqrt(Math.max(0, r * r - (r - into) ** 2));
+    };
+    let worst = 0;
+    for (let into = 0.05; into <= r + 0.5; into += 0.02) {
+      worst = Math.max(worst, Math.abs(height(38.9 - into) - ideal(38.9 - into)));
+    }
+    expect(worst).toBeLessThan(0.05);
   });
 });

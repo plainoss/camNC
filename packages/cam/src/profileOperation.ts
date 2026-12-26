@@ -158,6 +158,177 @@ const wrapMod = (d: number, per: number) => {
   return per - r < 1e-9 ? 0 : r;
 };
 
+function rotateLoopToArcLength(loop: Loop, sTarget: number): Loop {
+  const per = pathLength(loop, true);
+  if (per <= 1e-9 || loop.length < 2) return loop;
+  const target = wrapMod(sTarget, per);
+  if (target <= 1e-9) return loop;
+  let acc = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i]!,
+      b = loop[(i + 1) % loop.length]!;
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (acc + seg >= target - 1e-9 || i === loop.length - 1) {
+      const t = seg > 0 ? Math.max(0, Math.min(1, (target - acc) / seg)) : 0;
+      const start = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+      const rest = [...loop.slice(i + 1), ...loop.slice(0, i + 1)];
+      if (rest.length && dist2(rest[rest.length - 1]!, start) < 1e-12) rest.pop();
+      if (rest.length && dist2(rest[0]!, start) < 1e-12) rest.shift();
+      return [start, ...rest];
+    }
+    acc += seg;
+  }
+  return loop;
+}
+
+function normalizeCircleIntervals(intervals: readonly [number, number][], per: number): [number, number][] {
+  const split: [number, number][] = [];
+  for (const [a, b] of intervals) {
+    if (!(b > a)) continue;
+    if (b - a >= per - 1e-9) return [[0, per]];
+    const lo = wrapMod(a, per);
+    const len = b - a;
+    if (lo + len <= per + 1e-9) split.push([lo, Math.min(per, lo + len)]);
+    else {
+      split.push([lo, per]);
+      split.push([0, lo + len - per]);
+    }
+  }
+  split.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const merged: [number, number][] = [];
+  for (const [a, b] of split) {
+    const prev = merged.at(-1);
+    if (prev && a <= prev[1] + 1e-9) prev[1] = Math.max(prev[1], b);
+    else merged.push([a, b]);
+  }
+  return merged;
+}
+
+function circleComplement(blocked: readonly [number, number][], per: number): { start: number; end: number; len: number }[] {
+  if (!blocked.length) return [{ start: 0, end: per, len: per }];
+  if (blocked.length === 1 && blocked[0]![0] <= 1e-9 && blocked[0]![1] >= per - 1e-9) return [];
+  const gaps: [number, number][] = [];
+  let cursor = 0;
+  for (const [a, b] of blocked) {
+    if (a > cursor + 1e-9) gaps.push([cursor, a]);
+    cursor = Math.max(cursor, b);
+  }
+  if (per > cursor + 1e-9) gaps.push([cursor, per]);
+  if (!gaps.length) return [];
+  if (gaps.length > 1 && gaps[0]![0] <= 1e-9 && gaps.at(-1)![1] >= per - 1e-9) {
+    const first = gaps.shift()!;
+    const last = gaps.pop()!;
+    gaps.push([last[0], per + first[1]]);
+  }
+  return gaps.map(([start, end]) => ({ start, end, len: end - start }));
+}
+
+function selectClearSeamArcLength(loop: Loop, centers: { x: number; y: number }[], half: number, rampMargin: number): number | undefined {
+  const per = pathLength(loop, true);
+  if (per <= 1e-9 || loop.length < 2) return undefined;
+  const tabBlockedRaw: [number, number][] = tabIntervals(closeLoop(loop, 0), centers, half).map(([a, b]) => [
+    a - rampMargin,
+    b + rampMargin,
+  ]);
+  const tabBlocked = normalizeCircleIntervals(tabBlockedRaw, per);
+  const tabGaps = circleComplement(tabBlocked, per);
+  if (!tabGaps.length) return undefined;
+
+  const corners = cornerPositions(loop);
+  const cornerClear = 0.05 + rampMargin;
+  const safeBlocked = normalizeCircleIntervals(
+    [...tabBlocked, ...corners.map((c): [number, number] => [c - cornerClear, c + cornerClear])],
+    per
+  );
+  const safeGaps = circleComplement(safeBlocked, per);
+
+  const runs: { a: { x: number; y: number }; b: { x: number; y: number }; start: number; end: number; len: number }[] = [];
+  let acc = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i]!,
+      b = loop[(i + 1) % loop.length]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const segStart = acc;
+    acc += len;
+    if (len <= 1e-9) continue;
+    const prev = runs[runs.length - 1];
+    if (prev) {
+      const dx1 = prev.b.x - prev.a.x,
+        dy1 = prev.b.y - prev.a.y;
+      const dx2 = b.x - a.x,
+        dy2 = b.y - a.y;
+      const c = (dx1 * dy2 - dy1 * dx2) / (prev.len * len || 1);
+      const dot = dx1 * dx2 + dy1 * dy2;
+      if (Math.abs(c) < 0.01 && dot > 0 && Math.hypot(prev.b.x - a.x, prev.b.y - a.y) <= 1e-9) {
+        prev.b = b;
+        prev.end = acc;
+        prev.len = prev.end - prev.start;
+        continue;
+      }
+    }
+    runs.push({ a, b, start: segStart, end: acc, len });
+  }
+  if (runs.length > 1) {
+    const first = runs[0]!;
+    const last = runs[runs.length - 1]!;
+    const dx1 = last.b.x - last.a.x,
+      dy1 = last.b.y - last.a.y;
+    const dx2 = first.b.x - first.a.x,
+      dy2 = first.b.y - first.a.y;
+    const c = (dx1 * dy2 - dy1 * dx2) / (last.len * first.len || 1);
+    const dot = dx1 * dx2 + dy1 * dy2;
+    if (Math.hypot(last.b.x - first.a.x, last.b.y - first.a.y) <= 1e-9 && Math.abs(c) < 0.01 && dot > 0) {
+      first.a = last.a;
+      first.start = last.start;
+      first.end = per + first.end;
+      first.len = first.end - first.start;
+      runs.pop();
+    }
+  }
+
+  const turnDeg = (
+    u: { a: { x: number; y: number }; b: { x: number; y: number } },
+    v: { a: { x: number; y: number }; b: { x: number; y: number } }
+  ) => {
+    const ux = u.b.x - u.a.x,
+      uy = u.b.y - u.a.y,
+      lu = Math.hypot(ux, uy);
+    const vx = v.b.x - v.a.x,
+      vy = v.b.y - v.a.y,
+      lv = Math.hypot(vx, vy);
+    const dot = lu > 1e-9 && lv > 1e-9 ? Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv))) : 1;
+    return (Math.acos(dot) * 180) / Math.PI;
+  };
+  const straightRuns = runs.filter((r, i) => {
+    if (r.len >= 5) return true;
+    if (runs.length < 2) return true;
+    const prev = runs[(i - 1 + runs.length) % runs.length]!;
+    const next = runs[(i + 1) % runs.length]!;
+    return turnDeg(prev, r) > 15 || turnDeg(r, next) > 15;
+  });
+
+  if (safeGaps.length && straightRuns.length) {
+    let bestLen = 1e-6;
+    let bestMid: number | undefined;
+    for (const gap of safeGaps) {
+      for (const run of straightRuns) {
+        for (const shift of [-per, 0, per]) {
+          const lo = Math.max(gap.start, run.start + shift);
+          const hi = Math.min(gap.end, run.end + shift);
+          if (hi - lo > bestLen) {
+            bestLen = hi - lo;
+            bestMid = wrapMod((lo + hi) / 2, per);
+          }
+        }
+      }
+    }
+    if (bestMid !== undefined) return bestMid;
+  }
+
+  const widest = tabGaps.reduce((a, b) => (b.len > a.len ? b : a));
+  return wrapMod((widest.start + widest.end) / 2, per);
+}
+
 /**
  * Raise the path to tabZ inside the given arc-length intervals (vertical steps or sloped ramps at the borders). A step
  * or ramp down goes into uncut wood: at the plunge feed. `feeds` stays one per point; arc fitting only looks at runs of
@@ -185,16 +356,37 @@ export function placeTabs(loop: Loop, tabs: TabSettings, tool: Tool): { x: numbe
     const a = loop[i]!,
       b = loop[(i + 1) % n]!;
     const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len <= 1e-9) continue;
     const prev = runs[runs.length - 1];
     if (prev) {
-      const c = ((prev.b.x - prev.a.x) * (b.y - a.y) - (prev.b.y - prev.a.y) * (b.x - a.x)) / (prev.len * len || 1);
-      if (Math.abs(c) < 0.01 && prev.b === a) {
+      const dx1 = prev.b.x - prev.a.x,
+        dy1 = prev.b.y - prev.a.y;
+      const dx2 = b.x - a.x,
+        dy2 = b.y - a.y;
+      const c = (dx1 * dy2 - dy1 * dx2) / (prev.len * len || 1);
+      const dot = dx1 * dx2 + dy1 * dy2;
+      if (Math.abs(c) < 0.01 && dot > 0 && Math.hypot(prev.b.x - a.x, prev.b.y - a.y) <= 1e-9) {
         prev.b = b;
         prev.len = Math.hypot(b.x - prev.a.x, b.y - prev.a.y);
         continue;
       }
     }
     runs.push({ a, b, len });
+  }
+  if (runs.length > 1) {
+    const first = runs[0]!;
+    const last = runs[runs.length - 1]!;
+    const dx1 = last.b.x - last.a.x,
+      dy1 = last.b.y - last.a.y;
+    const dx2 = first.b.x - first.a.x,
+      dy2 = first.b.y - first.a.y;
+    const crossUnit = (dx1 * dy2 - dy1 * dx2) / (last.len * first.len || 1);
+    const dot = dx1 * dx2 + dy1 * dy2;
+    if (Math.hypot(last.b.x - first.a.x, last.b.y - first.a.y) <= 1e-9 && Math.abs(crossUnit) < 0.01 && dot > 0) {
+      first.a = last.a;
+      first.len = Math.hypot(first.b.x - first.a.x, first.b.y - first.a.y);
+      runs.pop();
+    }
   }
   const long = runs.filter(r => r.len >= minRun);
   if (!long.length) return [];
@@ -269,11 +461,35 @@ export function profileOperation(
   const passes: Pass[] = [];
   if (!loops) return { name, kind: 'profile', feature: inside ? 'hole' : 'outline', tool, passes };
   const { rough, final } = loops;
+  let roughLoop = rough;
+  let finalLoop = final;
   const warnings = new Set<string>();
   const sourceLoops = new WeakMap<Pass, { loop: Loop; start: number; zFrom: number }>();
 
   // A bottom skin (outlines only): the final pass stops there, and roughing never goes below it.
   const floorZ = inside ? s.finalZ : (s.outlineFloor ?? s.finalZ);
+  const tabRampAngleDeg = s.tabs ? (s.tabs.rampAngleDeg ?? DEFAULT_TAB_RAMP_ANGLE_DEG) : DEFAULT_TAB_RAMP_ANGLE_DEG;
+  const fullDrop = s.tabs ? Math.max(0, s.tabs.height - floorZ) : 0;
+  const rampMargin = tabRampAngleDeg >= 90 ? 0 : fullDrop / Math.tan((tabRampAngleDeg * Math.PI) / 180);
+  const tabHalf = s.tabs ? (s.tabs.width + tool.diameter) / 2 : 0;
+  const tabCenters = s.tabs && !inside ? (s.tabs.centers ?? placeTabs(finalLoop, s.tabs, tool)) : [];
+  if (s.tabs && !inside && !s.tabs.centers && tabCenters.length > 0) {
+    const collidesWithSeam = (loop: Loop) => {
+      const per = pathLength(loop, true);
+      if (per <= 1e-9) return false;
+      return tabIntervals(closeLoop(loop, 0), tabCenters, tabHalf).some(([a, b]) => {
+        const mid = wrapMod((a + b) / 2, per);
+        return Math.min(mid, per - mid) <= tabHalf + rampMargin + 1e-3;
+      });
+    };
+    if (collidesWithSeam(finalLoop) || collidesWithSeam(roughLoop)) {
+      const nextStart = selectClearSeamArcLength(finalLoop, tabCenters, tabHalf, rampMargin);
+      if (nextStart !== undefined) {
+        finalLoop = rotateLoopToArcLength(finalLoop, nextStart);
+        roughLoop = rotateToNearest(roughLoop, finalLoop[0]!);
+      }
+    }
+  }
   const roughBottom = Math.min(topZ, Math.max(s.profileRoughBottom, floorZ));
   // Only a light skim: a depth-limited finish has to stay in the main program. Without roughing nothing would mark the skin.
   const finishAtRelease =
@@ -339,7 +555,7 @@ export function profileOperation(
   const roughLead =
     clearedInterior && roughLevels.length
       ? buildProfileLeads({
-          loop: rough,
+          loop: roughLoop,
           toolRadius: r,
           offsetTolerance,
           pathTolerance,
@@ -369,7 +585,7 @@ export function profileOperation(
         })
       );
     } else {
-      append(rough, previousZ, z, s.feed, 'rough');
+      append(roughLoop, previousZ, z, s.feed, 'rough');
     }
     previousZ = z;
   }
@@ -381,7 +597,7 @@ export function profileOperation(
     const finalLead =
       clearedInterior && finishLevels.length
         ? buildProfileLeads({
-            loop: final,
+            loop: finalLoop,
             toolRadius: r,
             offsetTolerance,
             pathTolerance,
@@ -393,12 +609,12 @@ export function profileOperation(
     const kerfLead =
       !clearedInterior && !s.tabs && s.leaveStock >= 0.4 && s.leaveStock <= r && finishTop - floorZ <= 1e-6 && finishLevels.length > 0
         ? buildProfileLeads({
-            loop: final,
+            loop: finalLoop,
             toolRadius: r,
             offsetTolerance,
             pathTolerance,
             leadTolerance,
-            roughLoop: rough,
+            roughLoop,
             leaveStock: s.leaveStock,
             inside,
           })
@@ -426,18 +642,15 @@ export function profileOperation(
           })
         );
       } else {
-        append(final, previousZ, z, ffeed, 'finish');
+        append(finalLoop, previousZ, z, ffeed, 'finish');
       }
       previousZ = z;
     }
   }
 
   if (s.tabs && !inside) {
-    const tabRampAngleDeg = s.tabs.rampAngleDeg ?? DEFAULT_TAB_RAMP_ANGLE_DEG;
-    const fullDrop = Math.max(0, s.tabs.height - floorZ);
-    const rampMargin = tabRampAngleDeg >= 90 ? 0 : fullDrop / Math.tan((tabRampAngleDeg * Math.PI) / 180);
-    const centers = s.tabs.centers ?? placeTabs(final, s.tabs, tool);
-    const half = (s.tabs.width + tool.diameter) / 2;
+    const centers = tabCenters;
+    const half = tabHalf;
     for (let i = 0; i < passes.length; i++) {
       const p = passes[i]!;
       const passMinZ = minOf(p.pts.map(q => q[2]));
@@ -494,7 +707,7 @@ export function profileOperation(
     plungeFeed: s.plungeFeed,
     passes: plannedPasses,
     ...(finishAtRelease && {
-      finishAtRelease: { loop: closeLoop(final, floorZ), approach: [rough[0]!.x, rough[0]!.y, floorZ] as Vec3 },
+      finishAtRelease: { loop: closeLoop(finalLoop, floorZ), approach: [roughLoop[0]!.x, roughLoop[0]!.y, floorZ] as Vec3 },
     }),
     ...(warnings.size ? { warnings: [...warnings] } : {}),
   };
