@@ -28,7 +28,7 @@
   "default-round-pocket-d60x6-d6-n128": {
     "executableBlocks": 145,
     "tinyFeedLineBlocks": 6,
-    "retracts": 6,
+    "retracts": 4,
     "estimatedAutomaticSeconds": 118,
     "feedLineBlocks": 42,
     "minimumArcBlocks": 20
@@ -36,7 +36,7 @@
   "default-round-pocket-d60x6-d6-n256": {
     "executableBlocks": 135,
     "tinyFeedLineBlocks": 6,
-    "retracts": 6,
+    "retracts": 4,
     "estimatedAutomaticSeconds": 118,
     "feedLineBlocks": 36,
     "minimumArcBlocks": 20
@@ -44,7 +44,7 @@
   "default-round-pocket-d60x6-d6-n512": {
     "executableBlocks": 135,
     "tinyFeedLineBlocks": 6,
-    "retracts": 6,
+    "retracts": 4,
     "estimatedAutomaticSeconds": 118,
     "feedLineBlocks": 36,
     "minimumArcBlocks": 20

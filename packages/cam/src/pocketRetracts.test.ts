@@ -471,3 +471,108 @@ describe('closed and open pocket transition invariants', () => {
     expect(minDist).toBeGreaterThanOrEqual(3 - 0.06);
   });
 });
+
+describe('curved and dense-polygon pocket wall leads', () => {
+  const outline = rect(0, 0, 120, 100);
+  const circle = (cx: number, cy: number, radius: number, segments: number): PathD =>
+    Array.from({ length: segments }, (_, i) => {
+      const a = (2 * Math.PI * i) / segments;
+      return { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) };
+    });
+
+  const minPolygonClearance = (gcode: string, poly: PathD, stockTop: number) => {
+    const cuts = readGcode(gcode).filter(m => !m.rapid && Math.min(m.from[2], m.to[2]) < stockTop - 1e-6);
+    let minClearance = Infinity;
+    for (const move of cuts) {
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i]!;
+        const b = poly[(i + 1) % poly.length]!;
+        minClearance = Math.min(
+          minClearance,
+          distPointSeg(move.from[0], move.from[1], a.x, a.y, b.x, b.y),
+          distPointSeg(move.to[0], move.to[1], a.x, a.y, b.x, b.y),
+          distPointSeg(a.x, a.y, move.from[0], move.from[1], move.to[0], move.to[1])
+        );
+      }
+    }
+    return minClearance;
+  };
+
+  it.each([128, 512])('d60 dense circular pocket (n=%i) emits tangent wall leads with zero extra retracts', segments => {
+    const pocket = circle(60, 50, 30, segments);
+    const cam = camPart(pocketPart(outline, [pocket], 2, 8), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+    const op = cam.operations[0]!;
+    const wallPasses = op.passes.filter(p => p.roles?.includes('lead-in') && p.roles?.includes('lead-out'));
+    expect(wallPasses).toHaveLength(2);
+    // One entry retract per Z depth (no wall-ring retracts).
+    expect(op.passes.filter(p => p.link === 'retract')).toHaveLength(2);
+    expect(cam.stockSummary!.retractedLinks).toBe(0);
+    const gcode = toGcode(cam);
+    expect(readGcode(gcode).filter(m => m.rapid && m.to[2] > m.from[2] + 1e-6)).toHaveLength(3);
+    expect(checkGcodeSafety(gcode, { stockTop: 8, size: [120, 100], minZ: 0, toolRadius: 3 })).toEqual([]);
+    expect(minPolygonClearance(gcode, pocket, cam.stockTop)).toBeGreaterThanOrEqual(3 - 0.05);
+  });
+
+  it('ultra-dense small circular pocket (d20, n=256, seg.len < 0.2 mm) emits tangent wall leads', () => {
+    const pocket = circle(60, 50, 10, 256);
+    const cam = camPart(pocketPart(outline, [pocket], 2, 8), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+    const op = cam.operations[0]!;
+    const wallPasses = op.passes.filter(p => p.roles?.includes('lead-in') && p.roles?.includes('lead-out'));
+    expect(wallPasses).toHaveLength(2);
+    expect(op.passes.filter(p => p.link === 'retract')).toHaveLength(2);
+    expect(cam.stockSummary!.retractedLinks).toBe(0);
+    const gcode = toGcode(cam);
+    expect(checkGcodeSafety(gcode, { stockTop: 8, size: [120, 100], minZ: 0, toolRadius: 3 })).toEqual([]);
+    expect(minPolygonClearance(gcode, pocket, cam.stockTop)).toBeGreaterThanOrEqual(3 - 0.05);
+  });
+
+  it.each([
+    { diameter: 60, climb: true },
+    { diameter: 13, climb: false },
+  ])(
+    'small stepoverFactor (0.1) keeps tangent wall leads within maxHop and retractedLinks=0 (d=$diameter, climb=$climb)',
+    ({ diameter, climb }) => {
+      const pocket = circle(60, 50, diameter / 2, 128);
+      const cam = camPart(pocketPart(outline, [pocket], 5, 8), {
+        tools: [{ number: 1, diameter: 6 }],
+        stepoverFactor: 0.1,
+        climb,
+        cutThrough: false,
+      });
+      const op = cam.operations[0]!;
+      const wallPasses = op.passes.filter(p => p.roles?.includes('lead-in') && p.roles?.includes('lead-out'));
+      expect(wallPasses.length).toBeGreaterThan(0);
+      for (const pass of wallPasses) {
+        expect(pass.materialSide).toBe(climb ? 'right' : 'left');
+        if (pass.cuttingTransition) {
+          const hop = Math.hypot(
+            pass.cuttingTransition.to[0] - pass.cuttingTransition.from[0],
+            pass.cuttingTransition.to[1] - pass.cuttingTransition.from[1]
+          );
+          expect(hop).toBeLessThanOrEqual(0.6);
+        }
+      }
+      expect(cam.stockSummary!.retractedLinks).toBe(0);
+      const gcode = toGcode(cam);
+      expect(checkGcodeSafety(gcode, { stockTop: 8, size: [120, 100], minZ: 0, toolRadius: 3 })).toEqual([]);
+      expect(minPolygonClearance(gcode, pocket, cam.stockTop)).toBeGreaterThanOrEqual(3 - 0.05);
+    }
+  );
+
+  it('concave peanut pocket validates lead arc chords and preserves wall clearance', () => {
+    const segments = 160;
+    const peanut: PathD = Array.from({ length: segments }, (_, i) => {
+      const a = (2 * Math.PI * i) / segments;
+      const rad = 11 + 5 * Math.cos(2 * a);
+      return { x: 60 + rad * Math.cos(a), y: 50 + rad * Math.sin(a) };
+    });
+    const cam = camPart(pocketPart(outline, [peanut], 5, 8), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+    const op = cam.operations[0]!;
+    const wallPasses = op.passes.filter(p => p.roles?.includes('lead-in') && p.roles?.includes('lead-out'));
+    expect(wallPasses.length).toBeGreaterThan(0);
+    expect(cam.stockSummary!.retractedLinks).toBe(0);
+    const gcode = toGcode(cam);
+    expect(checkGcodeSafety(gcode, { stockTop: 8, size: [120, 100], minZ: 0, toolRadius: 3 })).toEqual([]);
+    expect(minPolygonClearance(gcode, peanut, cam.stockTop)).toBeGreaterThanOrEqual(3 - 0.05);
+  });
+});

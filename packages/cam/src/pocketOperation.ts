@@ -78,9 +78,11 @@ function segmentInside(a: { x: number; y: number }, b: { x: number; y: number },
 
 /**
  * A wall pass with tangent quarter-arc lead-in and lead-out from the pocket interior: the bit never
- * moves into the wall, it joins and leaves it along its direction. Entry in the middle of the straight wall segment
- * nearest to `from`; the arc radius starts at r and shrinks until the arcs fit into `free` (where the bit center can
- * go). Undefined if no arc fits (then the caller cuts the loop plainly).
+ * moves into the wall, it joins and leaves it along its direction. Prefers the midpoint of a long straight
+ * wall segment nearest to `from`; when no straight segment is long enough (e.g. dense curved polygons),
+ * falls back to smoothly curving segments whose adjacent edges turn gently. Arc radius starts at r and
+ * shrinks until both arcs and their chords stay inside `freeBoxes` (and within `reach` when provided).
+ * Undefined if no arc fits (then the caller cuts the loop plainly).
  */
 function wallPassWithLeads(
   loop: Loop,
@@ -89,59 +91,136 @@ function wallPassWithLeads(
   feed: number,
   r: number,
   freeBoxes: RegionBox[],
-  tolerance = 0.005
+  tolerance = 0.005,
+  reach?: { maxHop: number; hopDev: number; fromLoop?: Loop }
 ): Pass | undefined {
   const n = loop.length;
-  const segs = loop
-    .map((a, i) => ({ i, a, b: loop[(i + 1) % n]!, len: Math.sqrt(dist2(a, loop[(i + 1) % n]!)) }))
-    .filter(sg => sg.len > 0.2)
-    .sort((p, q) => q.len - p.len);
-  if (!segs.length) return undefined;
-  // Long straight segments (at least half as long as the longest) qualify; the nearest one wins.
-  const long = segs.filter(sg => sg.len >= segs[0]!.len / 2);
-  const mid = (sg: (typeof segs)[number]) => ({ x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 });
-  const seg = long.reduce((best, sg) => (dist2(mid(sg), from) < dist2(mid(best), from) ? sg : best));
-  const P = mid(seg);
-  const t = { x: (seg.b.x - seg.a.x) / seg.len, y: (seg.b.y - seg.a.y) / seg.len };
-  let nrm = { x: -t.y, y: t.x };
-  if (!insideRegionBoxes({ x: P.x + nrm.x * 0.05, y: P.y + nrm.y * 0.05 }, freeBoxes)) nrm = { x: t.y, y: -t.x };
-  // +1: the normal is t turned left, so both arcs turn left (CCW); -1 right.
-  const sense = nrm.x === -t.y && nrm.y === t.x ? 1 : -1;
-  for (const rho of [r, 0.75 * r, 0.5 * r, 0.25 * r]) {
-    if (rho > seg.len / 2) continue;
-    const C = { x: P.x + nrm.x * rho, y: P.y + nrm.y * rho };
-    // Points on the circle: C + rho * rotate(-t, angle).
-    const at = (deg: number) => {
-      const a = (sense * deg * Math.PI) / 180;
-      const vx = -t.x,
-        vy = -t.y;
-      return { x: C.x + rho * (vx * Math.cos(a) - vy * Math.sin(a)), y: C.y + rho * (vx * Math.sin(a) + vy * Math.cos(a)) };
-    };
-    const steps = Math.max(6, Math.ceil(Math.PI / 2 / (2 * Math.acos(Math.max(-1, 1 - Math.min(tolerance, rho) / rho)))));
-    const leadIn = Array.from({ length: steps }, (_, i) => at((90 * i) / steps));
-    const leadOut = Array.from({ length: steps }, (_, i) => at(90 + (90 * (i + 1)) / steps));
-    let fits = true;
-    for (let i = 0; i < leadIn.length; i++) {
-      if (!insideRegionBoxes(leadIn[i]!, freeBoxes)) {
-        fits = false;
-        break;
-      }
+  if (n < 3) return undefined;
+  const radii = [r, 0.75 * r, 0.5 * r, 0.25 * r];
+  const minRho = radii[radii.length - 1]!;
+  const mid = (sg: { a: { x: number; y: number }; b: { x: number; y: number } }) => ({
+    x: (sg.a.x + sg.b.x) / 2,
+    y: (sg.a.y + sg.b.y) / 2,
+  });
+  const trySegment = (
+    seg: { i: number; a: { x: number; y: number }; b: { x: number; y: number }; len: number },
+    enforceSegLen: boolean,
+    enforceMaxHop: boolean
+  ): Pass | undefined => {
+    const P = mid(seg);
+    const t = { x: (seg.b.x - seg.a.x) / seg.len, y: (seg.b.y - seg.a.y) / seg.len };
+    let nrm = { x: -t.y, y: t.x };
+    if (!insideRegionBoxes({ x: P.x + nrm.x * 0.05, y: P.y + nrm.y * 0.05 }, freeBoxes)) {
+      nrm = { x: t.y, y: -t.x };
+      if (!insideRegionBoxes({ x: P.x + nrm.x * 0.05, y: P.y + nrm.y * 0.05 }, freeBoxes)) return undefined;
     }
-    if (fits) {
-      for (let i = 0; i < leadOut.length; i++) {
-        if (!insideRegionBoxes(leadOut[i]!, freeBoxes)) {
+    // +1: the normal is t turned left, so both arcs turn left (CCW); -1 right.
+    const sense = nrm.x === -t.y && nrm.y === t.x ? 1 : -1;
+    for (const rho of radii) {
+      if (enforceSegLen && rho > seg.len / 2) continue;
+      const C = { x: P.x + nrm.x * rho, y: P.y + nrm.y * rho };
+      // Points on the circle: C + rho * rotate(-t, angle).
+      const at = (deg: number) => {
+        const a = (sense * deg * Math.PI) / 180;
+        const vx = -t.x,
+          vy = -t.y;
+        return { x: C.x + rho * (vx * Math.cos(a) - vy * Math.sin(a)), y: C.y + rho * (vx * Math.sin(a) + vy * Math.cos(a)) };
+      };
+      const steps = Math.max(6, Math.ceil(Math.PI / 2 / (2 * Math.acos(Math.max(-1, 1 - Math.min(tolerance, rho) / rho)))));
+      const leadIn = Array.from({ length: steps }, (_, i) => at((90 * i) / steps));
+      const leadOut = Array.from({ length: steps }, (_, i) => at(90 + (90 * (i + 1)) / steps));
+      let fits = true;
+      for (let i = 0; i < leadIn.length; i++) {
+        if (!insideRegionBoxes(leadIn[i]!, freeBoxes) || (i > 0 && !segmentInside(leadIn[i - 1]!, leadIn[i]!, freeBoxes))) {
           fits = false;
           break;
         }
       }
+      if (fits) {
+        for (let i = 0; i < leadOut.length; i++) {
+          if (!insideRegionBoxes(leadOut[i]!, freeBoxes) || (i > 0 && !segmentInside(leadOut[i - 1]!, leadOut[i]!, freeBoxes))) {
+            fits = false;
+            break;
+          }
+        }
+      }
+      if (!fits) continue;
+      if (reach) {
+        const leadStart = leadIn[0]!;
+        const anchor = reach.fromLoop ? rotateToNearest(reach.fromLoop, leadStart)[0]! : from;
+        const d = Math.hypot(anchor.x - leadStart.x, anchor.y - leadStart.y);
+        if (d > 1e-9) {
+          if (enforceMaxHop && d + reach.hopDev > reach.maxHop) continue;
+          if (!segmentInside(anchor, leadStart, freeBoxes)) continue;
+        }
+      }
+      const lap = [P, ...loop.slice(seg.i + 1), ...loop.slice(0, seg.i + 1), P];
+      const pts: Vec3[] = [...leadIn, ...lap, ...leadOut].map(q => [q.x, q.y, z]);
+      const roles: MotionRole[] = pts.map((_, i) =>
+        i === 0 ? 'link' : i <= leadIn.length ? 'lead-in' : i < leadIn.length + lap.length ? 'cut' : 'lead-out'
+      );
+      return { pts, feeds: pts.map(() => feed), roles, link: 'direct' };
     }
-    if (!fits) continue;
-    const lap = [P, ...loop.slice(seg.i + 1), ...loop.slice(0, seg.i + 1), P];
-    const pts: Vec3[] = [...leadIn, ...lap, ...leadOut].map(q => [q.x, q.y, z]);
-    const roles: MotionRole[] = pts.map((_, i) =>
-      i === 0 ? 'link' : i <= leadIn.length ? 'lead-in' : i < leadIn.length + lap.length ? 'cut' : 'lead-out'
-    );
-    return { pts, feeds: pts.map(() => feed), roles, link: 'direct' };
+    return undefined;
+  };
+
+  const segs = loop
+    .map((a, i) => ({ i, a, b: loop[(i + 1) % n]!, len: Math.sqrt(dist2(a, loop[(i + 1) % n]!)) }))
+    .filter(sg => sg.len > 0.2)
+    .sort((p, q) => q.len - p.len);
+  if (segs.length && segs[0]!.len / 2 >= minRho) {
+    // Long straight segments (at least half as long as the longest) qualify; the nearest one wins.
+    const long = segs.filter(sg => sg.len >= segs[0]!.len / 2);
+    const seg = long.reduce((best, sg) => (dist2(mid(sg), from) < dist2(mid(best), from) ? sg : best));
+    const straight = trySegment(seg, true, true) ?? (reach && !reach.fromLoop ? trySegment(seg, true, false) : undefined);
+    if (straight) return straight;
+  }
+
+  // Smooth-curve fallback when no straight segment fits: consider non-micro edges (len > 1e-3)
+  // whose adjacent meaningful wall directions turn gently (dot > 0.85 across both endpoints).
+  const edges = loop.map((a, i) => {
+    const b = loop[(i + 1) % n]!;
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    return { i, a, b, len, tx: len > 0 ? dx / len : 0, ty: len > 0 ? dy / len : 0 };
+  });
+  const smooth = edges
+    .filter(e => {
+      if (e.len <= 1e-3) return false;
+      let prev: (typeof edges)[number] | undefined;
+      for (let step = 1; step < n; step++) {
+        const cand = edges[(e.i - step + n) % n]!;
+        if (cand.len > 1e-3) {
+          prev = cand;
+          break;
+        }
+      }
+      let next: (typeof edges)[number] | undefined;
+      for (let step = 1; step < n; step++) {
+        const cand = edges[(e.i + step) % n]!;
+        if (cand.len > 1e-3) {
+          next = cand;
+          break;
+        }
+      }
+      if (!prev || !next || prev.i === e.i || next.i === e.i) return false;
+      return prev.tx * e.tx + prev.ty * e.ty > 0.85 && e.tx * next.tx + e.ty * next.ty > 0.85;
+    })
+    .map(e => ({ ...e, d2: dist2(mid(e), from) }))
+    .sort((p, q) => p.d2 - q.d2);
+  if (!smooth.length) return undefined;
+  const maxCenterDist2 = reach && !reach.fromLoop ? (reach.maxHop + Math.SQRT2 * r) ** 2 : Infinity;
+  for (const sg of smooth) {
+    if (sg.d2 > maxCenterDist2) break;
+    const pass = trySegment(sg, false, true);
+    if (pass) return pass;
+  }
+  if (reach && !reach.fromLoop) {
+    for (const sg of smooth) {
+      const pass = trySegment(sg, false, false);
+      if (pass) return pass;
+    }
   }
   return undefined;
 }
@@ -301,9 +380,13 @@ export function pocketOperation(
           const raw = rings[ri]![index]!;
           // Clipper: outer loops CCW, holes CW -> material on the right = climb with an M3 spindle.
           const oriented = s.climb ? raw : [...raw].reverse();
+          const maxHop = s.stepoverFactor * tool.diameter;
+          const hopDev = 2 * pocketEndpointDeviation(s);
           // The wall ring of a closed pocket, reached from an inner ring: join and leave it on tangent arcs.
           if (!open && ri === 0 && allowance === 0 && last && last[2] === z) {
-            const lead = precomputedLead ?? wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, freeBoxes, leadTolerance);
+            const lead =
+              precomputedLead ??
+              wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, freeBoxes, leadTolerance, { maxHop, hopDev });
             if (lead && segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes)) {
               passes.push({ ...lead, clearLink: true, materialSide: s.climb ? 'right' : 'left' });
               last = lead.pts[lead.pts.length - 1];
@@ -312,8 +395,6 @@ export function pocketOperation(
           }
           let nearest = rotateToNearest(oriented, last ? { x: last[0], y: last[1] } : pos);
           const near = last && last[2] === z && Math.sqrt(dist2({ x: last[0], y: last[1] }, nearest[0]!)) <= ringSpacing * 1.5;
-          const maxHop = s.stepoverFactor * tool.diameter;
-          const hopDev = 2 * pocketEndpointDeviation(s);
           const directLinkable = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }) =>
             Math.hypot(fromPt.x - toPt.x, fromPt.y - toPt.y) <= 1e-9 ||
             (Math.hypot(fromPt.x - toPt.x, fromPt.y - toPt.y) + hopDev <= maxHop && segmentInside(fromPt, toPt, freeBoxes));
@@ -325,7 +406,11 @@ export function pocketOperation(
             const nextRaw = rings[0]![nextNode.index]!;
             const nextOriented = s.climb ? nextRaw : [...nextRaw].reverse();
             const probeFrom = last ? { x: last[0], y: last[1] } : nearest[0]!;
-            nextLead = wallPassWithLeads(nextOriented, probeFrom, z, s.feed, r, freeBoxes, leadTolerance);
+            nextLead = wallPassWithLeads(nextOriented, probeFrom, z, s.feed, r, freeBoxes, leadTolerance, {
+              maxHop,
+              hopDev,
+              fromLoop: nearest,
+            });
             if (nextLead) {
               const targetPt = { x: nextLead.pts[0]![0], y: nextLead.pts[0]![1] };
               const aligned = rotateToNearest(nearest, targetPt);
