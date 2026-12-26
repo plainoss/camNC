@@ -1,6 +1,9 @@
+import { addCircle, createCadDocument, createPlateDocument } from '@wbcnc/cad';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { BodyMesh } from '@/viewport/modelTypes';
+import { assemblyModel } from './assemblyModel';
+import { partCornerInference } from './partCornerInference';
 import { partEdgesOnPlane } from './partEdges';
 import { partVertices } from './partVertices';
 
@@ -79,5 +82,60 @@ describe('the edges of the parts behind a sketch', () => {
     const vertex = partVertices(reverse ? edges.reverse() : edges).find(vertex => vertex.x === 0 && vertex.y === 0)!;
     expect(vertex.partId).toBe('a');
     expect(vertex.ambiguous).toBeFalsy();
+  });
+
+  it('replaces faceted hole and fillet chords with single analytic circle and arc edges and skips circle seam snaps', () => {
+    const plate = createPlateDocument({ width: 100, height: 60, thickness: 18 }).parts[0]!;
+    plate.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    plate.sketch = addCircle(plate.sketch, { x: 40, y: 30, radius: 12 });
+    const corner = plate.sketch.entities.find(e => e.type === 'point' && e.x === 100 && e.y === 60)!;
+    plate.fillets = [{ id: 'f1', corners: [corner.id], radius: 10 }];
+    const target = {
+      ...createPlateDocument({ width: 10, height: 10, thickness: 10 }).parts[0]!,
+      drawnOn: { on: { plane: 'top' as const }, offset: 18 },
+    };
+    const doc = { ...createCadDocument(), parts: [plate] };
+    const model = assemblyModel(doc);
+    const frame = { ...top, origin: [0, 0, 18] as [number, number, number] };
+    const edges = partEdgesOnPlane(model.meshes, frame, model.instances, doc, model.placements);
+
+    const circles = edges.filter(e => e.curve?.kind === 'circle');
+    const arcs = edges.filter(e => e.curve?.kind === 'arc');
+    const straight = edges.filter(e => !e.curve);
+    expect(circles).toHaveLength(1);
+    expect(circles[0]!.curve).toEqual({ kind: 'circle', cx: 40, cy: 30, r: 12 });
+    expect(arcs).toHaveLength(1);
+    expect(arcs[0]!.curve).toMatchObject({ kind: 'arc', cx: 90, cy: 50, r: 10 });
+    // Only the 4 straight sides of the filleted rectangle remain (no 24+ faceted circle chords or fillet chords).
+    expect(straight).toHaveLength(4);
+
+    // partVertices omits the artificial chord-seam endpoint for the closed circle while keeping the 2 fillet arc endpoints + 3 sharp corners = 5 vertices.
+    const verts = partVertices(edges);
+    expect(verts.some(v => v.x === 52 && v.y === 30)).toBe(false);
+    expect(verts).toHaveLength(5);
+
+    // partCornerInference ignores the artificial circle seam point (52, 30) and snaps cleanly to the fillet arc endpoint (100, 50).
+    const inferred = { point: { x: 52, y: 30 }, snap: null, alignments: [], guides: [] };
+    expect(partCornerInference({ ...doc, parts: [plate, target] }, target, edges, { x: 52, y: 30 }, inferred, p => p)).toBe(inferred);
+    const arcEnd = partCornerInference({ ...doc, parts: [plate, target] }, target, edges, { x: 100.1, y: 50.1 }, inferred, p => p);
+    expect(arcEnd.point).toEqual({ x: 100, y: 50 });
+
+    // Hiding the plate removes its analytic curves too.
+    const hiddenModel = assemblyModel(doc, new Set([plate.id]));
+    expect(partEdgesOnPlane(hiddenModel.meshes, frame, hiddenModel.instances, doc, hiddenModel.placements)).toEqual([]);
+  });
+
+  it('does not suppress another part’s straight edges inscribed inside an analytic circle', () => {
+    const disc = createPlateDocument({ width: 100, height: 100, thickness: 18 }).parts[0]!;
+    disc.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    disc.sketch = addCircle(disc.sketch, { x: 0, y: 0, radius: 50 });
+    // Second part is a 50*sqrt(2) square inscribed inside radius 50 centered at (0,0)
+    const s = 50 / Math.SQRT2;
+    const square = createPlateDocument({ width: 2 * s, height: 2 * s, thickness: 18 }).parts[0]!;
+    square.placement = { position: [-s, -s, 0], rotation: [0, 0, 0, 1] };
+    const doc = { ...createCadDocument(), parts: [disc, square] };
+    const model = assemblyModel(doc);
+    const edges = partEdgesOnPlane(model.meshes, { ...top, origin: [0, 0, 18] }, model.instances, doc, model.placements);
+    expect(edges.filter(e => e.partId === square.id && !e.curve)).toHaveLength(4);
   });
 });

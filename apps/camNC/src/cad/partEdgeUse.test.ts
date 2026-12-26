@@ -1,5 +1,24 @@
-import { createCadDocument, createCadPart, createPlateDocument, cadSketchFrame, withUsedPoints, type CadDocument } from '@wbcnc/cad';
+import {
+  addCircle,
+  addFaceSketch,
+  addRectangle,
+  cadSketchFrame,
+  createCadDocument,
+  createCadPart,
+  createPlateDocument,
+  evaluateCadDocument,
+  setCutDepth,
+  sketchRegions,
+  withUsedPoints,
+  CAD_CHORD_TOLERANCE,
+  type CadArcEntity,
+  type CadCircleEntity,
+  type CadDocument,
+} from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
+import { assemblyModel } from './assemblyModel';
+import { extrudedSketch } from './editorHelpers';
+import { partEdgesOnPlane } from './partEdges';
 import { addUsedPartEdges } from './partEdgeUse';
 import { partVertices } from './partVertices';
 
@@ -96,5 +115,96 @@ describe('the physical source of a used edge', () => {
     const moved = withUsedPoints(document, { ...target, sketch: two.sketch });
     expect(moved.entities.flatMap(entity => (entity.type === 'point' && entity.used ? [entity.y] : []))).toEqual([18, 18, 21, 21]);
     expect(JSON.stringify(one.sketch)).toBe(original);
+  });
+
+  it('imports analytic circles and fillet arcs with Use, follows source edits, and treats them as projected regions', () => {
+    const source = createPlateDocument({ width: 120, height: 80, thickness: 18 }).parts[0]!;
+    source.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    source.sketch = addCircle(source.sketch, { x: 40, y: 40, radius: 10 });
+    const corner = source.sketch.entities.find(e => e.type === 'point' && e.x === 120 && e.y === 80)!;
+    source.fillets = [{ id: 'f1', corners: [corner.id], radius: 8 }];
+    const target = createCadPart('Target', 18);
+    target.drawnOn = { on: { plane: 'top' }, offset: 18 };
+    const doc: CadDocument = { ...createCadDocument(), parts: [source, target] };
+    const model = assemblyModel({ ...doc, parts: [source] });
+    const frame = cadSketchFrame(doc, target)!;
+    const edges = partEdgesOnPlane(model.meshes, frame, model.instances, doc, model.placements);
+    const circleEdge = edges.find(e => e.curve?.kind === 'circle')!;
+    const arcEdge = edges.find(e => e.curve?.kind === 'arc')!;
+    expect(circleEdge).toBeDefined();
+    expect(arcEdge).toBeDefined();
+
+    const used = addUsedPartEdges(target.sketch, edges, [circleEdge.key, arcEdge.key], doc, frame, target.id);
+    expect(used.problem).toBeUndefined();
+    const circle = used.sketch.entities.find((e): e is CadCircleEntity => e.type === 'circle')!;
+    const arc = used.sketch.entities.find((e): e is CadArcEntity => e.type === 'arc')!;
+    expect(circle.radius).toBeCloseTo(10, 6);
+    expect(circle.used).toMatchObject({ partId: source.id });
+    expect(arc.radius).toBeCloseTo(8, 6);
+    expect(arc.used).toMatchObject({ partId: source.id, featureId: expect.stringMatching(/^fillet:f1:/) });
+
+    // Adding an owned rectangle makes extrudedSketch skip the projected-only Use circle region.
+    const withOwnRect = addRectangle(used.sketch, { x: 5, y: 5, width: 20, height: 20 });
+    const extrudeDraft = { ...target, sketch: withOwnRect, extrude: false as const };
+    const made = extrudedSketch({ ...doc, parts: [source, extrudeDraft] }, extrudeDraft, true);
+    expect(made.regions).toHaveLength(1);
+    expect(made.regions![0]).toBe(sketchRegions(withOwnRect, CAD_CHORD_TOLERANCE).find(r => r.curveIds.length === 4)!.id);
+
+    // Mutate source hole radius & fillet radius in place and verify withUsedPoints updates both.
+    const hole = source.sketch.entities.find((e): e is CadCircleEntity => e.type === 'circle')!;
+    hole.radius = 14;
+    source.fillets = [{ id: 'f1', corners: [corner.id], radius: 14 }];
+    const updated = withUsedPoints(doc, { ...target, sketch: used.sketch });
+    expect((updated.entities.find(e => e.id === circle.id) as CadCircleEntity).radius).toBeCloseTo(14, 6);
+    expect((updated.entities.find(e => e.id === arc.id) as CadArcEntity).radius).toBeCloseTo(14, 6);
+  });
+
+  it('imports cut-generated pocket edges and tracks pocket depth changes', () => {
+    const source = createPlateDocument({ width: 100, height: 60, thickness: 20 }).parts[0]!;
+    source.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    const target = createCadPart('Target', 18);
+    target.drawnOn = { on: { plane: 'front' }, offset: 0 };
+    let doc: CadDocument = { ...createCadDocument(), parts: [source, target] };
+    const face = addFaceSketch(doc, source.id, 'top');
+    doc = face.document;
+    doc = {
+      ...doc,
+      parts: doc.parts.map(p =>
+        p.id === source.id
+          ? {
+              ...p,
+              features: p.features?.map(f =>
+                f.type === 'sketch' && f.sketch.id === face.sketchId
+                  ? { ...f, sketch: addRectangle(f.sketch, { x: 20, y: 0, width: 40, height: 30 }) }
+                  : f
+              ),
+            }
+          : p
+      ),
+    };
+    const faceFeat = doc.parts[0]!.features!.find(f => f.type === 'sketch')!;
+    if (faceFeat.type !== 'sketch') throw new Error('expected face sketch');
+    const regId = sketchRegions(faceFeat.sketch, CAD_CHORD_TOLERANCE, {
+      boundary: {
+        id: `${source.id}:outline`,
+        points: evaluateCadDocument({ ...doc, parts: [{ ...doc.parts[0]!, features: [] }] }).parts[0]!.outline,
+      },
+    }).find(r => Math.abs(r.points[0]!.x - 20) <= 40 && r.points.every(p => p.x >= 20 - 1e-3 && p.x <= 60 + 1e-3))!.id;
+    doc = setCutDepth(doc, source.id, face.sketchId, regId, 7);
+
+    const frame = cadSketchFrame(doc, target)!;
+    const model = assemblyModel({ ...doc, parts: [doc.parts[0]!] });
+    const edges = partEdgesOnPlane(model.meshes, frame, model.instances, doc, model.placements);
+    // Floor of the 7mm cut sits at y = 20 - 7 = 13 from x = 20..60.
+    const floorEdge = edges.find(e => e.y1 === 13 && e.y2 === 13 && Math.min(e.x1, e.x2) === 20 && Math.max(e.x1, e.x2) === 60)!;
+    expect(floorEdge).toBeDefined();
+
+    const used = addUsedPartEdges(target.sketch, edges, [floorEdge.key], doc, frame, target.id);
+    expect(used.problem).toBeUndefined();
+    expect(bound(used.sketch)).toHaveLength(2);
+
+    const deeper = setCutDepth(doc, source.id, face.sketchId, regId, 11);
+    const updated = withUsedPoints(deeper, { ...target, sketch: used.sketch });
+    expect(updated.entities.flatMap(e => (e.type === 'point' && e.used ? [e.y] : []))).toEqual([9, 9]);
   });
 });

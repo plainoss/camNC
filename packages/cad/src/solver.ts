@@ -299,10 +299,15 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
                 : { id: `${e.id}:arc-rules`, type: 'arc_rules', a_id: e.id }
             );
           }
-        // A circle edge of the face the sketch is on is fixed with it: its radius is the face's, not the solver's to change.
+        // A circle edge of the face the sketch is on, or used from another part, is fixed with it: its radius is not the solver's to change.
         for (const e of ordered)
-          if (e.type === 'circle' && e.faceEdge)
-            primitives.push({ id: `${e.id}:face-radius`, type: 'circle_radius', c_id: e.id, radius: e.radius });
+          if (e.type === 'circle' && (e.faceEdge || e.used))
+            primitives.push({
+              id: e.faceEdge ? `${e.id}:face-radius` : `${e.id}:used-radius`,
+              type: 'circle_radius',
+              c_id: e.id,
+              radius: e.radius,
+            });
         const coincident = pointEquivalence(part.sketch.constraints);
         const topology = compilePatternTopology(part.sketch);
         primitives.push(...topology.primitives);
@@ -520,7 +525,7 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
                 ? invalidOffsets
                 : [...new Set(conflicts.map(sourceConstraintId).filter(id => part.sketch.constraints.some(c => c.id === id)))],
             entityIds: conflicts.flatMap(id => {
-              const suffix = [':arc-rules', ':fixed-radius'].find(suffix => id.endsWith(suffix));
+              const suffix = [':arc-rules', ':fixed-radius', ':used-radius'].find(suffix => id.endsWith(suffix));
               return suffix ? [id.slice(0, -suffix.length)] : [];
             }),
           });

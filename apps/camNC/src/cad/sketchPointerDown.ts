@@ -500,6 +500,8 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       const radiusEntityId =
         next.length === 1 &&
         entity.type === 'circle' &&
+        !entity.used &&
+        !entity.faceEdge &&
         !sketch.constraints.some(c => (c.type === 'radius' || c.type === 'diameter') && !c.driven && c.entityId === entity.id)
           ? entity.id
           : undefined;

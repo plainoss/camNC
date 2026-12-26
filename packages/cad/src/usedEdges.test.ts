@@ -1,9 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { addRectangle, createCadDocument, createCadPart } from './document';
-import { cadFaceFrame } from './drawnOn';
-import { solveCadDocument } from './solver';
-import { cadCornerSources, cadSketchFrame, cornerKey, withUsedPoints } from './usedEdges';
-import type { CadDocument, CadPart, CadPointEntity } from './types';
+import {
+  addArc,
+  addCircle,
+  addFaceSketch,
+  addRectangle,
+  applyCadDocumentIdRemap,
+  cadSketchRegions,
+  createCadDocument,
+  createCadPart,
+  createPlateDocument,
+  parseCadDocument,
+  physicalCadView,
+  pointEquivalence,
+  setCutDepth,
+  evaluateCadDocument,
+  solveCadDocument,
+  arcKey,
+  cadCornerSources,
+  cadCurveSources,
+  cadFaceFrame,
+  cadSketchFrame,
+  circleKey,
+  cornerKey,
+  withUsedPoints,
+} from './index';
+import type { CadArcEntity, CadCircleEntity, CadDocument, CadPart, CadPointEntity } from './types';
 
 function design() {
   const base = { ...createCadPart('Base', 18), drawnOn: { on: { plane: 'top' as const }, offset: 0 } };
@@ -155,4 +176,206 @@ it('restricts corner lookup to an exact physical instance without falling back t
   expect([...seed.values()].every(reference => reference.copyId === undefined)).toBe(true);
   expect(cadCornerSources(document, frame, target.id, { partId: source.id, copyId: 'gone' }).size).toBe(0);
   expect(JSON.stringify(document)).toBe(before);
+});
+
+describe('curved and cut-generated Use associations', () => {
+  it('links and updates pocket cut-generated corners through depth and thickness edits', () => {
+    const base = {
+      ...createPlateDocument({ width: 100, height: 60, thickness: 18 }).parts[0]!,
+      placement: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] },
+    };
+    const side = { ...createCadPart('Side', 18), extrude: false as const, drawnOn: { on: { plane: 'front' as const }, offset: 0 } };
+    let doc: CadDocument = { ...createCadDocument(), parts: [base, side] };
+    const face = addFaceSketch(doc, base.id, 'top');
+    doc = face.document;
+    doc = {
+      ...doc,
+      parts: doc.parts.map(p =>
+        p.id === base.id
+          ? {
+              ...p,
+              features: p.features?.map(f =>
+                f.type === 'sketch' && f.sketch.id === face.sketchId
+                  ? { ...f, sketch: addRectangle(f.sketch, { x: 20, y: 10, width: 40, height: 30 }) }
+                  : f
+              ),
+            }
+          : p
+      ),
+    };
+    const regions = cadSketchRegions(doc.parts[0]!, face.sketchId);
+    const regId = regions.find(r => r.points.every(p => p.x >= 20 - 1e-3 && p.x <= 60 + 1e-3 && p.y >= 10 - 1e-3 && p.y <= 40 + 1e-3))!.id;
+    doc = setCutDepth(doc, base.id, face.sketchId, regId, 6);
+    const frontFrame = cadSketchFrame(doc, side)!;
+    const sources = cadCornerSources(doc, frontFrame, side.id);
+    const floorRef = sources.get(cornerKey(20, 12));
+    expect(floorRef).toMatchObject({ partId: base.id, side: 'top' });
+    const withCorner = {
+      ...side,
+      sketch: {
+        ...side.sketch,
+        entities: [...side.sketch.entities, { id: 'pocket-pt', type: 'point' as const, x: 20, y: 12, fixed: true, used: floorRef }],
+      },
+    };
+    const deeper = setCutDepth(doc, base.id, face.sketchId, regId, 9);
+    const moved = withUsedPoints(deeper, withCorner);
+    expect(moved.entities.find(e => e.id === 'pocket-pt')).toMatchObject({ x: 20, y: 9 });
+    // Mutate source thickness in place too (verifies no stale WeakMap caching across in-place edits).
+    deeper.parts[0]!.thickness = 24;
+    const thicker = withUsedPoints(deeper, withCorner);
+    expect(thicker.entities.find(e => e.id === 'pocket-pt')).toMatchObject({ x: 20, y: 15 });
+  });
+
+  it('tracks cut corners from partCuts, filleted corners, analytic circles, and arcs across edits', async () => {
+    // 1. Base plate with circular hole + fillet + face pocket cut
+    let doc = createPlateDocument({ width: 120, height: 80, thickness: 18 });
+    const base = doc.parts[0]!;
+    base.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    base.sketch = addCircle(base.sketch, { x: 40, y: 40, radius: 12 });
+    const corner = base.sketch.entities.find(e => e.type === 'point' && e.x === 120 && e.y === 80)!;
+    const canonicalCornerId = pointEquivalence(base.sketch.constraints).canonical(corner.id);
+    base.fillets = [{ id: 'fillet-1', corners: [corner.id], radius: 10 }];
+
+    const tool = createPlateDocument({ width: 20, height: 20, thickness: 10 }).parts[0]!;
+    tool.placement = { position: [70, 0, 12], rotation: [0, 0, 0, 1] };
+
+    const target = { ...createCadPart('Target', 18), extrude: false as const, drawnOn: { on: { plane: 'top' as const }, offset: 18 } };
+    const front = { ...createCadPart('Front', 18), extrude: false as const, drawnOn: { on: { plane: 'front' as const }, offset: 0 } };
+    doc = {
+      ...doc,
+      parts: [base, tool, target, front],
+      partCuts: [{ id: 'pc-1', tools: [tool.id], targets: [base.id], clearance: 0, operation: 'subtract' }],
+    };
+
+    const topFrame = cadSketchFrame(doc, target)!;
+    const frontFrame = cadSketchFrame(doc, front)!;
+
+    // Analytic curves on top plane include hole circle and fillet arc; front plane (perpendicular) has none.
+    const topCurves = cadCurveSources(doc, topFrame, target.id, base.id);
+    expect(topCurves.has(circleKey(40, 40, 12))).toBe(true);
+    expect(topCurves.has(arcKey(110, 70, 10, 0, Math.PI / 2))).toBe(true);
+    expect(cadCurveSources(doc, frontFrame, front.id, base.id).size).toBe(0);
+
+    // Cut corner from partCut (x=70, z=12) and fillet tangent corners (120,70) & (110,80)
+    const frontCorners = cadCornerSources(doc, frontFrame, front.id, base.id);
+    expect(frontCorners.get(cornerKey(70, 12))).toMatchObject({ partId: base.id, featureId: 'cut:cut-parts:pc-1:' + tool.id + ':to' });
+    const topCorners = cadCornerSources(doc, topFrame, target.id, base.id);
+    expect(topCorners.get(cornerKey(120, 70))).toMatchObject({ partId: base.id, featureId: `fillet:fillet-1:${canonicalCornerId}` });
+
+    // Import circle & arc & cut corner into target / front and test withUsedPoints + solver radius lock
+    const circleSpec = topCurves.get(circleKey(40, 40, 12))!;
+    if (circleSpec.kind !== 'circle') throw new Error('expected circle');
+    const arcSpec = topCurves.get(arcKey(110, 70, 10, 0, Math.PI / 2))!;
+    if (arcSpec.kind !== 'arc') throw new Error('expected arc');
+
+    let targetSketch = addCircle(target.sketch, { x: circleSpec.cx, y: circleSpec.cy, radius: circleSpec.r });
+    targetSketch = {
+      ...targetSketch,
+      entities: targetSketch.entities.map(e =>
+        e.type === 'point' && !e.fixed
+          ? { ...e, fixed: true, used: circleSpec.centerUsed }
+          : e.type === 'circle'
+            ? { ...e, used: circleSpec.used }
+            : e
+      ),
+    };
+    targetSketch = addArc(targetSketch, {
+      cx: arcSpec.cx,
+      cy: arcSpec.cy,
+      radius: arcSpec.r,
+      startAngle: arcSpec.startAngle,
+      endAngle: arcSpec.endAngle,
+    });
+    const addedArc = targetSketch.entities.find((e): e is CadArcEntity => e.type === 'arc')!;
+    targetSketch = {
+      ...targetSketch,
+      entities: targetSketch.entities.map(e => {
+        if (e.id === addedArc.id) return { ...e, used: arcSpec.used };
+        if (e.id === addedArc.centerId) return { ...e, fixed: true, used: arcSpec.centerUsed };
+        if (e.id === addedArc.startId) return { ...e, fixed: true, used: arcSpec.startUsed };
+        if (e.id === addedArc.endId) return { ...e, fixed: true, used: arcSpec.endUsed };
+        return e;
+      }),
+    };
+    const cutCorner = frontCorners.get(cornerKey(70, 12))!;
+    const frontSketch = {
+      ...front.sketch,
+      entities: [...front.sketch.entities, { id: 'cut-pt', type: 'point' as const, x: 70, y: 12, fixed: true, used: cutCorner }],
+    };
+
+    // Mutate source hole radius, center, fillet radius, and tool depth, then check withUsedPoints
+    const holeCircle = base.sketch.entities.find((e): e is CadCircleEntity => e.type === 'circle')!;
+    base.sketch = {
+      ...base.sketch,
+      entities: base.sketch.entities.map(e =>
+        e.id === holeCircle.centerId ? { ...e, x: 45, y: 42 } : e.id === holeCircle.id ? { ...e, radius: 15 } : e
+      ),
+    };
+    base.fillets = [{ id: 'fillet-1', corners: [corner.id], radius: 14 }];
+    tool.placement = { position: [75, 0, 10], rotation: [0, 0, 0, 1] };
+
+    const updatedTarget = withUsedPoints(doc, { ...target, sketch: targetSketch });
+    const uCircle = updatedTarget.entities.find((e): e is CadCircleEntity => e.type === 'circle')!;
+    const uCircleCenter = updatedTarget.entities.find((e): e is CadPointEntity => e.id === uCircle.centerId)!;
+    expect(uCircle.radius).toBeCloseTo(15, 6);
+    expect([uCircleCenter.x, uCircleCenter.y]).toEqual([45, 42]);
+
+    const uArc = updatedTarget.entities.find((e): e is CadArcEntity => e.type === 'arc')!;
+    const uArcCenter = updatedTarget.entities.find((e): e is CadPointEntity => e.id === uArc.centerId)!;
+    expect(uArc.radius).toBeCloseTo(14, 6);
+    expect([uArcCenter.x, uArcCenter.y]).toEqual([106, 66]);
+
+    const updatedFront = withUsedPoints(doc, { ...front, sketch: frontSketch });
+    expect(updatedFront.entities.find(e => e.id === 'cut-pt')).toMatchObject({ x: 75, y: 10 });
+
+    // Parse & remap round-trip & solver radius lock
+    const docToSolve: CadDocument = {
+      ...doc,
+      parts: [base, tool, { ...target, sketch: updatedTarget }, { ...front, sketch: updatedFront }],
+    };
+    const parsed = parseCadDocument(JSON.parse(JSON.stringify(docToSolve)));
+    expect(parsed.parts[2]!.sketch.entities.find(e => e.type === 'circle')).toMatchObject({ used: circleSpec.used });
+
+    const solved = await solveCadDocument(parsed, { radiusDrag: { entityId: uCircle.id, radius: 25 } });
+    expect(solved.status).toBe('solved');
+    expect((solved.document.parts[2]!.sketch.entities.find(e => e.id === uCircle.id) as CadCircleEntity).radius).toBeCloseTo(15, 6);
+
+    const remapped = applyCadDocumentIdRemap(parsed, { remap: id => `copy:${id}` });
+    const remappedCircle = remapped.parts[2]!.sketch.entities.find((e): e is CadCircleEntity => e.type === 'circle')!;
+    expect(remappedCircle.used?.partId).toBe(`copy:${base.id}`);
+    expect(remappedCircle.used?.entityId).toBe(`copy:${holeCircle.id}`);
+
+    // physicalCadView strips used on all entity types
+    const orderedDoc: CadDocument = {
+      ...parsed,
+      operationOrder: ['pc-1'],
+      parts: parsed.parts.map(p => {
+        if (p.id !== target.id) return p;
+        const { extrude: _extrude, ...rest } = p;
+        return { ...rest, sketch: { ...rest.sketch, entities: rest.sketch.entities.filter(e => e.type !== 'arc') } };
+      }),
+    };
+    const evalRes = evaluateCadDocument(orderedDoc);
+    const view = physicalCadView(orderedDoc, evalRes);
+    const frozenTarget = view.document.parts.find(p => p.id === target.id)!;
+    expect(frozenTarget.sketch.entities.every(e => !('used' in e && e.used))).toBe(true);
+
+    // Missing source keeps last fixed geometry
+    const missingDoc: CadDocument = { ...docToSolve, parts: [tool, { ...target, sketch: updatedTarget }] };
+    const keptTarget = withUsedPoints(missingDoc, { ...target, sketch: updatedTarget });
+    expect((keptTarget.entities.find(e => e.id === uCircle.id) as CadCircleEntity).radius).toBeCloseTo(15, 6);
+  });
+
+  it('rejects malformed used references in parseCadDocument with a plain Error', () => {
+    const doc = createPlateDocument({ width: 50, height: 50, thickness: 10 });
+    const bad = JSON.parse(JSON.stringify(doc)) as CadDocument;
+    bad.parts[0]!.sketch.entities.push({
+      id: 'bad-pt',
+      type: 'point',
+      x: 0,
+      y: 0,
+      used: { partId: 'x', side: 'top' } as CadPointEntity['used'],
+    });
+    expect(() => parseCadDocument(bad)).toThrowError(/Invalid used point reference target/);
+  });
 });

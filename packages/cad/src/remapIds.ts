@@ -143,18 +143,63 @@ function remapLoopId(loopId: string, alloc: CadIdMapper): string {
   return loopId;
 }
 
+function remapFeatureRef(featureId: string, alloc: CadIdMapper): string {
+  const direct = alloc.remap(featureId);
+  if (direct !== featureId) return direct;
+  if (featureId.startsWith('fillet:')) {
+    const rest = featureId.slice('fillet:'.length);
+    const sep = rest.indexOf(':');
+    if (sep > 0) {
+      const filletId = rest.slice(0, sep);
+      const cornerId = rest.slice(sep + 1);
+      return `fillet:${alloc.remap(filletId)}:${alloc.remap(cornerId)}`;
+    }
+  }
+  if (featureId.startsWith('loop:')) {
+    return `loop:${remapLoopId(featureId.slice('loop:'.length), alloc)}`;
+  }
+  if (featureId.startsWith('cut:')) {
+    const rest = featureId.slice('cut:'.length);
+    const parts = rest.split(':');
+    // cut:<cutId>:<from|to>[:island:<idx>] or cut:cut-parts:<stepId>:<partId>[:<copyId>]:<from|to>...
+    if (parts[0] === 'cut-parts' && parts.length >= 4) {
+      const stepId = alloc.remap(parts[1]!);
+      const toolId = alloc.remap(parts[2]!);
+      const tail = parts.slice(3);
+      if (tail[0] && tail[0] !== 'from' && tail[0] !== 'to') {
+        tail[0] = alloc.remap(tail[0]);
+      }
+      return `cut:cut-parts:${stepId}:${toolId}:${tail.join(':')}`;
+    }
+    const tilde = parts[0]!.indexOf('~');
+    const cutId = tilde > 0 ? `${alloc.remap(parts[0]!.slice(0, tilde))}${parts[0]!.slice(tilde)}` : alloc.remap(parts[0]!);
+    return `cut:${[cutId, ...parts.slice(1)].join(':')}`;
+  }
+  return featureId;
+}
+
+function remapUsedRef<T extends { partId: string; copyId?: string; pointId?: string; entityId?: string; featureId?: string }>(
+  used: T,
+  alloc: CadIdMapper
+): T {
+  const holeSuffix = ':hole';
+  const remapEntityId = (id: string) =>
+    id.endsWith(holeSuffix) ? `${alloc.remap(id.slice(0, -holeSuffix.length))}${holeSuffix}` : alloc.remap(id);
+  return {
+    ...used,
+    partId: alloc.remap(used.partId),
+    ...(used.copyId !== undefined && { copyId: alloc.remap(used.copyId) }),
+    ...(used.pointId !== undefined && { pointId: alloc.remap(used.pointId) }),
+    ...(used.entityId !== undefined && { entityId: remapEntityId(used.entityId) }),
+    ...(used.featureId !== undefined && { featureId: remapFeatureRef(used.featureId, alloc) }),
+  };
+}
+
 function remapEntity(entity: CadEntity, alloc: CadIdMapper): CadEntity {
   const next = { ...entity, id: alloc.remap(entity.id) } as CadEntity;
   switch (next.type) {
     case 'point':
-      if (next.used) {
-        next.used = {
-          ...next.used,
-          partId: alloc.remap(next.used.partId),
-          ...(next.used.copyId !== undefined && { copyId: alloc.remap(next.used.copyId) }),
-          pointId: alloc.remap(next.used.pointId),
-        };
-      }
+      if (next.used) next.used = remapUsedRef(next.used, alloc);
       return next;
     case 'line':
       next.startId = alloc.remap(next.startId);
@@ -162,14 +207,17 @@ function remapEntity(entity: CadEntity, alloc: CadIdMapper): CadEntity {
       if (next.owner) {
         next.owner = { ...next.owner, splineId: alloc.remap(next.owner.splineId) };
       }
+      if (next.used) next.used = remapUsedRef(next.used, alloc);
       return next;
     case 'circle':
       next.centerId = alloc.remap(next.centerId);
+      if (next.used) next.used = remapUsedRef(next.used, alloc);
       return next;
     case 'arc':
       next.centerId = alloc.remap(next.centerId);
       next.startId = alloc.remap(next.startId);
       next.endId = alloc.remap(next.endId);
+      if (next.used) next.used = remapUsedRef(next.used, alloc);
       return next;
     case 'conic':
       next.startId = alloc.remap(next.startId);

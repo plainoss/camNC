@@ -16,12 +16,20 @@
         {
           "item": "Extrude a closed profile to a thickness, thin, or up to a face",
           "status": "done",
-          "evidence": ["packages/cad/src/thinExtrude.test.ts", "packages/cad/src/upTo.test.ts", "apps/camNC/src/cad/CadThicknessField.test.tsx"]
+          "evidence": [
+            "packages/cad/src/thinExtrude.test.ts",
+            "packages/cad/src/upTo.test.ts",
+            "apps/camNC/src/cad/CadThicknessField.test.tsx"
+          ]
         },
         {
           "item": "Extrude Add: another sketch's extrude joins a part",
           "status": "done",
-          "evidence": ["packages/cad/src/extrudeSteps.test.ts", "packages/cad/src/extrudeRemoval.test.ts", "apps/camNC/src/cad/CadEditor.extrudeOperations.test.tsx"]
+          "evidence": [
+            "packages/cad/src/extrudeSteps.test.ts",
+            "packages/cad/src/extrudeRemoval.test.ts",
+            "apps/camNC/src/cad/CadEditor.extrudeOperations.test.tsx"
+          ]
         },
         {
           "item": "Extrude Remove from a plane with depth, direction, offset and scope",
@@ -32,13 +40,24 @@
         {
           "item": "Sketch on the top face, the underside and pocket floors",
           "status": "done",
-          "evidence": ["sketch/finish/pocket-inside-a-pocket", "packages/cad/src/drawnOn.test.ts", "apps/camNC/src/cad/CadEditor.partCamera.test.tsx"],
+          "evidence": [
+            "sketch/finish/pocket-inside-a-pocket",
+            "packages/cad/src/drawnOn.test.ts",
+            "apps/camNC/src/cad/CadEditor.partCamera.test.tsx"
+          ],
           "note": "Part Studio and per-part face sketches keep the current camera, pan and zoom; N looks straight at the sketch plane. An underside sketch is drawn as seen from below, so its X runs the other way."
         },
         {
           "item": "Sketch on faces in the current view and extrude a solid face up to another face",
           "status": "done",
-          "evidence": ["apps/camNC/src/cad/CadEditor.faceWorkflow.test.tsx", "apps/camNC/src/cad/CadEditor.extrudeDepth.test.tsx", "apps/camNC/src/cad/WorkspaceView.faceSelection.test.tsx", "packages/cad/src/faceExtrude.test.ts", "packages/cad-script/fixtures/designs/face-extrusion-bracket.report.json", "apps/camNC/src/cad/CadEditor.profileSelection.test.tsx"],
+          "evidence": [
+            "apps/camNC/src/cad/CadEditor.faceWorkflow.test.tsx",
+            "apps/camNC/src/cad/CadEditor.extrudeDepth.test.tsx",
+            "apps/camNC/src/cad/WorkspaceView.faceSelection.test.tsx",
+            "packages/cad/src/faceExtrude.test.ts",
+            "packages/cad-script/fixtures/designs/face-extrusion-bracket.report.json",
+            "apps/camNC/src/cad/CadEditor.profileSelection.test.tsx"
+          ],
           "note": "Selected faces and visible sketch regions can be picked in 3D. Extrude profiles can be changed through canvas sketch or face picks; cancelled edits restore the design. The depth arrow previews independent Blind solid extrusion depth without moving the camera and commits one undoable edit. Per-part side-face selection starts a studio profile. Manual camera changes persist through sketches and feature dialogs. Direct face extrusion requires an unmodified body face."
         },
         {
@@ -69,19 +88,38 @@
         {
           "item": "Transform a part: translate, translate by line, rotate, mate connectors",
           "status": "partial",
-          "evidence": ["packages/cad/src/mateMove.test.ts", "apps/camNC/src/cad/CadEditor.studio.test.tsx", "apps/camNC/src/cad/CadEditor.transformScope.test.tsx", "apps/camNC/src/cad/CadEditor.copyTransforms.test.tsx"],
+          "evidence": [
+            "packages/cad/src/mateMove.test.ts",
+            "apps/camNC/src/cad/CadEditor.studio.test.tsx",
+            "apps/camNC/src/cad/CadEditor.transformScope.test.tsx",
+            "apps/camNC/src/cad/CadEditor.copyTransforms.test.tsx"
+          ],
           "note": "Source-part transforms move the whole family and remain editable after downstream consumption. Ordered copy transforms already in a document are evaluated, saved and reloaded, but the Transform command refuses a selected physical copy, including an absent pattern slot."
         },
         {
           "item": "Copies of a part",
           "status": "done",
-          "evidence": ["packages/cad/src/copies.test.ts", "apps/camNC/src/cad/CadCopyNames.test.tsx", "packages/cad/src/joinedCopies.quantity.test.ts", "packages/cad-script/src/iteration/joinedCopies.test.ts", "apps/camNC/src/cad/assemblyModel.joinedCopies.test.ts"],
+          "evidence": [
+            "packages/cad/src/copies.test.ts",
+            "apps/camNC/src/cad/CadCopyNames.test.tsx",
+            "packages/cad/src/joinedCopies.quantity.test.ts",
+            "packages/cad-script/src/iteration/joinedCopies.test.ts",
+            "apps/camNC/src/cad/assemblyModel.joinedCopies.test.ts"
+          ],
           "note": "Legacy face-drawn Add bodies accompany direct host copies in machining quantities, assembly and drawings. Known frames and mirrored contours are derived without writing copies into the source. Whole-host Cut parts selections include that joined material while retaining the existing cut-batch and self-cut rules."
         },
         {
           "item": "Linear pattern of parts along a picked edge",
           "status": "partial",
-          "evidence": ["packages/cad/src/partPatterns.test.ts", "apps/camNC/src/cad/CadPartPatternField.test.tsx", "apps/camNC/src/cad/CadEditor.patternHistory.test.tsx", "apps/camNC/src/cad/CadEditor.patternScope.test.tsx", "apps/camNC/src/cad/CadEditor.patternConsumedSource.test.tsx", "apps/camNC/src/cad/CadEditor.patternSearch.test.tsx", "apps/camNC/src/cad/CadEditor.searchHighlight.test.tsx"],
+          "evidence": [
+            "packages/cad/src/partPatterns.test.ts",
+            "apps/camNC/src/cad/CadPartPatternField.test.tsx",
+            "apps/camNC/src/cad/CadEditor.patternHistory.test.tsx",
+            "apps/camNC/src/cad/CadEditor.patternScope.test.tsx",
+            "apps/camNC/src/cad/CadEditor.patternConsumedSource.test.tsx",
+            "apps/camNC/src/cad/CadEditor.patternSearch.test.tsx",
+            "apps/camNC/src/cad/CadEditor.searchHighlight.test.tsx"
+          ],
           "note": "Tool search opens distinct Linear pattern and Circular pattern controls using the existing type conversions. Its optional toolbar highlight reveals the matching command without activating it. Dialog previews leave source and undo/redo history unchanged until confirmation. Cancel discards the pattern candidate; accepted inline variables remain separate operations. The Pattern command refuses a selected physical copy, including a slot removed by a count edit, rather than widening it to the source family. Source families remain editable after a later cut consumes their bodies."
         },
         {
@@ -124,13 +162,22 @@
         {
           "item": "Group neighbouring steps and variables in folders",
           "status": "done",
-          "evidence": ["packages/cad/src/folders.test.ts", "apps/camNC/src/cad/FeatureList.folders.test.tsx", "apps/camNC/src/cad/reorderSteps.test.ts"],
+          "evidence": [
+            "packages/cad/src/folders.test.ts",
+            "apps/camNC/src/cad/FeatureList.folders.test.tsx",
+            "apps/camNC/src/cad/reorderSteps.test.ts"
+          ],
           "note": "Folder metadata preserves step IDs and geometry. Suppression masks child settings, rollback uses real steps, and deletion lists outside variable uses."
         },
         {
           "item": "Sketch and cut on one physical copy, or detach it",
           "status": "done",
-          "evidence": ["packages/cad/src/copyFeatures.test.ts", "apps/camNC/src/cad/assemblyModel.copyFeatures.test.ts", "packages/cad-script/src/editCopies.test.ts", "apps/camNC/src/cad/CadEditor.cupboard.test.tsx"],
+          "evidence": [
+            "packages/cad/src/copyFeatures.test.ts",
+            "apps/camNC/src/cad/assemblyModel.copyFeatures.test.ts",
+            "packages/cad-script/src/editCopies.test.ts",
+            "apps/camNC/src/cad/CadEditor.cupboard.test.tsx"
+          ],
           "note": "Copy-specific material and machining groups survive variable edits, absent copies and reload. Detach freezes placement and excludes its pattern slot. Mirrored detach snapshots evaluated contours as polygon source at the evaluator's chord tolerance."
         },
         {
@@ -242,7 +289,11 @@
         {
           "item": "Accepted geometry and draft edits persist with the project",
           "status": "done",
-          "evidence": ["sketch/persist/reload-keeps-design", "sketch/persist/reload-keeps-accepted", "sketch/persist/last-edit-saved-immediately"]
+          "evidence": [
+            "sketch/persist/reload-keeps-design",
+            "sketch/persist/reload-keeps-accepted",
+            "sketch/persist/last-edit-saved-immediately"
+          ]
         },
         {
           "item": "Returning to the sketch from Boards keeps its geometry, dimensions, CAM settings and Undo",
@@ -257,7 +308,11 @@
         {
           "item": "Invalid profiles stay drafts with an explanation while CAM keeps the last accepted geometry",
           "status": "done",
-          "evidence": ["sketch/finish/navigating-away-invalid-explains", "sketch/finish/blocks-open-profile", "sketch/finish/blocks-crossing-profile"]
+          "evidence": [
+            "sketch/finish/navigating-away-invalid-explains",
+            "sketch/finish/blocks-open-profile",
+            "sketch/finish/blocks-crossing-profile"
+          ]
         },
         {
           "item": "Sketch on an edge face, end-grain holes and angled joints",
@@ -297,12 +352,20 @@
         {
           "item": "Three-point, tangent and center-point arcs",
           "status": "done",
-          "evidence": ["sketch/draw/three-point-arc", "sketch/draw/tangent-continuation", "apps/camNC/src/cad/CadEditor.centerPointArc.test.tsx"]
+          "evidence": [
+            "sketch/draw/three-point-arc",
+            "sketch/draw/tangent-continuation",
+            "apps/camNC/src/cad/CadEditor.centerPointArc.test.tsx"
+          ]
         },
         {
           "item": "Points, conics, fit splines and Bezier curves",
           "status": "partial",
-          "evidence": ["sketch/draw/spline-escape-keeps-points", "sketch/draw/bezier-escape-keeps-points", "apps/camNC/src/cad/CadEditor.curves.test.tsx"],
+          "evidence": [
+            "sketch/draw/spline-escape-keeps-points",
+            "sketch/draw/bezier-escape-keeps-points",
+            "apps/camNC/src/cad/CadEditor.curves.test.tsx"
+          ],
           "note": "Adding a fit point to a periodic spline is unsupported. Bezier degree is limited to 15. Inserting a fit point may reshape unconstrained geometry while keeping fixed points and driving dimensions."
         },
         {
@@ -313,7 +376,10 @@
         {
           "item": "Inscribed and circumscribed polygons",
           "status": "done",
-          "evidence": ["apps/camNC/src/cad/CadEditor.inscribedPolygon.test.tsx", "apps/camNC/src/cad/CadEditor.circumscribedPolygon.test.tsx"]
+          "evidence": [
+            "apps/camNC/src/cad/CadEditor.inscribedPolygon.test.tsx",
+            "apps/camNC/src/cad/CadEditor.circumscribedPolygon.test.tsx"
+          ]
         },
         {
           "item": "Slots",
@@ -391,10 +457,11 @@
             "packages/cad/src/usedEdges.test.ts",
             "apps/camNC/src/cad/partEdgeUse.test.ts",
             "apps/camNC/src/cad/partEdges.test.ts",
+            "apps/camNC/src/cad/studioReferenceGeometry.test.ts",
             "apps/camNC/src/cad/studioUsedEdgeOwners.test.ts",
             "apps/camNC/src/cad/CadEditor.useOwners.test.tsx"
           ],
-          "note": "Use matches only the chosen part or exact copy's authored corner points. Imported line endpoints carry those point links. Unique in-plane sources retain priority; equally eligible overlaps or missing corner matches produce a visible refusal without edits. Cabinet/tray checks retain links, IDs and CAM membership through stock, size, pattern edits and reload. Whole-edge, curved-geometry and cut-generated-edge associations remain incomplete even when projected endpoints coincide with raw corners; missing sources keep their last fixed points."
+          "note": "Use matches authored corner points, evaluated cut-generated/filleted corners, and analytic circles and circular arcs parallel to the sketch plane on the chosen part or exact copy. Imported line endpoints, circles, and arcs retain live source links and locked radii across thickness, depth, fillet-radius, and copy edits. Unique in-plane sources retain priority; equally eligible overlaps or missing corner matches produce a visible refusal without edits. Cabinet/tray checks retain links, IDs and CAM membership through stock, size, pattern edits and reload. Arbitrary spline and off-axis 3D curve projections remain outside scope; missing sources keep their last fixed geometry."
         },
         {
           "item": "Driving dimensions: length, distance, angle, diameter, radius, arc gaps",
@@ -445,7 +512,11 @@
         {
           "item": "Spline endpoint handles can be selected and constrained on their own",
           "status": "done",
-          "evidence": ["sketch/spline/handle-segment-horizontal", "sketch/spline/handle-segment-tangent-circle", "sketch/spline/handle-delete-protected"]
+          "evidence": [
+            "sketch/spline/handle-segment-horizontal",
+            "sketch/spline/handle-segment-tangent-circle",
+            "sketch/spline/handle-delete-protected"
+          ]
         },
         {
           "item": "Normal, Pierce and Equal curvature constraints",
@@ -466,7 +537,11 @@
         {
           "item": "Pockets, recesses and rabbets",
           "status": "done",
-          "evidence": ["packages/cam/src/pocketTransitions.test.ts", "packages/cam/src/openPocketTransitions.test.ts", "packages/cam/src/boardPocketSafety.test.ts"]
+          "evidence": [
+            "packages/cam/src/pocketTransitions.test.ts",
+            "packages/cam/src/openPocketTransitions.test.ts",
+            "packages/cam/src/boardPocketSafety.test.ts"
+          ]
         },
         {
           "item": "Through-hole middles cleared, left for the vacuum or fixed by hand",
@@ -528,13 +603,22 @@
         {
           "item": "Preview and apply a candidate as one guarded undo step",
           "status": "done",
-          "evidence": ["packages/cad-editor/src/proposal.test.ts", "apps/camNC/src/cad/ProposalReview.test.tsx", "apps/camNC/src/cad/CadEditor.assistant.test.tsx"],
+          "evidence": [
+            "packages/cad-editor/src/proposal.test.ts",
+            "apps/camNC/src/cad/ProposalReview.test.tsx",
+            "apps/camNC/src/cad/CadEditor.assistant.test.tsx"
+          ],
           "note": "Review shows changed steps, lost cuts and joint openings, and new diagnostics. Intervening edits refuse Apply; discarding leaves source and history unchanged."
         },
         {
           "item": "Insert independent cupboards with scoped variables and shelves",
           "status": "done",
-          "evidence": ["packages/cad-script/src/folderScope.test.ts", "packages/cad-script/src/mcp.test.ts", "packages/cad-script/fixtures/designs/two-cupboards.report.json", "apps/camNC/src/cad/CadEditor.cupboard.test.tsx"],
+          "evidence": [
+            "packages/cad-script/src/folderScope.test.ts",
+            "packages/cad-script/src/mcp.test.ts",
+            "packages/cad-script/fixtures/designs/two-cupboards.report.json",
+            "apps/camNC/src/cad/CadEditor.cupboard.test.tsx"
+          ],
           "note": "Insert and the MCP tool use the same builder. Two cupboards retain independent source; one shelf hole survives width, depth, count changes, reopening and undo."
         },
         {
@@ -546,7 +630,12 @@
         {
           "item": "Assistant dock with direct provider tools and image context",
           "status": "partial",
-          "evidence": ["apps/camNC/src/lib/ai/provider.test.ts", "apps/camNC/src/cad/assistant/loop.test.ts", "apps/camNC/src/cad/CadEditor.assistant.test.tsx", "apps/camNC/src/cad/CadEditor.cupboard.test.tsx"],
+          "evidence": [
+            "apps/camNC/src/lib/ai/provider.test.ts",
+            "apps/camNC/src/cad/assistant/loop.test.ts",
+            "apps/camNC/src/cad/CadEditor.assistant.test.tsx",
+            "apps/camNC/src/cad/CadEditor.cupboard.test.tsx"
+          ],
           "note": "Recorded Anthropic, compatible Chat Completions and Responses cover the bounded loop, prior constraints, preview, Apply, undo and stale proposals. Keys have a separate local store. Live provider access and fresh image-model output require the user's endpoint, model and key."
         },
         {
@@ -558,7 +647,12 @@
         {
           "item": "Generated carving illustrations with physical size/detail preparation",
           "status": "partial",
-          "evidence": ["apps/camNC/src/cam/carvingAssistant/generation.test.ts", "apps/camNC/src/cam/carvingAssistant/prepare.test.ts", "apps/camNC/src/cam/carvingAssistant/generatedFixtures.test.ts", "apps/camNC/src/routes/cam/$jobId.carve.assistant.test.tsx"],
+          "evidence": [
+            "apps/camNC/src/cam/carvingAssistant/generation.test.ts",
+            "apps/camNC/src/cam/carvingAssistant/prepare.test.ts",
+            "apps/camNC/src/cam/carvingAssistant/generatedFixtures.test.ts",
+            "apps/camNC/src/routes/cam/$jobId.carve.assistant.test.tsx"
+          ],
           "note": "One-call artwork generation, local source reuse, physical detail cleanup, CAM worker checks, guarded Apply and Undo. Recorded owl/book and mouse/ball sources exercise real preparation. Material presets need physical calibration; native image-provider quality and charges need live credentials."
         }
       ]
@@ -574,7 +668,11 @@
         {
           "item": "Run, pause and resume a job",
           "status": "done",
-          "evidence": ["apps/camNC/src/lib/machine/jobs.test.ts", "apps/camNC/src/lib/machine/resume.test.ts", "apps/camNC/src/lib/machine/jobRecovery.test.ts"]
+          "evidence": [
+            "apps/camNC/src/lib/machine/jobs.test.ts",
+            "apps/camNC/src/lib/machine/resume.test.ts",
+            "apps/camNC/src/lib/machine/jobRecovery.test.ts"
+          ]
         },
         {
           "item": "Alarms explained",

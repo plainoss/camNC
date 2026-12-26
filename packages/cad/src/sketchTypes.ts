@@ -12,14 +12,38 @@ interface EntityBase {
   /** A face edge taken into the drawing with Use: part of its outline rather than construction, still kept on the face. */
   taken?: true;
 }
+export interface CadUsedPointReference {
+  partId: string;
+  copyId?: string;
+  /** Authored sketch point ID on the source part, when the corner comes directly from an authored point. */
+  pointId?: string;
+  side: 'top' | 'bottom';
+  /** Deterministic evaluated feature/cut/fillet/loop signature when the corner is cut-generated or filleted. */
+  featureId?: string;
+  /** Vertex index along the evaluated feature/cut/loop polygon. */
+  vertexIndex?: number;
+  /** Source sketch curve ID when tracking a circle/arc center or endpoint. */
+  entityId?: string;
+  /** Role on that curve or fillet arc. */
+  role?: 'center' | 'start' | 'end';
+}
+export interface CadUsedCurveReference {
+  partId: string;
+  copyId?: string;
+  side: 'top' | 'bottom';
+  /** Source sketch curve ID on the source part or face sketch. */
+  entityId?: string;
+  /** Deterministic evaluated feature/cut/fillet signature when the curve comes from a feature, hole, or fillet. */
+  featureId?: string;
+}
 export interface CadPointEntity extends EntityBase, CadPoint {
   type: 'point';
   fixed?: boolean;
   /**
-   * Used from another part's corner, as the reference's Use: the point stays where that corner is seen on this sketch's
-   * plane, on the part's top or its bottom, and follows it when that part changes.
+   * Used from another part's corner or evaluated feature vertex, as the reference's Use: the point stays where that
+   * reference is seen on this sketch's plane, on the part's top, bottom, or cut surface, and follows it when that part changes.
    */
-  used?: { partId: string; copyId?: string; pointId: string; side: 'top' | 'bottom' };
+  used?: CadUsedPointReference;
   /** Explicit Point-tool geometry survives removal of curves that reuse it. */
   standalone?: boolean;
 }
@@ -29,6 +53,8 @@ export interface CadLineEntity extends EntityBase {
   endId: string;
   /** A selectable spline tangent segment reuses its parent's real point parameters. */
   owner?: CadSplineHandleOwner;
+  /** Optional model-edge Use provenance for projected reference regions. */
+  used?: CadUsedCurveReference;
 }
 export interface CadSplineHandleOwner {
   type: 'splineHandle';
@@ -39,6 +65,8 @@ export interface CadCircleEntity extends EntityBase {
   type: 'circle';
   centerId: string;
   radius: number;
+  /** Used from another part's circular profile, hole, or pocket: center and radius follow that feature. */
+  used?: CadUsedCurveReference;
 }
 /** Arcs run counterclockwise from startAngle to endAngle (radians, with wraparound). */
 export interface CadArcEntity extends EntityBase {
@@ -49,6 +77,8 @@ export interface CadArcEntity extends EntityBase {
   radius: number;
   startAngle: number;
   endAngle: number;
+  /** Used from another part's arc or filleted corner: center, endpoints, radius, and angles follow that feature. */
+  used?: CadUsedCurveReference;
 }
 /** Exact rational quadratic; rho=.5 is parabolic, lower values elliptic, higher hyperbolic. */
 export interface CadConicEntity extends EntityBase {

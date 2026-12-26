@@ -31,11 +31,9 @@ export function partCornerInference(
   );
   let nearest: { point: CadPoint; sourceCorner: NonNullable<CadPointEntity['used']>; distance: number } | undefined;
   for (const edge of edges) {
-    // Off-plane edges project elsewhere once the camera is turned; they cannot be snapped as plane geometry.
-    if (!edge.onPlane || edge.ambiguous) continue;
+    // Off-plane edges project elsewhere once the camera is turned; closed circles have no seam corner to snap to.
+    if (!edge.onPlane || edge.ambiguous || edge.curve?.kind === 'circle') continue;
     const sourceKey = partEdgeSourceKey(edge);
-    if (!sourceParts.has(sourceKey)) sourceParts.set(sourceKey, cadCornerSources(document, frame, part.id, edge));
-    const sources = sourceParts.get(sourceKey)!;
     for (const point of [
       { x: edge.x1, y: edge.y1 },
       { x: edge.x2, y: edge.y2 },
@@ -48,11 +46,12 @@ export function partCornerInference(
         continue;
       const key = cornerKey(point.x, point.y);
       if (ambiguous.has(key)) continue;
-      const sourceCorner = sources.get(key);
-      if (!sourceCorner) continue;
       const at = project(point),
         distance = Math.hypot(at.x - screen.x, at.y - screen.y);
-      if (distance <= 8 && (!nearest || distance < nearest.distance)) nearest = { point, sourceCorner, distance };
+      if (distance > 8 || (nearest && distance >= nearest.distance)) continue;
+      if (!sourceParts.has(sourceKey)) sourceParts.set(sourceKey, cadCornerSources(document, frame, part.id, edge));
+      const sourceCorner = sourceParts.get(sourceKey)!.get(key);
+      if (sourceCorner) nearest = { point, sourceCorner, distance };
     }
   }
   return nearest

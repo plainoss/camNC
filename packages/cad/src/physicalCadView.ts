@@ -2,16 +2,16 @@ import { activeDesign } from './suppression';
 import { isCadBody } from './extrudeSteps';
 import { physicalJoinedCopies } from './physicalJoinedCopies';
 import { cadCopyName } from './partPatterns';
-import type { CadDocument, CadEvaluation, CadPart, CadSketch } from './types';
+import type { CadDocument, CadEntity, CadEvaluation, CadPart, CadSketch } from './types';
 
 /** Retain generated coordinates and geometry; a physical query must not rebind them to a later source pose. */
 function frozenSketch(sketch: CadSketch): CadSketch {
   let changed = false;
   const entities = sketch.entities.map(entity => {
-    if (entity.type !== 'point' || !entity.used) return entity;
-    const { used: _used, ...point } = entity;
+    if (!('used' in entity) || !entity.used) return entity;
+    const { used: _used, ...kept } = entity;
     changed = true;
-    return point;
+    return kept as CadEntity;
   });
   return changed ? { ...sketch, entities } : sketch;
 }
