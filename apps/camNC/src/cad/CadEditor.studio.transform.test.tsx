@@ -1,15 +1,18 @@
 import { createCadDocument, createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { settled } from '@/test/settled';
 import { CadEditor } from './CadEditor';
 import { pickFirstPart, registerStudioTestHarness, studio, trackStudioSession } from './studioTestHarness';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 registerStudioTestHarness();
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 const sessions = { push: trackStudioSession };
 
 it('moves a part with a transform when Copy part is off, as the reference does by default, and edits the move from its step', async () => {

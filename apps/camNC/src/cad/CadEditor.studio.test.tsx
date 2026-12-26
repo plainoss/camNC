@@ -1,7 +1,7 @@
 import { addCircle, addPartCopy, cadSketchRegions, createPlateDocument, setCutDepth, type CadDocument } from '@wbcnc/cad';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { settled } from '@/test/settled';
 import { CadEditor } from './CadEditor';
@@ -15,8 +15,11 @@ import {
 } from './studioTestHarness';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 registerStudioTestHarness();
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 const sessions = { push: trackStudioSession };
 
 it.each(['Cancel', 'Escape'])('restores a cancelled studio sketch and its drawn line after %s', async cancel => {
