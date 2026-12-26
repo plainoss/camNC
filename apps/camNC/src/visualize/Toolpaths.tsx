@@ -2,10 +2,11 @@ import { animated, useSpring } from '@react-spring/three';
 import { Edges, Line, PivotControls, Plane, Text } from '@react-three/drei';
 import React, { Suspense, useMemo, useRef } from 'react';
 import { Matrix4, Object3D, Vector3 } from 'three';
-import { useIsToolpathHovered, useSetIsToolpathDragging, useStore, useToolDiameter, useMachineBounds } from '../store/store';
+import { useIsToolpathHovered, useMachineBoundsOrNull, useSetIsToolpathDragging, useStore, useToolDiameter } from '../store/store';
 import { useCamMachine } from '@/cam/machine/camMachine';
 import { LineAxesHelper } from './LineAxesHelper';
 import { ToolpathCanvasPlane } from './ToolpathCanvasPlane';
+import { checkToolpathBedFit, hasFiniteXYBounds } from './toolpathTravel';
 
 // Save z position above stock (live cam) plane.
 const kAboveStockZ = 500;
@@ -59,8 +60,14 @@ function ToolpathBackgroundPlane() {
 }
 
 function UseableMachineSpaceOutline() {
-  const machineBounds = useMachineBounds();
+  const machineBounds = useMachineBoundsOrNull();
+  const toolpath = useStore(s => s.toolpath);
+  const toolpathOffset = useStore(s => s.toolpathOffset);
+  const bounds = toolpath?.getBounds();
+  const fit = machineBounds && hasFiniteXYBounds(bounds) ? checkToolpathBedFit(bounds, toolpathOffset, machineBounds) : null;
+  const outOfBounds = machineBounds !== null && fit !== null && !fit.inBounds;
   const corners = useMemo(() => {
+    if (!machineBounds) return null;
     return [
       [machineBounds.min.x, machineBounds.min.y],
       [machineBounds.min.x, machineBounds.max.y],
@@ -69,7 +76,19 @@ function UseableMachineSpaceOutline() {
       [machineBounds.min.x, machineBounds.min.y],
     ] as [number, number][];
   }, [machineBounds]);
-  return <Line depthTest={false} renderOrder={1000} points={corners} color="#0cd20c" linewidth={1} dashed dashSize={5} gapSize={5} />;
+  if (!corners) return null;
+  return (
+    <Line
+      depthTest={false}
+      renderOrder={1000}
+      points={corners}
+      color={outOfBounds ? '#ef4444' : '#0cd20c'}
+      linewidth={1}
+      dashed
+      dashSize={5}
+      gapSize={5}
+    />
+  );
 }
 
 function ToolpathPositionText() {
