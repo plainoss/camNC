@@ -1,5 +1,5 @@
 import { geometryTolerances, planAccuracy } from './accuracy';
-import type { PathsD } from './geom';
+import { polyArea, type PathsD } from './geom';
 import {
   coverageDifference as difference,
   coverageIntersection as intersect,
@@ -14,6 +14,22 @@ export interface PocketCoverageScope {
   radius: number;
   target: PathsD;
   tolerance: number;
+  readonly targetOver?: PathsD;
+  readonly targetUnder?: PathsD;
+}
+
+function fastToleranceFor(radius: number, diameter: number, tolerance: number): number | undefined {
+  if (radius <= 0) return undefined;
+  const fastTol = Math.min(0.001, Math.max(tolerance, 0.0005), radius / 16, diameter / 32);
+  if (fastTol > Math.max(tolerance * 2, 2 * pocketQueryGuard) && radius > 2 * fastTol && diameter / 2 > 2 * fastTol) {
+    return fastTol;
+  }
+  return undefined;
+}
+
+function reachableTarget(region: PathsD, erodeRadius: number, dilateRadius: number, tolerance: number, material?: PathsD): PathsD {
+  const reachable = intersect(offset(offset(region, -erodeRadius, tolerance), dilateRadius, tolerance), region);
+  return material ? intersect(reachable, material) : reachable;
 }
 
 /** Cutter radius remaining after the same full-path uncertainty used to certify the floor sweep. */
@@ -36,9 +52,34 @@ export function pocketCoverageScope(region: PathsD, diameter: number, settings: 
   // the conservative physical sweep. Dilating that sweep by total is a distance
   // bound; eroding the target is not equivalent at cusps between retained islands.
   const radius = guaranteedRadius > 0 ? guaranteedRadius + budget.total : guaranteedRadius;
-  const reachable = intersect(offset(offset(region, -diameter / 2, tolerance), diameter / 2, tolerance), region);
-  const target = material ? intersect(reachable, material) : reachable;
-  return { radius, target, tolerance };
+  const fastTol = fastToleranceFor(radius, diameter, tolerance);
+  let targetCache: PathsD | undefined;
+  let targetOverCache: PathsD | undefined;
+  let targetUnderCache: PathsD | undefined;
+  const scope: PocketCoverageScope = {
+    radius,
+    tolerance,
+    get target() {
+      return (targetCache ??= reachableTarget(region, diameter / 2, diameter / 2, tolerance, material));
+    },
+  };
+  if (fastTol !== undefined) {
+    Object.defineProperties(scope, {
+      targetOver: {
+        enumerable: false,
+        get() {
+          return (targetOverCache ??= reachableTarget(region, diameter / 2 - 2 * fastTol, diameter / 2 + 2 * fastTol, fastTol, material));
+        },
+      },
+      targetUnder: {
+        enumerable: false,
+        get() {
+          return (targetUnderCache ??= reachableTarget(region, diameter / 2 + 2 * fastTol, diameter / 2 - 2 * fastTol, fastTol, material));
+        },
+      },
+    });
+  }
+  return scope;
 }
 
 /** Check actual rounded ring geometry, not only nominal spacing between parallel offsets. */
@@ -50,14 +91,53 @@ export function pocketRingsCoverFloor(
   material?: PathsD,
   scope?: PocketCoverageScope
 ): boolean {
-  const { radius, target, tolerance } = scope ?? pocketCoverageScope(region, diameter, settings, material);
+  const activeScope = scope ?? pocketCoverageScope(region, diameter, settings, material);
+  const { radius, tolerance } = activeScope;
   if (radius <= 0) return false;
+  const fastTol = fastToleranceFor(radius, diameter, tolerance);
+  if (fastTol !== undefined) {
+    const targetOver = activeScope.targetOver;
+    if (targetOver !== undefined) {
+      if (!targetOver.length) return true;
+      const rUnder = radius - 2 * fastTol;
+      const bandsUnder = rings.map(ring => {
+        const outer = offset(ring, rUnder, fastTol);
+        const inner = offset(ring, -rUnder, fastTol);
+        return inner.length ? difference(outer, inner) : outer;
+      });
+      const unionUnder = unionMany(bandsUnder);
+      if (difference(targetOver, unionUnder).length === 0) return true;
+
+      const targetUnder = activeScope.targetUnder;
+      let unionOver: PathsD | undefined;
+      if (targetUnder !== undefined && targetUnder.length) {
+        const rOver = radius + 2 * fastTol;
+        const bandsOver = rings.map(ring => {
+          const outer = offset(ring, rOver, fastTol);
+          const inner = offset(ring, -rOver, fastTol);
+          return inner.length ? difference(outer, inner) : outer;
+        });
+        unionOver = unionMany(bandsOver);
+        const uncovered = difference(targetUnder, unionOver);
+        if (uncovered.length > 0 && polyArea(uncovered) > 1e-3) return false;
+      }
+
+      // If fast target brackets only failed on collapsed thin strips or corner fillets in targetOver/targetUnder,
+      // the conservative bands can still decide directly against exact target without computing nm-scale bands.
+      const exactTarget = activeScope.target;
+      if (difference(exactTarget, unionUnder).length === 0) return true;
+      if (unionOver) {
+        const uncoveredExact = difference(exactTarget, unionOver);
+        if (uncoveredExact.length > 0 && polyArea(uncoveredExact) > 1e-3) return false;
+      }
+    }
+  }
   const bands = rings.map(ring => {
     const outer = offset(ring, radius, tolerance);
     const inner = offset(ring, -radius, tolerance);
     return inner.length ? difference(outer, inner) : outer;
   });
-  return difference(target, unionMany(bands)).length === 0;
+  return difference(activeScope.target, unionMany(bands)).length === 0;
 }
 
 export function pocketRowsCoverFloor(
@@ -68,8 +148,33 @@ export function pocketRowsCoverFloor(
   material: PathsD,
   scope?: PocketCoverageScope
 ): boolean {
-  const { radius, target, tolerance } = scope ?? pocketCoverageScope(region, diameter, settings, material);
+  const activeScope = scope ?? pocketCoverageScope(region, diameter, settings, material);
+  const { radius, tolerance } = activeScope;
   if (radius <= 0) return false;
+  const fastTol = fastToleranceFor(radius, diameter, tolerance);
+  if (fastTol !== undefined) {
+    const targetOver = activeScope.targetOver;
+    if (targetOver !== undefined) {
+      if (!targetOver.length) return true;
+      const sweptUnder = coveragePolylineSweep(lines, radius - 2 * fastTol, fastTol);
+      if (difference(targetOver, sweptUnder).length === 0) return true;
+
+      const targetUnder = activeScope.targetUnder;
+      let sweptOver: PathsD | undefined;
+      if (targetUnder !== undefined && targetUnder.length) {
+        sweptOver = coveragePolylineSweep(lines, radius + 2 * fastTol, fastTol);
+        const uncovered = difference(targetUnder, sweptOver);
+        if (uncovered.length > 0 && polyArea(uncovered) > 1e-3) return false;
+      }
+
+      const exactTarget = activeScope.target;
+      if (difference(exactTarget, sweptUnder).length === 0) return true;
+      if (sweptOver) {
+        const uncoveredExact = difference(exactTarget, sweptOver);
+        if (uncoveredExact.length > 0 && polyArea(uncoveredExact) > 1e-3) return false;
+      }
+    }
+  }
   const swept = coveragePolylineSweep(lines, radius, tolerance);
-  return difference(target, swept).length === 0;
+  return difference(activeScope.target, swept).length === 0;
 }

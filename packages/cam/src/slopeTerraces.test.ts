@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { areaD } from 'clipper2-ts';
 import { extractFeatures } from './features';
-import { cross, sub, type Mesh, type Vec3 } from './geom';
+import { cleanRegion, cross, difference, polyArea, sub, union, unionMany, type Mesh, type PathD, type PathsD, type Vec3 } from './geom';
 import { camBoard, splitByBit } from './board';
 import { toGcode } from './gcode';
 import { checkGcodeSafety } from './safety';
-import { camPart } from './toolpaths';
+import { kTerraceStep, slopeTerraces } from './slopeTerraces';
+import { terraceOperations } from './terraceOperations';
+import { camPart, DEFAULT_SETTINGS } from './toolpaths';
 import type { Tool } from './toolpathTypes';
 
 /**
@@ -320,5 +323,168 @@ describe('sloped faces finished with a ball end', () => {
       stockSize: [100, 100, 16],
     });
     expect(checkGcodeSafety(gcode, { stockTop: 16, size: [100, 100], minZ: 10, toolRadius: r })).toEqual([]);
+  });
+});
+
+function referenceAboveZ(tri: [Vec3, Vec3, Vec3], z: number): PathD {
+  const out: PathD = [];
+  for (let i = 0; i < 3; i++) {
+    const a = tri[i]!;
+    const b = tri[(i + 1) % 3]!;
+    const inA = a[2] > z;
+    const inB = b[2] > z;
+    if (inA) out.push({ x: a[0], y: a[1] });
+    if (inA !== inB) {
+      const t = (z - a[2]) / (b[2] - a[2]);
+      out.push({ x: a[0] + t * (b[0] - a[0]), y: a[1] + t * (b[1] - a[1]) });
+    }
+  }
+  if (out.length < 3) return [];
+  return areaD(out) < 0 ? out.reverse() : out;
+}
+
+function referenceSlopeTerraces(
+  sloped: [Vec3, Vec3, Vec3][],
+  footprint: PathsD,
+  top: number,
+  flatLevels: number[],
+  floors: { z: number; region: PathsD }[],
+  higherThan: (z: number, sloped: PathsD) => PathsD,
+  step = kTerraceStep
+) {
+  const Z_TOL = 0.005;
+  if (!sloped.length) return [];
+  const spans = sloped.map(tri => ({
+    tri,
+    low: Math.min(tri[0][2], tri[1][2], tri[2][2]),
+    high: Math.max(tri[0][2], tri[1][2], tri[2][2]),
+  }));
+  const low = spans.reduce((min, s) => Math.min(min, s.low), Infinity);
+  const high = Math.min(
+    top,
+    spans.reduce((max, s) => Math.max(max, s.high), -Infinity)
+  );
+  if (high - low <= Z_TOL) return [];
+  const dz = Math.max(step, (high - low) / 200);
+  const heights: number[] = [];
+  for (let z = low + dz; z < high - Z_TOL; z += dz)
+    if (z > Z_TOL && !flatLevels.some(level => Math.abs(level - z) < 2 * Z_TOL)) heights.push(+z.toFixed(4));
+  heights.reverse();
+
+  let above: PathsD = [];
+  let previous = Infinity;
+  const terraces: { z: number; strictRegion: PathsD }[] = [];
+  for (const z of heights) {
+    const added = spans.filter(s => s.high > z && s.low < previous).map(s => referenceAboveZ(s.tri, z));
+    above = unionMany([...above, ...added.filter(path => path.length)]);
+    previous = z;
+    const higher = higherThan(z, above);
+    const strictRegion = difference(cleanRegion(difference(footprint, higher), 0.01, 0.5), higher);
+    if (!strictRegion.length) continue;
+    const below = union(floors.filter(floor => floor.z < z - Z_TOL).flatMap(floor => floor.region));
+    if (polyArea(below.length ? difference(strictRegion, below) : strictRegion) < 0.5) continue;
+    terraces.push({ z, strictRegion });
+  }
+  return terraces;
+}
+
+describe('incremental terrace parity', () => {
+  it('matches unbucketed cumulative slopeTerraces across multiple floors and boundary-aligned triangle spans', () => {
+    // Stepped profile with floors at z=12 and z=4, plus sloped segments ending directly on z=12 and z=8.
+    const footprint: PathsD = [
+      [
+        { x: 0, y: 0 },
+        { x: 140, y: 0 },
+        { x: 140, y: kLength },
+        { x: 0, y: kLength },
+      ],
+    ];
+    const rectPath = (x0: number, x1: number): PathD => [
+      { x: x0, y: 0 },
+      { x: x1, y: 0 },
+      { x: x1, y: kLength },
+      { x: x0, y: kLength },
+    ];
+    const sloped: [Vec3, Vec3, Vec3][] = [];
+    for (const [ax, az, bx, bz] of [
+      [126, 16, 118, 12],
+      [84, 16, 76, 8],
+      [76, 8, 68, 4],
+    ] as const) {
+      sloped.push(
+        [
+          [ax, 0, az],
+          [bx, 0, bz],
+          [bx, kLength, bz],
+        ],
+        [
+          [ax, 0, az],
+          [bx, kLength, bz],
+          [ax, kLength, az],
+        ]
+      );
+    }
+    const floors = [
+      { z: 12, region: [rectPath(96, 118)] },
+      { z: 4, region: [rectPath(34, 68)] },
+    ];
+    const flatLevels = [16, 12, 4];
+    const higherThan = (z: number, s: PathsD) => {
+      const flat: PathsD = [];
+      if (16 > z + 0.005) flat.push(rectPath(0, 34), rectPath(84, 96), rectPath(126, 140));
+      if (12 > z + 0.005) flat.push(rectPath(96, 118));
+      return s.length ? union(flat, s) : flat;
+    };
+
+    const actual = slopeTerraces(sloped, footprint, 16, flatLevels, floors, higherThan, 0.5);
+    const expected = referenceSlopeTerraces(sloped, footprint, 16, flatLevels, floors, higherThan, 0.5);
+    expect(actual.map(t => t.z)).toEqual(expected.map(t => t.z));
+    for (let i = 0; i < actual.length; i++) {
+      expect(difference(actual[i]!.strictRegion, expected[i]!.strictRegion)).toEqual([]);
+      expect(difference(expected[i]!.strictRegion, actual[i]!.strictRegion)).toEqual([]);
+    }
+  });
+
+  it('preserves strict floorZ < terrace.z filtering and keptInside fallback in terraceOperations', () => {
+    const multiProfile: [number, number][] = [
+      [0, 0],
+      [140, 0],
+      [140, 16],
+      [126, 16],
+      [118, 12],
+      [96, 12],
+      [96, 16],
+      [84, 16],
+      [76, 8],
+      [68, 4],
+      [34, 4],
+      [34, 16],
+      [0, 16],
+    ];
+    const rawFeatures = extractFeatures(extruded(multiProfile, kLength), 16);
+    const features = { ...rawFeatures, terraces: rawFeatures.terraces?.filter((_, i) => i % 4 === 0) };
+    const tools: Tool[] = [
+      { number: 1, diameter: 6, name: '6 mm' },
+      { number: 2, diameter: 3.175, name: '3.175 mm' },
+    ];
+    const warningsA: string[] = [];
+    const resNormal = terraceOperations(features, 16, tools, DEFAULT_SETTINGS, undefined, warningsA);
+    expect(resNormal.keptInside).toBe(false);
+    expect(resNormal.ops.length).toBeGreaterThanOrEqual(4);
+    expect(warningsA).toEqual([]);
+
+    const warningsB: string[] = [];
+    // Simulate a neighboring part blocking open extensions while keeping interior cuts valid.
+    const resContained = terraceOperations(
+      features,
+      16,
+      tools,
+      DEFAULT_SETTINGS,
+      op => op.passes.some(pass => pass.pts.some(([x, y]) => x < -0.5 || x > 140.5 || y < -0.5 || y > kLength + 0.5)),
+      warningsB
+    );
+    expect(resContained.keptInside).toBe(true);
+    expect(resContained.ops.length).toBeGreaterThanOrEqual(2);
+    expect(warningsB).toEqual([]);
   });
 });

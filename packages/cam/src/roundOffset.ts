@@ -62,7 +62,9 @@ export function roundOffsetPaths(paths: PathsD, delta: number, tolerance: number
   }
   const groupDelta = pathsReversed ? -sDelta : sDelta;
   const stepSin = groupDelta < 0 ? -stepSinBase : stepSinBase;
-  const collapseTol = Math.max(2, tolerance * scale);
+  // Tight collapse guard: only genuine matching-radius arcs collapse within discretization error;
+  // coarse screening tolerances must not collapse tighter fillets into positive self-intersection slivers.
+  const collapseTol = Math.max(2, Math.min(10, tolerance * scale));
 
   const rawOut: Pt[][] = [];
   for (const path of intPaths) {

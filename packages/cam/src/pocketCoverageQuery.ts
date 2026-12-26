@@ -19,6 +19,7 @@ export const coverageIntersection = (a: PathsD, b: PathsD): PathsD => intersectD
 
 /** Each group is a complete filled polygon set, including its negatively oriented holes. */
 export function coverageUnionMany(groups: PathsD[]): PathsD {
+  if (!groups.length) return [];
   // Splitting raw contours could separate an outer loop from its hole: NonZero would
   // fill the isolated negative loop and invent coverage. Only split between complete sets.
   if (groups.length <= 256) return unionD(groups.flat(), [], FillRule.NonZero, kQueryPrecision);

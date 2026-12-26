@@ -3,14 +3,16 @@ import { expect, it } from 'vitest';
 import { machiningPart, rectangle } from '../test/machining-fixtures';
 import { geometryTolerances, planAccuracy } from './accuracy';
 import { openPocketRegion } from './features';
-import { pocketRingsCoverFloor } from './pocketCoverage';
+import type { PathsD } from './geom';
+import { pocketCoverageRadius, pocketCoverageScope, pocketRingsCoverFloor, pocketRowsCoverFloor } from './pocketCoverage';
 import { createPocketRings } from './pocketRings';
 import { pocketRingSpacing } from './pocketSpacing';
 import { camPart, DEFAULT_SETTINGS } from './toolpaths';
 import { toGcode } from './gcode';
 import { postedFloorDistance } from './testSetup';
-import { coverageDifference, coverageUnionMany } from './pocketCoverageQuery';
+import { coverageDifference, coverageIntersection, coverageOffset, coveragePolylineSweep, coverageUnionMany } from './pocketCoverageQuery';
 import cuspRegion from '../test/pocketFloorCusp.json';
+import type { CamSettings } from './toolpathTypes';
 
 it('bounds distance to the complete reachable floor at retained-sliver cusps without endless refinement', () => {
   // Exact supplied region captured from cad-script's report-holes fixture; tiny retained
@@ -129,3 +131,169 @@ it.each(coverageCases)(
     expect(pocketRingsCoverFloor(region, wallOnly.slice(0, 1), diameter, settings, features.outlines)).toBe(false);
   }
 );
+
+function exactRingsCoverFloorReference(
+  region: PathsD,
+  rings: PathsD[],
+  diameter: number,
+  settings: CamSettings,
+  material?: PathsD
+): boolean {
+  const budget = planAccuracy(settings.geometryTolerance, settings.sourceTolerance).budget;
+  const tolerance = geometryTolerances(settings.geometryTolerance, settings.sourceTolerance).offset / 3;
+  const guaranteedRadius = pocketCoverageRadius(diameter, settings);
+  if (guaranteedRadius <= 0) return false;
+  const radius = guaranteedRadius + budget.total;
+  const reachable = coverageIntersection(coverageOffset(coverageOffset(region, -diameter / 2, tolerance), diameter / 2, tolerance), region);
+  const target = material ? coverageIntersection(reachable, material) : reachable;
+  const bands = rings.map(ring => {
+    const outer = coverageOffset(ring, radius, tolerance);
+    const inner = coverageOffset(ring, -radius, tolerance);
+    return inner.length ? coverageDifference(outer, inner) : outer;
+  });
+  return coverageDifference(target, coverageUnionMany(bands)).length === 0;
+}
+
+function exactRowsCoverFloorReference(region: PathsD, lines: PathsD, diameter: number, settings: CamSettings, material: PathsD): boolean {
+  const budget = planAccuracy(settings.geometryTolerance, settings.sourceTolerance).budget;
+  const tolerance = geometryTolerances(settings.geometryTolerance, settings.sourceTolerance).offset / 3;
+  const guaranteedRadius = pocketCoverageRadius(diameter, settings);
+  if (guaranteedRadius <= 0) return false;
+  const radius = guaranteedRadius + budget.total;
+  const reachable = coverageIntersection(coverageOffset(coverageOffset(region, -diameter / 2, tolerance), diameter / 2, tolerance), region);
+  const target = coverageIntersection(reachable, material);
+  return coverageDifference(target, coveragePolylineSweep(lines, radius, tolerance)).length === 0;
+}
+
+it('agrees 100% with exact tolerance on cusps, tight-tolerance islands, near-minimum tolerances, and negative cases', () => {
+  // 1. Retained-sliver cusp prefixes (positive, partial negative, and empty)
+  {
+    const settings = { ...DEFAULT_SETTINGS };
+    const diameter = 3.175;
+    const rings = createPocketRings(cuspRegion, diameter / 2, 0, settings, pocketRingSpacing(settings, diameter));
+    const scope = pocketCoverageScope(cuspRegion, diameter, settings);
+    for (const subset of [[], rings.slice(0, 1), rings.slice(0, 3), rings]) {
+      expect(pocketRingsCoverFloor(cuspRegion, subset, diameter, settings, undefined, scope)).toBe(
+        exactRingsCoverFloorReference(cuspRegion, subset, diameter, settings)
+      );
+    }
+  }
+
+  // 2. Tight-tolerance small-island layout (0.01 D3.175 and 0.05 D6 near-minimum)
+  for (const variant of [
+    { geometryTolerance: 0.01, diameter: 3.175, sourceTolerance: 0 },
+    { geometryTolerance: 0.05, diameter: 6, sourceTolerance: declaredNearMinimum(0.05) },
+  ]) {
+    const features = machiningPart([[rectangle(20, 20, 70, 50), rectangle(44.7, 34.7, 45.3, 35.3).reverse()]], 10.5);
+    const settings = { ...DEFAULT_SETTINGS, ...variant };
+    const region = openPocketRegion(
+      features.outlines,
+      features.pockets[0]!,
+      variant.diameter / 2 + 1,
+      geometryTolerances(variant.geometryTolerance, variant.sourceTolerance)
+    );
+    const rings = createPocketRings(region, variant.diameter / 2, 0, settings, pocketRingSpacing(settings, variant.diameter));
+    const scope = pocketCoverageScope(region, variant.diameter, settings, features.outlines);
+    for (const subset of [rings.slice(0, 1), rings]) {
+      expect(pocketRingsCoverFloor(region, subset, variant.diameter, settings, features.outlines, scope)).toBe(
+        exactRingsCoverFloorReference(region, subset, variant.diameter, settings, features.outlines)
+      );
+    }
+  }
+
+  // 3. Open-row sweep parity (positive, boundary-touching, and missing-row negative)
+  {
+    const region = [rectangle(0, 0, 60, 40)];
+    const lines = Array.from({ length: 18 }, (_, index) => [
+      { x: -3, y: 3 + index * 2 },
+      { x: 63, y: 3 + index * 2 },
+    ]);
+    const touching = lines.filter((_, index) => index < 8 || index > 9);
+    const missing = lines.filter((_, index) => index < 8 || index > 10);
+    const scope = pocketCoverageScope(region, 6, DEFAULT_SETTINGS, region);
+    for (const subset of [lines, touching, missing, []]) {
+      expect(pocketRowsCoverFloor(region, subset, 6, DEFAULT_SETTINGS, region, scope)).toBe(
+        exactRowsCoverFloorReference(region, subset, 6, DEFAULT_SETTINGS, region)
+      );
+    }
+  }
+});
+
+it('defers scope.target evaluation until exact fallback is actually needed', () => {
+  const region = [rectangle(0, 0, 60, 40)];
+  const settings = { ...DEFAULT_SETTINGS };
+  const rings = createPocketRings(region, 3, 0, settings, pocketRingSpacing(settings, 6));
+  const scope = pocketCoverageScope(region, 6, settings, region);
+  const origGetter = Object.getOwnPropertyDescriptor(scope, 'target')?.get;
+  expect(origGetter).toBeTypeOf('function');
+  let exactTargetReads = 0;
+  Object.defineProperty(scope, 'target', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      exactTargetReads++;
+      return origGetter!.call(this);
+    },
+  });
+
+  expect(pocketRingsCoverFloor(region, rings, 6, settings, region, scope)).toBe(true);
+  expect(pocketRingsCoverFloor(region, rings.slice(0, 1), 6, settings, region, scope)).toBe(false);
+
+  const lines = Array.from({ length: 18 }, (_, index) => [
+    { x: -3, y: 3 + index * 2 },
+    { x: 63, y: 3 + index * 2 },
+  ]);
+  expect(pocketRowsCoverFloor(region, lines, 6, settings, region, scope)).toBe(true);
+  expect(pocketRowsCoverFloor(region, lines.slice(0, 4), 6, settings, region, scope)).toBe(false);
+  expect(exactTargetReads).toBe(0);
+});
+
+it('does not invent innerOver collapse slivers on tight rounded rectangles or 12-gon island pockets', () => {
+  const ngon = (cx: number, cy: number, r: number, n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (2 * Math.PI * i) / n;
+      return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+    });
+
+  const cases = [
+    {
+      name: '6.57825 x 3.94164 rect (D1.5, 0.01)',
+      region: [rectangle(0, 0, 6.57825, 3.94164)],
+      material: undefined,
+      diameter: 1.5,
+      settings: { ...DEFAULT_SETTINGS, geometryTolerance: 0.01, sourceTolerance: 0 },
+    },
+    {
+      name: '12-gon island + material (D2, 0.007)',
+      region: [rectangle(0, 0, 30, 30), ngon(15, 15, 3, 12).reverse()],
+      material: [rectangle(0.5, 0.5, 29.5, 29.5)],
+      diameter: 2,
+      settings: { ...DEFAULT_SETTINGS, geometryTolerance: 0.007, sourceTolerance: 0 },
+    },
+    {
+      name: '12-gon small island + material (D2, 0.007)',
+      region: [rectangle(0, 0, 14, 10), ngon(7, 5, 1.5, 12).reverse()],
+      material: [rectangle(0.5, 0.5, 13.5, 9.5)],
+      diameter: 2,
+      settings: { ...DEFAULT_SETTINGS, geometryTolerance: 0.007, sourceTolerance: 0 },
+    },
+    {
+      name: '12-gon island + material (D1.5, 0.05, source 0.04378)',
+      region: [rectangle(0, 0, 12, 9), ngon(6, 4.5, 1.2, 12).reverse()],
+      material: [rectangle(0.3, 0.3, 11.7, 8.7)],
+      diameter: 1.5,
+      settings: { ...DEFAULT_SETTINGS, geometryTolerance: 0.05, sourceTolerance: 0.04378 },
+    },
+  ];
+
+  for (const c of cases) {
+    const rings = createPocketRings(c.region, c.diameter / 2, 0, c.settings, pocketRingSpacing(c.settings, c.diameter));
+    const scope = pocketCoverageScope(c.region, c.diameter, c.settings, c.material);
+    for (const subset of [rings, rings.slice(0, 1)]) {
+      const actual = pocketRingsCoverFloor(c.region, subset, c.diameter, c.settings, c.material, scope);
+      const exact = exactRingsCoverFloorReference(c.region, subset, c.diameter, c.settings, c.material);
+      expect(actual, `${c.name} (${subset.length} rings)`).toBe(exact);
+    }
+    expect(pocketRingsCoverFloor(c.region, rings, c.diameter, c.settings, c.material, scope), c.name).toBe(true);
+  }
+});
