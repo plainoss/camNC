@@ -24,7 +24,13 @@ export function AlarmCard({ onShowConsole }: { onShowConsole?: () => void }) {
   const lastAlarm = api.lastAlarm.value;
   if (api.state.value !== 'Alarm') return null;
 
-  const travel: TravelBounds = bounds ? { X: { min: bounds.min.x, max: bounds.max.x }, Y: { min: bounds.min.y, max: bounds.max.y } } : {};
+  const machineTravel = api.travel.value;
+  const travel: TravelBounds = {
+    ...(bounds
+      ? { X: { min: bounds.min.x, max: bounds.max.x }, Y: { min: bounds.min.y, max: bounds.max.y } }
+      : { ...(machineTravel?.x ? { X: machineTravel.x } : {}), ...(machineTravel?.y ? { Y: machineTravel.y } : {}) }),
+    ...(machineTravel?.z ? { Z: machineTravel.z } : {}),
+  };
   // Only an alarm the controller has not left since is the current one.
   const known = lastAlarm && !lastAlarm.cleared ? lastAlarm : null;
   const help = known ? explainAlarm(known, travel) : { title: 'Alarm', ...kUnknownAlarmHelp };

@@ -12,6 +12,7 @@ import {
   normalizeHost,
   ParsedOffset,
   Position,
+  ProbeResult,
   readConfigText,
   MachineTravel,
   readAxisTravel,
@@ -167,6 +168,8 @@ export class CncApi {
   private ownZOpDepth = 0;
   /** Waiting for the next live `|WCO:` status frame after an in-app Z-setting command. */
   private pendingOwnWco = false;
+  /** True after sending `G91` until `G90` has been acknowledged by the controller. */
+  private pendingAbsoluteMode = false;
 
   /** `WebSocketImpl` and `fetchImpl` can be swapped for a simulated controller (demo mode, tests). */
   constructor(
@@ -191,6 +194,7 @@ export class CncApi {
     this.restoredZForConnection = false;
     this.ownZOpDepth = 0;
     this.pendingOwnWco = false;
+    this.pendingAbsoluteMode = false;
     this.holdRequested.value = false;
     this.jobReadTo.value = null;
     this.jobStartPos.value = null;
@@ -222,6 +226,7 @@ export class CncApi {
     this.lockAbort = null;
     this.protocol?.stop();
     this.protocol = null;
+    this.pendingAbsoluteMode = false;
     this.releaseLock?.();
     this.releaseLock = null;
     batch(() => {
@@ -287,6 +292,7 @@ export class CncApi {
     this.attempt++;
     this.protocol?.stop();
     this.protocol = null;
+    this.pendingAbsoluteMode = false;
     this.releaseLock = null;
     batch(() => {
       this.connection.value = 'taken-over';
@@ -302,6 +308,7 @@ export class CncApi {
     this.lastSavedWcoZ = null;
     this.restoredZForConnection = false;
     this.pendingOwnWco = false;
+    this.pendingAbsoluteMode = false;
     const socket = new FluidncSocket({ host, variant, WebSocketImpl: this.WebSocketImpl });
     const protocol = new FluidncProtocol(socket);
     this.protocol = protocol;
@@ -535,13 +542,24 @@ export class CncApi {
   }
 
   async unlock() {
-    return this.api.send('$X');
+    const api = this.api;
+    const lines = await api.send('$X');
+    if (this.pendingAbsoluteMode) {
+      await api.send('G90');
+      if (this.protocol === api) this.pendingAbsoluteMode = false;
+    }
+    return lines;
   }
 
   async home() {
+    const api = this.api;
     const before = this.status.value;
     const wasHomed = this.homed.value;
-    const lines = await this.api.send('$H', { timeoutMs: 0 });
+    const lines = await api.send('$H', { timeoutMs: 0 });
+    if (this.pendingAbsoluteMode) {
+      await api.send('G90');
+      if (this.protocol === api) this.pendingAbsoluteMode = false;
+    }
     this.homed.value = true;
     // Homing from an unhomed state shifts machine coordinates, so any Z zero set before homing no longer matches.
     if (!wasHomed && this.zZeroedAt.value !== null) this.invalidateZZero('homed-after-z');
@@ -643,8 +661,18 @@ export class CncApi {
     const room = limits && at !== undefined ? limits.max - at : kLiftUnhomed;
     const lift = Math.min(kLiftUnhomed, room);
     if (lift <= 0) return;
-    await this.api.send(`G91 G0 Z${lift.toFixed(3)}`);
-    await this.api.send('G90');
+    const api = this.api;
+    this.pendingAbsoluteMode = true;
+    try {
+      await api.send(`G91 G0 Z${lift.toFixed(3)}`);
+    } finally {
+      try {
+        await api.send('G90');
+        if (this.protocol === api) this.pendingAbsoluteMode = false;
+      } catch {
+        // Kept true on alarm/error:8 so unlock()/home() restores G90 once cleared.
+      }
+    }
   }
 
   /** Record that Z zero is valid from `source` and persist it once live WCO is known. */
@@ -700,15 +728,42 @@ export class CncApi {
   async probeZ({ plateThickness, maxTravel, feed }: { plateThickness: number; maxTravel: number; feed: number }) {
     const api = this.api;
     this.ownZOpDepth++;
+    let probedZ: number | undefined;
+    const onProbe = (probe: ProbeResult) => {
+      if (probe.success) probedZ = probe.position.z;
+    };
+    api.on('probe', onProbe);
+    this.pendingAbsoluteMode = true;
     try {
       await api.send('G21 G91 G94');
       await api.send(`G38.2 Z-${Math.abs(maxTravel)} F${feed}`, { timeoutMs: 0 });
       await api.send(`G10 L20 P0 Z${plateThickness}`);
       this.markZZeroed('probe');
-      await api.send('G0 Z5');
+      const mposZ = probedZ !== undefined && Number.isFinite(probedZ) ? probedZ : this.status.value?.mpos?.z;
+      const zTravel = this.travel.value?.z;
+      if (zTravel && Number.isFinite(zTravel.max) && mposZ !== undefined && Number.isFinite(mposZ)) {
+        const safeLift = Math.min(5, Math.max(0, zTravel.max - mposZ - 0.1));
+        if (safeLift <= 0.05) {
+          console.warn(
+            `[probeZ] Skipping post-probe retract: contact Z=${mposZ.toFixed(3)} mm leaves ${safeLift.toFixed(3)} mm below Z max=${zTravel.max.toFixed(3)} mm.`
+          );
+        } else if (safeLift < 5) {
+          await api.send(`G0 Z${Number(safeLift.toFixed(3))}`);
+        } else {
+          await api.send('G0 Z5');
+        }
+      } else {
+        await api.send('G0 Z5');
+      }
     } finally {
+      api.off('probe', onProbe);
       this.ownZOpDepth--;
-      await api.send('G90').catch(() => {});
+      try {
+        await api.send('G90');
+        if (this.protocol === api) this.pendingAbsoluteMode = false;
+      } catch {
+        // Kept true on alarm/error:8 so unlock()/home() restores G90 once cleared.
+      }
     }
   }
 

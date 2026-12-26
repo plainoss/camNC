@@ -613,6 +613,175 @@ describe('CncApi', () => {
     await until(() => api.jobReadTo.value?.file === '/sd/other.gcode');
     expect(api.jobReadTo.value?.percent).toBe(1);
   });
+
+  describe('probeZ post-probe Z retract safety', () => {
+    it('clamps post-probe retract using probed Z from [PRB:...:1] when near zTravel.max', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      // Stale status MPos is far below zTravel.max, while [PRB:...:1] reports contact near Z_max.
+      fake.mpos = { x: 0, y: 0, z: -40 };
+      fake.pushStatus();
+      await until(() => api.status.value?.mpos.z === -40);
+      api.travel.value = { x: null, y: null, z: { min: -97, max: 3, softLimits: true } };
+      fake.probeContactZ = -1;
+
+      const before = fake.received.length;
+      await api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 });
+      expect(fake.received.slice(before)).toEqual(['G21 G91 G94', 'G38.2 Z-50 F100', 'G10 L20 P0 Z0.5', 'G0 Z3.9', 'G90']);
+    });
+
+    it('omits post-probe retract without emitting G0 Z0 when safeLift <= 0.05', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      api.travel.value = { x: null, y: null, z: { min: -97, max: 3, softLimits: true } };
+      fake.probeContactZ = 2.9;
+
+      const before = fake.received.length;
+      await api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 });
+      expect(fake.received.slice(before)).toEqual(['G21 G91 G94', 'G38.2 Z-50 F100', 'G10 L20 P0 Z0.5', 'G90']);
+
+      fake.probeContactZ = 2.86;
+      const beforeBoundary = fake.received.length;
+      await api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 });
+      expect(fake.received.slice(beforeBoundary)).toEqual(['G21 G91 G94', 'G38.2 Z-50 F100', 'G10 L20 P0 Z0.5', 'G90']);
+    });
+
+    it('preserves exact G0 Z5 when zTravel is unknown or safeLift >= 5', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      fake.probeContactZ = -2.1;
+
+      // Unknown travel
+      const beforeUnknown = fake.received.length;
+      await api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 });
+      expect(fake.received.slice(beforeUnknown)).toEqual(['G21 G91 G94', 'G38.2 Z-50 F100', 'G10 L20 P0 Z0.5', 'G0 Z5', 'G90']);
+
+      // Roomy travel (3 - (-2.1) - 0.1 === 5.0)
+      api.travel.value = { x: null, y: null, z: { min: -97, max: 3, softLimits: true } };
+      const beforeRoomy = fake.received.length;
+      await api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 });
+      expect(fake.received.slice(beforeRoomy)).toEqual(['G21 G91 G94', 'G38.2 Z-50 F100', 'G10 L20 P0 Z0.5', 'G0 Z5', 'G90']);
+    });
+
+    it('falls back to status.mpos.z only when G38.2 resolves without a [PRB:...:1] event', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      fake.mpos = { x: 0, y: 0, z: -1 };
+      fake.pushStatus();
+      await until(() => api.status.value?.mpos.z === -1);
+      api.travel.value = { x: null, y: null, z: { min: -97, max: 3, softLimits: true } };
+      fake.respond = line => (line.startsWith('G38.2') ? ['ok'] : undefined);
+
+      const before = fake.received.length;
+      await api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 });
+      expect(fake.received.slice(before)).toEqual(['G21 G91 G94', 'G38.2 Z-50 F100', 'G10 L20 P0 Z0.5', 'G0 Z3.9', 'G90']);
+    });
+  });
+
+  describe('pendingAbsoluteMode G90 recovery after G91 alarm traps', () => {
+    it('restores G90 on unlock() after failed probeZ leaves controller in G91', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      fake.mpos = { x: 5, y: 0, z: 0 };
+      fake.probeContactZ = null;
+
+      await expect(api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 })).rejects.toThrow('ALARM:5');
+
+      // Unlocking sends $X and recovers G90 so subsequent G0 moves are absolute, not incremental.
+      const beforeUnlock = fake.received.length;
+      await api.unlock();
+      expect(fake.received.slice(beforeUnlock)).toEqual(['$X', 'G90']);
+
+      await api.send('G0 X10');
+      expect(fake.mpos.x).toBe(10);
+
+      // A subsequent unlock without pending G91 does not emit redundant G90.
+      const beforeSecondUnlock = fake.received.length;
+      await api.unlock();
+      expect(fake.received.slice(beforeSecondUnlock)).toEqual(['$X']);
+    });
+
+    it('restores G90 on home() after failed probeZ', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      fake.probeContactZ = null;
+
+      await expect(api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 })).rejects.toThrow('ALARM:5');
+
+      const beforeHome = fake.received.length;
+      await api.home();
+      expect(fake.received.slice(beforeHome, beforeHome + 2)).toEqual(['$H', 'G90']);
+
+      await api.send('G0 X12');
+      expect(fake.mpos.x).toBe(12);
+    });
+
+    it('does not clear pendingAbsoluteMode on softReset() or passive $G modals', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      fake.mpos = { x: 5, y: 0, z: 0 };
+      fake.probeContactZ = null;
+
+      await expect(api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 })).rejects.toThrow('ALARM:5');
+
+      api.softReset();
+      // Wait for reset banner + automatic $G transcript response (which reports G90 even though FakeFluidnc keeps relative=true).
+      await until(() => fake.received.filter(l => l === '$G').length >= 2);
+      await until(() => api.modals.value.has('G90'));
+
+      const beforeUnlock = fake.received.length;
+      await api.unlock();
+      expect(fake.received.slice(beforeUnlock)).toEqual(['$X', 'G90']);
+
+      await api.send('G0 X10');
+      expect(fake.mpos.x).toBe(10);
+    });
+
+    it('restores G90 on unlock() after failed liftClear in goToXYZero', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      fake.mpos = { x: 5, y: 0, z: -40 };
+      fake.pushStatus();
+      await until(() => api.status.value?.mpos.z === -40);
+
+      fake.respond = line => {
+        if (line.startsWith('G91 G0 Z')) {
+          // Simulate controller entering G91 and hitting ALARM:2 during the lift move.
+          (fake as unknown as { relative: boolean }).relative = true;
+          fake.state = 'Alarm';
+          return ['ALARM:2'];
+        }
+        return undefined;
+      };
+
+      await expect(api.goToXYZero()).rejects.toThrow('ALARM:2');
+      fake.respond = undefined;
+
+      const beforeUnlock = fake.received.length;
+      await api.unlock();
+      expect(fake.received.slice(beforeUnlock)).toEqual(['$X', 'G90']);
+
+      await api.send('G0 X10');
+      expect(fake.mpos.x).toBe(10);
+    });
+
+    it('clears pendingAbsoluteMode on disconnect/reconnect', async () => {
+      const fake1 = new FakeFluidnc('v4');
+      const api = await connected(fake1);
+      fake1.probeContactZ = null;
+      await expect(api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: 100 })).rejects.toThrow('ALARM:5');
+      api.disconnect();
+
+      const fake2 = new FakeFluidnc('v4');
+      const api2 = new CncApi(fake2.WebSocket);
+      apis.push(api2);
+      api2.connect(fake2.host);
+      await until(() => api2.connection.value === 'connected');
+      const before = fake2.received.length;
+      await api2.unlock();
+      expect(fake2.received.slice(before)).toEqual(['$X']);
+    });
+  });
 });
 
 describe('overrideSteps', () => {
