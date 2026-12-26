@@ -1,12 +1,14 @@
 import { isManufacturingLocked } from '@/cam/machine/camMachine';
 import { useMachineLockReason, useMachineSetupLocked } from '@/cam/machine/useMachineBusy';
+import { getExistingCncApi } from '@/lib/fluidnc/machine';
+import { stopTraceJobBounds, traceBoundsState, traceJobBounds, validateTraceBounds } from '@/lib/machine/traceBounds';
 import { useIsCameraReady, usePnPResult, useStore } from '@/store/store';
 import { ClientOnly } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@wbcnc/ui/components/popover';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { AlertCircle, AlertTriangle, Info } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import TimeAgo from 'react-timeago-i18n';
 import { Vector3 } from 'three';
 import { RecomputePnpButton } from './RecomputePnpButton';
@@ -19,6 +21,7 @@ import {
   fitToolpathOffsetToBounds,
   hasFiniteXYBounds,
   snapToolpathOffsetToBedOrigin,
+  type XYBounds,
 } from './toolpathTravel';
 import { TooltipIconButton } from './toolbar/TooltipIconButton';
 
@@ -38,6 +41,94 @@ function WarningIcon({ severity }: { severity: ToolpathAuditWarning['severity'] 
   if (severity === 'error') return <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />;
   if (severity === 'warn') return <AlertCircle className="mt-0.5 size-3.5 shrink-0" />;
   return <Info className="mt-0.5 size-3.5 shrink-0" />;
+}
+
+function TraceBoundsControls({
+  finiteBounds,
+  machineBounds,
+  toolpathOffset,
+  setupLocked,
+}: {
+  finiteBounds: XYBounds;
+  machineBounds: XYBounds | null;
+  toolpathOffset: { x: number; y: number } | null | undefined;
+  setupLocked: boolean;
+}) {
+  'use no memo';
+  const api = getExistingCncApi() ?? null;
+  const isConnected = api?.isConnected?.value ?? false;
+  const machineState = api?.state?.value ?? null;
+  const travel = api?.travel?.value ?? null;
+  const hasActiveJob = api?.jobProgress?.value != null || api?.jobStartedAt?.value != null;
+  const traceState = traceBoundsState.value;
+  const [traceError, setTraceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isConnected && machineState === 'Idle') {
+      api?.ensureTravel?.();
+    }
+  }, [api, isConnected, machineState]);
+
+  const validation = validateTraceBounds({
+    localBounds: finiteBounds,
+    offset: toolpathOffset,
+    machineBounds,
+    travel,
+    isConnected,
+    machineState,
+    isLocked: setupLocked,
+    hasActiveJob,
+  });
+
+  async function handleTraceClick() {
+    if (traceState.active) {
+      stopTraceJobBounds();
+      return;
+    }
+    if (!api) return;
+    setTraceError(null);
+    try {
+      await traceJobBounds(api, {
+        localBounds: finiteBounds,
+        offset: toolpathOffset,
+        machineBounds,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setTraceError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant={traceState.active ? 'destructive' : 'outline'}
+        className="h-7 w-full px-2 text-xs"
+        disabled={!traceState.active && !validation.ok}
+        title={
+          traceState.active
+            ? 'Stop tracing job bounds'
+            : validation.ok
+              ? 'Dry-run bit (spindle off, safe Z) around placed toolpath bounds'
+              : validation.reason
+        }
+        onClick={() => void handleTraceClick()}>
+        {traceState.active ? 'Stop trace' : 'Trace bounds'}
+      </Button>
+      {traceState.active && (
+        <div className="text-[11px] text-on-surface-variant">
+          Tracing corner {traceState.step}/{traceState.total}…
+        </div>
+      )}
+      {traceError && (
+        <div role="alert" className="text-[11px] text-error">
+          {traceError}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function BoundsInfo() {
@@ -160,6 +251,12 @@ export function BoundsInfo() {
               </Button>
             </div>
           )}
+          <TraceBoundsControls
+            finiteBounds={finiteBounds}
+            machineBounds={machineBounds}
+            toolpathOffset={toolpathOffset}
+            setupLocked={setupLocked}
+          />
         </>
       ) : (
         <div className="text-xs text-on-surface-variant">{bounds ? 'Empty toolpath (no moves)' : 'No program loaded'}</div>

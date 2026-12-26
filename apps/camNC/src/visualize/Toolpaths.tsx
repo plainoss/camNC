@@ -4,6 +4,7 @@ import React, { Suspense, useMemo, useRef } from 'react';
 import { Matrix4, Object3D, Vector3 } from 'three';
 import { useIsToolpathHovered, useMachineBoundsOrNull, useSetIsToolpathDragging, useStore, useToolDiameter } from '../store/store';
 import { useCamMachine } from '@/cam/machine/camMachine';
+import { traceBoundsState } from '@/lib/machine/traceBounds';
 import { LineAxesHelper } from './LineAxesHelper';
 import { ToolpathCanvasPlane } from './ToolpathCanvasPlane';
 import { checkToolpathBedFit, hasFiniteXYBounds } from './toolpathTravel';
@@ -12,6 +13,7 @@ import { checkToolpathBedFit, hasFiniteXYBounds } from './toolpathTravel';
 const kAboveStockZ = 500;
 
 const AnimatedPlane = animated(Plane);
+const noRaycast = () => null;
 
 function ToolpathBackgroundPlane() {
   const isToolpathHovered = useIsToolpathHovered();
@@ -91,6 +93,26 @@ function UseableMachineSpaceOutline() {
   );
 }
 
+function TraceBoundsOutline() {
+  'use no memo';
+  const { active, corners } = traceBoundsState.value;
+  if (!active || !corners || corners.length < 2) return null;
+  const points = corners.map(c => [c.x, c.y] as [number, number]);
+  return (
+    <Line
+      raycast={noRaycast}
+      depthTest={false}
+      renderOrder={1001}
+      points={points}
+      color="#22d3ee"
+      linewidth={2}
+      dashed
+      dashSize={8}
+      gapSize={5}
+    />
+  );
+}
+
 function ToolpathPositionText() {
   const toolpathOffset = useStore(s => s.toolpathOffset);
   const isHovered = useIsToolpathHovered();
@@ -133,6 +155,7 @@ export const GCodeVisualizer: React.FC = () => {
     <>
       <LineAxesHelper size={100} position-z={kAboveStockZ + 100} />
       <UseableMachineSpaceOutline />
+      <TraceBoundsOutline />
       <ToolpathTransformControls>
         <group
           position-z={kAboveStockZ}

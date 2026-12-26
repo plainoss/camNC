@@ -150,6 +150,7 @@
   "src/lib/machine/macros.test.ts",
   "src/lib/machine/pauseHints.test.ts",
   "src/lib/machine/resume.test.ts",
+  "src/lib/machine/traceBounds.test.ts",
   "src/lib/machine/workflow.test.ts",
   "src/lib/orbitDamping.test.ts",
   "src/lib/rehearsal/boardSnapshot.test.ts",

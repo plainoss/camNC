@@ -1,4 +1,7 @@
 import { useCamMachine } from '@/cam/machine/camMachine';
+import type { CncApi } from '@/lib/fluidnc/cnc-api';
+import { setExistingCncApi } from '@/lib/fluidnc/machineInstance';
+import { resetTraceBoundsState, traceBoundsState } from '@/lib/machine/traceBounds';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Box2, Box3, Vector2, Vector3 } from 'three';
@@ -9,6 +12,22 @@ import { getTimeAgoLocale } from './timeAgoLocale';
 
 const pnpResult = vi.hoisted(() => ({ lastPnPTime: Date.now() - 120_000, lastReprojectionError: 0.2 }));
 const camera = vi.hoisted(() => ({ ready: true }));
+const traceSpies = vi.hoisted(() => ({
+  traceJobBounds: vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve()),
+  stopTraceJobBounds: vi.fn(),
+}));
+
+vi.mock('@/lib/machine/traceBounds', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/machine/traceBounds')>();
+  return {
+    ...actual,
+    traceJobBounds: (...args: unknown[]) => traceSpies.traceJobBounds(...args),
+    stopTraceJobBounds: () => {
+      traceSpies.stopTraceJobBounds();
+      actual.stopTraceJobBounds();
+    },
+  };
+});
 
 interface MockStoreState {
   toolpath?: { getBounds: () => Box3; gcode?: string };
@@ -37,6 +56,10 @@ afterEach(() => {
   camera.ready = true;
   storeState.current = { toolpath: undefined };
   useCamMachine.setState({ preparingRun: false });
+  setExistingCncApi(null);
+  resetTraceBoundsState();
+  traceSpies.traceJobBounds.mockClear();
+  traceSpies.stopTraceJobBounds.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -253,5 +276,111 @@ describe('BoundsInfo program audit and indicator', () => {
     };
     rerender(<BoundsInfoButton />);
     expect(screen.queryByTestId('bounds-info-badge')).toBeNull();
+  });
+});
+
+describe('BoundsInfo trace job bounds', () => {
+  const makeMockApi = (overrides?: Partial<Record<'connected' | 'state', unknown>>) =>
+    ({
+      isConnected: { value: overrides?.connected ?? true },
+      state: { value: overrides?.state ?? 'Idle' },
+      status: { value: null },
+      machinePos: { value: { x: 0, y: 0, z: 0 } },
+      travel: { value: null },
+      homed: { value: false },
+      jobProgress: { value: null },
+      jobStartedAt: { value: null },
+      ensureTravel: vi.fn(),
+      send: vi.fn(async () => []),
+      jogToMachineCoordinates: vi.fn(async () => []),
+      jogCancel: vi.fn(),
+    }) as unknown as CncApi;
+
+  it('disables Trace bounds with actionable title when disconnected, locked, or out of bounds', () => {
+    storeState.current = {
+      toolpath: { getBounds: () => new Box3(new Vector3(0, 0, -2), new Vector3(100, 60, 5)) },
+      machineBounds: new Box2(new Vector2(0, 0), new Vector2(300, 200)),
+      toolpathOffset: new Vector3(10, 10, 0),
+    };
+
+    const { rerender } = render(<BoundsInfo />);
+    let btn = screen.getByRole<HTMLButtonElement>('button', { name: 'Trace bounds' });
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toContain('Connect to the machine first');
+
+    setExistingCncApi(makeMockApi());
+    useCamMachine.setState({ preparingRun: true });
+    rerender(<BoundsInfo />);
+    btn = screen.getByRole<HTMLButtonElement>('button', { name: 'Trace bounds' });
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toContain('Locked');
+
+    useCamMachine.setState({ preparingRun: false });
+    storeState.current = {
+      toolpath: { getBounds: () => new Box3(new Vector3(0, 0, -2), new Vector3(100, 60, 5)) },
+      machineBounds: new Box2(new Vector2(0, 0), new Vector2(300, 200)),
+      toolpathOffset: new Vector3(250, 10, 0),
+    };
+    rerender(<BoundsInfo />);
+    btn = screen.getByRole<HTMLButtonElement>('button', { name: 'Trace bounds' });
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toContain('outside machine bed');
+  });
+
+  it('invokes traceJobBounds on click when connected, idle, and within bounds', () => {
+    const api = makeMockApi();
+    setExistingCncApi(api);
+
+    const bounds = new Box3(new Vector3(10, 20, -2), new Vector3(110, 70, 5));
+    const machineBounds = new Box2(new Vector2(0, 0), new Vector2(300, 200));
+    const offset = new Vector3(5, 10, 0);
+    storeState.current = {
+      toolpath: { getBounds: () => bounds },
+      machineBounds,
+      toolpathOffset: offset,
+    };
+
+    render(<BoundsInfo />);
+    const btn = screen.getByRole<HTMLButtonElement>('button', { name: 'Trace bounds' });
+    expect(btn.disabled).toBe(false);
+    fireEvent.click(btn);
+
+    expect(traceSpies.traceJobBounds).toHaveBeenCalledTimes(1);
+    expect(traceSpies.traceJobBounds).toHaveBeenCalledWith(api, {
+      localBounds: bounds,
+      offset,
+      machineBounds,
+    });
+  });
+
+  it('renders enabled Stop trace and status without role="alert" while tracing is active', () => {
+    setExistingCncApi(makeMockApi({ state: 'Jog' }));
+    storeState.current = {
+      toolpath: { getBounds: () => new Box3(new Vector3(0, 0, -2), new Vector3(80, 40, 5)) },
+      machineBounds: new Box2(new Vector2(0, 0), new Vector2(300, 200)),
+      toolpathOffset: new Vector3(10, 10, 0),
+    };
+    traceBoundsState.value = {
+      active: true,
+      step: 2,
+      total: 5,
+      corners: [
+        { x: 10, y: 10 },
+        { x: 90, y: 10 },
+        { x: 90, y: 50 },
+        { x: 10, y: 50 },
+        { x: 10, y: 10 },
+      ],
+    };
+
+    const { container } = render(<BoundsInfo />);
+    const stopBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Stop trace' });
+    expect(stopBtn.disabled).toBe(false);
+    expect(container.textContent).toContain('Tracing corner 2/5…');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(stopBtn);
+    expect(traceSpies.stopTraceJobBounds).toHaveBeenCalledTimes(1);
+    expect(traceBoundsState.value.active).toBe(false);
   });
 });
