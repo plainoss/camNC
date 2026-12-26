@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   scan: vi.fn<() => Promise<IMarker[]>>(),
   init: vi.fn<() => Promise<void>>(),
   replaceStream: vi.fn<() => Promise<void>>(),
+  dispose: undefined as undefined | ReturnType<typeof vi.fn<() => Promise<void>>>,
   ensureOpenCvIsLoaded: vi.fn<() => Promise<void>>(),
   realEnsureOpenCvIsLoaded: null as null | (() => Promise<void>),
   applyAutoScannedMarkers: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock('comlink', async importOriginal => {
       init: mocks.init,
       scan: mocks.scan,
       replaceStream: mocks.replaceStream,
+      ...(mocks.dispose ? { dispose: mocks.dispose } : {}),
     })),
     transfer: vi.fn((val: unknown) => val),
   };
@@ -136,6 +138,7 @@ describe('useAutoScanMarkers', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.dispose = undefined;
     await mocks.realEnsureOpenCvIsLoaded!();
     mocks.ensureOpenCvIsLoaded.mockResolvedValue(undefined);
     mocks.init.mockResolvedValue(undefined);
@@ -257,5 +260,45 @@ describe('useAutoScanMarkers', () => {
     });
     expect(mocks.applyAutoScannedMarkers).toHaveReturnedWith('rejected-quality');
     expect(useStore.getState().camSources['cam-1']!.extrinsics).toBe(prevExtrinsics);
+  });
+
+  it('disposes worker proxy best-effort and cleans up stream/worker synchronously without blocking', async () => {
+    const cancelSpy = vi.fn().mockResolvedValue(undefined);
+    mocks.createVideoStreamProcessor.mockResolvedValue(
+      new ReadableStream({
+        cancel: cancelSpy,
+      })
+    );
+    const disposeSpy = vi.fn<() => Promise<void>>().mockRejectedValue(new Error('worker already closed'));
+    mocks.dispose = disposeSpy;
+    mocks.scan.mockResolvedValue([]);
+
+    const { unmount } = renderHook(() => useAutoScanMarkers({ intervalMs: 10_000, firstScanDelayMs: 5 }));
+
+    await vi.waitFor(() => {
+      expect(mocks.scan).toHaveBeenCalledTimes(1);
+    });
+
+    unmount();
+
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(mocks.workerTerminate).toHaveBeenCalledTimes(1);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(mocks.releaseVideoSource).toHaveBeenCalledWith('webcam:1');
+  });
+
+  it('cleans up safely even when worker proxy does not expose dispose', async () => {
+    mocks.dispose = undefined;
+    mocks.scan.mockResolvedValue([]);
+
+    const { unmount } = renderHook(() => useAutoScanMarkers({ intervalMs: 10_000, firstScanDelayMs: 5 }));
+
+    await vi.waitFor(() => {
+      expect(mocks.scan).toHaveBeenCalledTimes(1);
+    });
+
+    expect(() => unmount()).not.toThrow();
+    expect(mocks.workerTerminate).toHaveBeenCalledTimes(1);
+    expect(mocks.releaseVideoSource).toHaveBeenCalledWith('webcam:1');
   });
 });

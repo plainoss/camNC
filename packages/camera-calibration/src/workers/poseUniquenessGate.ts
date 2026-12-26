@@ -18,14 +18,23 @@ export class PoseUniquenessGate {
   private K: cv2.Mat | null = null; // cached camera matrix
   private frameW = 0;
   private frameH = 0;
+  private destroyed = false;
 
   constructor(
     readonly pattern: PatternSize,
     readonly squareSize = 1.0
   ) {
     this.diag = Math.hypot(pattern.width - 1, pattern.height - 1) * squareSize;
-    this.objPts = createObjectPoints(pattern, squareSize); // keep forever
-    this.emptyMat = new cv2.Mat();
+    const objPts = createObjectPoints(pattern, squareSize); // keep forever
+    try {
+      this.emptyMat = new cv2.Mat();
+      this.objPts = objPts;
+    } catch (err) {
+      if (!objPts.isDeleted?.()) {
+        objPts.delete();
+      }
+      throw err;
+    }
   }
 
   /** throw away all remembered poses (e.g. between sessions) */
@@ -41,11 +50,22 @@ export class PoseUniquenessGate {
     this.frameH = 0;
   }
 
-  /** Clean up all OpenCV resources */
+  /** Clean up all OpenCV resources (idempotent) */
   destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
     this.reset();
-    this.objPts.delete();
-    this.emptyMat.delete();
+    if (!this.objPts.isDeleted?.()) {
+      this.objPts.delete();
+    }
+    if (!this.emptyMat.isDeleted?.()) {
+      this.emptyMat.delete();
+    }
+  }
+
+  /** Alias for destroy() */
+  dispose(): void {
+    this.destroy();
   }
 
   /** Update camera matrix if frame dimensions change */
@@ -62,56 +82,76 @@ export class PoseUniquenessGate {
   // returns true  ⇢  frame is sufficiently different & stored
   //   false ⇢  too similar, ignore
   isUnique(cornersMat: cv2.Mat, frameW: number, frameH: number, thresh = 180, rotWeight = 3, traWeight = 1): boolean {
+    if (this.destroyed) {
+      return false;
+    }
     // Update camera matrix if frame dimensions changed
     this.updateCameraMatrix(frameW, frameH);
 
-    const rvec = new cv2.Mat();
-    const tvec = new cv2.Mat();
-    cv2.solvePnP(this.objPts, cornersMat, this.K!, this.emptyMat, rvec, tvec, false, (cv2 as any).SOLVEPNP_SQPNP);
+    let rvec: cv2.Mat | null = null;
+    let tvec: cv2.Mat | null = null;
+    let keep = false;
+    try {
+      rvec = new cv2.Mat();
+      tvec = new cv2.Mat();
+      const ok = cv2.solvePnP(this.objPts, cornersMat, this.K!, this.emptyMat, rvec, tvec, false, (cv2 as any).SOLVEPNP_SQPNP);
+      if (!ok) {
+        return false;
+      }
 
-    // first ever pose → accept unconditionally
-    if (this.poses.length === 0) {
-      this.poses.push({ rvec, tvec });
-      return true;
+      // first ever pose → accept unconditionally
+      if (this.poses.length === 0) {
+        this.poses.push({ rvec, tvec });
+        keep = true;
+        return true;
+      }
+
+      // 3. compare to every stored pose
+      let minScore = Infinity;
+      for (const p of this.poses) {
+        const rotDeg = this._rotationDiffDeg(rvec, p.rvec); // °
+        const traDeg = this._translationDeg(tvec, p.tvec); // °
+        const score = rotWeight * rotDeg + traWeight * traDeg;
+        minScore = Math.min(minScore, score);
+      }
+      // console.log(`[Pug] score: ${minScore}`);
+
+      const unique = minScore > thresh;
+
+      if (unique) {
+        this.poses.push({ rvec, tvec }); // keep → memory ownership stays
+        keep = true;
+      }
+      return unique;
+    } finally {
+      if (!keep) {
+        tvec?.delete();
+        rvec?.delete();
+      }
     }
-
-    // 3. compare to every stored pose
-    let minScore = Infinity;
-    for (const p of this.poses) {
-      const rotDeg = this._rotationDiffDeg(rvec, p.rvec); // °
-      const traDeg = this._translationDeg(tvec, p.tvec); // °
-      const score = rotWeight * rotDeg + traWeight * traDeg;
-      minScore = Math.min(minScore, score);
-    }
-    // console.log(`[Pug] score: ${minScore}`);
-
-    const unique = minScore > thresh;
-
-    if (unique) {
-      this.poses.push({ rvec, tvec }); // keep → memory ownership stays
-    } else {
-      // discard → free Mats now
-      rvec.delete();
-      tvec.delete();
-    }
-    return unique;
   }
 
   /* ---------- helpers ---------- */
 
   private _rotationDiffDeg(rv1: cv2.Mat, rv2: cv2.Mat): number {
-    const R1 = new cv2.Mat(),
-      R2 = new cv2.Mat(),
+    let R1: cv2.Mat | null = null;
+    let R2: cv2.Mat | null = null;
+    let R: cv2.Mat | null = null;
+    try {
+      R1 = new cv2.Mat();
+      R2 = new cv2.Mat();
       R = new cv2.Mat();
-    cv2.Rodrigues(rv1, R1);
-    cv2.Rodrigues(rv2, R2);
-    cv2.gemm(R1, R2, 1, this.emptyMat, 0, R, cv2.GEMM_1_T); // R = R1·R2ᵀ
-    const tr = R.doubleAt(0, 0) + R.doubleAt(1, 1) + R.doubleAt(2, 2);
-    const theta = Math.acos(Math.min(1, Math.max(-1, (tr - 1) / 2)));
-    R.delete();
-    R1.delete();
-    R2.delete();
-    return (theta * 180) / Math.PI;
+      cv2.Rodrigues(rv1, R1);
+      cv2.Rodrigues(rv2, R2);
+      cv2.gemm(R1, R2, 1, this.emptyMat, 0, R, cv2.GEMM_1_T); // R = R1·R2ᵀ
+      const tr = R.doubleAt(0, 0) + R.doubleAt(1, 1) + R.doubleAt(2, 2);
+      const theta = Math.acos(Math.min(1, Math.max(-1, (tr - 1) / 2)));
+      return (theta * 180) / Math.PI;
+    } finally {
+      R?.delete();
+      R2?.delete();
+      R1?.delete();
+    }
   }
 
   /** translation distance normalised so that the full board diagonal → 180° */

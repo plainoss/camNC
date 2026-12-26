@@ -2,12 +2,42 @@ import { projectPoints } from '@/calibration/solveP3P';
 import type { IMarker } from '@/setup/detect-aruco';
 import { ensureOpenCvIsLoaded } from '@wbcnc/load-opencv';
 import { Box2, Matrix3, Vector2, Vector3 } from 'three';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const stillFrameMocks = vi.hoisted(() => ({
+  acquireVideoSource: null as null | ((url: string) => { connectedPromise: Promise<{ src: string | MediaStream }> }),
+  releaseVideoSource: null as null | ((url: string) => void),
+  averageVideoFrames: null as null | ((video: HTMLVideoElement, count?: number, signal?: AbortSignal) => Promise<ImageData>),
+}));
+
+vi.mock('@wbcnc/go2webrtc/use-video-source', async importOriginal => {
+  const actual = await importOriginal<typeof import('@wbcnc/go2webrtc/use-video-source')>();
+  return {
+    ...actual,
+    acquireVideoSource: (url: string) =>
+      stillFrameMocks.acquireVideoSource ? stillFrameMocks.acquireVideoSource(url) : actual.acquireVideoSource(url),
+    releaseVideoSource: (url: string) =>
+      stillFrameMocks.releaseVideoSource ? stillFrameMocks.releaseVideoSource(url) : actual.releaseVideoSource(url),
+  };
+});
+
+vi.mock('@/hooks/useStillFrameTexture', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/hooks/useStillFrameTexture')>();
+  return {
+    ...actual,
+    averageVideoFrames: (video: HTMLVideoElement, count?: number, signal?: AbortSignal) =>
+      stillFrameMocks.averageVideoFrames
+        ? stillFrameMocks.averageVideoFrames(video, count, signal)
+        : actual.averageVideoFrames(video, count, signal),
+  };
+});
+
 import { useStore } from './store';
 import {
   applyAutoScannedMarkers,
   decideAutoScanPose,
   evaluateMarkersPose,
+  getRemappedStillFrame,
   getValidMarkers,
   kAutoScanDeadbandPx,
   kExpectedMarkerCount,
@@ -64,6 +94,13 @@ describe('store-p3p', () => {
   beforeEach(async () => {
     await ensureOpenCvIsLoaded();
     seedCameraStore();
+  });
+
+  afterEach(() => {
+    stillFrameMocks.acquireVideoSource = null;
+    stillFrameMocks.releaseVideoSource = null;
+    stillFrameMocks.averageVideoFrames = null;
+    vi.restoreAllMocks();
   });
 
   describe('getValidMarkers', () => {
@@ -354,6 +391,53 @@ describe('store-p3p', () => {
 
       expect(applyAutoScannedMarkers(perturbed, 'cam-2')).toBe('applied');
       expect(useStore.getState().camSources['cam-2']?.extrinsics).toBeDefined();
+    });
+  });
+
+  describe('getRemappedStillFrame', () => {
+    it('forwards averageFrames and an AbortSignal to averageVideoFrames and aborts in finally on completion or failure', async () => {
+      useStore.getState().updateCamSource('cam-1', { maxResolution: [8, 6] });
+      const releaseSpy = vi.fn();
+      stillFrameMocks.acquireVideoSource = () => ({
+        connectedPromise: Promise.resolve({ src: 'mock-stream' }),
+      });
+      stillFrameMocks.releaseVideoSource = releaseSpy;
+      vi.spyOn(HTMLVideoElement.prototype, 'play').mockResolvedValue();
+      vi.spyOn(HTMLVideoElement.prototype, 'pause').mockImplementation(() => {});
+      vi.spyOn(HTMLVideoElement.prototype, 'load').mockImplementation(() => {});
+
+      let capturedCount: number | undefined;
+      let capturedSignal: AbortSignal | undefined;
+      stillFrameMocks.averageVideoFrames = async (_video, count, signal) => {
+        capturedCount = count;
+        capturedSignal = signal;
+        expect(signal?.aborted).toBe(false);
+        return new ImageData(new Uint8ClampedArray(8 * 6 * 4).fill(200), 8, 6);
+      };
+
+      const mat = await getRemappedStillFrame(5);
+      try {
+        expect(capturedCount).toBe(5);
+        expect(capturedSignal).toBeInstanceOf(AbortSignal);
+        expect(capturedSignal?.aborted).toBe(true);
+        expect(mat.cols).toBe(8);
+        expect(mat.rows).toBe(6);
+        expect(releaseSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        mat.delete();
+      }
+
+      // Error / timeout path also aborts the signal and releases video source
+      let rejectedSignal: AbortSignal | undefined;
+      stillFrameMocks.averageVideoFrames = async (_video, count, signal) => {
+        expect(count).toBe(7);
+        rejectedSignal = signal;
+        throw new Error('simulated timeout');
+      };
+
+      await expect(getRemappedStillFrame(7)).rejects.toThrow('simulated timeout');
+      expect(rejectedSignal?.aborted).toBe(true);
+      expect(releaseSpy).toHaveBeenCalledTimes(2);
     });
   });
 });

@@ -49,9 +49,6 @@ export class StreamCornerFinderWorker {
   private isInitialized = false;
 
   // OpenCV-related state
-  private criteria: any;
-  private winSize: any;
-  private zeroZone: any;
   private srcMat: cv2.Mat | null = null;
   private grayMat: cv2.Mat | null = null;
   private cornersMatFull: cv2.Mat | null = null;
@@ -74,57 +71,78 @@ export class StreamCornerFinderWorker {
   private onFrameProcessed?: (data: FrameEvent) => void;
 
   private _lapVariance(mat: cv2.Mat, mask?: cv2.Mat): number {
-    const lap = new cv2.Mat();
-    cv2.Laplacian(mat, lap, cv2.CV_64F);
+    let lap: cv2.Mat | null = null;
+    let mean: cv2.Mat | null = null;
+    let std: cv2.Mat | null = null;
+    try {
+      lap = new cv2.Mat();
+      cv2.Laplacian(mat, lap, cv2.CV_64F);
 
-    const mean = new cv2.Mat();
-    const std = new cv2.Mat();
-    if (mask) {
-      cv2.meanStdDev(lap, mean, std, mask);
-    } else {
-      cv2.meanStdDev(lap, mean, std);
+      mean = new cv2.Mat();
+      std = new cv2.Mat();
+      if (mask) {
+        cv2.meanStdDev(lap, mean, std, mask);
+      } else {
+        cv2.meanStdDev(lap, mean, std);
+      }
+      return std.data64F[0]! ** 2;
+    } finally {
+      std?.delete();
+      mean?.delete();
+      lap?.delete();
     }
-    const varLap = std.data64F[0]! ** 2;
-    lap.delete();
-    mean.delete();
-    std.delete();
-    return varLap;
   }
 
   private _isChessboardBlurry(grayPreview: cv2.Mat, cornersPreview: cv2.Mat): boolean {
-    const pts = new cv2.Mat();
-    cornersPreview.convertTo(pts, cv2.CV_32SC2);
-    const hull = new cv2.Mat();
-    cv2.convexHull(pts, hull, false, true);
-    pts.delete();
+    let pts: cv2.Mat | null = null;
+    let hull: cv2.Mat | null = null;
+    let roiGray: cv2.Mat | null = null;
+    let roiMask: cv2.Mat | null = null;
+    let shiftedHull: cv2.Mat | null = null;
+    try {
+      pts = new cv2.Mat();
+      cornersPreview.convertTo(pts, cv2.CV_32SC2);
+      hull = new cv2.Mat();
+      cv2.convexHull(pts, hull, false, true);
+      pts.delete();
+      pts = null;
 
-    if (hull.rows < 3) {
-      hull.delete();
-      return true;
+      if (hull.rows < 3) {
+        return true;
+      }
+
+      const bbox = cv2.boundingRect(hull);
+      if (
+        bbox.width <= 0 ||
+        bbox.height <= 0 ||
+        bbox.x < 0 ||
+        bbox.y < 0 ||
+        bbox.x + bbox.width > grayPreview.cols ||
+        bbox.y + bbox.height > grayPreview.rows
+      ) {
+        return false;
+      }
+
+      roiGray = grayPreview.roi(bbox);
+      roiMask = cv2.Mat.zeros(bbox.height, bbox.width, cv2.CV_8UC1);
+      shiftedHull = new cv2.Mat();
+      hull.convertTo(shiftedHull, cv2.CV_32S);
+
+      for (let i = 0; i < shiftedHull.rows; i++) {
+        shiftedHull.data32S[2 * i]! -= bbox.x;
+        shiftedHull.data32S[2 * i + 1]! -= bbox.y;
+      }
+      cv2.fillConvexPoly(roiMask, shiftedHull, new cv2.Scalar(255));
+
+      const varLap = this._lapVariance(roiGray, roiMask);
+      return varLap < BOARD_BLUR_THRESH;
+    } finally {
+      shiftedHull?.delete();
+      roiMask?.delete();
+      roiGray?.delete();
+      hull?.delete();
+      pts?.delete();
     }
-
-    const bbox = cv2.boundingRect(hull);
-    const roiGray = grayPreview.roi(bbox);
-    const roiMask = cv2.Mat.zeros(bbox.height, bbox.width, cv2.CV_8UC1);
-    const shiftedHull = new cv2.Mat();
-    hull.convertTo(shiftedHull, cv2.CV_32S);
-
-    for (let i = 0; i < shiftedHull.rows; i++) {
-      shiftedHull.data32S[2 * i]! -= bbox.x;
-      shiftedHull.data32S[2 * i + 1]! -= bbox.y;
-    }
-    cv2.fillConvexPoly(roiMask, shiftedHull, new cv2.Scalar(255));
-
-    const varLap = this._lapVariance(roiGray, roiMask);
-
-    roiGray.delete();
-    roiMask.delete();
-    shiftedHull.delete();
-    hull.delete();
-
-    // console.log(`blur in chessboard: ${varLap}`);
-
-    return varLap < BOARD_BLUR_THRESH;
   }
 
   async init(
@@ -140,42 +158,42 @@ export class StreamCornerFinderWorker {
     // Initialize OpenCV
     await ensureOpenCvIsLoaded();
 
-    this.criteria = new cv2.TermCriteria((cv2 as any).TERM_CRITERIA_EPS + (cv2 as any).TERM_CRITERIA_MAX_ITER, 30, 0.001);
-    this.zeroZone = new cv2.Size(-1, -1);
-    this.winSize = new cv2.Size(11, 11);
+    try {
+      // Set up frame dimensions and pattern
+      this.frameWidth = frameSize.width;
+      this.frameHeight = frameSize.height;
 
-    // Set up frame dimensions and pattern
-    this.frameWidth = frameSize.width;
-    this.frameHeight = frameSize.height;
+      // Initialize OpenCV matrices
+      this.srcMat = new cv2.Mat(this.frameHeight, this.frameWidth, cv2.CV_8UC4);
+      this.grayMat = new cv2.Mat(this.frameHeight, this.frameWidth, cv2.CV_8UC1);
+      this.patternSizeCv = new cv2.Size(patternSize.width, patternSize.height);
 
-    // Initialize OpenCV matrices
-    this.srcMat = new cv2.Mat(this.frameHeight, this.frameWidth, cv2.CV_8UC4);
-    this.grayMat = new cv2.Mat(this.frameHeight, this.frameWidth, cv2.CV_8UC1);
-    this.patternSizeCv = new cv2.Size(patternSize.width, patternSize.height);
+      const count = patternSize.width * patternSize.height;
+      this.cornersMatFull = new cv2.Mat(count, 1, cv2.CV_32FC2);
 
-    const count = patternSize.width * patternSize.height;
-    this.cornersMatFull = new cv2.Mat(count, 1, cv2.CV_32FC2);
+      // Initialize pose uniqueness gate
+      this.poseGate?.destroy();
+      this.poseGate = new PoseUniquenessGate(patternSize, 1.0);
 
-    // Initialize pose uniqueness gate
-    this.poseGate?.destroy();
-    this.poseGate = new PoseUniquenessGate(patternSize, 1.0);
+      // Set up offscreen canvas for video frame processing
+      this.offscreenCanvas = new OffscreenCanvas(this.frameWidth, this.frameHeight);
+      this.ctx = this.offscreenCanvas.getContext('2d', {
+        willReadFrequently: true,
+      });
+      if (!this.ctx) {
+        throw new Error('Could not get OffscreenCanvas 2D context');
+      }
 
-    // Set up offscreen canvas for video frame processing
-    this.offscreenCanvas = new OffscreenCanvas(this.frameWidth, this.frameHeight);
-    this.ctx = this.offscreenCanvas.getContext('2d', {
-      willReadFrequently: true,
-    });
-    if (!this.ctx) {
-      throw new Error('Could not get OffscreenCanvas 2D context');
+      // Set up stream reader
+      this.reader = ensureReadableStream(stream).getReader();
+
+      this.isInitialized = true;
+      this.onFrameProcessed = onFrameProcessed;
+      console.log('[StreamCornerFinderWorker] Initialized successfully');
+    } catch (error) {
+      this.dispose();
+      throw error;
     }
-
-    // Set up stream reader
-    this.reader = ensureReadableStream(stream).getReader();
-
-    this.isInitialized = true;
-    console.log('[StreamCornerFinderWorker] Initialized successfully');
-
-    this.onFrameProcessed = onFrameProcessed;
   }
 
   async start(): Promise<void> {
@@ -262,7 +280,15 @@ export class StreamCornerFinderWorker {
     }
     this.lastFrameTime = t0;
 
-    if (!this.ctx || !this.srcMat || !this.grayMat || !this.cornersMatFull || !this.patternSizeCv || !this.poseGate) {
+    if (
+      !this.isInitialized ||
+      !this.ctx ||
+      !this.srcMat ||
+      !this.grayMat ||
+      !this.cornersMatFull ||
+      !this.patternSizeCv ||
+      !this.poseGate
+    ) {
       frame.close();
       return;
     }
@@ -271,8 +297,12 @@ export class StreamCornerFinderWorker {
       // Convert VideoFrame to ImageData
       const imageData = await frameToImageData(frame, this.frameWidth, this.frameHeight, this.ctx);
 
+      if (!this.isInitialized || !this.srcMat || !this.grayMat || !this.cornersMatFull || !this.patternSizeCv || !this.poseGate) {
+        return;
+      }
+
       // Set up OpenCV matrices
-      this.srcMat.data.set(new Uint8ClampedArray(imageData.data));
+      this.srcMat.data.set(imageData.data);
       cv2.cvtColor(this.srcMat, this.grayMat, cv2.COLOR_RGBA2GRAY);
 
       // Find chessboard corners
@@ -341,6 +371,10 @@ export class StreamCornerFinderWorker {
       }
     }
 
+    if (!this.isInitialized) {
+      return;
+    }
+
     // Swap to the new reader. The processing loop will continue; on the next
     // iteration it will pick up this.reader and read from the new track.
     this.reader = ensureReadableStream(stream).getReader();
@@ -351,6 +385,42 @@ export class StreamCornerFinderWorker {
     });
 
     console.log('[StreamCornerFinderWorker] Replaced video stream reader');
+  }
+
+  /** Idempotently release OpenCV Mats, pose gate, and stream reader resources. */
+  dispose(): void {
+    this.isProcessing = false;
+    this.isPaused = false;
+    this.isInitialized = false;
+
+    const reader = this.reader;
+    this.reader = null;
+    if (reader) {
+      void reader.cancel().catch(() => {});
+    }
+
+    if (this.srcMat && !this.srcMat.isDeleted()) {
+      this.srcMat.delete();
+    }
+    if (this.grayMat && !this.grayMat.isDeleted()) {
+      this.grayMat.delete();
+    }
+    if (this.cornersMatFull && !this.cornersMatFull.isDeleted()) {
+      this.cornersMatFull.delete();
+    }
+    this.srcMat = null;
+    this.grayMat = null;
+    this.cornersMatFull = null;
+    this.patternSizeCv = null;
+
+    this.poseGate?.destroy();
+    this.poseGate = null;
+
+    this.offscreenCanvas = null;
+    this.ctx = null;
+    this.onFrameProcessed = undefined;
+    this.frameWidth = 0;
+    this.frameHeight = 0;
   }
 }
 

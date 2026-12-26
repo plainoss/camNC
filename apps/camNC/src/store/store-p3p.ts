@@ -261,6 +261,7 @@ export async function getRemappedStillFrame(averageFrames = 25) {
   const vidSrc = acquireVideoSource(url);
   const videoElem = document.createElement('video');
   videoElem.muted = true;
+  const controller = new AbortController();
   let imgData: ImageData;
   try {
     const { src } = await vidSrc.connectedPromise;
@@ -271,8 +272,13 @@ export async function getRemappedStillFrame(averageFrames = 25) {
       videoElem.srcObject = src;
     }
     await videoElem.play();
-    imgData = await withTimeout(averageVideoFrames(videoElem, averageFrames), kStillFrameTimeoutMs, 'Timed out capturing still frame');
+    imgData = await withTimeout(
+      averageVideoFrames(videoElem, averageFrames, controller.signal),
+      kStillFrameTimeoutMs,
+      'Timed out capturing still frame'
+    );
   } finally {
+    controller.abort();
     // Stop decoding the temporary video element and drop our reference to the source.
     videoElem.pause();
     videoElem.removeAttribute('src');

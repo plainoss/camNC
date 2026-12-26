@@ -113,6 +113,13 @@ class MarkerScannerService {
       });
       cleanups.push(() => worker.terminate());
       const proxy = Comlink.wrap<MarkerScannerWorkerAPI>(worker);
+      cleanups.push(() => {
+        try {
+          Promise.resolve(proxy.dispose?.()).catch(() => {});
+        } catch {
+          /* ignore */
+        }
+      });
 
       // Hand the stream to the worker
       await proxy.init(Comlink.transfer(processed as any, [processed as any]), this.camSource.calibration!, this.camSource.maxResolution);
@@ -149,6 +156,7 @@ class MarkerScannerService {
 
   /** Dispose the worker and associated resources. */
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.resolveDisposed();
     this.cleanupFn?.();
