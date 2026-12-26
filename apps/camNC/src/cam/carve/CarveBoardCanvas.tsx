@@ -15,7 +15,7 @@ import {
   duplicateCarvingItem,
   itemOverhangsBoard,
   nudgeCarvingItem,
-  snapCarveMove,
+  snapCarveMoveWithGuides,
 } from '@/cam/carvingView';
 import { AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, Copy, Crosshair, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
 import {
@@ -76,7 +76,8 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   const view = useRef<HTMLDivElement>(null);
   const [, setViewSize] = useState(0);
   const [hover, setHover] = useState<CarveDepthReading | null>(null);
-  const [snap, setSnap] = useState({ snappedX: false, snappedY: false });
+  const [snap, setSnap] = useState<{ guideX: number | null; guideY: number | null }>({ guideX: null, guideY: null });
+  const clearSnap = () => setSnap(prev => (prev.guideX !== null || prev.guideY !== null ? { guideX: null, guideY: null } : prev));
   useLayoutEffect(() => {
     const el = view.current;
     if (!el) return;
@@ -111,7 +112,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     e.preventDefault();
     e.stopPropagation();
     setHover(null);
-    setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
+    clearSnap();
     svgRef.current?.focus();
     svgRef.current?.setPointerCapture(e.pointerId);
     p.flushDraft.current?.();
@@ -150,13 +151,14 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
         { item } = d;
       let preview: CarvingItemV1;
       if (d.mode === 'move') {
-        const next = snapCarveMove(item, item.x + at.x - d.from.x, item.y + at.y - d.from.y, size, { disableSnap: e.shiftKey });
-        setSnap(prev =>
-          prev.snappedX === next.snappedX && prev.snappedY === next.snappedY ? prev : { snappedX: next.snappedX, snappedY: next.snappedY }
-        );
+        const next = snapCarveMoveWithGuides(item, item.x + at.x - d.from.x, item.y + at.y - d.from.y, size, {
+          disableSnap: e.shiftKey,
+          siblings: carving.items,
+        });
+        setSnap(prev => (prev.guideX === next.guideX && prev.guideY === next.guideY ? prev : { guideX: next.guideX, guideY: next.guideY }));
         preview = { ...item, x: next.x, y: next.y };
       } else if (d.mode === 'size') {
-        setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
+        clearSnap();
         const height = Math.max(
           5,
           Math.min(
@@ -172,7 +174,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           outline: item.outline.map(loop => loop.map(pt => ({ x: (pt.x * height) / item.height, y: (pt.y * height) / item.height }))),
         };
       } else {
-        setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
+        clearSnap();
         const angle =
           item.rotation + ((Math.atan2(at.y - item.y, at.x - item.x) - Math.atan2(d.from.y - item.y, d.from.x - item.x)) * 180) / Math.PI;
         preview = { ...item, rotation: rotationOf(e.shiftKey ? angle : Math.round(angle / 15) * 15) };
@@ -195,7 +197,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     const d = drag.current;
     drag.current = null;
     p.onDraggedChange(null);
-    setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
+    clearSnap();
     if (!d) return;
     if (d.mode === 'size') {
       if (d.preview.height !== d.item.height) void p.onRedraw(d.item, { height: d.preview.height });
@@ -207,7 +209,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     p.onResizedChange(null);
     drag.current = null;
     p.onDraggedChange(null);
-    setSnap(prev => (prev.snappedX || prev.snappedY ? { snappedX: false, snappedY: false } : prev));
+    clearSnap();
     setHover(null);
   };
   p.cancelRef.current = cancel;
@@ -240,7 +242,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   };
 
   const handleKeyDown = (e: ReactKeyboardEvent<SVGSVGElement>) => {
-    if (!editing || selectedId === kCutoutSelection || p.inlineId || p.dragged || p.resized || (assistant.open && assistant.replace.on)) {
+    if (p.inlineId || p.dragged || p.resized || (assistant.open && assistant.replace.on)) {
       return;
     }
     if (
@@ -249,6 +251,15 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
         'input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"], [role="menu"], [role="menuitem"], [role="dialog"], [data-radix-popper-content-wrapper]'
       )
     ) {
+      return;
+    }
+    if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && selectedId) {
+      e.preventDefault();
+      e.stopPropagation();
+      p.onSelect(null);
+      return;
+    }
+    if (!editing || selectedId === kCutoutSelection) {
       return;
     }
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'd') {
@@ -400,25 +411,25 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
               className="pointer-events-none fill-amber-950/65 dark:fill-amber-300/35"
             />
           )}
-          {snap.snappedX && (
+          {snap.guideX !== null && (
             <line
               data-testid="carve-guide-x"
-              x1={size.w / 2}
+              x1={snap.guideX}
               y1={0}
-              x2={size.w / 2}
+              x2={snap.guideX}
               y2={size.h}
               className="pointer-events-none stroke-primary"
               strokeWidth={0.4}
               strokeDasharray="2 1.5"
             />
           )}
-          {snap.snappedY && (
+          {snap.guideY !== null && (
             <line
               data-testid="carve-guide-y"
               x1={0}
-              y1={size.h / 2}
+              y1={size.h - snap.guideY}
               x2={size.w}
-              y2={size.h / 2}
+              y2={size.h - snap.guideY}
               className="pointer-events-none stroke-primary"
               strokeWidth={0.4}
               strokeDasharray="2 1.5"

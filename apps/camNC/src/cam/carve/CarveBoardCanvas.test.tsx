@@ -47,6 +47,7 @@ function CanvasHarness({
   onSelectSpy,
   onFlushSpy,
   initialSelectedId,
+  initialInlineId,
   editingOverride,
   assistantOverride,
 }: {
@@ -57,6 +58,7 @@ function CanvasHarness({
   onSelectSpy?: (id: string | null) => void;
   onFlushSpy?: () => void;
   initialSelectedId?: string | null;
+  initialInlineId?: string | null;
   editingOverride?: CarvingItemV1;
   assistantOverride?: ReturnType<typeof useCarvingAssistant>;
 }) {
@@ -64,7 +66,7 @@ function CanvasHarness({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialSelectedId !== undefined ? initialSelectedId : (initialItems[0]?.id ?? null)
   );
-  const [inlineId, setInlineId] = useState<string | null>(null);
+  const [inlineId, setInlineId] = useState<string | null>(initialInlineId ?? null);
   const [dragged, setDragged] = useState<CarvingItemV1 | null>(null);
   const [resized, setResized] = useState<{ w: number; h: number; from: { w: number; h: number } } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -481,5 +483,138 @@ describe('CarveBoardCanvas', () => {
     } finally {
       window.removeEventListener('keydown', cutoutWindowSpy);
     }
+  });
+
+  it('snaps to sibling item centers with board-relative SVG guides', async () => {
+    const onUpdateSpy = vi.fn();
+    const itemA: CarvingItemV1 = {
+      id: 'item-a',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'a.svg' },
+      height: 20,
+      x: 200,
+      y: 100,
+      rotation: 0,
+      outline: rect(-10, -10, 10, 10),
+    };
+    const itemB: CarvingItemV1 = {
+      id: 'item-b',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'b.svg' },
+      height: 20,
+      x: 80,
+      y: 30,
+      rotation: 0,
+      // Local [0..20] x [0..10] -> placed center at (90, 35) in Y-up board mm.
+      outline: rect(0, 0, 20, 10),
+    };
+    render(<CanvasHarness initialItems={[itemA, itemB]} onUpdateSpy={onUpdateSpy} />);
+    await settled();
+
+    const firstPath = screen.getAllByTestId('carving-item')[0]!;
+    const svg = firstPath.closest('svg') as unknown as SVGSVGElement;
+
+    // Drag item-a near sibling item-b center (90, 35): SVG guideY should be kBoard.h - 35 = 105.
+    fireEvent.pointerDown(firstPath, clientAt(svg, 200, 100));
+    fireEvent.pointerMove(svg, clientAt(svg, 92, 33));
+    const guideX = screen.getByTestId('carve-guide-x');
+    const guideY = screen.getByTestId('carve-guide-y');
+    expect(Number(guideX.getAttribute('x1'))).toBeCloseTo(90, 5);
+    expect(Number(guideX.getAttribute('x2'))).toBeCloseTo(90, 5);
+    expect(Number(guideY.getAttribute('y1'))).toBeCloseTo(kBoard.h - 35, 5);
+    expect(Number(guideY.getAttribute('y2'))).toBeCloseTo(kBoard.h - 35, 5);
+
+    fireEvent.pointerUp(svg, clientAt(svg, 92, 33));
+    await settled();
+
+    expect(screen.queryByTestId('carve-guide-x')).toBeNull();
+    expect(screen.queryByTestId('carve-guide-y')).toBeNull();
+    expect(onUpdateSpy).toHaveBeenCalledTimes(1);
+    const [updatedId, updatedChange] = onUpdateSpy.mock.calls[0] as [string, { x: number; y: number }];
+    expect(updatedId).toBe('item-a');
+    expect(updatedChange.x).toBeCloseTo(90, 5);
+    expect(updatedChange.y).toBeCloseTo(35, 5);
+  });
+
+  it('deselects item and cutout on Escape without disturbing inline edit, drags, or modifiers', async () => {
+    const onSelectSpy = vi.fn();
+    const windowKeySpy = vi.fn();
+    window.addEventListener('keydown', windowKeySpy);
+    try {
+      const item: CarvingItemV1 = {
+        id: 'item-1',
+        art: { kind: 'svg', svg: '<svg/>', fileName: 'box.svg' },
+        height: 20,
+        x: 100,
+        y: 50,
+        rotation: 0,
+        outline: rect(-10, -10, 10, 10),
+      };
+      render(<CanvasHarness initialItems={[item]} onSelectSpy={onSelectSpy} />);
+      await settled();
+
+      const svg = screen.getByTestId('carving-item').closest('svg') as unknown as SVGSVGElement;
+
+      // Modifier + Escape is ignored and propagates.
+      fireEvent.keyDown(svg, { key: 'Escape', ctrlKey: true });
+      expect(onSelectSpy).not.toHaveBeenCalled();
+      expect(windowKeySpy).toHaveBeenCalledTimes(1);
+      windowKeySpy.mockClear();
+
+      // Plain Escape deselects and stops propagation.
+      fireEvent.keyDown(svg, { key: 'Escape' });
+      expect(onSelectSpy).toHaveBeenCalledWith(null);
+      expect(windowKeySpy).not.toHaveBeenCalled();
+      await settled();
+      expect(screen.queryByRole('toolbar')).toBeNull();
+
+      // Pressing Escape when nothing is selected does not fire onSelect(null).
+      onSelectSpy.mockClear();
+      fireEvent.keyDown(svg, { key: 'Escape' });
+      expect(onSelectSpy).not.toHaveBeenCalled();
+
+      // Pressing Escape during drag does not deselect.
+      fireEvent.pointerDown(screen.getByTestId('carving-item'), clientAt(svg, 100, 50));
+      onSelectSpy.mockClear();
+      fireEvent.keyDown(svg, { key: 'Escape' });
+      expect(onSelectSpy).not.toHaveBeenCalled();
+      fireEvent.pointerUp(svg, clientAt(svg, 100, 50));
+      await settled();
+    } finally {
+      window.removeEventListener('keydown', windowKeySpy);
+    }
+
+    // Cutout selection also clears on Escape, and inlineId blocks Escape deselection.
+    cleanup();
+    const cutoutSelectSpy = vi.fn();
+    const item: CarvingItemV1 = {
+      id: 'item-1',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'box.svg' },
+      height: 20,
+      x: 100,
+      y: 50,
+      rotation: 0,
+      outline: rect(-10, -10, 10, 10),
+    };
+    render(<CanvasHarness initialItems={[item]} initialSelectedId={kCutoutSelection} onSelectSpy={cutoutSelectSpy} />);
+    await settled();
+    const svgCutout = screen.getByTestId('carving-item').closest('svg') as unknown as SVGSVGElement;
+    fireEvent.keyDown(svgCutout, { key: 'Escape' });
+    expect(cutoutSelectSpy).toHaveBeenCalledWith(null);
+
+    cleanup();
+    const inlineSelectSpy = vi.fn();
+    const textItem: CarvingItemV1 = {
+      id: 'item-text',
+      art: { kind: 'text', text: 'Hi', font: 'serif' },
+      height: 20,
+      x: 100,
+      y: 50,
+      rotation: 0,
+      outline: rect(-10, -10, 10, 10),
+    };
+    render(<CanvasHarness initialItems={[textItem]} initialInlineId="item-text" onSelectSpy={inlineSelectSpy} />);
+    await settled();
+    const svgInline = screen.getByRole('img');
+    fireEvent.keyDown(svgInline, { key: 'Escape' });
+    expect(inlineSelectSpy).not.toHaveBeenCalled();
   });
 });

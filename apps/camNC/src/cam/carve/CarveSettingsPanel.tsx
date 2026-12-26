@@ -1,10 +1,13 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { toolIdentityKey, vConeDepth, type LibraryTool } from '@wbcnc/cam';
+import { Button } from '@wbcnc/ui/components/button';
 import { NumberInput } from '@/cam/NumberInput';
 import { CarvingCutoutToggle, kCutoutSelection } from '@/cam/CarvingCutout';
 import { kVBits, type CarvingV1 } from '@/cam/carving';
 import { useToolLibrary, type StoredBit } from '@/cam/toolLibrary';
+import { AlertTriangle } from 'lucide-react';
 import { CarvePanelHeader } from './CarveTools';
+import { carveFlatBottoms } from './carveDepthPreview';
 
 /** A dragged board edge or a typed board size stays between these limits. */
 export const kBoardLeast = 20;
@@ -99,6 +102,13 @@ export function CarveSettingsPanel({
   const cone = vConeDepth(carving.vBit);
   const flatFrom =
     (carving.vBit.tipDiameter ?? 0) + 2 * (Math.min(carving.maxDepth, cone) / Math.tan(((carving.vBit.angle ?? 90) * Math.PI) / 360));
+  const { angle, diameter, tipDiameter } = carving.vBit;
+  const hasFlatBottoms = useMemo(
+    () => carving.region.length > 0 && carveFlatBottoms(carving.region, { angle, diameter, tipDiameter }, carving.maxDepth).length > 0,
+    [carving.region, angle, diameter, tipDiameter, carving.maxDepth]
+  );
+  const depthTooDeep = carving.maxDepth >= thickness;
+  const clampedDepth = thickness > 1.2 ? +(thickness - 1).toFixed(1) : Math.max(0.1, +(thickness * 0.5).toFixed(1));
   return (
     <>
       <CarvePanelHeader title="Board and bit" onClose={onClose} />
@@ -159,9 +169,30 @@ export function CarveSettingsPanel({
             onCommit={maxDepth => onCarving({ ...carving, maxDepth })}
           />
         </Field>
+        {depthTooDeep && (
+          <div
+            role="status"
+            data-testid="carve-depth-warning"
+            className="grid gap-2 rounded-[12px] border border-tertiary/35 bg-tertiary-container/80 p-2.5 text-xs text-on-tertiary-container">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Deepest cut ({carving.maxDepth} mm) must be less than the {thickness} mm board.
+              </span>
+            </div>
+            <div>
+              <Button type="button" variant="outline" size="sm" onClick={() => onCarving({ ...carving, maxDepth: clampedDepth })}>
+                Clamp to {clampedDepth} mm
+              </Button>
+            </div>
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           Strokes wider than {flatFrom.toFixed(1)} mm get a flat bottom
-          {carving.maxDepth > cone ? `: the bit's cone is only ${cone.toFixed(1)} mm deep` : ''}.
+          {carving.maxDepth > cone
+            ? `: the bit's cone is only ${cone.toFixed(1)} mm deep${carving.maxDepth < thickness ? `, capping cut depth at ${cone.toFixed(1)} mm` : ''}`
+            : ''}
+          .
         </p>
         <label className="flex items-start gap-2">
           <input
@@ -172,7 +203,11 @@ export function CarveSettingsPanel({
           />
           <span>
             Clear flat bottoms with the {flatBitName} first
-            <span className="block text-xs text-muted-foreground">Otherwise the V-bit clears them: one bit, slower.</span>
+            <span className="block text-xs text-muted-foreground">
+              {carving.region.length > 0 && !hasFlatBottoms
+                ? 'No flat bottoms at this depth — the V-bit alone cuts everything.'
+                : 'Otherwise the V-bit clears them: one bit, slower.'}
+            </span>
           </span>
         </label>
       </Section>

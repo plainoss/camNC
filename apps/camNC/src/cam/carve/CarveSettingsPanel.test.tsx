@@ -209,4 +209,154 @@ describe('CarveSettingsPanel', () => {
     // flatFrom = tipDiameter (1.5) + 2 * (min(maxDepth=2, cone=2.25) / tan(45°)) = 1.5 + 4.0 = 5.5 mm
     expect(screen.getByText(/Strokes wider than 5\.5 mm get a flat bottom/)).toBeTruthy();
   });
+
+  it('shows inline role="status" depth warning and one-click clamp when maxDepth >= thickness (including thin boards)', () => {
+    const onCarving = vi.fn();
+    render(
+      <CarveSettingsPanel
+        carving={makeCarving({ maxDepth: 18 })}
+        size={{ w: 300, h: 140 }}
+        thickness={18}
+        flatBitName="1/4 upcut"
+        taped
+        onCarving={onCarving}
+        onBoard={() => {}}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    const warning = screen.getByTestId('carve-depth-warning');
+    expect(warning.getAttribute('role')).toBe('status');
+    expect(warning.textContent).toContain('Deepest cut (18 mm) must be less than the 18 mm board.');
+
+    const clampBtn = screen.getByRole('button', { name: 'Clamp to 17 mm' });
+    fireEvent.click(clampBtn);
+    expect(onCarving).toHaveBeenCalledWith(expect.objectContaining({ maxDepth: 17 }));
+
+    // Thin board fallback when thickness <= 1.2 mm.
+    cleanup();
+    const onCarvingThin = vi.fn();
+    render(
+      <CarveSettingsPanel
+        carving={makeCarving({ maxDepth: 1.5 })}
+        size={{ w: 300, h: 140 }}
+        thickness={1.2}
+        flatBitName="1/4 upcut"
+        taped
+        onCarving={onCarvingThin}
+        onBoard={() => {}}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Clamp to 0.6 mm' }));
+    expect(onCarvingThin).toHaveBeenCalledWith(expect.objectContaining({ maxDepth: 0.6 }));
+
+    cleanup();
+    const onCarvingUltraThin = vi.fn();
+    render(
+      <CarveSettingsPanel
+        carving={makeCarving({ maxDepth: 0.5 })}
+        size={{ w: 300, h: 140 }}
+        thickness={0.1}
+        flatBitName="1/4 upcut"
+        taped
+        onCarving={onCarvingUltraThin}
+        onBoard={() => {}}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Clamp to 0.1 mm' }));
+    expect(onCarvingUltraThin).toHaveBeenCalledWith(expect.objectContaining({ maxDepth: 0.1 }));
+  });
+
+  it('preserves cone warning substring and appends effective cap when below thickness', () => {
+    // kDefaultVBit is 60° ⌀6 (cone ≈ 5.196 -> 5.2 mm).
+    render(
+      <CarveSettingsPanel
+        carving={makeCarving({ maxDepth: 6 })}
+        size={{ w: 300, h: 140 }}
+        thickness={18}
+        flatBitName="1/4 upcut"
+        taped
+        onCarving={() => {}}
+        onBoard={() => {}}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    );
+    const note = screen.getByText(/get a flat bottom/);
+    expect(note.textContent).toContain(": the bit's cone is only 5.2 mm deep, capping cut depth at 5.2 mm");
+
+    cleanup();
+    render(
+      <CarveSettingsPanel
+        carving={makeCarving({ maxDepth: 6 })}
+        size={{ w: 300, h: 140 }}
+        thickness={5}
+        flatBitName="1/4 upcut"
+        taped
+        onCarving={() => {}}
+        onBoard={() => {}}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    );
+    const noteOverThickness = screen.getByText(/get a flat bottom/);
+    expect(noteOverThickness.textContent).toContain(": the bit's cone is only 5.2 mm deep.");
+    expect(noteOverThickness.textContent).not.toContain('capping cut depth at');
+  });
+
+  it('shows no-flat-bottoms guidance when region has no flat bottoms at current depth', () => {
+    const narrowRegion = [
+      [
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+        { x: 20, y: 2 },
+        { x: 0, y: 2 },
+      ],
+    ];
+    const wideRegion = [
+      [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 40, y: 20 },
+        { x: 0, y: 20 },
+      ],
+    ];
+    render(
+      <CarveSettingsPanel
+        carving={makeCarving({ region: narrowRegion, maxDepth: 3 })}
+        size={{ w: 300, h: 140 }}
+        thickness={18}
+        flatBitName="1/4 upcut"
+        taped
+        onCarving={() => {}}
+        onBoard={() => {}}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    );
+    expect(screen.getByText('No flat bottoms at this depth — the V-bit alone cuts everything.')).toBeTruthy();
+    expect(screen.queryByText('Otherwise the V-bit clears them: one bit, slower.')).toBeNull();
+
+    cleanup();
+    render(
+      <CarveSettingsPanel
+        carving={makeCarving({ region: wideRegion, maxDepth: 3 })}
+        size={{ w: 300, h: 140 }}
+        thickness={18}
+        flatBitName="1/4 upcut"
+        taped
+        onCarving={() => {}}
+        onBoard={() => {}}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    );
+    expect(screen.getByText('Otherwise the V-bit clears them: one bit, slower.')).toBeTruthy();
+  });
 });

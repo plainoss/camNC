@@ -9,6 +9,7 @@ import {
   itemOverhangsBoard,
   nudgeCarvingItem,
   snapCarveMove,
+  snapCarveMoveWithGuides,
 } from './carvingView';
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
@@ -146,6 +147,102 @@ describe('carvingView axis centering, center snap, and overhang helpers', () => 
         y: 30,
         snappedX: true,
         snappedY: false,
+      });
+    });
+  });
+
+  describe('snapCarveMoveWithGuides', () => {
+    it('snaps to sibling bounding-box centers independently and reports board Y-up guides', () => {
+      const item = makeItem({ id: 'a' });
+      const sibling = makeItem({
+        id: 'b',
+        x: 70,
+        y: 25,
+        // Local [0..40] x [0..10] -> placed box [70..110] x [25..35], center (90, 30).
+        outline: rect(0, 0, 40, 10),
+      });
+
+      expect(snapCarveMoveWithGuides(item, 92.5, 50, board, { siblings: [item, sibling] })).toEqual({
+        x: 90,
+        y: 50,
+        snappedX: true,
+        snappedY: false,
+        guideX: 90,
+        guideY: null,
+      });
+
+      expect(snapCarveMoveWithGuides(item, 92.5, 27, board, { siblings: [item, sibling] })).toEqual({
+        x: 90,
+        y: 30,
+        snappedX: true,
+        snappedY: true,
+        guideX: 90,
+        guideY: 30,
+      });
+    });
+
+    it('breaks ties within 1e-6 in favor of board center and picks strictly closer siblings', () => {
+      const item = makeItem({ id: 'a' });
+      const sibling = makeItem({
+        id: 'b',
+        x: 156,
+        y: 76,
+        outline: rect(-10, -5, 10, 5),
+      });
+      // Board center (150, 70); sibling center (156, 76).
+      // At (153, 73): equidistant (3 mm from each) -> board center wins.
+      expect(snapCarveMoveWithGuides(item, 153, 73, board, { siblings: [sibling] })).toEqual({
+        x: 150,
+        y: 70,
+        snappedX: true,
+        snappedY: true,
+        guideX: 150,
+        guideY: 70,
+      });
+      // Within 1e-6 closer to sibling than board center -> board center still wins.
+      expect(snapCarveMoveWithGuides(item, 153 + 4e-7, 73, board, { siblings: [sibling] }).guideX).toBe(150);
+      // Strictly closer to sibling (> 1e-6) -> sibling wins.
+      expect(snapCarveMoveWithGuides(item, 153.01, 73.01, board, { siblings: [sibling] })).toEqual({
+        x: 156,
+        y: 76,
+        snappedX: true,
+        snappedY: true,
+        guideX: 156,
+        guideY: 76,
+      });
+    });
+
+    it('handles rotated and flipped siblings and ignores empty outlines and Shift disableSnap', () => {
+      const item = makeItem({ id: 'a' });
+      const empty = makeItem({ id: 'empty', x: 90, y: 30, outline: [] });
+      // Local [0..40] x [0..20], flipX -> [-40..0] x [0..20], rotate 90 -> [-20..0] x [-40..0], center offset (-10, -20).
+      const transformed = makeItem({
+        id: 'b',
+        x: 100,
+        y: 60,
+        rotation: 90,
+        flipX: true,
+        outline: rect(0, 0, 40, 20),
+      });
+      const tb = carvingBounds(placeItem(transformed))!;
+      const expectedCx = (tb.x0 + tb.x1) / 2;
+      const expectedCy = (tb.y0 + tb.y1) / 2;
+      expect(expectedCx).toBeCloseTo(90, 6);
+      expect(expectedCy).toBeCloseTo(40, 6);
+
+      const snapped = snapCarveMoveWithGuides(item, 92, 42, board, { siblings: [empty, transformed] });
+      expect(snapped.snappedX).toBe(true);
+      expect(snapped.snappedY).toBe(true);
+      expect(snapped.guideX).toBeCloseTo(90, 6);
+      expect(snapped.guideY).toBeCloseTo(40, 6);
+
+      expect(snapCarveMoveWithGuides(item, 92, 42, board, { disableSnap: true, siblings: [transformed] })).toEqual({
+        x: 92,
+        y: 42,
+        snappedX: false,
+        snappedY: false,
+        guideX: null,
+        guideY: null,
       });
     });
   });

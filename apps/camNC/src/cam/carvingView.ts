@@ -50,28 +50,86 @@ export const centreY = (item: CarvingItemV1, size: { w: number; h: number }) => 
   return { x: item.x, y: item.y + size.h / 2 - (box.y0 + box.y1) / 2 };
 };
 
+export interface SnapCarveMoveResult {
+  x: number;
+  y: number;
+  snappedX: boolean;
+  snappedY: boolean;
+}
+
+export interface SnapCarveMoveWithGuidesResult extends SnapCarveMoveResult {
+  guideX: number | null;
+  guideY: number | null;
+}
+
+const kSnapTieEps = 1e-6;
+
+export function snapCarveMoveWithGuides(
+  item: CarvingItemV1,
+  rawX: number,
+  rawY: number,
+  size: { w: number; h: number },
+  options?: { snapMm?: number; disableSnap?: boolean; siblings?: readonly CarvingItemV1[] }
+): SnapCarveMoveWithGuidesResult {
+  const clampedX = Math.max(0, Math.min(size.w, rawX));
+  const clampedY = Math.max(0, Math.min(size.h, rawY));
+  if (options?.disableSnap) {
+    return { x: clampedX, y: clampedY, snappedX: false, snappedY: false, guideX: null, guideY: null };
+  }
+  const snapMm = options?.snapMm ?? 4;
+  const box = carvingBounds(placeItem({ ...item, x: clampedX, y: clampedY }));
+  const centerX = box ? (box.x0 + box.x1) / 2 : clampedX;
+  const centerY = box ? (box.y0 + box.y1) / 2 : clampedY;
+
+  const boardCenterX = size.w / 2;
+  const boardCenterY = size.h / 2;
+  const boardDistX = Math.abs(centerX - boardCenterX);
+  const boardDistY = Math.abs(centerY - boardCenterY);
+
+  let guideX: number | null = boardDistX <= snapMm ? boardCenterX : null;
+  let bestDistX = guideX !== null ? boardDistX : Infinity;
+  let guideY: number | null = boardDistY <= snapMm ? boardCenterY : null;
+  let bestDistY = guideY !== null ? boardDistY : Infinity;
+
+  if (options?.siblings) {
+    for (const sibling of options.siblings) {
+      if (sibling.id === item.id) continue;
+      const sb = carvingBounds(placeItem(sibling));
+      if (!sb) continue;
+      const sx = (sb.x0 + sb.x1) / 2;
+      const sy = (sb.y0 + sb.y1) / 2;
+      const dx = Math.abs(centerX - sx);
+      if (dx <= snapMm && (guideX === null || dx < bestDistX - (guideX === boardCenterX ? kSnapTieEps : 0))) {
+        guideX = sx;
+        bestDistX = dx;
+      }
+      const dy = Math.abs(centerY - sy);
+      if (dy <= snapMm && (guideY === null || dy < bestDistY - (guideY === boardCenterY ? kSnapTieEps : 0))) {
+        guideY = sy;
+        bestDistY = dy;
+      }
+    }
+  }
+
+  return {
+    x: guideX !== null ? guideX - (centerX - clampedX) : clampedX,
+    y: guideY !== null ? guideY - (centerY - clampedY) : clampedY,
+    snappedX: guideX !== null,
+    snappedY: guideY !== null,
+    guideX,
+    guideY,
+  };
+}
+
 export function snapCarveMove(
   item: CarvingItemV1,
   rawX: number,
   rawY: number,
   size: { w: number; h: number },
   options?: { snapMm?: number; disableSnap?: boolean }
-): { x: number; y: number; snappedX: boolean; snappedY: boolean } {
-  const clampedX = Math.max(0, Math.min(size.w, rawX));
-  const clampedY = Math.max(0, Math.min(size.h, rawY));
-  if (options?.disableSnap) return { x: clampedX, y: clampedY, snappedX: false, snappedY: false };
-  const snapMm = options?.snapMm ?? 4;
-  const box = carvingBounds(placeItem({ ...item, x: clampedX, y: clampedY }));
-  const centerX = box ? (box.x0 + box.x1) / 2 : clampedX;
-  const centerY = box ? (box.y0 + box.y1) / 2 : clampedY;
-  const snappedX = Math.abs(centerX - size.w / 2) <= snapMm;
-  const snappedY = Math.abs(centerY - size.h / 2) <= snapMm;
-  return {
-    x: snappedX ? size.w / 2 - (centerX - clampedX) : clampedX,
-    y: snappedY ? size.h / 2 - (centerY - clampedY) : clampedY,
-    snappedX,
-    snappedY,
-  };
+): SnapCarveMoveResult {
+  const { x, y, snappedX, snappedY } = snapCarveMoveWithGuides(item, rawX, rawY, size, options);
+  return { x, y, snappedX, snappedY };
 }
 
 export function itemOverhangsBoard(item: CarvingItemV1, size: { w: number; h: number }, eps = 1e-3): boolean {
