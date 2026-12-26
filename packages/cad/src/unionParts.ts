@@ -6,8 +6,10 @@ import { cadSketchRegions, evaluateCadFeatures, isCadPart } from './features';
 import { flipUnderside } from './featureModel';
 import { CAD_CHORD_TOLERANCE, evaluateCadPart, pointInPolygon } from './geometry';
 import { rotateVector, type Vec3 } from './placement';
-import { regionInteriorPoint, sketchRegions } from './sketchRegions';
-import type { CadCut, CadDocument, CadFaceSketch, CadPart, CadPartCut, CadPlacement, CadPoint, EvaluatedCadPart } from './types';
+import { areaPoint } from './regionProfile';
+import { sketchRegions, type CadSketchRegion } from './sketchRegions';
+import { activeDesign } from './suppression';
+import type { CadCut, CadDocument, CadFaceSketch, CadPart, CadPartCut, CadPlacement, CadPoint, CadSketch, EvaluatedCadPart } from './types';
 
 const kSame = 1e-6;
 /** The smallest step a union leaves between parts of different heights; less is the same height. */
@@ -25,6 +27,56 @@ const toLocal = (placement: CadPlacement, point: Vec3): Vec3 =>
     point[2] - placement.position[2],
   ]);
 
+const addLoop = (sketch: CadSketch, loop: readonly CadPoint[]): CadSketch => {
+  let next = sketch;
+  loop.forEach((a, i) => {
+    const b = loop[(i + 1) % loop.length]!;
+    if (Math.hypot(b.x - a.x, b.y - a.y) > kSame) next = addLine(next, { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+  });
+  return next;
+};
+
+type ZSpan = [number, number];
+
+function mergeIntervals(intervals: readonly ZSpan[]): ZSpan[] {
+  if (!intervals.length) return [];
+  const sorted = [...intervals].sort((a, b) => a[0] - b[0]);
+  const merged: ZSpan[] = [[sorted[0]![0], sorted[0]![1]]];
+  for (const [low, high] of sorted.slice(1)) {
+    const current = merged.at(-1)!;
+    if (low <= current[1] + kSame) current[1] = Math.max(current[1], high);
+    else merged.push([low, high]);
+  }
+  return merged;
+}
+
+function subtractInterval(intervals: readonly ZSpan[], cutLow: number, cutHigh: number): ZSpan[] {
+  const out: ZSpan[] = [];
+  for (const [low, high] of intervals) {
+    if (cutHigh <= low + kSame || cutLow >= high - kSame) {
+      out.push([low, high]);
+      continue;
+    }
+    if (cutLow - low > kSame) out.push([low, cutLow]);
+    if (high - cutHigh > kSame) out.push([cutHigh, high]);
+  }
+  return out;
+}
+
+function intersectIntervals(a: readonly ZSpan[], b: readonly ZSpan[]): ZSpan[] {
+  const out: ZSpan[] = [];
+  for (const [al, ah] of a)
+    for (const [bl, bh] of b) {
+      const low = Math.max(al, bl),
+        high = Math.min(ah, bh);
+      if (high - low > kSame) out.push([low, high]);
+    }
+  return mergeIntervals(out);
+}
+
+const hasIntervalOverlap = (a: readonly ZSpan[], b: readonly ZSpan[], minOverlap: number) =>
+  a.some(([al, ah]) => b.some(([bl, bh]) => Math.min(ah, bh) - Math.max(al, bl) >= minOverlap));
+
 export interface UnionInput {
   shape: EvaluatedCadPart;
   source: CadPart;
@@ -34,8 +86,8 @@ export interface UnionInput {
 /**
  * One part of the parts a Boolean › Union joins, in the first one's place and name: their outlines joined, as high as
  * the highest, stepped down from the top where only lower ones were and pocketed from below where every one starts
- * higher. It joins plain boards drawn on planes parallel to the first one's, from that plane up, each extruded one way
- * along its normal; anything else is refused with the reason, as joining it needs a solid of another kind.
+ * higher. It joins flat extruded boards (including holes, pockets, symmetric and parallel thin extrudes) drawn on
+ * planes parallel to the first one's, extruded along their normal; anything else is refused with the reason.
  */
 export function unitedPart(
   host: UnionInput,
@@ -43,15 +95,31 @@ export function unitedPart(
   operation: 'union' | 'intersect' = 'union'
 ): { part: EvaluatedCadPart } | { refused: string } {
   const all = [host, ...tools];
-  for (const { shape, source } of all) {
-    if (shape.holes.length || shape.cuts?.length)
-      return { refused: `${shape.name} has holes or cuts, which a union or intersection can't keep yet.` };
-    if (source.symmetric || source.thin) return { refused: `${shape.name} isn't extruded one way from its sketch.` };
+  for (const { shape } of all) {
+    if (shape.revolve || shape.slant || shape.convex)
+      return { refused: `${shape.name} isn't a flat extruded board, which a union or intersection can't join yet.` };
+    if (shape.cuts?.some(cut => cut.tipAngle))
+      return { refused: `${shape.name} has a tapered cut, which a union or intersection can't keep yet.` };
   }
-  // Every outline in the first part's sketch coordinates, and how high each body runs above its sketch plane: a body
-  // drawn on a plane parallel to it, extruded either way along its normal, is a slab between two heights.
+  const mapPoints = (at: CadPlacement, points: readonly CadPoint[]): CadPoint[] =>
+    points.map(p => {
+      const [x, y] = toLocal(host.at, toWorld(at, [p.x, p.y, 0]));
+      return { x, y };
+    });
+  // Every outline, hole and cut in the first part's sketch coordinates, and how high each body runs along its normal:
+  // a body drawn on a plane parallel to it, extruded either way along its normal, is a slab between two heights.
   const outlines: CadPoint[][] = [];
-  const spans: [number, number][] = [];
+  const holes: CadPoint[][][] = [];
+  const bodyCuts: {
+    outline: CadPoint[];
+    islands: CadPoint[][];
+    side: 'top' | 'underside';
+    from: number;
+    to: number;
+    through: boolean;
+  }[][] = [];
+  const spans: ZSpan[] = [];
+  const alongPos: boolean[] = [];
   for (const { shape, at } of all) {
     const points = shape.outline.map(p => toLocal(host.at, toWorld(at, [p.x, p.y, 0])));
     const up = toLocal(host.at, toWorld(at, [shape.outline[0]!.x, shape.outline[0]!.y, 1]));
@@ -61,41 +129,63 @@ export function unitedPart(
     if (points.some(p => Math.abs(p[2] - level) > kSame) || tilt.some(v => Math.abs(v) > kSame))
       return { refused: `${shape.name} isn't drawn on a plane parallel to ${host.shape.name}'s, extruded along its normal.` };
     outlines.push(points.map(([x, y]) => ({ x, y })));
+    holes.push(shape.holes.map(hole => mapPoints(at, hole)));
+    bodyCuts.push(
+      (shape.cuts ?? []).map(cut => ({
+        outline: mapPoints(at, cut.outline),
+        islands: cut.islands.map(island => mapPoints(at, island)),
+        side: cut.side,
+        from: cut.from,
+        to: cut.to,
+        through: cut.through,
+      }))
+    );
     spans.push(along > 0 ? [level, level + shape.thickness] : [level - shape.thickness, level]);
+    alongPos.push(along > 0);
   }
   // The joined part stands on the first part's sketch plane; one reaching below it would have to move it.
   if (spans.some(([low]) => low < -kSame))
     return { refused: `A part reaches below ${host.shape.name}'s sketch plane, which a union can't join yet.` };
+  const allLoops = all.flatMap((_, i) => [outlines[i]!, ...holes[i]!, ...bodyCuts[i]!.flatMap(cut => [cut.outline, ...cut.islands])]);
   let sketch = createCadPart('Union').sketch;
-  for (const outline of outlines)
-    outline.forEach((a, i) => {
-      const b = outline[(i + 1) % outline.length]!;
-      sketch = addLine(sketch, { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
-    });
-  // What a region of the joined outline is filled between: the covering slabs joined, or for an intersection shared.
-  const filled = (inside: CadPoint): [number, number] | null | 'gap' => {
-    const covering = spans.filter((_, i) => pointInPolygon(inside, outlines[i]!));
-    if (!covering.length || (operation === 'intersect' && covering.length < all.length)) return null;
+  for (const loop of allLoops) sketch = addLoop(sketch, loop);
+  const solidIntervals = (i: number, inside: CadPoint): ZSpan[] => {
+    if (!pointInPolygon(inside, outlines[i]!) || holes[i]!.some(hole => pointInPolygon(inside, hole))) return [];
+    const [low, high] = spans[i]!;
+    let intervals: ZSpan[] = [[low, high]];
+    for (const cut of bodyCuts[i]!) {
+      if (!pointInPolygon(inside, cut.outline) || cut.islands.some(island => pointInPolygon(inside, island))) continue;
+      if (cut.through) return [];
+      const fromTopFace = (cut.side === 'top') === alongPos[i]!;
+      const cutLow = fromTopFace ? high - cut.to : low + cut.from;
+      const cutHigh = fromTopFace ? high - cut.from : low + cut.to;
+      intervals = subtractInterval(intervals, cutLow, cutHigh);
+      if (!intervals.length) return [];
+    }
+    return intervals;
+  };
+  // What a region of the joined outline is filled between: the surviving solid intervals joined, or shared for an intersection.
+  const filled = (inside: CadPoint): ZSpan | null | 'gap' => {
     if (operation === 'intersect') {
-      const low = Math.max(...covering.map(([l]) => l)),
-        high = Math.min(...covering.map(([, h]) => h));
-      return high - low >= kMinStep ? [low, high] : null;
+      let shared = solidIntervals(0, inside);
+      for (let i = 1; i < all.length; i++) {
+        shared = intersectIntervals(shared, solidIntervals(i, inside));
+        if (!shared.length) return null;
+      }
+      const total = shared.reduce((sum, [low, high]) => sum + (high - low), 0);
+      if (total < kMinStep) return null;
+      return shared.length > 1 ? 'gap' : shared[0]!;
     }
-    const sorted = [...covering].sort((a, b) => a[0] - b[0]);
-    const low = sorted[0]![0];
-    let high = sorted[0]![1];
-    for (const [l, h] of sorted.slice(1)) {
-      if (l > high + kSame) return 'gap';
-      high = Math.max(high, h);
-    }
-    return [low, high];
+    const merged = mergeIntervals(all.flatMap((_, i) => solidIntervals(i, inside)));
+    if (!merged.length) return null;
+    return merged.length > 1 ? 'gap' : merged[0]!;
   };
   const regions: string[] = [];
   const cuts: CadCut[] = [];
-  const kept: [number, number][] = [];
+  const kept: ZSpan[] = [];
   const topRegions = sketchRegions(sketch, CAD_CHORD_TOLERANCE);
   for (const region of topRegions) {
-    const inside = regionInteriorPoint(region.points);
+    const inside = areaPoint(region);
     const span = inside && filled(inside);
     if (span === 'gap') return { refused: 'The parts would leave a gap between them, which a union can’t join yet.' };
     if (!span) continue;
@@ -103,8 +193,9 @@ export function unitedPart(
     kept.push(span);
   }
   if (!kept.length) return { refused: `${host.shape.name} can't be joined with its tools.` };
-  // A union joins bodies that meet: over an area where their slabs touch, or side by side where their slabs overlap.
-  if (operation === 'union' && !connected(outlines, spans, topRegions))
+  // A union joins bodies that meet: over an area where their solid intervals touch, or side by side where solid faces overlap.
+  const bodyLoops = all.map((_, i) => [outlines[i]!, ...holes[i]!]);
+  if (operation === 'union' && !connected(bodyLoops, bodyCuts, topRegions, solidIntervals))
     return { refused: 'The parts don’t all touch, so a union would leave them apart.' };
   // Nor can a part start above the first part's sketch plane, as an intersection sunk into its top would.
   if (Math.min(...kept.map(([low]) => low)) >= kMinStep)
@@ -118,18 +209,12 @@ export function unitedPart(
   let joined: CadPart = { ...createCadPart(host.shape.name, height), id: host.shape.partId, sketch, regions, features: cuts };
   if (kept.some(([low]) => low >= kMinStep)) {
     let under = createCadPart('Union underside').sketch;
-    for (const outline of outlines) {
-      const flipped = flipUnderside(outline);
-      flipped.forEach((a, i) => {
-        const b = flipped[(i + 1) % flipped.length]!;
-        under = addLine(under, { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
-      });
-    }
+    for (const loop of allLoops) under = addLoop(under, flipUnderside(loop));
     const face: CadFaceSketch = { type: 'sketch', id: `${host.shape.partId}:union-underside`, on: 'underside', sketch: under };
     const withFace = { ...joined, features: [...cuts, face] };
     const lifted: CadCut[] = [];
     for (const region of cadSketchRegions(withFace, under.id)) {
-      const inside = regionInteriorPoint(region.points);
+      const inside = areaPoint(region);
       const span = inside && filled({ x: -inside.x, y: inside.y });
       if (span && span !== 'gap' && span[0] >= kMinStep)
         lifted.push({ type: 'cut', id: `union:under:${region.id}`, sketchId: under.id, regionId: region.id, depth: span[0] });
@@ -143,20 +228,22 @@ export function unitedPart(
   return { part: { ...result.part, partId: host.shape.partId, name: host.shape.name } };
 }
 
-/** Whether every body meets the first, directly or through others, by an area or a shared side. */
-function connected(outlines: CadPoint[][], spans: [number, number][], regions: { points: CadPoint[] }[]): boolean {
-  const n = outlines.length;
+/** Whether every body meets the first, directly or through others, by solid area contact or a shared solid face. */
+function connected(
+  bodyLoops: CadPoint[][][],
+  bodyCuts: { outline: CadPoint[]; islands: CadPoint[][] }[][],
+  regions: CadSketchRegion[],
+  solidIntervals: (body: number, inside: CadPoint) => ZSpan[]
+): boolean {
+  const n = bodyLoops.length;
   const meets = (i: number, j: number) => {
-    const [a, b] = [spans[i]!, spans[j]!];
-    const overlap = Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
-    if (overlap < -kSame) return false;
-    // Over an area: some region both cover, their slabs touching or overlapping.
+    // Over an area: some region where both bodies have solid material that touches or overlaps in Z.
     const over = regions.some(region => {
-      const inside = regionInteriorPoint(region.points);
-      return !!inside && pointInPolygon(inside, outlines[i]!) && pointInPolygon(inside, outlines[j]!);
+      const inside = areaPoint(region);
+      return !!inside && hasIntervalOverlap(solidIntervals(i, inside), solidIntervals(j, inside), -kSame);
     });
-    // Side by side: their outlines share a side, and their slabs overlap in height, so they share a face.
-    return over || (overlap >= kMinStep && sharesSide(outlines[i]!, outlines[j]!));
+    // Side by side: their boundaries share a stretch where both bodies have overlapping solid material on opposite sides.
+    return over || sharesSide(i, j, bodyLoops, bodyCuts, solidIntervals);
   };
   const reached = new Set([0]);
   for (let grew = true; grew; ) {
@@ -170,20 +257,64 @@ function connected(outlines: CadPoint[][], spans: [number, number][], regions: {
   return reached.size === n;
 }
 
-/** Whether two outlines have collinear sides that overlap along a length, as boards side by side do. */
-function sharesSide(a: CadPoint[], b: CadPoint[]): boolean {
-  const sides = (points: CadPoint[]) => points.map((p, i) => [p, points[(i + 1) % points.length]!] as const);
-  for (const [p, q] of sides(a))
-    for (const [r, t] of sides(b)) {
+/** Whether two bodies share a collinear boundary stretch with overlapping solid material on opposite sides of it. */
+function sharesSide(
+  i: number,
+  j: number,
+  bodyLoops: CadPoint[][][],
+  bodyCuts: { outline: CadPoint[]; islands: CadPoint[][] }[][],
+  solidIntervals: (body: number, inside: CadPoint) => ZSpan[]
+): boolean {
+  const sides = (points: CadPoint[]) => points.map((p, k) => [p, points[(k + 1) % points.length]!] as const);
+  const vertices = [i, j].flatMap(body => [
+    ...bodyLoops[body]!.flat(),
+    ...bodyCuts[body]!.flatMap(cut => [cut.outline, ...cut.islands].flat()),
+  ]);
+  for (const loopA of bodyLoops[i]!)
+    for (const [p, q] of sides(loopA)) {
       const dx = q.x - p.x,
         dy = q.y - p.y,
         length = Math.hypot(dx, dy);
       if (length < kSame) continue;
       const off = (point: CadPoint) => Math.abs((point.x - p.x) * dy - (point.y - p.y) * dx) / length;
-      if (off(r) > CAD_CHORD_TOLERANCE || off(t) > CAD_CHORD_TOLERANCE) continue;
       const along = (point: CadPoint) => ((point.x - p.x) * dx + (point.y - p.y) * dy) / length;
-      const [lo, hi] = [Math.min(along(r), along(t)), Math.max(along(r), along(t))];
-      if (Math.min(hi, length) - Math.max(lo, 0) > kMinStep) return true;
+      const nx = -dy / length,
+        ny = dx / length;
+      for (const loopB of bodyLoops[j]!)
+        for (const [r, t] of sides(loopB)) {
+          if (off(r) > CAD_CHORD_TOLERANCE || off(t) > CAD_CHORD_TOLERANCE) continue;
+          const [lo, hi] = [Math.max(0, Math.min(along(r), along(t))), Math.min(length, Math.max(along(r), along(t)))];
+          if (hi - lo <= kMinStep) continue;
+          // Split along feature vertices on the line so partial holes/cuts at an edge leave only solid stretches.
+          const splits = [lo, hi];
+          for (const vertex of vertices) {
+            if (off(vertex) > CAD_CHORD_TOLERANCE) continue;
+            const u = along(vertex);
+            if (u > lo + kSame && u < hi - kSame) splits.push(u);
+          }
+          splits.sort((a, b) => a - b);
+          const unique = splits.filter((u, idx) => idx === 0 || u - splits[idx - 1]! > kSame);
+          let contactLength = 0;
+          for (let k = 1; k < unique.length; k++) {
+            const segLen = unique[k]! - unique[k - 1]!;
+            if (segLen <= kSame) continue;
+            const u = (unique[k - 1]! + unique[k]!) / 2;
+            const mx = p.x + (dx * u) / length,
+              my = p.y + (dy * u) / length;
+            for (const step of [1e-3, 1e-4]) {
+              const p1 = { x: mx + nx * step, y: my + ny * step };
+              const p2 = { x: mx - nx * step, y: my - ny * step };
+              if (
+                hasIntervalOverlap(solidIntervals(i, p1), solidIntervals(j, p2), kMinStep - kSame) ||
+                hasIntervalOverlap(solidIntervals(i, p2), solidIntervals(j, p1), kMinStep - kSame)
+              ) {
+                contactLength += segLen;
+                break;
+              }
+            }
+          }
+          if (contactLength > kMinStep) return true;
+        }
     }
   return false;
 }
@@ -192,8 +323,8 @@ const unions = new WeakMap<CadDocument, Map<string, { part: EvaluatedCadPart } |
 
 /**
  * What a Boolean › Union step makes of the design's parts as drawn: the joined part, or why it can't join them. It joins
- * whole parts only, as their sketches make them, so parts with copies, joined Add bodies, or cuts from other steps are
- * refused rather than losing that material. A refused union changes nothing and uses up no tools.
+ * whole parts only, including their own holes and pockets, so parts with copies, joined Add bodies, or cuts from other
+ * steps are refused rather than losing that material. A refused union changes nothing and uses up no tools.
  */
 export function unionOf(document: CadDocument, step: CadPartCut): { part: EvaluatedCadPart } | { refused: string } {
   const known = unions.get(document) ?? unions.set(document, new Map()).get(document)!;
@@ -204,12 +335,13 @@ export function unionOf(document: CadDocument, step: CadPartCut): { part: Evalua
   return made;
 }
 
-function unite(document: CadDocument, step: CadPartCut): { part: EvaluatedCadPart } | { refused: string } {
+function unite(given: CadDocument, step: CadPartCut): { part: EvaluatedCadPart } | { refused: string } {
+  const document = activeDesign(given);
   const ids = [...step.targets.slice(0, 1), ...step.tools];
   if (step.targets.length !== 1 || !step.tools.length || ids.some(id => id.includes(':')))
     return { refused: 'A Boolean › Union joins whole parts: pick parts, not copies.' };
   const parts = ids.map(id => document.parts.find(part => part.id === id));
-  if (parts.some(part => !part)) return { refused: 'A part this Boolean › Union joins is gone.' };
+  if (parts.some(part => !part || part.extrude === false)) return { refused: 'A part this Boolean › Union joins is gone.' };
   const joined = parts as CadPart[];
   for (const part of joined) {
     if (part.copies?.length || part.pattern) return { refused: `${part.name} has copies, which a union can't join yet.` };
@@ -217,15 +349,14 @@ function unite(document: CadDocument, step: CadPartCut): { part: EvaluatedCadPar
       return { refused: `${part.name} has a body added to it, which a union can't join yet.` };
   }
   // Other steps' cuts in these parts would be lost, and parts other steps use or join can't be joined here too: the union
-  // joins the parts as their own sketches make them.
+  // joins the parts as their own sketches and features make them.
   const usedByOthers = (document.partCuts ?? []).some(
     other =>
       other.id !== step.id &&
       !other.suppressed &&
       joined.some(part => [...other.targets, ...other.tools].some(id => id.split(':')[0] === part.id))
   );
-  if (usedByOthers || joined.some(part => part.features?.some(feature => feature.type === 'cut')))
-    return { refused: 'A part this union joins has cuts or pockets, or another step uses it, which a union can’t keep yet.' };
+  if (usedByOthers) return { refused: 'A part this union joins is used by another step, which a union can’t keep yet.' };
   // Nor can it join a part an Add with Merge with all makes or joins, other than the one this step is.
   const merging = document.parts.filter(
     other => other.mergeAll && !other.suppressed && other.extrude !== false && `${other.id}:merge-all` !== step.id
@@ -240,8 +371,12 @@ function unite(document: CadDocument, step: CadPartCut): { part: EvaluatedCadPar
   const supports = cadDrawnOnSupports(placed);
   const inputs: UnionInput[] = [];
   for (const source of joined.map(part => placed.parts.find(candidate => candidate.id === part.id)!)) {
-    const shape = evaluateCadPart(source).part,
-      at = effectivePlacement(source, supports);
+    const profile = evaluateCadPart(source);
+    const featured = profile.part && evaluateCadFeatures(source, profile.part);
+    const shape = featured?.part;
+    const problem = [...profile.diagnostics, ...(featured?.diagnostics ?? [])].find(d => d.severity === 'error');
+    const at = effectivePlacement(source, supports);
+    if (problem) return { refused: problem.message };
     if (!shape || !at) return { refused: `${source.name} isn't built, so it can't be joined.` };
     inputs.push({ shape, source, at });
   }
@@ -316,7 +451,15 @@ function intersectedWith(
  */
 function fusedAdd(document: CadDocument, part: CadPart): { hostId: string; joined: string[]; made: { part: EvaluatedCadPart } } | null {
   const hostId = part.addTo!;
+  const host = document.parts.find(candidate => candidate.id === hostId);
+  // Implicit single-Add fusion stays scoped to plain solid boards without holes, cuts, or symmetric/thin extrudes so
+  // joined-body hierarchy and pocket-floor standoffs keep their independent bodies unless explicitly joined.
+  if (!host || host.symmetric || host.thin || part.symmetric || part.thin) return null;
+  if (host.features?.some(f => f.type === 'cut') || part.features?.some(f => f.type === 'cut')) return null;
   if (document.parts.some(other => other.id !== part.id && other.addTo === hostId && isJoinedBody(document, other))) return null;
+  const hostShape = evaluateCadPart(host).part;
+  const partShape = evaluateCadPart(part).part;
+  if (!hostShape || !partShape || hostShape.holes.length || partShape.holes.length) return null;
   const made = unionOf(document, { id: `${part.id}:add`, targets: [hostId], tools: [part.id], clearance: 0, operation: 'union' });
   return 'part' in made ? { hostId, joined: [part.id], made } : null;
 }

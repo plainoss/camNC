@@ -235,9 +235,13 @@
         },
         {
           "item": "Boolean Union and Intersect between existing parts",
-          "status": "gap",
-          "evidence": [],
-          "note": "Cut parts subtracts tools from targets; existing bodies cannot be joined or intersected by a Boolean feature."
+          "status": "partial",
+          "evidence": [
+            "packages/cad/src/unionParts.test.ts",
+            "apps/camNC/src/cad/BooleanDialog.test.tsx",
+            "apps/camNC/e2e/spec/scenarios/studio/boolean.json"
+          ],
+          "note": "Joins and intersects solid boards, through-holes, blind and through pockets with islands, symmetric extrudes, hollow thinWall rings, and parallel thin extrudes drawn on parallel planes, plus automatic Merge with all. Does not yet support angled or non-parallel planes, tilted, drafted, or revolved parts, tapered cuts, or underside parts reaching below the host sketch plane."
         },
         {
           "item": "Isolate one physical part or copy and restore previous visibility",
