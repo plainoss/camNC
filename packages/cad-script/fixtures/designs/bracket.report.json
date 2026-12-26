@@ -360,7 +360,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 6.6,
+    "minutes": 6.2,
     "operations": [
      {
       "label": "Middle of a through hole",
@@ -500,7 +500,7 @@
      "ok": true
     }
    ],
-   "minutes": 6.6,
+   "minutes": 6.2,
    "operations": [
     {
      "label": "Middle of a through hole",

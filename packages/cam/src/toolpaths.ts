@@ -36,7 +36,7 @@ export {
 } from './settings';
 export { stepdownFor } from './passPlanning';
 export { pocketOperation } from './pocketOperation';
-export { placeTabs, profileOperation } from './profileOperation';
+export { placeTabs, profileOperation, type ProfileOperationOptions } from './profileOperation';
 
 // ---- helpers ----
 
@@ -431,7 +431,12 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
         const planned = occupied ? null : planHoleMiddle(h, i, top, tool, s, context.holeMiddles);
         if (planned) holeMiddles.push(planned.middle);
         if (planned?.clearing) ops.push(planned.clearing);
-        ops.push(profileOperation(`Hole ${i + 1}`, h, top, tool, s, true));
+        const tol = offsetToleranceFor(s);
+        const clearedInterior =
+          planned?.middle.state === 'cleared' && planned.clearing
+            ? reachOf(offset([h], -tool.diameter / 2, tol), tool.diameter / 2, tol)
+            : undefined;
+        ops.push(profileOperation(`Hole ${i + 1}`, h, top, tool, s, true, clearedInterior?.length ? { clearedInterior } : undefined));
         if (planned?.middle.state === 'loose')
           warnings.push(
             `through hole ${i + 1}: the ${round2(planned.middle.size)} mm piece inside it comes loose on the last pass and can catch the bit. Tape it down, screw it down, or clear it (about ${Math.ceil(planned.middle.addMinutes)} min).`

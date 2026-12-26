@@ -1,4 +1,5 @@
 import { areaD, type PathD, type PathsD } from 'clipper2-ts';
+import { geometryTolerances, planAccuracy } from './accuracy';
 import { validateCamSettings, validateDepthRange, validatePaths, validateTool } from './validation';
 import { minOf, offset, pathLength, type Vec3 } from './geom';
 import { applyTabMotion, repeatTabIntervals, type TabInterval } from './tabMotion';
@@ -17,6 +18,7 @@ import {
   scheduledPass,
   finishRoles,
 } from './passPlanning';
+import { buildProfileLeadPass, buildProfileLeads } from './profileLeads';
 import { roughAroundNotches } from './roughNotches';
 
 /** Start in the middle of the longest edge so lead-in marks don't land on a corner. */
@@ -218,13 +220,18 @@ export function placeTabs(loop: Loop, tabs: TabSettings, tool: Tool): { x: numbe
 /** profileOperation's bit loops per shape (and bit radius, allowance, direction). */
 const loopCache = new WeakMap<PathD, Map<string, { rough: Loop; final: Loop } | null>>();
 
+export interface ProfileOperationOptions {
+  clearedInterior?: PathsD;
+}
+
 export function profileOperation(
   name: string,
   loopShape: PathD,
   topZ: number,
   tool: Tool,
   settings: CamSettings,
-  inside = false
+  inside = false,
+  options?: ProfileOperationOptions
 ): Operation {
   validateCamSettings(settings);
   validateTool(tool);
@@ -324,20 +331,105 @@ export function profileOperation(
       record(lap, start, z);
     } else record(pass, 0);
   };
+  const clearedInterior = inside && options?.clearedInterior?.length ? options.clearedInterior : undefined;
+  const { budget } = planAccuracy(s.geometryTolerance, s.sourceTolerance);
+  const pathTolerance = budget.fitting + budget.outputRounding + budget.controllerRounding;
+  const leadTolerance = geometryTolerances(s.geometryTolerance, s.sourceTolerance).lead;
+  const roughLead =
+    clearedInterior && roughLevels.length
+      ? buildProfileLeads({
+          loop: rough,
+          toolRadius: r,
+          offsetTolerance,
+          pathTolerance,
+          leadTolerance,
+          clearedInterior,
+          inside,
+        })
+      : undefined;
+
   let previousZ = topZ;
   for (const z of roughLevels) {
-    append(rough, previousZ, z, s.feed, 'rough');
+    if (roughLead) {
+      const previous = passes.at(-1)?.pts.at(-1);
+      const canDirect =
+        !!previous &&
+        roughLead.directDropSafe &&
+        Math.abs(previous[2] - previousZ) <= 1e-9 &&
+        Math.hypot(previous[0] - roughLead.leadEnd.x, previous[1] - roughLead.leadEnd.y) <= 1e-9;
+      passes.push(
+        buildProfileLeadPass(roughLead, {
+          z,
+          prevZ: previousZ,
+          feed: s.feed,
+          phase: 'rough',
+          settings: s,
+          link: canDirect ? 'direct' : 'retract',
+        })
+      );
+    } else {
+      append(rough, previousZ, z, s.feed, 'rough');
+    }
     previousZ = z;
   }
   const ffeed = s.finishFeed ?? s.feed * s.finalFeedFactor;
   const finishTop = s.leaveStock > 0 && s.profileFinishStepdown !== undefined ? topZ : previousZ;
   const finishLevels = s.profileFinishStepdown !== undefined ? depthLevels(finishTop, floorZ, s.profileFinishStepdown) : [floorZ];
   previousZ = finishTop;
-  if (!finishAtRelease && !finishWithRoughing)
-    for (const z of finishLevels) {
-      append(final, previousZ, z, ffeed, 'finish');
+  if (!finishAtRelease && !finishWithRoughing) {
+    const finalLead =
+      clearedInterior && finishLevels.length
+        ? buildProfileLeads({
+            loop: final,
+            toolRadius: r,
+            offsetTolerance,
+            pathTolerance,
+            leadTolerance,
+            clearedInterior,
+            inside,
+          })
+        : undefined;
+    const kerfLead =
+      !clearedInterior && !s.tabs && s.leaveStock >= 0.4 && s.leaveStock <= r && finishTop - floorZ <= 1e-6 && finishLevels.length > 0
+        ? buildProfileLeads({
+            loop: final,
+            toolRadius: r,
+            offsetTolerance,
+            pathTolerance,
+            leadTolerance,
+            roughLoop: rough,
+            leaveStock: s.leaveStock,
+            inside,
+          })
+        : undefined;
+    const finishLead = finalLead ?? kerfLead;
+    for (let fi = 0; fi < finishLevels.length; fi++) {
+      const z = finishLevels[fi]!;
+      if (finishLead) {
+        const previous = passes.at(-1)?.pts.at(-1);
+        // Always retract when switching from roughing to finish (or when leadStart shifts by leaveStock).
+        const canDirect =
+          fi > 0 &&
+          !!previous &&
+          finishLead.directDropSafe &&
+          Math.abs(previous[2] - previousZ) <= 1e-9 &&
+          Math.hypot(previous[0] - finishLead.leadEnd.x, previous[1] - finishLead.leadEnd.y) <= 1e-9;
+        passes.push(
+          buildProfileLeadPass(finishLead, {
+            z,
+            prevZ: previousZ,
+            feed: ffeed,
+            phase: 'finish',
+            settings: s,
+            link: canDirect ? 'direct' : 'retract',
+          })
+        );
+      } else {
+        append(final, previousZ, z, ffeed, 'finish');
+      }
       previousZ = z;
     }
+  }
 
   if (s.tabs && !inside) {
     const tabRampAngleDeg = s.tabs.rampAngleDeg ?? DEFAULT_TAB_RAMP_ANGLE_DEG;
