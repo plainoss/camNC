@@ -8,7 +8,7 @@ import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import cabinet from '../../../../packages/cad-script/fixtures/designs/cabinet-copy-target-start.json';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 let session: string | undefined;
 afterEach(() => {
   cleanup();

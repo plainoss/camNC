@@ -3,7 +3,7 @@ import { inspectCadDocument } from '@wbcnc/cad-script';
 import { cadProposal } from '@wbcnc/cad-editor/proposal';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { ModelViewport } from '@/viewport/ModelViewport';
@@ -12,7 +12,10 @@ import { createAssistantUsage } from '@/lib/ai/runBudget';
 import { defaultProvider, rememberAssistantCredentials } from '@/lib/ai/keyStore';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 vi.mock('./assistant/loop', { spy: true });
 
 // Shortcuts must work while focus is on the page itself: after a load, and after the focused control unmounts.

@@ -2,14 +2,17 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { userEvent } from '@vitest/browser/context';
 import { createPlateDocument, parseCadDocument, type CadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { saveShownState } from './shownState';
 import { solveCadDocument } from './solveCad';
 import cabinet from '../../../../packages/cad-script/fixtures/designs/cabinet-consumed-cable-chase.json';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

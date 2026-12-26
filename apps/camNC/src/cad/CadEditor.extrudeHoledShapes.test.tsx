@@ -2,12 +2,15 @@ import { addRectangle, createCadDocument, createCadPart, evaluateCadPart, polygo
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { saveShownState } from './shownState';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 const viewport = () => vi.mocked(ModelViewport).mock.calls.at(-1)![0];
 
 const sessions: string[] = [];

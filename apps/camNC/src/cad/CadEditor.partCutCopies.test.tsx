@@ -9,12 +9,15 @@ import {
   setPartPattern,
   type CadDocument,
 } from '@wbcnc/cad';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();
