@@ -122,14 +122,14 @@ const videoToMeshCoords = (point: Vector2): Vector3 => {
 };
 
 // Component for aruco marker visualization
-function ArucoPointsScene({ markers }: { markers: IMarker[] }) {
+export function ArucoPointsScene({ markers }: { markers: IMarker[] }) {
   return (
     <>
       <UnskewedVideoMesh />
 
       {/* Render aruco markers */}
-      {markers.map((marker, index) => {
-        const label = index < kPointLabels.length ? kPointLabels[index] : `Marker ${marker.id}`;
+      {markers.map(marker => {
+        const label = marker.id >= 0 && marker.id < kPointLabels.length ? kPointLabels[marker.id] : `Marker ${marker.id}`;
         return <ArucoMarkerVisualization key={marker.id} marker={marker} label={label} />;
       })}
 
@@ -149,14 +149,20 @@ export function ThreePointSelectionStep() {
       return;
     }
 
-    const reprojectionError = setMarkersAndRecompute(markers);
-    toast.success(`Updated camera extrinsics`, {
-      description: formatReprojectionError(reprojectionError),
-      action: {
-        label: 'Go to 2D view',
-        onClick: () => navigate({ to: '/' }),
-      },
-    });
+    try {
+      const reprojectionError = setMarkersAndRecompute(markers);
+      toast.success(`Updated camera extrinsics`, {
+        description: formatReprojectionError(reprojectionError),
+        action: {
+          label: 'Go to 2D view',
+          onClick: () => navigate({ to: '/' }),
+        },
+      });
+    } catch (err) {
+      toast.error('Could not solve camera pose', {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
   };
 
   const handleReset = () => {

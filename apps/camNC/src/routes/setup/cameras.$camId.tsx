@@ -11,7 +11,7 @@ import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@wbcnc/ui/components/card';
 import { Check, Circle, Copy, Import, Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export const Route = createFileRoute('/setup/cameras/$camId')({
   component: CameraPage,
@@ -64,13 +64,26 @@ function StepRow({
 function SetupChecklist({ camId, camera, open }: { camId: string; camera: ICamSource; open: (to: SetupRoute) => void }) {
   const setActiveCam = useStore(state => state.setActiveCam);
   const [check, setCheck] = useState<SetupCheck | 'checking' | null>(null);
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const lens = !!camera.calibration;
   const machineMarkers = !!camera.markerPositions?.length;
   const pictureMarkers = !!camera.markerPosInCam?.length && !!camera.extrinsics;
 
-  async function runCheck() {
+  async function runCheck(targetCamId: string) {
+    const requestId = ++requestIdRef.current;
     setCheck('checking');
-    setCheck(await checkSetupAgainstPicture());
+    const result = await checkSetupAgainstPicture();
+    if (!mountedRef.current || requestId !== requestIdRef.current || useStore.getState().activeCamId !== targetCamId) {
+      return;
+    }
+    setCheck(result);
   }
 
   return (
@@ -108,7 +121,7 @@ function SetupChecklist({ camId, camera, open }: { camId: string; camera: ICamSo
             onClick={() => {
               // The check works on the camera in use.
               setActiveCam(camId);
-              void runCheck();
+              void runCheck(camId);
             }}
           />
         </ul>
@@ -196,7 +209,7 @@ function CameraPage() {
                   </p>
                 </CardContent>
               </Card>
-              <SetupChecklist camId={camId} camera={camera} open={open} />
+              <SetupChecklist key={camId} camId={camId} camera={camera} open={open} />
             </div>
           </div>
         </div>

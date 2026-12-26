@@ -1,6 +1,7 @@
 import { detectMarkersInStillFrame } from '@/store/store-p3p';
 import { Button } from '@wbcnc/ui/components/button';
 import { LoadingSpinner } from '@wbcnc/ui/components/loading-spinner';
+import { toast } from '@wbcnc/ui/components/sonner';
 import { ScanQrCode } from 'lucide-react';
 import { useState } from 'react';
 import { IMarker } from './detect-aruco';
@@ -13,6 +14,10 @@ export function DetectArucosButton({ onMarkersDetected }: { onMarkersDetected: (
     try {
       const markers = await detectMarkersInStillFrame(kNumFrames);
       onMarkersDetected(markers);
+    } catch (err) {
+      toast.error('Could not detect ArUco markers', {
+        description: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       setIsDetecting(false);
     }

@@ -8,29 +8,52 @@ import { acquireVideoSource, releaseVideoSource } from '@wbcnc/go2webrtc/use-vid
 import { ensureOpenCvIsLoaded } from '@wbcnc/load-opencv';
 import { Vector3 } from 'three';
 
-function getMarkerPosInCam() {
-  return getActiveCamSource()!.markerPosInCam!;
+function validateCamSourceForPnP() {
+  const camSource = getActiveCamSource();
+  if (!camSource) {
+    throw new Error('No active camera source configured.');
+  }
+  if (!camSource.calibration?.new_camera_matrix) {
+    throw new Error('Active camera is missing lens calibration.');
+  }
+  if (!camSource.markerPositions || camSource.markerPositions.length < kExpectedMarkerCount) {
+    throw new Error(`Active camera needs at least ${kExpectedMarkerCount} marker positions.`);
+  }
+  if (typeof camSource.arucoTagSize !== 'number' || !Number.isFinite(camSource.arucoTagSize) || camSource.arucoTagSize <= 0) {
+    throw new Error('Active camera is missing a valid ArUco tag size.');
+  }
+  return {
+    camSource,
+    calibration: camSource.calibration,
+    markerPositions: camSource.markerPositions,
+    arucoTagSize: camSource.arucoTagSize,
+  };
 }
 
 // Get position of aruco marker corners if using aruco, calculated from center
 // positions and aruco size, otherwise just marker positions themselves.
-function getInflatedMarkerPositions() {
-  const camSource = getActiveCamSource();
-  if (!camSource) throw new Error();
-  const mp = camSource.markerPositions!;
-  const as2 = camSource.arucoTagSize! / 2;
+function inflateMarkerPositions(markerPositions: Vector3[], arucoTagSize: number) {
+  const as2 = arucoTagSize / 2;
   // Inflate aruco marker positions CW, top left first.
-  return mp.flatMap(m => {
+  return markerPositions.flatMap(m => {
     return [new Vector3(-as2, as2, 0), new Vector3(as2, as2, 0), new Vector3(as2, -as2, 0), new Vector3(-as2, -as2, 0)].map(v => v.add(m));
   });
 }
 
-function computeMarkerP3P() {
+function getInflatedMarkerPositions() {
   const camSource = getActiveCamSource();
-  if (!camSource) throw new Error();
-  const mp = getInflatedMarkerPositions();
-  const calibrationData = camSource!.calibration!;
-  return computeP3P(mp, getMarkerPosInCam(), calibrationData.new_camera_matrix);
+  if (!camSource) throw new Error('No active camera source configured.');
+  if (!camSource.markerPositions || !camSource.arucoTagSize) return [];
+  return inflateMarkerPositions(camSource.markerPositions, camSource.arucoTagSize);
+}
+
+function computeMarkerP3P() {
+  const { camSource, calibration, markerPositions, arucoTagSize } = validateCamSourceForPnP();
+  if (!camSource.markerPosInCam?.length) {
+    throw new Error('Active camera is missing detected marker positions.');
+  }
+  const mp = inflateMarkerPositions(markerPositions, arucoTagSize);
+  return computeP3P(mp, camSource.markerPosInCam, calibration.new_camera_matrix);
 }
 
 export function updateCameraExtrinsics() {
@@ -47,7 +70,22 @@ export const kExpectedMarkerCount = 4;
 
 /** The expected aruco tags (ids 0..N-1) found among `markers`, deduped and ordered by id. */
 export function getValidMarkers(markers: IMarker[]): IMarker[] {
-  return markers.filter((m, i, arr) => m.id >= 0 && m.id < kExpectedMarkerCount && arr.findIndex(x => x.id === m.id) === i);
+  return markers
+    .filter((m, i, arr) => m.id >= 0 && m.id < kExpectedMarkerCount && arr.findIndex(x => x.id === m.id) === i)
+    .sort((a, b) => a.id - b.id);
+}
+
+/** Validate active camera configuration and solve PnP for `markers` without mutating store state. */
+export function evaluateMarkersPose(markers: IMarker[]) {
+  const valid = getValidMarkers(markers);
+  if (valid.length !== kExpectedMarkerCount) {
+    throw new Error(`Expected ${kExpectedMarkerCount} valid markers (ids 0-${kExpectedMarkerCount - 1}), got ${valid.length}.`);
+  }
+  const { calibration, markerPositions, arucoTagSize } = validateCamSourceForPnP();
+  const mp = inflateMarkerPositions(markerPositions.slice(0, kExpectedMarkerCount), arucoTagSize);
+  const corners = valid.flatMap(m => m.corners);
+  const { R, t, reprojectionError } = computeP3P(mp, corners, calibration.new_camera_matrix);
+  return { valid, corners, R, t, reprojectionError };
 }
 
 /** Grab a fresh still frame and detect the aruco tags visible in it. */
@@ -61,10 +99,14 @@ export async function detectMarkersInStillFrame(averageFrames = 5): Promise<IMar
   }
 }
 
-/** Store detected marker corners and recompute the camera extrinsics. Returns reprojection error in px. */
+/** Store detected marker corners and recompute the camera extrinsics atomically. Returns reprojection error in px. */
 export function setMarkersAndRecompute(markers: IMarker[]): number {
-  useStore.getState().camSourceSetters.setMarkerPosInCam(markers.flatMap(m => m.corners));
-  return updateCameraExtrinsics();
+  const { corners, R, t, reprojectionError } = evaluateMarkersPose(markers);
+  const { camSourceSetters, setPnPResult } = useStore.getState();
+  camSourceSetters.setMarkerPosInCam(corners);
+  camSourceSetters.setExtrinsics({ R, t });
+  setPnPResult(Date.now(), reprojectionError);
+  return reprojectionError;
 }
 
 /** Human-readable reprojection error for toasts. */
@@ -76,7 +118,7 @@ export function formatReprojectionError(error: number): string {
 export function useReprojectedMarkerPositions() {
   const extrinsics = useCameraExtrinsics();
   const cameraMatrix = useNewCameraMatrix();
-  if (!extrinsics) return [];
+  if (!extrinsics || !cameraMatrix) return [];
   return projectPoints(getInflatedMarkerPositions(), cameraMatrix, extrinsics.R, extrinsics.t);
 }
 

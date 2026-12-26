@@ -6,7 +6,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Input } from '@wbcnc/ui/components/input';
 import { ExternalLink } from 'lucide-react';
 import { Control, useForm } from 'react-hook-form';
-import { Vector3 } from 'three';
+import { Box2, Vector3 } from 'three';
 import z from 'zod';
 import { DownloadGcodeButton } from './DownloadGcodeButton';
 import { MarkerBoundsButton, calculateDefaultMargin, calculateMarkersWithMargin } from './MarkerBoundsButton';
@@ -43,7 +43,7 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
           <FormItem>
             <FormLabel>x</FormLabel>
             <FormControl>
-              <Input {...field} type="number" />
+              <Input {...field} type="number" step="any" />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -56,7 +56,7 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
           <FormItem>
             <FormLabel>y</FormLabel>
             <FormControl>
-              <Input {...field} type="number" />
+              <Input {...field} type="number" step="any" />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -69,7 +69,7 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
           <FormItem>
             <FormLabel>z</FormLabel>
             <FormControl>
-              <Input {...field} type="number" />
+              <Input {...field} type="number" step="any" />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -81,12 +81,17 @@ function MarkerFields({ control, index }: MarkerFieldsProps) {
 
 export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }) {
   'use no memo';
-  const camSource = useCamSource();
   const bounds = useMachineBoundsOrNull();
-  const savedRaw = camSource?.markerPositions;
   if (!bounds) {
-    throw new Error('No machine bounds found');
+    return <p role="alert">No machine bounds configured.</p>;
   }
+  return <MarkerPositionsFormContent bounds={bounds} onConfirmed={onConfirmed} />;
+}
+
+function MarkerPositionsFormContent({ bounds, onConfirmed }: { bounds: Box2; onConfirmed: () => void }) {
+  'use no memo';
+  const camSource = useCamSource();
+  const savedRaw = camSource?.markerPositions;
   const arucoTagSize = useArucoTagSize();
   const setMarkerPositions = useSetMarkerPositions();
   const setArucoTagSize = useSetArucoTagSize();
@@ -106,7 +111,8 @@ export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }
 
   // Expose reset to restore machine-bound defaults
   const { watch } = form;
-  const watchArucoTagSize = parseInt(watch('arucoTagSize') + '');
+  const parsedTagSize = Number(watch('arucoTagSize'));
+  const watchArucoTagSize = Number.isFinite(parsedTagSize) && parsedTagSize > 0 ? parsedTagSize : arucoTagSize;
 
   function handleMarkerBoundsApply(markers: Array<{ x: number; y: number; z: number }>) {
     form.setValue('markers', markers as any);
@@ -147,7 +153,7 @@ export function MarkerPositionsForm({ onConfirmed }: { onConfirmed: () => void }
               <FormItem>
                 <FormLabel>ArUco tag size (mm)</FormLabel>
                 <FormControl>
-                  <Input {...field} type="number" placeholder="30" />
+                  <Input {...field} type="number" step="any" placeholder="30" />
                 </FormControl>
                 <p className="text-xs text-muted-foreground">Size of the black border in mm (excluding white border)</p>
                 <FormMessage />
