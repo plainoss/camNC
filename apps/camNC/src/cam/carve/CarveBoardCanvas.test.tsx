@@ -227,6 +227,12 @@ describe('CarveBoardCanvas', () => {
     await userEvent.click(more());
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Centre horizontally' }));
     await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(more()).toHaveAttribute('aria-expanded', 'false');
+      expect(more()).toHaveAttribute('data-state', 'closed');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    await settled();
     const afterX = onUpdateSpy.mock.calls[0][1] as { x: number; y: number };
     expect(afterX.y).toBe(35);
     const boxAfterX = carvingBounds(placeItem({ ...item, ...afterX }))!;
@@ -235,6 +241,12 @@ describe('CarveBoardCanvas', () => {
     await userEvent.click(more());
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Centre vertically' }));
     await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      expect(more()).toHaveAttribute('aria-expanded', 'false');
+      expect(more()).toHaveAttribute('data-state', 'closed');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    await settled();
     const afterY = onUpdateSpy.mock.calls[1][1] as { x: number; y: number };
     expect(afterY.x).toBeCloseTo(afterX.x, 5);
     const boxAfterY = carvingBounds(placeItem({ ...item, ...afterY }))!;
