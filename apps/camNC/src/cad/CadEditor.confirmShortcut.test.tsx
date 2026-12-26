@@ -5,6 +5,8 @@ import { userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

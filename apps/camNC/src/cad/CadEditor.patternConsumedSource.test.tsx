@@ -2,10 +2,12 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@vitest/browser/context';
 import { addPartCut, addRectangle, consumedTools, createCadDocument, createCadPart, type CadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import { studioCommand } from './studioToolbarTesting';
+
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 
 let sessionId: string | undefined;
 afterEach(() => {

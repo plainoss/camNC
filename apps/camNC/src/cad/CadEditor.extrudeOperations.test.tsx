@@ -7,6 +7,8 @@ import { CadEditor } from './CadEditor';
 import { assemblyModel } from './assemblyModel';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

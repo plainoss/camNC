@@ -7,6 +7,8 @@ import { solveCadDocument } from './solveCad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { settled } from '@/test/settled';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 // The editor's lazy views and the solver's worker and WASM load once per file, outside the first test's time limit.
 beforeAll(async () => {
   await Promise.all([import('./WorkspaceView'), import('./SketchBackdrop'), import('./PartView3D'), import('./FaceSketchBackdrop')]);
