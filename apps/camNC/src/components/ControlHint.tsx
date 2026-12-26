@@ -1,5 +1,5 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@wbcnc/ui/components/tooltip';
-import { cloneElement, useId, useRef, useState, type ReactElement } from 'react';
+import { cloneElement, useCallback, useId, useRef, useState, type ReactElement } from 'react';
 
 type Side = 'top' | 'right' | 'bottom' | 'left';
 
@@ -40,11 +40,21 @@ export function Hint({
 }) {
   const ownId = useId();
   const descId = id ?? ownId;
-  const control = id ? children : cloneElement(children, { 'aria-describedby': descId });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [openSide, setOpenSide] = useState(side);
+  const [isOpen, setIsOpen] = useState(false);
+  const control = id ? children : cloneElement(children, { 'aria-describedby': isOpen && !wrap ? undefined : descId });
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      setIsOpen(open);
+      if (!open) return;
+      const next = sideWithRoom(side, triggerRef.current);
+      setOpenSide(prev => (next === prev ? prev : next));
+    },
+    [side]
+  );
   return (
-    <Tooltip onOpenChange={open => open && setOpenSide(sideWithRoom(side, triggerRef.current))}>
+    <Tooltip onOpenChange={handleOpenChange}>
       <TooltipTrigger ref={triggerRef} asChild>
         {wrap ? <span className="inline-flex">{control}</span> : control}
       </TooltipTrigger>
