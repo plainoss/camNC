@@ -1,4 +1,6 @@
+import { type ZeroAt } from '@/visualize/depthInspection';
 import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
+import { auditGcodeSafety } from '@/visualize/toolpathAudit';
 import type { MachineTravel, Position } from '@wbcnc/fluidnc';
 import type { ZZeroTier } from './zZero';
 
@@ -12,7 +14,7 @@ export function machineView({ state, jobActive }: { state: string | null; jobAct
 }
 
 export interface ChecklistItem {
-  id: 'homed' | 'bounds' | 'travel' | 'position' | 'xy-zero' | 'z-zero' | 'tool-change';
+  id: 'homed' | 'bounds' | 'travel' | 'position' | 'xy-zero' | 'z-zero' | 'tool-change' | 'units' | 'incremental-mode' | 'program-safety';
   ok: boolean;
   label: string;
   /** Per-axis details, e.g. for the travel check. */
@@ -264,6 +266,10 @@ export interface ChecklistInput {
   travel?: MachineTravel | null;
   /** Current machine position, when known. */
   machinePosition?: Position | null;
+  /** Material thickness (mm) for stock-clearance and depth safety checks. Omit in synthetic fixtures that do not model stock/feed state. */
+  stockHeight?: number;
+  /** Optional pre-inferred zeroAt ('top' | 'bottom'). */
+  zeroAt?: ZeroAt;
 }
 
 /** Pre-job checks. Failed items are shown as warnings; only `blocking` ones prevent the run. */
@@ -330,6 +336,49 @@ export function getJobChecklist(input: ChecklistInput): ChecklistItem[] {
 
   if (/\bM0?6\b/i.test(gcode)) {
     items.push({ id: 'tool-change', ok: false, label: 'Contains tool changes (M6): the job pauses there' });
+  }
+
+  const warnings = auditGcodeSafety({ gcode, stockHeight: input.stockHeight, zeroAt: input.zeroAt });
+  const unitWarning = warnings.find(w => w.id === 'inch-units');
+  if (unitWarning) {
+    items.push({
+      id: 'units',
+      ok: false,
+      blocking: true,
+      label: 'Program uses inches (G20): convert to mm (G21) before running',
+      details: [unitWarning.message],
+    });
+  }
+  const incrementalWarning = warnings.find(w => w.id === 'incremental-mode');
+  if (incrementalWarning) {
+    items.push({
+      id: 'incremental-mode',
+      ok: false,
+      blocking: false,
+      label: 'Uses incremental mode (G91): verify work zero before running',
+      details: [incrementalWarning.message],
+    });
+  }
+  const errorWarnings = warnings.filter(w => w.severity === 'error' && w.id !== 'inch-units');
+  if (errorWarnings.length > 0) {
+    items.push({
+      id: 'program-safety',
+      ok: false,
+      blocking: true,
+      label: 'Program has G-code safety errors',
+      details: errorWarnings.map(w => w.message),
+    });
+  } else {
+    const warnWarnings = warnings.filter(w => w.severity === 'warn' && w.id !== 'incremental-mode');
+    if (warnWarnings.length > 0) {
+      items.push({
+        id: 'program-safety',
+        ok: false,
+        blocking: false,
+        label: 'Program safety warnings',
+        details: warnWarnings.map(w => w.message),
+      });
+    }
   }
   return items;
 }

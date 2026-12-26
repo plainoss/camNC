@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ParsedToolpath, parseGCode } from './gcodeParsing';
-import { auditToolpath, formatAuditDuration } from './toolpathAudit';
+import { auditGcodeSafety, auditToolpath, formatAuditDuration } from './toolpathAudit';
 
 describe('formatAuditDuration', () => {
   it('formats seconds, minutes, and hours cleanly', () => {
@@ -124,5 +124,65 @@ describe('auditToolpath', () => {
 
     expect(first).toBe(second);
     expect(otherStock).not.toBe(first);
+  });
+
+  it('handles partial { gcode } toolpath mocks without getBounds() gracefully', () => {
+    const gcode = 'G21 G90\nM3 S12000\nG0 X0 Y0 Z15\nG0 X10 Y10 Z8\nG1 Z2 F400\nG1 X30 F1000\nM5';
+    const partial = { gcode } as ParsedToolpath;
+    const full = parseGCode(gcode);
+    const partialAudit = auditToolpath(partial, 12);
+    const fullAudit = auditToolpath(full, 12);
+
+    expect(partialAudit?.zeroAt).toBe('bottom');
+    expect(partialAudit?.warnings).toEqual(fullAudit?.warnings);
+  });
+});
+
+describe('auditGcodeSafety', () => {
+  it('flags G20, G91, and line-too-long even when checkMotionSafety is false', () => {
+    const longLine = `G1 X10 (${'a'.repeat(130)})`;
+    const warnings = auditGcodeSafety({
+      gcode: `G20 G91\nG1 X10\n${longLine}`,
+      checkMotionSafety: false,
+    });
+    expect(warnings.map(w => ({ id: w.id, severity: w.severity }))).toEqual([
+      { id: 'inch-units', severity: 'error' },
+      { id: 'incremental-mode', severity: 'warn' },
+      { id: 'line-too-long', severity: 'error' },
+    ]);
+  });
+
+  it('skips missing feed on G1 X10 when checkMotionSafety is false or stockHeight is omitted', () => {
+    expect(auditGcodeSafety({ gcode: 'G1 X10' })).toEqual([]);
+    expect(auditGcodeSafety({ gcode: 'G1 X10', checkMotionSafety: false })).toEqual([]);
+    expect(auditGcodeSafety({ gcode: 'G1 X10', checkMotionSafety: true }).some(w => w.id === 'bad-feed' && w.severity === 'error')).toBe(
+      true
+    );
+  });
+
+  it('detects rapid-in-stock, bad-feed, and spindle-off vs manual router cleanly', () => {
+    const rapidInStock = auditGcodeSafety({
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG0 X10 Z-1\nG1 X20 F800\nM5',
+      stockHeight: 18,
+    });
+    expect(rapidInStock.some(w => w.id === 'rapid-in-stock' && w.severity === 'error')).toBe(true);
+
+    const badFeed = auditGcodeSafety({
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 X20 F99999\nM5',
+      stockHeight: 18,
+    });
+    expect(badFeed.some(w => w.id === 'bad-feed' && w.severity === 'error')).toBe(true);
+
+    const spindleStopped = auditGcodeSafety({
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 Z-2 F400\nM5\nG1 X20 F800',
+      stockHeight: 18,
+    });
+    expect(spindleStopped.some(w => w.id === 'spindle-off' && w.severity === 'error')).toBe(true);
+
+    const manualRouter = auditGcodeSafety({
+      gcode: 'G21 G90\nG0 X0 Y0 Z5\nG1 Z-2 F400\nG1 X20 F800',
+      stockHeight: 18,
+    });
+    expect(manualRouter.some(w => w.id === 'spindle-off')).toBe(false);
   });
 });

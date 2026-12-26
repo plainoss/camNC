@@ -62,6 +62,37 @@ describe('getJobChecklist', () => {
     expect(getJobChecklist({ ...base, gcode: 'G38.2 Z-20 F100', zZeroed: false }).find(i => i.id === 'z-zero')?.ok).toBe(true);
   });
 
+  it('flags G20 as blocking units error and G91 as non-blocking incremental-mode warning', () => {
+    const g20 = getJobChecklist({ ...base, gcode: 'G20 G90\nG1 X1 F10' }).find(i => i.id === 'units');
+    expect(g20).toMatchObject({ id: 'units', ok: false, blocking: true });
+
+    const g91 = getJobChecklist({ ...base, gcode: 'G21 G91\nG1 X10 F500' }).find(i => i.id === 'incremental-mode');
+    expect(g91).toMatchObject({ id: 'incremental-mode', ok: false, blocking: false });
+  });
+
+  it('blocks rapid-in-stock, bad-feed, and line-too-long when stockHeight is provided', () => {
+    const rapid = getJobChecklist({
+      ...base,
+      stockHeight: 18,
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG0 X10 Z-2\nG1 X20 F800\nM5',
+    }).find(i => i.id === 'program-safety');
+    expect(rapid).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+
+    const badFeed = getJobChecklist({
+      ...base,
+      stockHeight: 18,
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 X20 F99999\nM5',
+    }).find(i => i.id === 'program-safety');
+    expect(badFeed).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+
+    const longLine = getJobChecklist({
+      ...base,
+      stockHeight: 18,
+      gcode: `G21 G90\nG1 X10 F500 (${'x'.repeat(130)})`,
+    }).find(i => i.id === 'program-safety');
+    expect(longLine).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+  });
+
   it('distinguishes prior controller Z offsets from needed Z zero', () => {
     const travel = {
       x: { min: 3, max: 1223, softLimits: true },

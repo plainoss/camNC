@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
+  success: vi.fn(),
 }));
 
 vi.mock('@/cam/machine/camMachine', () => ({ isManufacturingLocked: mocks.locked }));
@@ -21,7 +22,7 @@ vi.mock('./dropMessages', () => ({ wrongFileMessage: () => 'wrong file' }));
 vi.mock('@/store/store', () => ({ useStore: { getState: () => ({ updateToolpath: mocks.updateToolpath }) } }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
-vi.mock('@wbcnc/ui/components/sonner', () => ({ toast: { info: mocks.info, error: mocks.error, success: vi.fn() } }));
+vi.mock('@wbcnc/ui/components/sonner', () => ({ toast: { info: mocks.info, error: mocks.error, success: mocks.success } }));
 
 describe('useOpenFile', () => {
   beforeEach(() => {
@@ -34,6 +35,29 @@ describe('useOpenFile', () => {
   it('loads G-code as the toolpath', async () => {
     await open(new File(['G0 X1'], 'a.gcode'));
     expect(mocks.updateToolpath).toHaveBeenCalledWith('G0 X1', 'a.gcode');
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect(mocks.success).toHaveBeenCalledOnce();
+  });
+
+  it('replaces success toast with toast.error when loaded G-code has safety errors (G20 or bad-feed)', async () => {
+    await open(new File(['G20\nG1 X1 F10'], 'inch.gcode'));
+    expect(mocks.updateToolpath).toHaveBeenCalledWith('G20\nG1 X1 F10', 'inch.gcode');
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('inch.gcode'));
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('G20'));
+    expect(mocks.success).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    await open(new File(['G21 G90\nG1 X20 F99999'], 'fast.gcode'));
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('fast.gcode'));
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('99999'));
+    expect(mocks.success).not.toHaveBeenCalled();
+  });
+
+  it('emits an info warning fallback alongside success for G91 incremental G-code', async () => {
+    await open(new File(['G21 G91\nG1 X10 F500'], 'inc.gcode'));
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect(mocks.success).toHaveBeenCalledOnce();
+    expect(mocks.info).toHaveBeenCalledWith(expect.stringContaining('G91'));
   });
 
   it('opens a design file at its sketch, to be checked and finished', async () => {

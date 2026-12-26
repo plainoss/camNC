@@ -37,6 +37,7 @@ import { useDepthView, useShowStockVideo } from '@/visualize/depthViewStore';
 import { JobFollowControl } from '@/visualize/JobFollowControl';
 import { SimTimeline } from '@/visualize/stockSim/SimTimeline';
 import { getStockFootprint } from '@/visualize/depthInspection';
+import { auditToolpath } from '@/visualize/toolpathAudit';
 import { ViewSwitcher } from '@/visualize/toolbar/ViewSwitcher';
 import { kViewModes, ViewMode, viewModeTitle } from '@/visualize/viewModes';
 import { ThreeEvent, useThree } from '@react-three/fiber';
@@ -135,6 +136,9 @@ function VisualizeComponent() {
   useInitToolpathOffset();
   const navigate = Route.useNavigate();
   const toolpath = useStore(s => s.toolpath);
+  const stockHeight = useStore(s => s.stockHeight ?? 0);
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+  const auditErrors = audit?.warnings.filter(w => w.severity === 'error') ?? [];
   const requestedView = Route.useSearch({ select: s => s.view ?? 'top' });
   // The 3D views need a toolpath to show.
   const view = toolpath ? requestedView : 'top';
@@ -340,6 +344,19 @@ function VisualizeComponent() {
                     onClick={moveToolpathInsideBed}>
                     {fitsInBed ? 'Move inside bed' : 'Center on bed'}
                   </Button>
+                </div>
+              </div>
+            )}
+            {auditErrors.length > 0 && (
+              <div className="pointer-events-none flex justify-center px-3 pt-2">
+                <div
+                  role="alert"
+                  className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-red-400/40 bg-slate-950/85 px-3 py-1.5 text-xs text-red-100 shadow-lg shadow-black/30 backdrop-blur-md">
+                  <AlertTriangle className="size-3.5 shrink-0 text-red-400" />
+                  <span className="font-medium">
+                    {auditErrors[0]!.message}
+                    {auditErrors.length > 1 ? ` (+${auditErrors.length - 1} more)` : ''}
+                  </span>
                 </div>
               </div>
             )}

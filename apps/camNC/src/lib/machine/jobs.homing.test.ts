@@ -2,7 +2,7 @@ import { FakeFluidnc } from '@wbcnc/fluidnc/testing';
 import { CncApi } from '../fluidnc/cnc-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCamMachine } from '@/cam/machine/camMachine';
-import { setXYZeroFromToolpath, uploadAndRun, zeroAndRun, zeroXYAtBit } from './jobs';
+import { assertProgramSafety, setXYZeroFromToolpath, uploadAndRun, zeroAndRun, zeroXYAtBit } from './jobs';
 
 const h = vi.hoisted(() => ({
   realApi: null as import('../fluidnc/cnc-api').CncApi | null,
@@ -89,6 +89,34 @@ describe('uploadAndRun, homing and travel', () => {
     h.state.toolpath = { gcode: 'G1 X10 F100\nM30' };
     await uploadAndRun();
     expect(h.api.runFile).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['inch units (G20)', 'G20 G90\nG1 X1 F10'],
+    ['excessive feed (F99999)', 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 X20 F99999\nM5'],
+    ['rapid move inside stock (Z-2)', 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG0 X10 Z-2\nG1 X20 F800\nM5'],
+  ])('rejects %s before upload or run', async (_label, gcode) => {
+    h.state.toolpath = { gcode };
+    await expect(uploadAndRun()).rejects.toThrow(/Cannot run program/);
+    expect(h.api.uploadGcode).not.toHaveBeenCalled();
+    expect(h.api.runFile).not.toHaveBeenCalled();
+  });
+
+  it('checks travel before program safety when machine sits outside travel', async () => {
+    h.state.toolpath = { gcode: 'G20 G90\nG1 X1 F10' };
+    h.api.status.value = { mpos: { x: 2.99, y: 120, z: -10 } };
+    h.api.travel.value = {
+      x: { min: 3, max: 1223, softLimits: true },
+      y: { min: 3, max: 2443, softLimits: true },
+      z: { min: -297, max: 3, softLimits: true },
+    };
+    await expect(uploadAndRun()).rejects.toThrow('X is at 2.99');
+    expect(h.api.uploadGcode).not.toHaveBeenCalled();
+  });
+
+  it('assertProgramSafety allows valid mm programs and rejects unsafe ones', () => {
+    expect(() => assertProgramSafety('G21 G90\nG1 X10 F100\nM5\nG53 G0 Z-5\nM30', 18)).not.toThrow();
+    expect(() => assertProgramSafety('G20\nG1 X1 F10', 18)).toThrow(/Cannot run program/);
   });
 });
 

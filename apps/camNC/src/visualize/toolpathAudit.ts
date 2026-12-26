@@ -1,6 +1,14 @@
-import { checkGcodeSafety, estimateProgramTime, LOWRIDER_V4_REFERENCE_PROFILE, metrics, readGcode, type SafetyIssue } from '@wbcnc/cam';
+import {
+  checkGcodeSafety,
+  estimateProgramTime,
+  LOWRIDER_V4_REFERENCE_PROFILE,
+  metrics,
+  readGcode,
+  type Move,
+  type SafetyIssue,
+} from '@wbcnc/cam';
 import { parseToolInfo, type ToolInfo } from '@wbcnc/cam/gcode';
-import { guessZeroAt, type ZeroAt } from './depthInspection';
+import { guessZeroAt, kOvercutTolerance, type ZeroAt } from './depthInspection';
 import { detectGcodeModes } from './gcodeChecks';
 import type { ParsedToolpath } from './gcodeParsing';
 
@@ -8,6 +16,14 @@ export interface ToolpathAuditWarning {
   id: string;
   severity: 'error' | 'warn' | 'info';
   message: string;
+}
+
+export interface GcodeSafetyAuditInput {
+  gcode: string;
+  stockHeight?: number;
+  zeroAt?: ZeroAt;
+  /** When false, skip spatial/feed checks (`checkGcodeSafety` mm-space/feed rules) while still enforcing `G20`, `G91`, and `line-too-long`. Defaults to `stockHeight !== undefined`. */
+  checkMotionSafety?: boolean;
 }
 
 export interface ToolpathAudit {
@@ -29,6 +45,17 @@ const auditCache = new WeakMap<ParsedToolpath, Map<number, ToolpathAudit>>();
 
 function coerceStockHeight(stockHeight: number): number {
   return Number.isFinite(stockHeight) && stockHeight > 0 ? stockHeight : 0;
+}
+
+function inferZeroAtFromMoves(moves: Move[], stockHeight: number, tolerance = kOvercutTolerance): ZeroAt {
+  let zMin = Infinity;
+  let zMax = -Infinity;
+  for (const move of moves) {
+    if (move.positionKnown === false) continue;
+    zMin = Math.min(zMin, move.from[2], move.to[2]);
+    zMax = Math.max(zMax, move.from[2], move.to[2]);
+  }
+  return stockHeight > 0 && zMin >= -tolerance && zMax > stockHeight + 1e-3 ? 'bottom' : 'top';
 }
 
 function appendGroupedIssues(
@@ -56,27 +83,17 @@ function appendGroupedIssues(
 }
 
 /**
- * Audit a parsed G-code toolpath for acceleration-aware timing, cut/rapid distances, tool metadata,
- * modal unit/distance hazards, and FluidNC/router safety issues. Cached per `(toolpath, stockHeight)`.
+ * Pure G-code modal/unit/safety audit shared across file loading, live preflight checklist,
+ * run-start enforcement, and toolpath inspection. Does not require `ParsedToolpath.getBounds()`.
  */
-export function auditToolpath(toolpath: ParsedToolpath | null | undefined, stockHeight: number): ToolpathAudit | null {
-  if (!toolpath || typeof toolpath.gcode !== 'string' || !toolpath.gcode.trim()) return null;
+export function auditGcodeSafety(input: GcodeSafetyAuditInput): ToolpathAuditWarning[] {
+  const { gcode } = input;
+  if (typeof gcode !== 'string' || !gcode.trim()) return [];
 
-  const safeStockHeight = coerceStockHeight(stockHeight);
-  let byStock = auditCache.get(toolpath);
-  const cached = byStock?.get(safeStockHeight);
-  if (cached) return cached;
-
-  const gcode = toolpath.gcode;
   const modes = detectGcodeModes(gcode);
   const tools = parseToolInfo(gcode);
-  const zeroAt = guessZeroAt(toolpath, safeStockHeight);
-  const timing = estimateProgramTime(gcode, LOWRIDER_V4_REFERENCE_PROFILE, { initialWorkPosition: [0, 0, 0] });
-  const moves = readGcode(gcode);
-  const metricsStockTop = safeStockHeight > 0 && zeroAt === 'bottom' ? safeStockHeight : 0;
-  const programMetrics = metrics(moves, metricsStockTop);
-
   const warnings: ToolpathAuditWarning[] = [];
+
   if (modes.hasG20) {
     warnings.push({
       id: 'inch-units',
@@ -93,8 +110,9 @@ export function auditToolpath(toolpath: ParsedToolpath | null | undefined, stock
   }
 
   const toolRadius = (tools[0]?.diameter ?? 3.175) / 2;
+  const checkMotionSafety = input.checkMotionSafety ?? input.stockHeight !== undefined;
 
-  if (modes.hasG20 || modes.hasG91) {
+  if (modes.hasG20 || modes.hasG91 || !checkMotionSafety) {
     // Skip mm/absolute-assumed spatial and feed checks; line length remains controller-enforced.
     const issues = checkGcodeSafety(gcode, {
       stockTop: -1e6,
@@ -104,34 +122,66 @@ export function auditToolpath(toolpath: ParsedToolpath | null | undefined, stock
       margin: 1e6,
     });
     appendGroupedIssues(warnings, issues, rule => (rule === 'line-too-long' ? 'error' : null));
-  } else {
-    const safetyStockTop = safeStockHeight > 0 ? (zeroAt === 'bottom' ? safeStockHeight : 0) : 0;
-    const minZ = safeStockHeight > 0 ? (zeroAt === 'bottom' ? -0.5 : -safeStockHeight - 0.5) : -1e6;
-    const issues = checkGcodeSafety(gcode, {
-      stockTop: safetyStockTop,
-      size: [1e6, 1e6],
-      minZ,
-      toolRadius,
-      margin: 1e6,
-    });
+    return warnings;
+  }
 
-    appendGroupedIssues(warnings, issues, rule => {
-      if (rule === 'outside-board') return null;
-      if (safeStockHeight === 0 && (rule === 'rapid-in-stock' || rule === 'too-deep')) return null;
-      if (rule === 'too-deep') return 'warn';
-      if (rule === 'unknown-position') return 'warn';
-      if (rule === 'spindle-off') return modes.hasSpindleStart ? 'error' : null;
-      if (rule === 'rapid-in-stock' || rule === 'bad-feed' || rule === 'line-too-long') return 'error';
-      return null;
-    });
+  const safeStockHeight = coerceStockHeight(input.stockHeight ?? 0);
+  const zeroAt = input.zeroAt ?? inferZeroAtFromMoves(readGcode(gcode), safeStockHeight);
+  const safetyStockTop = safeStockHeight > 0 ? (zeroAt === 'bottom' ? safeStockHeight : 0) : 0;
+  const minZ = safeStockHeight > 0 ? (zeroAt === 'bottom' ? -0.5 : -safeStockHeight - 0.5) : -1e6;
+  const issues = checkGcodeSafety(gcode, {
+    stockTop: safetyStockTop,
+    size: [1e6, 1e6],
+    minZ,
+    toolRadius,
+    margin: 1e6,
+  });
 
-    if (!modes.hasSpindleStart && programMetrics.cutLength > 0) {
-      warnings.push({
-        id: 'manual-spindle',
-        severity: 'info',
-        message: 'No M3/M4 spindle command (manual router?)',
-      });
-    }
+  appendGroupedIssues(warnings, issues, rule => {
+    if (rule === 'outside-board') return null;
+    if (safeStockHeight === 0 && (rule === 'rapid-in-stock' || rule === 'too-deep')) return null;
+    if (rule === 'too-deep') return 'warn';
+    if (rule === 'unknown-position') return 'warn';
+    if (rule === 'spindle-off') return modes.hasSpindleStart ? 'error' : null;
+    if (rule === 'rapid-in-stock' || rule === 'bad-feed' || rule === 'line-too-long') return 'error';
+    return null;
+  });
+
+  return warnings;
+}
+
+/**
+ * Audit a parsed G-code toolpath for acceleration-aware timing, cut/rapid distances, tool metadata,
+ * modal unit/distance hazards, and FluidNC/router safety issues. Cached per `(toolpath, stockHeight)`.
+ */
+export function auditToolpath(toolpath: ParsedToolpath | null | undefined, stockHeight: number): ToolpathAudit | null {
+  if (!toolpath || typeof toolpath.gcode !== 'string' || !toolpath.gcode.trim()) return null;
+
+  const safeStockHeight = coerceStockHeight(stockHeight);
+  let byStock = auditCache.get(toolpath);
+  const cached = byStock?.get(safeStockHeight);
+  if (cached) return cached;
+
+  const gcode = toolpath.gcode;
+  const modes = detectGcodeModes(gcode);
+  const tools = parseToolInfo(gcode);
+  const moves = readGcode(gcode);
+  const zeroAt =
+    typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function'
+      ? guessZeroAt(toolpath, safeStockHeight)
+      : inferZeroAtFromMoves(moves, safeStockHeight);
+  const timing = estimateProgramTime(gcode, LOWRIDER_V4_REFERENCE_PROFILE, { initialWorkPosition: [0, 0, 0] });
+  const metricsStockTop = safeStockHeight > 0 && zeroAt === 'bottom' ? safeStockHeight : 0;
+  const programMetrics = metrics(moves, metricsStockTop);
+
+  const warnings = auditGcodeSafety({ gcode, stockHeight: safeStockHeight, zeroAt, checkMotionSafety: true });
+
+  if (!modes.hasG20 && !modes.hasG91 && !modes.hasSpindleStart && programMetrics.cutLength > 0) {
+    warnings.push({
+      id: 'manual-spindle',
+      severity: 'info',
+      message: 'No M3/M4 spindle command (manual router?)',
+    });
   }
 
   const audit: ToolpathAudit = {

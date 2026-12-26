@@ -9,6 +9,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { toast } from '@wbcnc/ui/components/sonner';
 import { useCallback } from 'react';
 import { wrongFileMessage } from './dropMessages';
+import { auditGcodeSafety } from './toolpathAudit';
 
 const kGcodeFile = /\.(gcode|nc|ngc|tap|txt)$/i;
 
@@ -52,8 +53,20 @@ export function useOpenFile() {
       }
       const gcode = await file.text();
       if (isManufacturingLocked()) return;
-      useStore.getState().updateToolpath(gcode, file.name);
-      toast.success(isDemoMode() ? `Loaded ${file.name}. It stays in your browser.` : `Loaded ${file.name}`);
+      const store = useStore.getState();
+      store.updateToolpath(gcode, file.name);
+      const warnings = auditGcodeSafety({ gcode, stockHeight: store.stockHeight ?? 0, checkMotionSafety: true });
+      const errors = warnings.filter(w => w.severity === 'error');
+      const warns = warnings.filter(w => w.severity === 'warn');
+      if (errors.length > 0) {
+        toast.error(`Loaded ${file.name} with safety errors: ${errors[0]!.message}`);
+      } else {
+        toast.success(isDemoMode() ? `Loaded ${file.name}. It stays in your browser.` : `Loaded ${file.name}`);
+        if (warns.length > 0) {
+          if (typeof toast.warning === 'function') toast.warning(warns[0]!.message);
+          else toast.info(warns[0]!.message);
+        }
+      }
     },
     [navigate, queryClient]
   );

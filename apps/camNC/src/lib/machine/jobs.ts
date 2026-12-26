@@ -28,6 +28,9 @@ import { buildResumeProgram, parseProgram, programBounds } from './resume';
 import { checkPosition, checkTravel, getJobChecklist } from './workflow';
 import { resolveZZeroTier } from './zZero';
 import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
+import { guessZeroAt, type ZeroAt } from '@/visualize/depthInspection';
+import type { ParsedToolpath } from '@/visualize/gcodeParsing';
+import { auditGcodeSafety } from '@/visualize/toolpathAudit';
 import { isManufacturingLocked, pinManufacturingRun, useCamMachine } from '@/cam/machine/camMachine';
 import { recordNativeRun } from '@/cam/machine/nativeRunHistory';
 import {
@@ -406,10 +409,13 @@ async function dispatchExecution(context: RunContext, dispatch: Dispatch) {
 
 async function startProgram(setXYZero: boolean) {
   const api = getCncApi();
-  const { toolpath, toolpathName } = useStore.getState();
+  const { toolpath, toolpathName, stockHeight } = useStore.getState();
   if (!toolpath?.gcode) throw new Error('No toolpath loaded');
   if (isManufacturingLocked()) throw new Error('Review or dismiss the original machine job before starting another program.');
   assertInsideTravel();
+  const safeStockHeight = stockHeight ?? 0;
+  const zeroAt = typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined;
+  assertProgramSafety(toolpath.gcode, safeStockHeight, zeroAt);
   const context = captureRunContext(api),
     pendingZero = api.currentZero?.value,
     awaitingXYReport =
@@ -483,6 +489,19 @@ function assertInsideTravel() {
   const message = [check.label, ...(check.details ?? [])].join('. ');
   toast.error(message);
   throw new Error(message);
+}
+
+/** Reject programs with blocking safety/unit errors (e.g., G20 inches, rapid inside stock, bad feed, line too long) before upload/run. */
+export function assertProgramSafety(gcode: string, stockHeight = 0, zeroAt?: ZeroAt): void {
+  const errors = auditGcodeSafety({
+    gcode,
+    stockHeight: stockHeight ?? 0,
+    zeroAt,
+    checkMotionSafety: true,
+  }).filter(w => w.severity === 'error');
+  if (errors.length > 0) {
+    throw new Error(`Cannot run program: ${errors.map(e => e.message).join('; ')}`);
+  }
 }
 
 /** Machine Z to retract to before moving over the restart point: just below the top of the Z travel. */
@@ -592,6 +611,7 @@ export function useJobChecklist() {
   const api = getCncApi();
   const toolpath = useStore(s => s.toolpath);
   const offset = useStore(s => s.toolpathOffset);
+  const stockHeight = useStore(s => s.stockHeight);
   const homed = api.homed.value;
   const zZeroed = api.zZeroedAt.value !== null;
   const machineZero = api.currentZero.value;
@@ -606,6 +626,8 @@ export function useJobChecklist() {
   }, [api, toolpath, idle]);
   if (!toolpath) return [];
   const bounds = toolpath.getBounds();
+  const safeStockHeight = stockHeight ?? 0;
+  const zeroAt = typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined;
   const zTier = resolveZZeroTier({
     zZeroedAt: api.zZeroedAt.value,
     gcodeSetsZ: hasProbeOrZeroCommand(toolpath.gcode),
@@ -626,5 +648,7 @@ export function useJobChecklist() {
     workOffset,
     travel,
     machinePosition: api.status.value?.mpos ?? null,
+    stockHeight: safeStockHeight,
+    zeroAt,
   });
 }
