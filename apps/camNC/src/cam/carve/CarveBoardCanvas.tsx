@@ -3,7 +3,7 @@ import { CarvingCutoutBar, CarvingCutoutLine, kCutoutSelection } from '@/cam/Car
 import { CarvingInlineText as InlineText } from '@/cam/CarvingInlineText';
 import { SelectionBar } from '@/cam/boards/SelectionBar';
 import type { BoardV1 } from '@/cam/boards';
-import { itemName, placeItem, type CarvingArt, type CarvingItemV1, type CarvingV1 } from '@/cam/carving';
+import { flipOutlineLocal, itemName, placeItem, withItems, type CarvingArt, type CarvingItemV1, type CarvingV1 } from '@/cam/carving';
 import { CarvingAssistantBoardLayer } from '@/cam/carvingAssistant/BoardLayer';
 import type { useCarvingAssistant } from '@/cam/carvingAssistant/useCarvingAssistant';
 import {
@@ -12,11 +12,22 @@ import {
   centred,
   centreX,
   centreY,
+  duplicateCarvingItem,
   itemOverhangsBoard,
+  nudgeCarvingItem,
   snapCarveMove,
 } from '@/cam/carvingView';
-import { AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, Crosshair } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, Copy, Crosshair, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { kBoardLeast, kBoardMost } from './CarveSettingsPanel';
 import { carveDepthAt, carveFlatBottoms, type CarveDepthReading } from './carveDepthPreview';
 
@@ -93,7 +104,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   const resize = useRef<ResizeState | null>(null);
   const saved = resized?.from ?? size;
   const shown = dragged ?? carving.items.find(item => item.id === selectedId);
-  const box = shown && bounds(shown.outline);
+  const box = shown && bounds(flipOutlineLocal(shown.outline, shown.flipX, shown.flipY));
 
   const start = (mode: DragState['mode'], item: CarvingItemV1) => (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
@@ -214,6 +225,61 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     return ids;
   }, [carving.items, dragged, size]);
 
+  const duplicateSelected = () => {
+    if (!editing) return;
+    p.flushDraft.current?.();
+    const copy = duplicateCarvingItem(editing, size, crypto.randomUUID());
+    p.onSaveCarving(withItems(carving, [...carving.items, copy]));
+    p.onSelect(copy.id);
+  };
+
+  const flipSelected = (axis: 'x' | 'y') => {
+    if (!editing) return;
+    p.flushDraft.current?.();
+    p.onUpdateItem(editing.id, axis === 'x' ? { flipX: !editing.flipX ? true : undefined } : { flipY: !editing.flipY ? true : undefined });
+  };
+
+  const handleKeyDown = (e: ReactKeyboardEvent<SVGSVGElement>) => {
+    if (!editing || selectedId === kCutoutSelection || p.inlineId || p.dragged || p.resized || (assistant.open && assistant.replace.on)) {
+      return;
+    }
+    if (
+      e.target instanceof Element &&
+      e.target.closest(
+        'input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"], [role="menu"], [role="menuitem"], [role="dialog"], [data-radix-popper-content-wrapper]'
+      )
+    ) {
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      e.stopPropagation();
+      duplicateSelected();
+      return;
+    }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+      const step = e.shiftKey ? 0.1 : 1;
+      let dx = 0;
+      let dy = 0;
+      if (e.key === 'ArrowLeft') dx = -step;
+      else if (e.key === 'ArrowRight') dx = step;
+      else if (e.key === 'ArrowUp') dy = step;
+      else if (e.key === 'ArrowDown') dy = -step;
+      if (dx !== 0 || dy !== 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        p.flushDraft.current?.();
+        p.onUpdateItem(editing.id, nudgeCarvingItem(editing, dx, dy, size));
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        p.onDeleteItem(editing.id);
+      }
+    }
+  };
+
   const pad = Math.max(saved.w, saved.h) * 0.06,
     grip = Math.max(saved.w, saved.h) * 0.025;
   const wG = Math.min(grip, size.w / 4),
@@ -221,9 +287,13 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   const [g35, g5, g6, g15, g3, gRx] = [0.35, 0.5, 0.6, 1.5, 3, 0.25].map(k => grip * k);
   const barAt = (() => {
     if (!editing || dragged || editing.id === inlineId || resized || (assistant.open && assistant.replace.on)) return null;
+    const local = flipOutlineLocal(editing.outline, editing.flipX, editing.flipY);
+    const localBox = bounds(local);
     const pts = placeItem({
       ...editing,
-      outline: [[...editing.outline.flat(), { x: 0, y: (bounds(editing.outline)?.y1 ?? 0) + 11 }]],
+      flipX: undefined,
+      flipY: undefined,
+      outline: [[...local.flat(), { x: 0, y: (localBox?.y1 ?? 0) + 11 }]],
     }).flat();
     const at = pts.length
       ? toView({ x: (Math.min(...pts.map(pt => pt.x)) + Math.max(...pts.map(pt => pt.x))) / 2, y: Math.max(...pts.map(pt => pt.y)) })
@@ -263,7 +333,8 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
         onPointerLeave={() => setHover(prev => (prev ? null : prev))}
         onPointerUp={end}
         onPointerCancel={cancel}
-        onLostPointerCapture={cancel}>
+        onLostPointerCapture={cancel}
+        onKeyDown={handleKeyDown}>
         <rect
           x={0}
           y={0}
@@ -292,7 +363,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           />
           {carving.items.map(item => {
             const s = dragged?.id === item.id ? dragged : item,
-              b = bounds(s.outline);
+              b = bounds(flipOutlineLocal(s.outline, s.flipX, s.flipY));
             return b ? (
               <rect
                 key={item.id}
@@ -462,6 +533,21 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           onDelete={() => p.onDeleteItem(barAt.item.id)}
           deleteLabel={`Delete ${itemName(barAt.item)}`}
           menu={[
+            {
+              label: 'Duplicate',
+              icon: <Copy className="size-4" />,
+              onSelect: duplicateSelected,
+            },
+            {
+              label: 'Flip horizontally',
+              icon: <FlipHorizontal2 className="size-4" />,
+              onSelect: () => flipSelected('x'),
+            },
+            {
+              label: 'Flip vertically',
+              icon: <FlipVertical2 className="size-4" />,
+              onSelect: () => flipSelected('y'),
+            },
             {
               label: 'Centre on the board',
               icon: <Crosshair className="size-4" />,

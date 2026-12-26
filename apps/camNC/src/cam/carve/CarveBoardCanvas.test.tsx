@@ -1,4 +1,5 @@
 import '@/style.css';
+import { kCutoutSelection } from '@/cam/CarvingCutout';
 import { kDefaultVBit, placeItem, type CarvingItemV1, type CarvingV1 } from '@/cam/carving';
 import type { useCarvingAssistant } from '@/cam/carvingAssistant/useCarvingAssistant';
 import { carvingBounds } from '@/cam/carvingView';
@@ -41,20 +42,36 @@ function makeCarving(items: CarvingItemV1[]): CarvingV1 {
 function CanvasHarness({
   initialItems,
   onUpdateSpy,
+  onDeleteSpy,
+  onSaveSpy,
+  onSelectSpy,
+  onFlushSpy,
+  initialSelectedId,
+  editingOverride,
+  assistantOverride,
 }: {
   initialItems: CarvingItemV1[];
   onUpdateSpy?: (id: string, change: Partial<CarvingItemV1>) => void;
+  onDeleteSpy?: (id: string) => void;
+  onSaveSpy?: (next: CarvingV1) => void;
+  onSelectSpy?: (id: string | null) => void;
+  onFlushSpy?: () => void;
+  initialSelectedId?: string | null;
+  editingOverride?: CarvingItemV1;
+  assistantOverride?: ReturnType<typeof useCarvingAssistant>;
 }) {
   const [carving, setCarving] = useState(() => makeCarving(initialItems));
-  const [selectedId, setSelectedId] = useState<string | null>(initialItems[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialSelectedId !== undefined ? initialSelectedId : (initialItems[0]?.id ?? null)
+  );
   const [inlineId, setInlineId] = useState<string | null>(null);
   const [dragged, setDragged] = useState<CarvingItemV1 | null>(null);
   const [resized, setResized] = useState<{ w: number; h: number; from: { w: number; h: number } } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const pressedRef = useRef<string | null>(null);
-  const flushDraft = useRef<(() => void) | null>(null);
+  const flushDraft = useRef<(() => void) | null>(onFlushSpy ?? null);
   const cancelRef = useRef<(() => void) | null>(null);
-  const editing = carving.items.find(item => item.id === selectedId);
+  const editing = editingOverride ?? carving.items.find(item => item.id === selectedId);
 
   return (
     <div className="flex h-[500px] w-[800px]">
@@ -74,16 +91,25 @@ function CanvasHarness({
         pressedRef={pressedRef}
         flushDraft={flushDraft}
         cancelRef={cancelRef}
-        assistant={stubAssistant}
-        onSelect={setSelectedId}
+        assistant={assistantOverride ?? stubAssistant}
+        onSelect={id => {
+          onSelectSpy?.(id);
+          setSelectedId(id);
+        }}
         onChooseSvg={() => {}}
         onRedraw={async () => {}}
         onUpdateItem={(id, change) => {
           onUpdateSpy?.(id, change);
           setCarving(prev => makeCarving(prev.items.map(item => (item.id === id ? { ...item, ...change } : item))));
         }}
-        onDeleteItem={id => setCarving(prev => makeCarving(prev.items.filter(item => item.id !== id)))}
-        onSaveCarving={setCarving}
+        onDeleteItem={id => {
+          onDeleteSpy?.(id);
+          setCarving(prev => makeCarving(prev.items.filter(item => item.id !== id)));
+        }}
+        onSaveCarving={next => {
+          onSaveSpy?.(next);
+          setCarving(next);
+        }}
         onSetBoard={() => {}}
       />
     </div>
@@ -251,5 +277,178 @@ describe('CarveBoardCanvas', () => {
     expect(afterY.x).toBeCloseTo(afterX.x, 5);
     const boxAfterY = carvingBounds(placeItem({ ...item, ...afterY }))!;
     expect((boxAfterY.y0 + boxAfterY.y1) / 2).toBeCloseTo(kBoard.h / 2, 5);
+  });
+
+  it('duplicates and flips items from SelectionBar menu while keeping hit-box and SelectionBar anchor mirrored cleanly', async () => {
+    const onUpdateSpy = vi.fn();
+    const onSaveSpy = vi.fn();
+    const onSelectSpy = vi.fn();
+    const onFlushSpy = vi.fn();
+    // Asymmetric outline so flipX/flipY visibly changes hit-box bounds and SelectionBar anchor.
+    const item: CarvingItemV1 = {
+      id: 'item-1',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'asym.svg' },
+      height: 20,
+      x: 150,
+      y: 70,
+      rotation: 0,
+      outline: rect(-5, 0, 25, 20),
+      generated: {
+        assetId: 'asset-1',
+        sourceSvg: '<svg/>',
+        prompt: 'asym',
+        summary: 'Asym',
+        detail: 'balanced',
+        width: 30,
+        height: 20,
+        checkedFor: 'k',
+      },
+    };
+    render(
+      <CanvasHarness
+        initialItems={[item]}
+        onUpdateSpy={onUpdateSpy}
+        onSaveSpy={onSaveSpy}
+        onSelectSpy={onSelectSpy}
+        onFlushSpy={onFlushSpy}
+      />
+    );
+    await settled();
+
+    const hitRect = () => screen.getByTestId('carving-item-box');
+    const bar = () => screen.getByRole('toolbar', { name: 'asym.svg' });
+    const more = () => screen.getByRole('button', { name: 'More' });
+
+    // Initial hit-box: x in [-5, 25], y in [-20, 0] in SVG Y-down coords.
+    expect(Number(hitRect().getAttribute('x'))).toBeCloseTo(-5, 5);
+    expect(Number(hitRect().getAttribute('y'))).toBeCloseTo(-20, 5);
+
+    // Flip horizontally: mirrors x to [-25, 5].
+    await userEvent.click(more());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Flip horizontally' }));
+    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(onFlushSpy).toHaveBeenCalled();
+    expect(onUpdateSpy.mock.calls[0]![1]).toEqual({ flipX: true });
+    expect(Number(hitRect().getAttribute('x'))).toBeCloseTo(-25, 5);
+    expect(Number(hitRect().getAttribute('y'))).toBeCloseTo(-20, 5);
+
+    // Flip vertically: mirrors y so local [0, 20] becomes [-20, 0] -> SVG Y-down y is 0.
+    // SelectionBar MUST remain ABOVE the mirrored item (bar bottom <= item top in screen pixels).
+    await userEvent.click(more());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Flip vertically' }));
+    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(2));
+    await settled();
+    expect(onUpdateSpy.mock.calls[1]![1]).toEqual({ flipY: true });
+    expect(Number(hitRect().getAttribute('y'))).toBeCloseTo(0, 5);
+    const barRect = bar().getBoundingClientRect();
+    const itemScreenRect = screen.getByTestId('carving-item').getBoundingClientRect();
+    expect(barRect.bottom).toBeLessThanOrEqual(itemScreenRect.top + 1);
+
+    // Flip horizontally again clears flipX (omitted / undefined).
+    await userEvent.click(more());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Flip horizontally' }));
+    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(3));
+    await waitFor(() => {
+      expect(more()).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    await settled();
+    expect(onUpdateSpy.mock.calls[2]![1]).toEqual({ flipX: undefined });
+
+    // Duplicate creates a second item without `generated` and selects it.
+    await userEvent.click(more());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+    await waitFor(() => expect(onSaveSpy).toHaveBeenCalledTimes(1));
+    await settled();
+    const saved = onSaveSpy.mock.calls[0]![0] as CarvingV1;
+    expect(saved.items).toHaveLength(2);
+    const copy = saved.items[1]!;
+    expect(copy.x).toBe(162);
+    expect(copy.y).toBe(82);
+    expect(copy.flipY).toBe(true);
+    expect('flipX' in copy).toBe(false);
+    expect('generated' in copy).toBe(false);
+    expect(onSelectSpy).toHaveBeenLastCalledWith(copy.id);
+    expect(screen.getAllByTestId('carving-item')).toHaveLength(2);
+  });
+
+  it('supports Arrow nudge, Mod+D duplicate, and Delete/Backspace with stopPropagation(), ignoring input/cutout/replace guards', async () => {
+    const onUpdateSpy = vi.fn();
+    const onDeleteSpy = vi.fn();
+    const onSaveSpy = vi.fn();
+    const windowKeySpy = vi.fn();
+    window.addEventListener('keydown', windowKeySpy);
+    try {
+      const item: CarvingItemV1 = {
+        id: 'item-1',
+        art: { kind: 'svg', svg: '<svg/>', fileName: 'box.svg' },
+        height: 20,
+        x: 100,
+        y: 50,
+        rotation: 0,
+        outline: rect(-10, -10, 10, 10),
+      };
+      render(<CanvasHarness initialItems={[item]} onUpdateSpy={onUpdateSpy} onDeleteSpy={onDeleteSpy} onSaveSpy={onSaveSpy} />);
+      await settled();
+
+      const svg = screen.getByTestId('carving-item').closest('svg') as unknown as SVGSVGElement;
+
+      // ArrowUp increases board Y by 1 mm; Shift+ArrowRight increases X by 0.1 mm.
+      fireEvent.keyDown(svg, { key: 'ArrowUp' });
+      expect(onUpdateSpy).toHaveBeenLastCalledWith('item-1', { x: 100, y: 51 });
+      expect(windowKeySpy).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(svg, { key: 'ArrowRight', shiftKey: true });
+      expect(onUpdateSpy).toHaveBeenLastCalledWith('item-1', { x: 100.1, y: 51 });
+
+      // Typing inside SelectionBar's input must NOT trigger canvas delete/nudge/duplicate.
+      const heightInput = screen.getByLabelText('Height (mm)');
+      fireEvent.keyDown(heightInput, { key: 'Delete' });
+      expect(onDeleteSpy).not.toHaveBeenCalled();
+      windowKeySpy.mockClear();
+
+      // Ctrl+D duplicates and stops propagation.
+      fireEvent.keyDown(svg, { key: 'd', ctrlKey: true });
+      await waitFor(() => expect(onSaveSpy).toHaveBeenCalledTimes(1));
+      expect(screen.getAllByTestId('carving-item')).toHaveLength(2);
+      expect(windowKeySpy).not.toHaveBeenCalled();
+
+      // Delete deletes selected item and stops propagation so window listener does NOT double-delete.
+      fireEvent.keyDown(svg, { key: 'Delete' });
+      expect(onDeleteSpy).toHaveBeenCalledTimes(1);
+      expect(windowKeySpy).not.toHaveBeenCalled();
+      await settled();
+      expect(screen.getAllByTestId('carving-item')).toHaveLength(1);
+    } finally {
+      window.removeEventListener('keydown', windowKeySpy);
+    }
+
+    // When selectedId === kCutoutSelection or assistant.replace.on is true, Delete is ignored and bubbles cleanly.
+    cleanup();
+    const cutoutDeleteSpy = vi.fn();
+    const cutoutWindowSpy = vi.fn();
+    window.addEventListener('keydown', cutoutWindowSpy);
+    try {
+      const item: CarvingItemV1 = {
+        id: 'item-1',
+        art: { kind: 'svg', svg: '<svg/>', fileName: 'box.svg' },
+        height: 20,
+        x: 100,
+        y: 50,
+        rotation: 0,
+        outline: rect(-10, -10, 10, 10),
+      };
+      render(
+        <CanvasHarness initialItems={[item]} initialSelectedId={kCutoutSelection} editingOverride={item} onDeleteSpy={cutoutDeleteSpy} />
+      );
+      await settled();
+      const svg = screen.getByTestId('carving-item').closest('svg') as unknown as SVGSVGElement;
+      fireEvent.keyDown(svg, { key: 'Delete' });
+      expect(cutoutDeleteSpy).not.toHaveBeenCalled();
+      expect(cutoutWindowSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('keydown', cutoutWindowSpy);
+    }
   });
 });

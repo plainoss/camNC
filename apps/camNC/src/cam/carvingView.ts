@@ -79,3 +79,36 @@ export function itemOverhangsBoard(item: CarvingItemV1, size: { w: number; h: nu
   if (!box) return false;
   return box.x0 < -eps || box.x1 > size.w + eps || box.y0 < -eps || box.y1 > size.h + eps;
 }
+
+const kDuplicateOffsetMm = 12;
+const clampBoardCoord = (v: number, max: number) => Math.max(0, Math.min(Math.max(0, max), v));
+
+/**
+ * Duplicate a carving item as a standalone item: clones `art` and `outline`, preserves `height`, `rotation`, `flipX`,
+ * `flipY`, strips `generated`, and offsets `(x, y)` by (+12, +12) mm (stepping -12 mm near a max edge) clamped to the board.
+ */
+export function duplicateCarvingItem(item: CarvingItemV1, board: { w: number; h: number }, newId: string): CarvingItemV1 {
+  const stepAxis = (v: number, max: number) => {
+    const safeMax = Math.max(0, max);
+    return clampBoardCoord(v + kDuplicateOffsetMm <= safeMax ? v + kDuplicateOffsetMm : v - kDuplicateOffsetMm, safeMax);
+  };
+  return {
+    id: newId,
+    art: structuredClone(item.art),
+    height: item.height,
+    x: stepAxis(item.x, board.w),
+    y: stepAxis(item.y, board.h),
+    rotation: item.rotation,
+    ...(item.flipX ? { flipX: true } : {}),
+    ...(item.flipY ? { flipY: true } : {}),
+    outline: item.outline.map(loop => loop.map(pt => ({ x: pt.x, y: pt.y }))),
+  };
+}
+
+/** Move a carving item by `(dx, dy)` mm, clamped to `[0, board.w] x [0, board.h]`. */
+export function nudgeCarvingItem(item: CarvingItemV1, dx: number, dy: number, board: { w: number; h: number }): { x: number; y: number } {
+  return {
+    x: clampBoardCoord(item.x + dx, board.w),
+    y: clampBoardCoord(item.y + dy, board.h),
+  };
+}

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { placeItem, type CarvingItemV1 } from './carving';
-import { carvingBounds, centreX, centreY, centred, itemOverhangsBoard, snapCarveMove } from './carvingView';
+import {
+  carvingBounds,
+  centreX,
+  centreY,
+  centred,
+  duplicateCarvingItem,
+  itemOverhangsBoard,
+  nudgeCarvingItem,
+  snapCarveMove,
+} from './carvingView';
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
   [
@@ -158,6 +167,62 @@ describe('carvingView axis centering, center snap, and overhang helpers', () => 
       const wide = makeItem({ x: 150, y: 70, height: 40, outline: rect(-90, -20, 90, 20) });
       expect(itemOverhangsBoard(wide, board)).toBe(false);
       expect(itemOverhangsBoard({ ...wide, rotation: 45 }, board)).toBe(true);
+    });
+  });
+
+  describe('duplicateCarvingItem', () => {
+    it('offsets (+12, +12), clones art/outline, preserves flip/rotation/height, and strips generated', () => {
+      const source = makeItem({
+        x: 60,
+        y: 40,
+        rotation: 25,
+        flipX: true,
+        flipY: false,
+        generated: {
+          assetId: 'asset-1',
+          sourceSvg: '<svg/>',
+          prompt: 'oak leaf',
+          summary: 'Oak leaf',
+          detail: 'balanced',
+          width: 40,
+          height: 20,
+          checkedFor: 'key-1',
+        },
+      });
+      const copy = duplicateCarvingItem(source, board, 'item-2');
+      expect(copy.id).toBe('item-2');
+      expect(copy.x).toBe(72);
+      expect(copy.y).toBe(52);
+      expect(copy.height).toBe(20);
+      expect(copy.rotation).toBe(25);
+      expect(copy.flipX).toBe(true);
+      expect('flipY' in copy).toBe(false);
+      expect('generated' in copy).toBe(false);
+      expect(copy.art).toEqual(source.art);
+      expect(copy.art).not.toBe(source.art);
+      expect(copy.outline).toEqual(source.outline);
+      expect(copy.outline[0]).not.toBe(source.outline[0]);
+    });
+
+    it('steps -12 mm on any axis near the max board edge and clamps to [0, w] x [0, h]', () => {
+      const nearMax = makeItem({ x: 295, y: 135 });
+      const copy = duplicateCarvingItem(nearMax, board, 'item-edge');
+      expect(copy.x).toBe(283);
+      expect(copy.y).toBe(123);
+
+      const pastMax = makeItem({ x: 350, y: 140 });
+      const copyClamped = duplicateCarvingItem(pastMax, board, 'item-clamp');
+      expect(copyClamped.x).toBe(300);
+      expect(copyClamped.y).toBe(128);
+    });
+  });
+
+  describe('nudgeCarvingItem', () => {
+    it('moves by delta and clamps within [0, board.w] x [0, board.h]', () => {
+      const item = makeItem({ x: 10, y: 139.5 });
+      expect(nudgeCarvingItem(item, 1, -0.5, board)).toEqual({ x: 11, y: 139 });
+      expect(nudgeCarvingItem(item, -20, 5, board)).toEqual({ x: 0, y: 140 });
+      expect(nudgeCarvingItem(makeItem({ x: 299.5, y: 0.2 }), 1, -1, board)).toEqual({ x: 300, y: 0 });
     });
   });
 });

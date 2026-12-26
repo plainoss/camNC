@@ -1,13 +1,68 @@
 import type { ReactNode } from 'react';
-import { vConeDepth } from '@wbcnc/cam';
+import { toolIdentityKey, vConeDepth, type LibraryTool } from '@wbcnc/cam';
 import { NumberInput } from '@/cam/NumberInput';
 import { CarvingCutoutToggle, kCutoutSelection } from '@/cam/CarvingCutout';
 import { kVBits, type CarvingV1 } from '@/cam/carving';
+import { useToolLibrary, type StoredBit } from '@/cam/toolLibrary';
 import { CarvePanelHeader } from './CarveTools';
 
 /** A dragged board edge or a typed board size stays between these limits. */
 export const kBoardLeast = 20;
 export const kBoardMost = 2000;
+
+const kCustomActiveValue = 'custom:active';
+const positiveOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) && v > 0 ? v : undefined);
+
+/** Normalize a library V-bit (`shape === 'v'`) into a `validateTool`-safe `LibraryTool` while preserving cutting data. */
+function normalizeLibraryVBit(bit: StoredBit): LibraryTool {
+  const diameter = Number.isFinite(bit.diameter) && bit.diameter > 0 ? bit.diameter : 6;
+  const angle = bit.angle !== undefined && Number.isFinite(bit.angle) && bit.angle > 0 && bit.angle < 180 ? bit.angle : 90;
+  const tipDiameter =
+    bit.tipDiameter !== undefined && Number.isFinite(bit.tipDiameter) && bit.tipDiameter >= 0 && bit.tipDiameter < diameter
+      ? bit.tipDiameter
+      : 0;
+  const number = Number.isInteger(bit.number) && bit.number >= 0 ? bit.number : 1;
+  const stepover =
+    bit.stepover !== undefined && Number.isFinite(bit.stepover) && bit.stepover >= 0.001 && bit.stepover <= diameter
+      ? bit.stepover
+      : undefined;
+  return {
+    number,
+    diameter,
+    shape: 'v',
+    angle,
+    tipDiameter,
+    name: bit.name || `${angle}° V-bit ⌀${diameter}`,
+    ...(bit.guid !== undefined && { guid: bit.guid }),
+    ...(bit.flutes !== undefined && Number.isInteger(bit.flutes) && bit.flutes > 0 && { flutes: bit.flutes }),
+    ...(positiveOpt(bit.fluteLength) !== undefined && { fluteLength: positiveOpt(bit.fluteLength) }),
+    ...(positiveOpt(bit.stickout) !== undefined && { stickout: positiveOpt(bit.stickout) }),
+    ...(positiveOpt(bit.feed) !== undefined && { feed: positiveOpt(bit.feed) }),
+    ...(positiveOpt(bit.plungeFeed) !== undefined && { plungeFeed: positiveOpt(bit.plungeFeed) }),
+    ...(positiveOpt(bit.rampFeed) !== undefined && { rampFeed: positiveOpt(bit.rampFeed) }),
+    ...(positiveOpt(bit.leadFeed) !== undefined && { leadFeed: positiveOpt(bit.leadFeed) }),
+    ...(positiveOpt(bit.leadOutFeed) !== undefined && { leadOutFeed: positiveOpt(bit.leadOutFeed) }),
+    ...(positiveOpt(bit.finishFeed) !== undefined && { finishFeed: positiveOpt(bit.finishFeed) }),
+    ...(positiveOpt(bit.reducedFeed) !== undefined && { reducedFeed: positiveOpt(bit.reducedFeed) }),
+    ...(positiveOpt(bit.transitionFeed) !== undefined && { transitionFeed: positiveOpt(bit.transitionFeed) }),
+    ...(positiveOpt(bit.rpm) !== undefined && { rpm: positiveOpt(bit.rpm) }),
+    ...(positiveOpt(bit.stepdown) !== undefined && { stepdown: positiveOpt(bit.stepdown) }),
+    ...(stepover !== undefined && { stepover }),
+    ...(positiveOpt(bit.finalFeedFactor) !== undefined && { finalFeedFactor: positiveOpt(bit.finalFeedFactor) }),
+    ...(bit.presetId !== undefined && { presetId: bit.presetId }),
+    ...(bit.presetName !== undefined && { presetName: bit.presetName }),
+    ...(bit.presets !== undefined && { presets: bit.presets }),
+  };
+}
+
+function sameVBit(a: LibraryTool, b: LibraryTool): boolean {
+  if (a.guid || b.guid) return a.guid === b.guid;
+  return toolIdentityKey(a) === toolIdentityKey(b) && a.name === b.name;
+}
+
+function sameCutting(a: LibraryTool, b: LibraryTool): boolean {
+  return a.feed === b.feed && a.plungeFeed === b.plungeFeed && a.rpm === b.rpm && a.stepdown === b.stepdown;
+}
 
 /**
  * The Board and bit panel: in job order, the board you clamp down, then the bit and depth that carve it, then cutting it
@@ -34,8 +89,16 @@ export function CarveSettingsPanel({
   onSelect: (id: string | null) => void;
   onClose: () => void;
 }) {
+  const storedBits = useToolLibrary(s => s.bits);
+  const libraryVBits = storedBits.filter(b => b.shape === 'v').map(bit => ({ id: bit.id, tool: normalizeLibraryVBit(bit) }));
+  const builtInExact = kVBits.find(b => sameVBit(carving.vBit, b) && sameCutting(carving.vBit, b));
+  const libraryMatch = builtInExact ? undefined : libraryVBits.find(entry => sameVBit(carving.vBit, entry.tool));
+  const builtInMatch = builtInExact ?? (libraryMatch ? undefined : kVBits.find(b => sameVBit(carving.vBit, b)));
+  const selectedBitValue = builtInMatch ? String(builtInMatch.number) : libraryMatch ? `lib:${libraryMatch.id}` : kCustomActiveValue;
+
   const cone = vConeDepth(carving.vBit);
-  const flatFrom = 2 * (Math.min(carving.maxDepth, cone) / Math.tan(((carving.vBit.angle ?? 90) * Math.PI) / 360));
+  const flatFrom =
+    (carving.vBit.tipDiameter ?? 0) + 2 * (Math.min(carving.maxDepth, cone) / Math.tan(((carving.vBit.angle ?? 90) * Math.PI) / 360));
   return (
     <>
       <CarvePanelHeader title="Board and bit" onClose={onClose} />
@@ -60,13 +123,29 @@ export function CarveSettingsPanel({
           <select
             id="carve-bit"
             className="h-9 rounded-[8px] border border-outline/75 bg-surface-container-lowest px-2.5 text-sm text-on-surface outline-none focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary dark:bg-surface-container-highest"
-            value={carving.vBit.number}
-            onChange={e => onCarving({ ...carving, vBit: kVBits.find(b => b.number === Number(e.target.value)) ?? carving.vBit })}>
+            value={selectedBitValue}
+            onChange={e => {
+              const value = e.target.value;
+              if (value === kCustomActiveValue) return;
+              if (value.startsWith('lib:')) {
+                const match = libraryVBits.find(entry => `lib:${entry.id}` === value);
+                if (match) onCarving({ ...carving, vBit: match.tool });
+                return;
+              }
+              const builtIn = kVBits.find(b => String(b.number) === value);
+              if (builtIn) onCarving({ ...carving, vBit: builtIn });
+            }}>
             {kVBits.map(b => (
-              <option key={b.number} value={b.number}>
+              <option key={b.number} value={String(b.number)}>
                 {b.name}
               </option>
             ))}
+            {libraryVBits.map(({ id, tool }) => (
+              <option key={`lib:${id}`} value={`lib:${id}`}>
+                {tool.name}
+              </option>
+            ))}
+            {selectedBitValue === kCustomActiveValue && <option value={kCustomActiveValue}>{carving.vBit.name}</option>}
           </select>
         </Field>
         <Field label="Deepest (mm)" id="carve-depth">

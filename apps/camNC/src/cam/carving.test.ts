@@ -7,6 +7,7 @@ import {
   boardCarving,
   carvingProblem,
   carvingRegion,
+  flipOutlineLocal,
   itemName,
   placeItem,
   withItems,
@@ -404,6 +405,50 @@ describe('carving items', () => {
     expect(original.outline).toEqual([rectangle(-10, -5, 10, 5)]);
     expect(itemName(original)).toBe('"Hi"');
     expect(itemName(item({ art: { kind: 'svg', svg: '', fileName: 'logo.svg' } }))).toBe('logo.svg');
+  });
+
+  it('mirrors local outlines with flipOutlineLocal while preserving CCW/CW winding across odd and even flips', () => {
+    // Asymmetric L-shape outer loop (CCW, positive area) with a CW hole (negative area).
+    const outer: Loop = [
+      { x: -10, y: -5 },
+      { x: 10, y: -5 },
+      { x: 10, y: 0 },
+      { x: 0, y: 0 },
+      { x: 0, y: 15 },
+      { x: -10, y: 15 },
+    ];
+    const hole: Loop = [
+      { x: -8, y: -3 },
+      { x: -8, y: 3 },
+      { x: -2, y: 3 },
+      { x: -2, y: -3 },
+    ];
+    expect(area(outer)).toBeGreaterThan(0);
+    expect(area(hole)).toBeLessThan(0);
+
+    for (const [fx, fy] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ] as const) {
+      const flipped = flipOutlineLocal([outer, hole], fx, fy);
+      expect(area(flipped[0])).toBeCloseTo(area(outer));
+      expect(area(flipped[1])).toBeCloseTo(area(hole));
+      const b = box(flipped);
+      expect(b.w).toBeCloseTo(20);
+      expect(b.h).toBeCloseTo(20);
+    }
+
+    // Odd flip mirrors coordinates before rotation and translation in placeItem.
+    const placed = placeItem(item({ x: 50, y: 60, rotation: 0, flipX: true, outline: [outer, hole] }));
+    const xs = placed[0].map(p => p.x);
+    expect(Math.min(...xs)).toBeCloseTo(40);
+    expect(Math.max(...xs)).toBeCloseTo(60);
+    // The tall stem (originally x in [-10, 0]) is now on the right (x in [50, 60]).
+    const topPts = placed[0].filter(p => p.y > 65);
+    expect(topPts.every(p => p.x >= 50 - 1e-6)).toBe(true);
+    expect(carvingRegion([item({ x: 50, y: 60, flipX: true, outline: [outer, hole] })])).toHaveLength(2);
   });
 
   it('merges overlaps with NonZero winding and preserves holes', () => {
