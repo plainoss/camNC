@@ -202,18 +202,42 @@ export function checkCadSketch(sketch: CadSketch, add: (id: unknown) => void): v
     if (c.type === 'offset') {
       if (!Array.isArray(c.members) || c.members.length === 0) throw new Error('An offset needs copied geometry.');
       for (const member of c.members) {
-        if (!member || !['line', 'circle', 'arc'].includes(member.kind) || (member.side !== 1 && member.side !== -1))
+        if (
+          !member ||
+          !['line', 'circle', 'arc', 'ellipse', 'conic', 'bezier', 'spline'].includes(member.kind) ||
+          (member.side !== 1 && member.side !== -1)
+        )
           throw new Error('Invalid offset member.');
-        if ((member.kind === 'line' || member.kind === 'arc') && typeof member.endpoints !== 'boolean')
-          throw new Error('Invalid offset endpoint relationship.');
-        if (member.kind === 'circle') {
-          if ('openEnd' in member && (member as { openEnd?: unknown }).openEnd !== undefined)
-            throw new Error('Invalid offset endpoint relationship.');
-        } else if (member.openEnd !== undefined && member.openEnd !== 'start' && member.openEnd !== 'end') {
-          throw new Error('Invalid offset endpoint relationship.');
-        }
         reference(member.sourceId);
         reference(member.targetId);
+        if (member.kind === 'line' || member.kind === 'arc') {
+          if (typeof member.endpoints !== 'boolean') throw new Error('Invalid offset endpoint relationship.');
+          if (member.openEnd !== undefined && member.openEnd !== 'start' && member.openEnd !== 'end')
+            throw new Error('Invalid offset endpoint relationship.');
+        } else if (member.kind === 'circle') {
+          if ('openEnd' in member && (member as { openEnd?: unknown }).openEnd !== undefined)
+            throw new Error('Invalid offset endpoint relationship.');
+        } else {
+          const source = entityMap.get(member.sourceId);
+          const target = entityMap.get(member.targetId);
+          if (!source || source.type !== member.kind || !target || target.type !== 'spline') throw new Error('Invalid offset member.');
+          const closed = member.kind === 'ellipse' || (source.type === 'spline' && !!source.closed);
+          if (closed) {
+            if (
+              !target.closed ||
+              ('endpoints' in member && (member as { endpoints?: unknown }).endpoints !== undefined) ||
+              ('openEnd' in member && (member as { openEnd?: unknown }).openEnd !== undefined)
+            )
+              throw new Error('Invalid offset endpoint relationship.');
+          } else if (
+            target.closed ||
+            !('endpoints' in member) ||
+            typeof member.endpoints !== 'boolean' ||
+            (member.openEnd !== undefined && member.openEnd !== 'start' && member.openEnd !== 'end')
+          ) {
+            throw new Error('Invalid offset endpoint relationship.');
+          }
+        }
       }
     }
     if ('labelPlacement' in c && c.labelPlacement !== undefined) {

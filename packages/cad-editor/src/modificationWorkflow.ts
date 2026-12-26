@@ -11,7 +11,7 @@ export const idleModificationWorkflow = (): ModificationWorkflow => ({ phase: 'i
 export function modificationSourceIds(sketch: CadSketch, ids: readonly string[], tool: ModificationTool): string[] {
   const allowed =
     tool === 'offset'
-      ? ['line', 'circle', 'arc']
+      ? ['line', 'circle', 'arc', 'ellipse', 'conic', 'bezier', 'spline']
       : tool === 'extend'
         ? ['line', 'arc', 'conic', 'bezier', 'spline']
         : ['point', 'line', 'circle', 'arc', 'ellipse', 'conic', 'spline', 'bezier'];
@@ -20,6 +20,7 @@ export function modificationSourceIds(sketch: CadSketch, ids: readonly string[],
       entity =>
         entity.id === id &&
         allowed.includes(entity.type) &&
+        (tool !== 'offset' || !isOwnedSplineHandle(entity)) &&
         (tool !== 'extend' || (!(entity.type === 'spline' && entity.closed) && !isOwnedSplineHandle(entity)))
     )
   );

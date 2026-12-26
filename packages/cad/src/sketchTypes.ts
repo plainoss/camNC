@@ -160,8 +160,16 @@ interface DimensionBase extends ConstraintBase {
 
 /** One signed driver owns the complete family of copied offset supports. */
 export type CadOffsetMember =
-  | { kind: 'line' | 'arc'; sourceId: string; targetId: string; side: 1 | -1; endpoints: boolean; openEnd?: 'start' | 'end' }
-  | { kind: 'circle'; sourceId: string; targetId: string; side: 1 | -1 };
+  | {
+      kind: 'line' | 'arc' | 'conic' | 'bezier';
+      sourceId: string;
+      targetId: string;
+      side: 1 | -1;
+      endpoints: boolean;
+      openEnd?: 'start' | 'end';
+    }
+  | { kind: 'circle' | 'ellipse'; sourceId: string; targetId: string; side: 1 | -1 }
+  | { kind: 'spline'; sourceId: string; targetId: string; side: 1 | -1; endpoints?: boolean; openEnd?: 'start' | 'end' };
 
 /** Logical cell IDs survive count edits and deletion exclusions; inactive IDs remain reserved. */
 export interface CadPatternInstance {

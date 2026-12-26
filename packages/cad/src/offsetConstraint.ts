@@ -1,14 +1,36 @@
 import type { SketchPrimitive } from '@salusoft89/planegcs';
-import type { CadConstraint, CadEntity, CadOffsetMember, CadPoint, CadSketch } from './types';
+import { closestCurvePoint, evaluateCurvePoint, evaluateCurveTangent } from './curves';
+import type { CadConstraint, CadEntity, CadOffsetMember, CadPoint, CadPointEntity, CadSketch } from './types';
 import { pointEquivalence } from './pointEquivalence';
 import { CAD_GEOMETRY_TOLERANCE } from './tolerances';
 import { intersectOffsetSupports, offsetSupport, projectOffsetSupport, type OffsetSupport } from './offsetGeometry';
+import { recomputeRationalOffset } from './offsetRational';
 
 type Offset = Extract<CadConstraint, { type: 'offset' }>;
+const isRationalMember = (member: CadOffsetMember) =>
+  member.kind === 'ellipse' || member.kind === 'conic' || member.kind === 'bezier' || member.kind === 'spline';
+
 const point = (entities: ReadonlyMap<string, CadEntity>, id: string) => {
   const p = entities.get(id);
   return p?.type === 'point' ? p : undefined;
 };
+const pointMap = (entities: ReadonlyMap<string, CadEntity>): ReadonlyMap<string, CadPoint> =>
+  new Map([...entities].filter((entry): entry is [string, CadPointEntity] => entry[1].type === 'point'));
+
+const invalidRationalCache = new WeakMap<CadSketch, Set<string>>();
+
+export function rationalOffsetTargetIds(sketch: CadSketch): Set<string> {
+  const entities = new Map(sketch.entities.map(entity => [entity.id, entity]));
+  const ids = new Set<string>();
+  for (const c of sketch.constraints) {
+    if (c.type !== 'offset' || c.driven) continue;
+    for (const member of c.members) {
+      if (!isRationalMember(member)) continue;
+      if (entities.get(member.targetId)?.type === 'spline') ids.add(member.targetId);
+    }
+  }
+  return ids;
+}
 
 /** Gap witnesses remain independent of annotation placement and of the retained driving value. */
 export function offsetMemberWitness(member: CadOffsetMember, entities: ReadonlyMap<string, CadEntity>): [CadPoint, CadPoint] | null {
@@ -44,6 +66,22 @@ export function offsetMemberWitness(member: CadOffsetMember, entities: ReadonlyM
       { x: b.x + target.radius * Math.cos(angle), y: b.y + target.radius * Math.sin(angle) },
     ];
   }
+  if (isRationalMember(member) && source?.type === member.kind && target?.type === 'spline') {
+    const pts = pointMap(entities);
+    try {
+      if ('openEnd' in member && !member.endpoints && member.openEnd) {
+        const t = member.openEnd === 'start' ? 0 : 1;
+        const pSource = evaluateCurvePoint(source, pts, t);
+        const pTarget = point(entities, target[`${member.openEnd}Id`]) ?? closestCurvePoint(target, pts, pSource).point;
+        return [pSource, pTarget];
+      }
+      const pSource = evaluateCurvePoint(source, pts, 0.5);
+      const pTarget = closestCurvePoint(target, pts, pSource).point;
+      return [pSource, pTarget];
+    } catch {
+      return null;
+    }
+  }
   return null;
 }
 
@@ -65,6 +103,22 @@ export function measureOffset(sketch: CadSketch, offset: Pick<Offset, 'members'>
   }
   if ((source?.type === 'circle' || source?.type === 'arc') && (target?.type === 'circle' || target?.type === 'arc'))
     return (target.radius - source.radius) / member.side;
+  if (isRationalMember(member) && source?.type === member.kind && target?.type === 'spline') {
+    const pts = pointMap(entities);
+    const witness = offsetMemberWitness(member, entities);
+    if (!witness) return null;
+    const t = 'openEnd' in member && !member.endpoints && member.openEnd ? (member.openEnd === 'start' ? 0 : 1) : 0.5;
+    try {
+      const tan = evaluateCurveTangent(source, pts, t);
+      const length = Math.hypot(tan.x, tan.y);
+      if (!length) return null;
+      const nx = -tan.y / length,
+        ny = tan.x / length;
+      return ((witness[1].x - witness[0].x) * nx + (witness[1].y - witness[0].y) * ny) / member.side;
+    } catch {
+      return null;
+    }
+  }
   return null;
 }
 
@@ -75,6 +129,24 @@ export function offsetNativePrimitives(
   constraints: readonly CadConstraint[]
 ): SketchPrimitive[] {
   const result: SketchPrimitive[] = [];
+  const equivalent = pointEquivalence(constraints);
+  const pinnedPoints = new Set<string>();
+  const lineArcCorners = new Map<
+    string,
+    { member: { endpoints: boolean }; source: CadEntity; target: CadEntity; sourcePointId: string; end: 'start' | 'end' }[]
+  >();
+  for (const member of c.members) {
+    if (member.kind !== 'line' && member.kind !== 'arc') continue;
+    const source = entities.get(member.sourceId),
+      target = entities.get(member.targetId);
+    if ((source?.type !== 'line' && source?.type !== 'arc') || (target?.type !== 'line' && target?.type !== 'arc')) continue;
+    for (const end of ['start', 'end'] as const) {
+      const key = equivalent.canonical(target[`${end}Id`]);
+      const list = lineArcCorners.get(key) ?? [];
+      list.push({ member, source, target, sourcePointId: source[`${end}Id`], end });
+      lineArcCorners.set(key, list);
+    }
+  }
   c.members.forEach((member, index) => {
     const prefix = `${c.id}:offset:${index}`;
     const source = entities.get(member.sourceId)!,
@@ -128,6 +200,42 @@ export function offsetNativePrimitives(
         for (const prop of props)
           result.push({ id: `${prefix}:${prop}`, type: 'equal', param1: { o_id: source.id, prop }, param2: { o_id: target.id, prop } });
       }
+    } else if (isRationalMember(member) && source?.type === member.kind && target?.type === 'spline') {
+      const pointIds = [...new Set([...target.fitPointIds, ...target.controlPointIds])];
+      pointIds.forEach((ptId, pIdx) => {
+        const canon = equivalent.canonical(ptId);
+        if (pinnedPoints.has(canon)) return;
+        pinnedPoints.add(canon);
+        const pt = point(entities, ptId);
+        if (!pt || pt.fixed) return;
+        const isEndpoint = !target.closed && (ptId === target.startId || ptId === target.endId);
+        const neighbors = isEndpoint ? (lineArcCorners.get(canon) ?? []) : [];
+        if (neighbors.length === 0) {
+          result.push(
+            { id: `${prefix}:pin:${pIdx}:x`, type: 'coordinate_x', p_id: ptId, x: pt.x },
+            { id: `${prefix}:pin:${pIdx}:y`, type: 'coordinate_y', p_id: ptId, y: pt.y }
+          );
+        } else if (neighbors.length === 1 && !neighbors[0]!.member.endpoints) {
+          const neighbor = neighbors[0]!;
+          if (neighbor.target.type === 'arc' && neighbor.source.type === 'arc') {
+            const prop = neighbor.end === 'start' ? 'start_angle' : 'end_angle';
+            result.push({
+              id: `${prefix}:pin:${pIdx}:${prop}`,
+              type: 'equal',
+              param1: { o_id: neighbor.source.id, prop },
+              param2: { o_id: neighbor.target.id, prop },
+            });
+          } else if (neighbor.target.type === 'line' && neighbor.source.type === 'line') {
+            const srcPt = point(entities, neighbor.sourcePointId);
+            if (!srcPt) return;
+            const rayId = `${prefix}:pin:${pIdx}:ray`;
+            result.push(
+              { id: rayId, type: 'line', p1_id: srcPt.id, p2_id: ptId },
+              { id: `${prefix}:pin:${pIdx}:perp`, type: 'perpendicular_ll', l1_id: rayId, l2_id: neighbor.source.id }
+            );
+          }
+        }
+      });
     }
   });
   for (const join of tangentJoins(c, entities, constraints))
@@ -163,7 +271,7 @@ function tangentJoins(c: Offset, entities: ReadonlyMap<string, CadEntity>, const
     for (let j = i + 1; j < c.members.length; j++) {
       const first = c.members[i]!,
         second = c.members[j]!;
-      if (first.kind === 'circle' || second.kind === 'circle' || first.endpoints || second.endpoints) continue;
+      if (!('endpoints' in first) || !('endpoints' in second) || first.endpoints || second.endpoints) continue;
       const a = entities.get(first.sourceId)!,
         b = entities.get(second.sourceId)!;
       if (a.type !== 'arc' && b.type !== 'arc') continue;
@@ -207,15 +315,9 @@ function tangentJoins(c: Offset, entities: ReadonlyMap<string, CadEntity>, const
   return result;
 }
 
-/** Native initial guesses only: no fixed flags, dimensions, source entities or history are changed. */
-export function offsetNativeSeed(sketch: CadSketch): ReadonlyMap<string, CadEntity> {
-  const entities = new Map(sketch.entities.map(entity => [entity.id, entity]));
-  const movePoint = (id: string, value: CadPoint) => {
-    const old = point(entities, id);
-    if (old && !old.fixed) entities.set(id, { ...old, x: value.x, y: value.y });
-  };
-  const pending = new Set(sketch.constraints.filter((c): c is Offset => c.type === 'offset' && !c.driven));
-  const equivalent = pointEquivalence(sketch.constraints);
+function orderedOffsets(constraints: readonly CadConstraint[]): Offset[] {
+  const pending = new Set(constraints.filter((c): c is Offset => c.type === 'offset' && !c.driven));
+  const out: Offset[] = [];
   while (pending.size) {
     // Offset chains seed their upstream copies first, independent of source array order.
     const c = [...pending].find(
@@ -227,6 +329,20 @@ export function offsetNativeSeed(sketch: CadSketch): ReadonlyMap<string, CadEnti
     );
     if (!c) break; // A cyclic graph is left entirely to the native solver.
     pending.delete(c);
+    out.push(c);
+  }
+  return out;
+}
+
+/** Native initial guesses only: no fixed flags, dimensions, source entities or history are changed. */
+export function offsetNativeSeed(sketch: CadSketch): ReadonlyMap<string, CadEntity> {
+  const entities = new Map(sketch.entities.map(entity => [entity.id, entity]));
+  const movePoint = (id: string, value: CadPoint) => {
+    const old = point(entities, id);
+    if (old && !old.fixed) entities.set(id, { ...old, x: value.x, y: value.y });
+  };
+  const equivalent = pointEquivalence(sketch.constraints);
+  for (const c of orderedOffsets(sketch.constraints)) {
     const points = new Map(
       [...entities.values()]
         .filter((entity): entity is Extract<CadEntity, { type: 'point' }> => entity.type === 'point')
@@ -237,7 +353,7 @@ export function offsetNativeSeed(sketch: CadSketch): ReadonlyMap<string, CadEnti
       const source = entities.get(member.sourceId)!,
         target = entities.get(member.targetId)!;
       if (source.type !== 'line' && source.type !== 'arc') continue;
-      if (target.type !== source.type || member.kind === 'circle') continue;
+      if (target.type !== source.type || !('endpoints' in member)) continue;
       const support = offsetSupport(source, points, member.side, c.value);
       if (typeof support === 'string') continue;
       for (const end of ['start', 'end'] as const) {
@@ -312,30 +428,55 @@ export function offsetNativeSeed(sketch: CadSketch): ReadonlyMap<string, CadEnti
       const endAngle = source.endAngle + change(Math.atan2(end.y - center.y, end.x - center.x), source.endAngle);
       entities.set(target.id, { ...target, startAngle, endAngle });
     }
+    if (c.members.some(isRationalMember)) recomputeRationalOffset(c, entities, sketch.constraints, true);
   }
   return entities;
+}
+
+/** Recompute solver-derived rational offset target splines in topological order from solved sources. */
+export function refreshRationalOffsets(sketch: CadSketch): string[] {
+  const entities = new Map(sketch.entities.map(entity => [entity.id, entity]));
+  const invalid = new Set<string>();
+  for (const c of orderedOffsets(sketch.constraints)) {
+    if (!c.members.some(isRationalMember)) continue;
+    if (!recomputeRationalOffset(c, entities, sketch.constraints, true)) invalid.add(c.id);
+  }
+  sketch.entities = sketch.entities.map(entity => entities.get(entity.id) ?? entity);
+  invalidRationalCache.set(sketch, invalid);
+  return [...invalid];
 }
 
 /** Infinite support equations cannot distinguish a consumed edge from its reversed continuation. */
 export function invalidOffsetBranches(sketch: CadSketch): string[] {
   const entities = new Map(sketch.entities.map(entity => [entity.id, entity]));
+  let rationalInvalid = invalidRationalCache.get(sketch);
+  if (!rationalInvalid) {
+    rationalInvalid = new Set<string>();
+    const working = new Map(entities);
+    for (const c of orderedOffsets(sketch.constraints)) {
+      if (!c.members.some(isRationalMember)) continue;
+      if (!recomputeRationalOffset(c, working, sketch.constraints, true)) rationalInvalid.add(c.id);
+    }
+  }
   return sketch.constraints
     .filter((c): c is Offset => c.type === 'offset' && !c.driven)
-    .filter(c =>
-      c.members.some(member => {
-        const source = entities.get(member.sourceId)!,
-          target = entities.get(member.targetId)!;
-        if (source.type === 'line' && target.type === 'line' && member.kind === 'line' && !member.endpoints) {
-          const a = point(entities, source.startId)!,
-            b = point(entities, source.endId)!;
-          const p = point(entities, target.startId)!,
-            q = point(entities, target.endId)!;
-          const dx = b.x - a.x,
-            dy = b.y - a.y;
-          return dx * (q.x - p.x) + dy * (q.y - p.y) <= CAD_GEOMETRY_TOLERANCE * Math.hypot(dx, dy);
-        }
-        return (target.type === 'circle' || target.type === 'arc') && target.radius <= CAD_GEOMETRY_TOLERANCE;
-      })
+    .filter(
+      c =>
+        rationalInvalid.has(c.id) ||
+        c.members.some(member => {
+          const source = entities.get(member.sourceId)!,
+            target = entities.get(member.targetId)!;
+          if (source.type === 'line' && target.type === 'line' && member.kind === 'line' && !member.endpoints) {
+            const a = point(entities, source.startId)!,
+              b = point(entities, source.endId)!;
+            const p = point(entities, target.startId)!,
+              q = point(entities, target.endId)!;
+            const dx = b.x - a.x,
+              dy = b.y - a.y;
+            return dx * (q.x - p.x) + dy * (q.y - p.y) <= CAD_GEOMETRY_TOLERANCE * Math.hypot(dx, dy);
+          }
+          return (target.type === 'circle' || target.type === 'arc') && target.radius <= CAD_GEOMETRY_TOLERANCE;
+        })
     )
     .map(c => c.id);
 }

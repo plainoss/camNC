@@ -290,7 +290,7 @@ export const FUZZ_COMMANDS: readonly FuzzCommand[] = [
     return result.ok ? result.sketch : refused(result.message);
   }),
   inSketch('offset', 1, (random, { sketch }) => {
-    const curves = ofType(sketch, 'line', 'circle', 'arc');
+    const curves = ofType(sketch, 'line', 'circle', 'arc', 'ellipse', 'conic', 'bezier', 'spline');
     const result = offsetSketch(sketch, {
       entityIds: ids(random.sample(curves, 1 + random.int(2))),
       value: random.pick([-5, -1, 2, 6, 0]),

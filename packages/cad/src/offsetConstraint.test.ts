@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { offsetNativePrimitives } from './offsetConstraint';
+import { offsetNativePrimitives, offsetNativeSeed, refreshRationalOffsets } from './offsetConstraint';
 import {
   addArc,
+  addBezier,
   addCircle,
+  addConic,
   addConstraint,
+  addEllipse,
   addLine,
   addRectangle,
+  addSpline,
   createCadDocument,
   createCadPart,
   createPlateDocument,
@@ -21,6 +25,7 @@ import {
   type CadConstraint,
   type CadPointEntity,
   type CadSketch,
+  type CadSplineEntity,
 } from './index';
 
 const documentOf = (sketch: CadSketch) => ({ ...createCadDocument(), parts: [{ ...createCadPart(), sketch }] });
@@ -326,5 +331,183 @@ describe('one native signed Offset driver', () => {
     if (circleGroup.type !== 'offset') throw new Error('Missing circle offset');
     (circleGroup.members[0] as { openEnd?: string }).openEnd = 'start';
     expect(() => parseCadDocument(circleDoc)).toThrow();
+  });
+
+  it('computes witnesses, signed measureOffset, zero-DOF pins, topological seed/refresh, and invalid-offset rejection on rational curves', async () => {
+    // 1. Fully constrained ellipse offset -> zero DOF, exact witness & signed measureOffset, and invalid-offset on cusp edit
+    let eSketch = addEllipse(createCadPart().sketch, {
+      center: { x: 50, y: 40 },
+      axis: { x: 90, y: 40 },
+      through: { x: 50, y: 60 },
+    });
+    const ellipse = eSketch.entities.find(e => e.type === 'ellipse')!;
+    if (ellipse.type !== 'ellipse') throw new Error('Expected ellipse');
+    eSketch = {
+      ...eSketch,
+      entities: eSketch.entities.map(e => (e.type === 'point' && e.id === ellipse.centerId ? { ...e, fixed: true } : e)),
+    };
+    eSketch = addConstraint(eSketch, { type: 'horizontalPoints', pointAId: ellipse.majorStartId, pointBId: ellipse.majorEndId });
+    eSketch = addConstraint(eSketch, { type: 'distance', pointAId: ellipse.majorStartId, pointBId: ellipse.majorEndId, value: 80 });
+    eSketch = addConstraint(eSketch, { type: 'distance', pointAId: ellipse.minorStartId, pointBId: ellipse.minorEndId, value: 40 });
+    const eOffset = offsetSketch(eSketch, { entityIds: [ellipse.id], value: 5 });
+    if (!eOffset.ok) throw new Error(eOffset.message);
+
+    const solvedEllipse = await solveCadDocument(documentOf(eOffset.sketch));
+    expect(solvedEllipse.sketches[0]!.status, JSON.stringify(solvedEllipse.diagnostics)).toBe('solved');
+    expect(solvedEllipse.sketches[0]!.dof).toBe(0);
+    expect(solvedEllipse.diagnostics.filter(d => d.code === 'redundant-constraint')).toEqual([]);
+    const eConstraint = solvedEllipse.document.parts[0]!.sketch.constraints.find(c => c.id === eOffset.dimensionId)!;
+    expect(
+      measureDimension(solvedEllipse.document.parts[0]!.sketch, eConstraint as Extract<CadConstraint, { type: 'offset' }>)
+    ).toBeCloseTo(5, 4);
+    expect(
+      dimensionWitnessPoints(solvedEllipse.document.parts[0]!.sketch, eConstraint as Extract<CadConstraint, { type: 'offset' }>)
+    ).toHaveLength(2);
+
+    // Chained offset-of-offset verifies topological ordering in offsetNativeSeed and refreshRationalOffsets
+    const secondOffset = offsetSketch(solvedEllipse.document.parts[0]!.sketch, { entityIds: [eOffset.entityIds[0]!], value: -4 });
+    if (!secondOffset.ok) throw new Error(secondOffset.message);
+    const editedChain = updateDimension(documentOf(secondOffset.sketch), eOffset.dimensionId, -6);
+    const seeded = offsetNativeSeed(editedChain.parts[0]!.sketch);
+    const outerTarget = seeded.get(secondOffset.entityIds[0]!) as CadSplineEntity;
+    expect(outerTarget.type).toBe('spline');
+    const chainSolved = await solveCadDocument(editedChain);
+    expect(chainSolved.sketches[0]!.status, JSON.stringify(chainSolved.diagnostics)).toBe('solved');
+    expect(chainSolved.sketches[0]!.dof).toBe(0);
+
+    // Oversized edit triggering cusp (b^2 / a = 10 -> 12) returns invalid-offset without mutating document
+    const cuspInput = updateDimension(solvedEllipse.document, eOffset.dimensionId, 12);
+    const cuspResult = await solveCadDocument(cuspInput);
+    expect(cuspResult.sketches[0]!.status).toBe('invalid');
+    expect(cuspResult.document).toEqual(cuspInput);
+    expect(cuspResult.diagnostics.some(d => d.code === 'invalid-offset' && d.constraintIds?.includes(eOffset.dimensionId))).toBe(true);
+
+    // 2. Open conic + bezier + spline witness, signed measureOffset, and direct refreshRationalOffsets
+    const cSketch = freeze(
+      addConic(createCadPart().sketch, { start: { x: 0, y: 0 }, end: { x: 60, y: 0 }, control: { x: 30, y: 30 }, rho: 0.5 })
+    );
+    const conic = cSketch.entities.find(e => e.type === 'conic')!;
+    const cOffset = offsetSketch(cSketch, { entityIds: [conic.id], value: -7 });
+    if (!cOffset.ok) throw new Error(cOffset.message);
+    const cGroup = cOffset.sketch.constraints.find(c => c.id === cOffset.dimensionId)!;
+    expect(measureDimension(cOffset.sketch, cGroup as Extract<CadConstraint, { type: 'offset' }>)).toBeCloseTo(-7, 4);
+    expect(dimensionWitnessPoints(cOffset.sketch, cGroup as Extract<CadConstraint, { type: 'offset' }>)).toHaveLength(2);
+
+    const refreshedSketch = structuredClone(cOffset.sketch);
+    (refreshedSketch.constraints.find(c => c.id === cOffset.dimensionId) as { value: number }).value = 4;
+    expect(refreshRationalOffsets(refreshedSketch)).toEqual([]);
+    expect(
+      measureDimension(
+        refreshedSketch,
+        refreshedSketch.constraints.find(c => c.id === cOffset.dimensionId) as Extract<CadConstraint, { type: 'offset' }>
+      )
+    ).toBeCloseTo(4, 4);
+
+    // 3. Mixed line + bezier chain openEnd witness & zero-DOF solve
+    let mSketch = freeze(addLine(createCadPart().sketch, { x1: 0, y1: 0, x2: 40, y2: 0 }));
+    mSketch = freeze(
+      addBezier(mSketch, {
+        points: [
+          { x: 40, y: 0 },
+          { x: 60, y: 0 },
+          { x: 80, y: 20 },
+        ],
+      })
+    );
+    const [mLine, mBez] = mSketch.entities.filter(e => e.type !== 'point' && !e.construction);
+    const mOffset = offsetSketch(mSketch, { entityIds: [mLine!.id, mBez!.id], value: 5 });
+    if (!mOffset.ok) throw new Error(mOffset.message);
+    const mSolved = await solveCadDocument(documentOf(mOffset.sketch));
+    expect(mSolved.sketches[0]!.status, JSON.stringify(mSolved.diagnostics)).toBe('solved');
+    expect(mSolved.sketches[0]!.dof).toBe(0);
+    expect(mSolved.diagnostics.filter(d => d.code === 'redundant-constraint')).toEqual([]);
+
+    // 4. Malformed rational offset member validation in parseCadDocument
+    const badClosedWithEndpoints = structuredClone(documentOf(eOffset.sketch));
+    const badClosedConstraint = badClosedWithEndpoints.parts[0]!.sketch.constraints.find(c => c.id === eOffset.dimensionId)!;
+    if (badClosedConstraint.type !== 'offset') throw new Error('Missing ellipse offset');
+    (badClosedConstraint.members[0] as { endpoints?: boolean }).endpoints = true;
+    expect(() => parseCadDocument(badClosedWithEndpoints)).toThrow();
+
+    const badOpenWithoutEndpoints = structuredClone(documentOf(cOffset.sketch));
+    const badOpenConstraint = badOpenWithoutEndpoints.parts[0]!.sketch.constraints.find(c => c.id === cOffset.dimensionId)!;
+    if (badOpenConstraint.type !== 'offset') throw new Error('Missing conic offset');
+    delete (badOpenConstraint.members[0] as { endpoints?: boolean }).endpoints;
+    expect(() => parseCadDocument(badOpenWithoutEndpoints)).toThrow();
+
+    const closedSp = addSpline(createCadPart().sketch, {
+      closed: true,
+      points: [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 40, y: 40 },
+        { x: 0, y: 40 },
+      ],
+    });
+    const closedSpRes = offsetSketch(closedSp, { entityIds: [closedSp.entities.find(e => e.type === 'spline')!.id], value: 3 });
+    if (!closedSpRes.ok) throw new Error(closedSpRes.message);
+    const badClosedOpenEnd = structuredClone(documentOf(closedSpRes.sketch));
+    const badSpConstraint = badClosedOpenEnd.parts[0]!.sketch.constraints.find(c => c.id === closedSpRes.dimensionId)!;
+    if (badSpConstraint.type !== 'offset') throw new Error('Missing spline offset');
+    (badSpConstraint.members[0] as { openEnd?: string }).openEnd = 'start';
+    expect(() => parseCadDocument(badClosedOpenEnd)).toThrow();
+  });
+
+  it('re-solves mixed arc+bezier+line closed loops when a source dimension moves an arc endpoint past the offset arc radius', async () => {
+    const aEnd = 0.2;
+    let sk = createCadPart().sketch;
+    sk = addLine(sk, { x1: 0, y1: 0, x2: 40, y2: 0 });
+    sk = addArc(sk, { cx: 0, cy: 0, radius: 40, startAngle: 0, endAngle: aEnd });
+    sk = addBezier(sk, {
+      points: [
+        { x: 40 * Math.cos(aEnd), y: 40 * Math.sin(aEnd) },
+        { x: 15, y: 70 },
+        { x: 0, y: 75 },
+      ],
+    });
+    sk = addLine(sk, { x1: 0, y1: 75, x2: 0, y2: 0 });
+
+    const [bot, arc, bez, lft] = sk.entities.filter(e => e.type !== 'point') as [
+      Extract<CadSketch['entities'][number], { type: 'line' }>,
+      Extract<CadSketch['entities'][number], { type: 'arc' }>,
+      Extract<CadSketch['entities'][number], { type: 'bezier' }>,
+      Extract<CadSketch['entities'][number], { type: 'line' }>,
+    ];
+    sk = addConstraint(sk, { type: 'coincident', pointAId: bot.startId, pointBId: `${sk.id}:origin` });
+    sk = addConstraint(sk, { type: 'coincident', pointAId: arc.centerId, pointBId: `${sk.id}:origin` });
+    sk = addConstraint(sk, { type: 'coincident', pointAId: bot.endId, pointBId: arc.startId });
+    sk = addConstraint(sk, { type: 'coincident', pointAId: arc.endId, pointBId: bez.startId });
+    sk = addConstraint(sk, { type: 'coincident', pointAId: bez.endId, pointBId: lft.startId });
+    sk = addConstraint(sk, { type: 'coincident', pointAId: lft.endId, pointBId: bot.startId });
+    sk = addConstraint(sk, { type: 'horizontal', entityId: bot.id });
+    sk = addConstraint(sk, { type: 'vertical', entityId: lft.id });
+    sk = addConstraint(sk, { type: 'distanceX', pointAId: bot.startId, pointBId: bot.endId, value: 40, label: 'R' });
+    sk = addConstraint(sk, { type: 'distanceY', pointAId: lft.endId, pointBId: lft.startId, value: 75, label: 'H' });
+    sk = addConstraint(sk, {
+      type: 'distanceY',
+      pointAId: arc.centerId,
+      pointBId: arc.endId,
+      value: 40 * Math.sin(aEnd),
+      label: 'ArcEndY',
+    });
+    const ctrl = points(sk).get(bez.controlPointIds[1]!)!;
+    sk = addConstraint(sk, { type: 'distanceX', pointAId: `${sk.id}:origin`, pointBId: ctrl.id, value: ctrl.x });
+    sk = addConstraint(sk, { type: 'distanceY', pointAId: `${sk.id}:origin`, pointBId: ctrl.id, value: ctrl.y });
+
+    const base = await solveCadDocument(documentOf(sk));
+    expect(base.status).toBe('solved');
+    expect(base.sketches[0]!.dof).toBe(0);
+
+    const off = offsetSketch(base.document.parts[0]!.sketch, { entityIds: [bot.id], value: 5, wholeLoop: true });
+    if (!off.ok) throw new Error(off.message);
+    const s0 = await solveCadDocument(documentOf(off.sketch));
+    expect(s0.status).toBe('solved');
+    expect(s0.sketches[0]!.dof).toBe(0);
+
+    const arcEndYId = s0.document.parts[0]!.sketch.constraints.find(c => c.label === 'ArcEndY')!.id;
+    const moved = await solveCadDocument(updateDimension(s0.document, arcEndYId, 38));
+    expect(moved.status, JSON.stringify(moved.diagnostics)).toBe('solved');
+    expect(moved.sketches[0]!.dof).toBe(0);
+    expect(moved.parts[0]!.holes).toHaveLength(1);
   });
 });

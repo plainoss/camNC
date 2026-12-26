@@ -1,20 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
   addArc,
+  addBezier,
   addCircle,
   addConic,
+  addConstraint,
+  addEllipse,
   addLine,
+  addSpline,
+  closestCurvePoint,
   createCadDocument,
   createCadPart,
   createPlateDocument,
+  evaluateCadPart,
+  evaluateCurvePoint,
   parseCadDocument,
+  polygonArea,
   removeConstraint,
   solveCadDocument,
+  splineHandleId,
+  tessellateCurve,
   updateDimension,
   validateCadDocument,
 } from './index';
 import { offsetSketch } from './offset';
-import type { CadDocument, CadLineEntity, CadPointEntity, CadSketch } from './types';
+import type { CadDocument, CadEllipseEntity, CadLineEntity, CadPointEntity, CadSketch, CadSplineEntity } from './types';
 
 const lines = (sketch: CadSketch) =>
   sketch.entities.filter((entity): entity is CadLineEntity => entity.type === 'line' && !entity.construction);
@@ -501,7 +511,7 @@ describe('linked Offset command', () => {
     if (constraint.type !== 'offset') throw new Error('Missing offset');
     // Both left and right legs point toward bottom, so both open ends sit at each leg's 'start'.
     expect(constraint.members.map(m => ('openEnd' in m ? m.openEnd : undefined))).toEqual(['start', undefined, 'start']);
-    expect(constraint.members.every(m => m.kind !== 'circle' && !m.endpoints)).toBe(true);
+    expect(constraint.members.every(m => 'endpoints' in m && !m.endpoints)).toBe(true);
     const native = await solved(documentFor(result.sketch));
     expect(native.sketches[0]!.dof).toBe(0);
     expectBounds(native.document.parts[0]!.sketch, result.entityIds, { x0: 10, y0: 10, x1: 90, y1: 80 });
@@ -585,16 +595,331 @@ describe('linked Offset command', () => {
     expect(crossing).toEqual(crossBefore);
   });
 
-  it('rejects an oversized circular radius, unsupported curves, missing IDs, and empty selections', () => {
+  it('rejects an oversized circular radius, spline tangent handles, missing IDs, and empty selections', () => {
     let sketch = addCircle(createCadPart().sketch, { x: 40, y: 50, radius: 20 });
     const circle = sketch.entities.find(entity => entity.type === 'circle')!;
     const before = structuredClone(sketch);
     expect(offsetSketch(sketch, { entityIds: [circle.id], value: 20 }).ok).toBe(false);
     expect(sketch).toEqual(before);
-    sketch = addConic(sketch, { start: { x: 0, y: 0 }, end: { x: 60, y: 0 }, control: { x: 30, y: 40 } });
-    expect(offsetSketch(sketch, { entityIds: [sketch.entities.at(-1)!.id], value: 5 }).ok).toBe(false);
+    sketch = addSpline(sketch, {
+      points: [
+        { x: 0, y: 0 },
+        { x: 30, y: 20 },
+        { x: 60, y: 0 },
+      ],
+    });
+    const spline = sketch.entities.find(entity => entity.type === 'spline')!;
+    expect(offsetSketch(sketch, { entityIds: [splineHandleId(spline.id, 'start')], value: 5 }).ok).toBe(false);
     const rectangle = createPlateDocument().parts[0]!.sketch;
     expect(offsetSketch(rectangle, { entityIds: ['missing'], value: 5 }).ok).toBe(false);
     expect(offsetSketch(rectangle, { entityIds: [], value: 5 }).ok).toBe(false);
+  });
+
+  it('offsets an ellipse inward by default, reverses outward, refuses cusps, and follows source axis edits', async () => {
+    let sketch = addEllipse(createCadPart().sketch, {
+      center: { x: 60, y: 40 },
+      axis: { x: 100, y: 40 },
+      through: { x: 60, y: 60 },
+    });
+    const ellipse = sketch.entities.find(e => e.type === 'ellipse')!;
+    if (ellipse.type !== 'ellipse') throw new Error('Expected ellipse');
+    sketch = {
+      ...sketch,
+      entities: sketch.entities.map(e => (e.type === 'point' && e.id === ellipse.centerId ? { ...e, fixed: true } : e)),
+    };
+    sketch = addConstraint(sketch, { type: 'horizontalPoints', pointAId: ellipse.majorStartId, pointBId: ellipse.majorEndId });
+    sketch = addConstraint(sketch, {
+      type: 'distance',
+      pointAId: ellipse.majorStartId,
+      pointBId: ellipse.majorEndId,
+      value: 80,
+      label: 'Major',
+    });
+    sketch = addConstraint(sketch, {
+      type: 'distance',
+      pointAId: ellipse.minorStartId,
+      pointBId: ellipse.minorEndId,
+      value: 40,
+      label: 'Minor',
+    });
+    const majorId = sketch.constraints.find(c => c.label === 'Major')!.id;
+
+    // Minimum radius of curvature is b^2 / a = 20^2 / 40 = 10 mm -> inward 10 mm must refuse cusp.
+    const before = structuredClone(sketch);
+    expect(offsetSketch(sketch, { entityIds: [ellipse.id], value: 10 }).ok).toBe(false);
+    expect(offsetSketch(sketch, { entityIds: [ellipse.id], value: 12 }).ok).toBe(false);
+    expect(sketch).toEqual(before);
+
+    const res = apply(sketch, [ellipse.id], 5);
+    expect(res.entityIds).toHaveLength(1);
+    const target = res.sketch.entities.find(e => e.id === res.entityIds[0]) as CadSplineEntity;
+    expect(target.type).toBe('spline');
+    expect(target.closed).toBe(true);
+    expect(target.startId).toBe(target.fitPointIds[0]);
+    expect(target.endId).toBe(target.fitPointIds[0]);
+
+    const pts = new Map(res.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    const sourceArea = Math.abs(polygonArea(tessellateCurve(ellipse, pts, 0.01).slice(0, -1)));
+    const targetArea = Math.abs(polygonArea(tessellateCurve(target, pts, 0.01).slice(0, -1)));
+    expect(targetArea).toBeLessThan(sourceArea);
+
+    const doc = documentFor(res.sketch);
+    expect(validateCadDocument(doc)).toEqual([]);
+    expect(parseCadDocument(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
+
+    const initial = await solved(doc);
+    expect(initial.sketches[0]!.dof).toBe(0);
+    expect(initial.parts[0]!.holes).toHaveLength(1);
+
+    const outward = await solved(updateDimension(initial.document, res.dimensionId, -6));
+    const outSketch = outward.document.parts[0]!.sketch;
+    const outPts = new Map(outSketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    const outTarget = outSketch.entities.find(e => e.id === target.id) as CadSplineEntity;
+    const outArea = Math.abs(polygonArea(tessellateCurve(outTarget, outPts, 0.01).slice(0, -1)));
+    expect(outArea).toBeGreaterThan(sourceArea);
+    expect(outward.sketches[0]!.dof).toBe(0);
+    const pSrc = evaluateCurvePoint(ellipse, outPts, 0);
+    const pOff = closestCurvePoint(outTarget, outPts, pSrc).point;
+    expect(Math.hypot(pOff.x - pSrc.x, pOff.y - pSrc.y)).toBeCloseTo(6, 3);
+
+    // Source axis edit propagates to the offset spline.
+    const resized = await solved(updateDimension(outward.document, majorId, 100));
+    const rSketch = resized.document.parts[0]!.sketch;
+    const rPts = new Map(rSketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+    const rEllipse = rSketch.entities.find(e => e.id === ellipse.id) as CadEllipseEntity;
+    const rTarget = rSketch.entities.find(e => e.id === target.id) as CadSplineEntity;
+    const rSrc = evaluateCurvePoint(rEllipse, rPts, 0);
+    const rOff = closestCurvePoint(rTarget, rPts, rSrc).point;
+    expect(rSrc.x).toBeCloseTo(110, 5);
+    expect(Math.hypot(rOff.x - rSrc.x, rOff.y - rSrc.y)).toBeCloseTo(6, 3);
+    expect(resized.sketches[0]!.dof).toBe(0);
+  });
+
+  it('offsets conic, Bézier, and open/closed splines with handles, sign flips, and cusp/self-intersection refusals', async () => {
+    // 1. Conic open offset
+    const conicSketch = fixPoints(
+      addConic(createCadPart().sketch, { start: { x: 0, y: 0 }, end: { x: 80, y: 0 }, control: { x: 40, y: 50 }, rho: 0.5 })
+    );
+    const conic = conicSketch.entities.find(e => e.type === 'conic')!;
+    const conicRes = apply(conicSketch, [conic.id], 5);
+    const conicCopy = conicRes.sketch.entities.find(e => e.id === conicRes.entityIds[0]) as CadSplineEntity;
+    expect(conicCopy.type).toBe('spline');
+    expect(conicCopy.closed).toBe(false);
+    expect(conicRes.sketch.entities.some(e => e.id === splineHandleId(conicCopy.id, 'start'))).toBe(true);
+    expect(conicRes.sketch.entities.some(e => e.id === splineHandleId(conicCopy.id, 'end'))).toBe(true);
+    const conicSolved = await solved(documentFor(conicRes.sketch));
+    const conicFlipped = await solved(updateDimension(conicSolved.document, conicRes.dimensionId, -5));
+    const cfPts = new Map(
+      conicFlipped.document.parts[0]!.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p])
+    );
+    const cfMidSrc = evaluateCurvePoint(conic, cfPts, 0.5);
+    const cfMidTgt = closestCurvePoint(
+      conicFlipped.document.parts[0]!.sketch.entities.find(e => e.id === conicCopy.id) as CadSplineEntity,
+      cfPts,
+      cfMidSrc
+    ).point;
+    expect(cfMidTgt.y).toBeLessThan(cfMidSrc.y);
+    expect(Math.hypot(cfMidTgt.x - cfMidSrc.x, cfMidTgt.y - cfMidSrc.y)).toBeCloseTo(5, 3);
+    expect(offsetSketch(conicSketch, { entityIds: [conic.id], value: -32 }).ok).toBe(false);
+    expect(offsetSketch(conicSketch, { entityIds: [conic.id], value: -50 }).ok).toBe(false);
+
+    // 2. Bézier open offset & self-intersection refusal on tight S/U bend
+    const bezSketch = fixPoints(
+      addBezier(createCadPart().sketch, {
+        points: [
+          { x: 0, y: 0 },
+          { x: 20, y: 40 },
+          { x: 60, y: 40 },
+          { x: 80, y: 0 },
+        ],
+      })
+    );
+    const bez = bezSketch.entities.find(e => e.type === 'bezier')!;
+    const bezRes = apply(bezSketch, [bez.id], 4);
+    const bezSolved = await solved(documentFor(bezRes.sketch));
+    expect(bezSolved.sketches[0]!.dof).toBe(0);
+    // Tight U-bend whose inward offset crosses itself / forms a cusp.
+    const tightBez = fixPoints(
+      addBezier(createCadPart().sketch, {
+        points: [
+          { x: 0, y: 40 },
+          { x: 5, y: 0 },
+          { x: 15, y: 0 },
+          { x: 20, y: 40 },
+        ],
+      })
+    );
+    expect(offsetSketch(tightBez, { entityIds: [tightBez.entities.find(e => e.type === 'bezier')!.id], value: 15 }).ok).toBe(false);
+
+    // 3. Open & closed splines (both CCW and CW closed orientation keep positive inward)
+    const openSp = fixPoints(
+      addSpline(createCadPart().sketch, {
+        points: [
+          { x: 0, y: 0 },
+          { x: 30, y: 25 },
+          { x: 60, y: 5 },
+          { x: 90, y: 30 },
+        ],
+      })
+    );
+    const openSpEntity = openSp.entities.find(e => e.type === 'spline')!;
+    const openSpRes = apply(openSp, [openSpEntity.id], 3);
+    const openSpSolved = await solveCadDocument(documentFor(openSpRes.sketch), { sketchOnly: true });
+    expect(openSpSolved.status, JSON.stringify(openSpSolved.diagnostics)).toBe('solved');
+    expect(openSpSolved.sketches[0]!.status).toBe('solved');
+
+    for (const ring of [
+      [
+        { x: 0, y: 0 },
+        { x: 80, y: 0 },
+        { x: 80, y: 60 },
+        { x: 0, y: 60 },
+      ],
+      [
+        { x: 0, y: 0 },
+        { x: 0, y: 60 },
+        { x: 80, y: 60 },
+        { x: 80, y: 0 },
+      ],
+    ]) {
+      const closedSp = fixPoints(addSpline(createCadPart().sketch, { closed: true, points: ring }));
+      const sp = closedSp.entities.find(e => e.type === 'spline')!;
+      const spRes = apply(closedSp, [sp.id], 4);
+      const pts = new Map(spRes.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+      const srcArea = Math.abs(polygonArea(tessellateCurve(sp, pts, 0.01).slice(0, -1)));
+      const tgt = spRes.sketch.entities.find(e => e.id === spRes.entityIds[0]) as CadSplineEntity;
+      const tgtArea = Math.abs(polygonArea(tessellateCurve(tgt, pts, 0.01).slice(0, -1)));
+      expect(tgtArea).toBeLessThan(srcArea);
+      const solvedClosed = await solved(documentFor(spRes.sketch));
+      expect(solvedClosed.sketches[0]!.dof).toBe(0);
+    }
+  });
+
+  it('offsets mixed line+bezier closed loops, extrapolates outward corners, handles tangent joins, and propagates Width edits', async () => {
+    // Mixed closed loop: bottom, right, top-bezier arch, left
+    let sketch = createCadPart().sketch;
+    sketch = addLine(sketch, { x1: 0, y1: 0, x2: 100, y2: 0 });
+    sketch = addLine(sketch, { x1: 100, y1: 0, x2: 100, y2: 60 });
+    sketch = addBezier(sketch, {
+      points: [
+        { x: 100, y: 60 },
+        { x: 70, y: 90 },
+        { x: 30, y: 90 },
+        { x: 0, y: 60 },
+      ],
+    });
+    sketch = addLine(sketch, { x1: 0, y1: 60, x2: 0, y2: 0 });
+    const [bottom, right, arch, left] = sketch.entities.filter(e => e.type !== 'point') as [
+      CadLineEntity,
+      CadLineEntity,
+      Extract<CadSketch['entities'][number], { type: 'bezier' }>,
+      CadLineEntity,
+    ];
+    sketch = addConstraint(sketch, { type: 'coincident', pointAId: bottom.startId, pointBId: `${sketch.id}:origin` });
+    sketch = addConstraint(sketch, { type: 'horizontal', entityId: bottom.id });
+    sketch = addConstraint(sketch, { type: 'vertical', entityId: right.id });
+    sketch = addConstraint(sketch, { type: 'vertical', entityId: left.id });
+    sketch = addConstraint(sketch, {
+      type: 'distanceX',
+      pointAId: bottom.startId,
+      pointBId: bottom.endId,
+      value: 100,
+      label: 'Width',
+      sourceEntityId: bottom.id,
+    });
+    sketch = addConstraint(sketch, {
+      type: 'distanceY',
+      pointAId: right.startId,
+      pointBId: right.endId,
+      value: 60,
+      label: 'Height',
+      sourceEntityId: right.id,
+    });
+    sketch = addConstraint(sketch, { type: 'distanceY', pointAId: left.endId, pointBId: left.startId, value: 60, sourceEntityId: left.id });
+    for (const poleId of arch.controlPointIds.slice(1, -1)) {
+      const p = point(sketch, poleId);
+      sketch = addConstraint(sketch, { type: 'distanceX', pointAId: `${sketch.id}:origin`, pointBId: poleId, value: p.x });
+      sketch = addConstraint(sketch, { type: 'distanceY', pointAId: `${sketch.id}:origin`, pointBId: poleId, value: p.y });
+    }
+    const base = await solved(documentFor(sketch));
+    expect(base.sketches[0]!.dof).toBe(0);
+
+    // Outward offset (-8) requires tangent extrapolation at the sharp corners between vertical lines and angled arch ends.
+    const mixed = apply(base.document.parts[0]!.sketch, [bottom.id], -8, true);
+    expect(mixed.entityIds).toHaveLength(4);
+    const mixedDoc = { ...base.document, parts: [{ ...base.document.parts[0]!, sketch: mixed.sketch }] };
+    expect(validateCadDocument(mixedDoc)).toEqual([]);
+    const initial = await solved(mixedDoc);
+    expect(initial.sketches[0]!.dof).toBe(0);
+    expect(initial.parts[0]!.holes).toHaveLength(1);
+    const archTarget = initial.document.parts[0]!.sketch.entities.find(
+      e => e.type === 'spline' && mixed.entityIds.includes(e.id)
+    ) as CadSplineEntity;
+    expect(point(initial.document.parts[0]!.sketch, archTarget.startId).x).toBeCloseTo(108, 5);
+    expect(point(initial.document.parts[0]!.sketch, archTarget.endId).x).toBeCloseTo(-8, 5);
+
+    // Flip inward (+6) and edit Width (100 -> 130)
+    const inward = await solved(updateDimension(initial.document, mixed.dimensionId, 6));
+    expect(inward.sketches[0]!.dof).toBe(0);
+    const widthId = inward.document.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!.id;
+    const widened = await solved(updateDimension(inward.document, widthId, 130));
+    expect(widened.sketches[0]!.dof).toBe(0);
+    expect(point(widened.document.parts[0]!.sketch, archTarget.startId).x).toBeCloseTo(124, 5);
+    expect(point(widened.document.parts[0]!.sketch, archTarget.endId).x).toBeCloseTo(6, 5);
+
+    // Tangent open chain: horizontal line + G1 tangent quadratic Bézier
+    let tangentChain = fixPoints(addLine(createCadPart().sketch, { x1: 0, y1: 0, x2: 50, y2: 0 }));
+    tangentChain = fixPoints(
+      addBezier(tangentChain, {
+        points: [
+          { x: 50, y: 0 },
+          { x: 80, y: 0 },
+          { x: 100, y: 30 },
+        ],
+      })
+    );
+    const [tLine, tBez] = tangentChain.entities.filter(e => e.type !== 'point');
+    const chainRes = apply(tangentChain, [tLine!.id, tBez!.id], 5);
+    expect(chainRes.entityIds).toHaveLength(2);
+    const chainSolved = await solved(documentFor(chainRes.sketch));
+    expect(chainSolved.sketches[0]!.dof).toBe(0);
+
+    // Face-edge stripping & degenerate source geometry refusal
+    const faceSketch = addConic(createCadPart().sketch, { start: { x: 0, y: 0 }, end: { x: 40, y: 0 }, control: { x: 20, y: 20 } });
+    const faceConic = faceSketch.entities.find(e => e.type === 'conic')!;
+    const markedFace: CadSketch = {
+      ...faceSketch,
+      entities: faceSketch.entities.map(e => (e.id === faceConic.id ? { ...e, faceEdge: true, construction: true } : e)),
+    };
+    const faceOffset = apply(markedFace, [faceConic.id], 4);
+    const faceTarget = faceOffset.sketch.entities.find(e => e.id === faceOffset.entityIds[0]) as CadSplineEntity;
+    expect(faceTarget.faceEdge).toBeUndefined();
+    expect(faceTarget.construction).toBeUndefined();
+    for (const fitId of faceTarget.fitPointIds) expect(point(faceOffset.sketch, fitId).construction).toBeUndefined();
+    expect(evaluateCadPart({ id: 'p', name: 'P', thickness: 1, sketch: createPlateDocument().parts[0]!.sketch }).part).toBeDefined();
+
+    const degenerate = addBezier(createCadPart().sketch, {
+      points: [
+        { x: 10, y: 10 },
+        { x: 10, y: 10 },
+        { x: 10, y: 10 },
+      ],
+    });
+    expect(offsetSketch(degenerate, { entityIds: [degenerate.entities.find(e => e.type === 'bezier')!.id], value: 4 }).ok).toBe(false);
+  });
+
+  it('keeps offset distance accurate around high-curvature conic apexes without uniform-sampling overshoot', () => {
+    const sketch = fixPoints(
+      addConic(createCadPart().sketch, { start: { x: 0, y: 0 }, end: { x: 50, y: 50 }, control: { x: 50, y: 0 }, rho: 0.85 })
+    );
+    const conic = sketch.entities.find(e => e.type === 'conic')!;
+    for (const value of [5, 6]) {
+      const res = apply(sketch, [conic.id], value);
+      const pts = new Map(res.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+      const target = res.sketch.entities.find(e => e.id === res.entityIds[0]) as CadSplineEntity;
+      const pSrc = evaluateCurvePoint(conic, pts, 0.5);
+      const pOff = closestCurvePoint(target, pts, pSrc).point;
+      expect(Math.hypot(pOff.x - pSrc.x, pOff.y - pSrc.y)).toBeCloseTo(value, 2);
+    }
   });
 });

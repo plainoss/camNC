@@ -430,9 +430,15 @@
         },
         {
           "item": "Offset lines, circles, arcs and closed line/arc loops by one signed distance",
-          "status": "partial",
-          "evidence": ["sketch/offset/loop-inward-default", "sketch/offset/negative-reverses", "packages/cad/src/offset.test.ts"],
-          "note": "Rational curves are refused."
+          "status": "done",
+          "evidence": [
+            "sketch/offset/loop-inward-default",
+            "sketch/offset/negative-reverses",
+            "packages/cad/src/offset.test.ts",
+            "packages/cad/src/offsetConstraint.test.ts",
+            "apps/camNC/src/cad/CadEditor.modificationTools.test.tsx"
+          ],
+          "note": "Supports lines, circles, arcs, ellipses, conics, fit splines, Bézier curves, and mixed open chains or closed loops as linked spline offsets with cusp and self-intersection refusal."
         },
         {
           "item": "Mirror points, lines, circles and arcs about a straight axis as linked copies",

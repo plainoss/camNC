@@ -19,7 +19,7 @@ describe('modification gesture phases', () => {
     expect(transitionModification(selected, { type: 'complete' })).toMatchObject({ phase: 'mirror', picking: 'entities', entityIds: [] });
     expect(beginModification(sketch, 'mirror', [])).toMatchObject({ picking: 'entities' });
   });
-  it('accepts ellipses, conics, fit splines and Béziers for mirror, open rational curves for extend, and keeps offset restricted', () => {
+  it('accepts ellipses, conics, fit splines and Béziers for mirror and offset, and open rational curves for extend', () => {
     let sketch = addEllipse(createCadPart().sketch, { center: { x: 30, y: 30 }, axis: { x: 60, y: 30 }, through: { x: 30, y: 45 } });
     sketch = addConic(sketch, { start: { x: 80, y: 10 }, end: { x: 120, y: 10 }, control: { x: 100, y: 40 }, rho: 0.5 });
     sketch = addBezier(sketch, {
@@ -53,7 +53,7 @@ describe('modification gesture phases', () => {
     expect(curveIds).toHaveLength(5);
     expect(modificationSourceIds(sketch, curveIds, 'mirror')).toEqual(curveIds);
     expect(beginModification(sketch, 'mirror', curveIds)).toEqual({ phase: 'mirror', entityIds: curveIds, picking: 'axis' });
-    expect(modificationSourceIds(sketch, curveIds, 'offset')).toEqual([]);
+    expect(modificationSourceIds(sketch, [...curveIds, splineHandleId(openSpline.id, 'start')], 'offset')).toEqual(curveIds);
     expect(modificationSourceIds(sketch, [...curveIds, splineHandleId(openSpline.id, 'start')], 'extend')).toEqual(openIds);
   });
   it('locks an extend endpoint until completion or cancellation, independent of later pointer position', () => {

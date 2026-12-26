@@ -87,8 +87,8 @@ describe('linked scripted offsets', () => {
     expect(sketch.entities.filter(e => e.type === 'arc')).toHaveLength(8);
     expect(sketch.constraints.find(c => c.type === 'offset')!.members.some(m => m.kind === 'arc')).toBe(true);
   });
-  it('refuses unsupported native curves and collapsed offsets atomically', async () => {
-    const first = await editCad(
+  it('offsets ellipses as linked closed splines and refuses non-curve or collapsed offsets atomically', async () => {
+    const linked = await editCad(
       null,
       d => {
         const p = d.newPart('Oval');
@@ -97,8 +97,24 @@ describe('linked scripted offsets', () => {
       },
       fast
     );
-    expect(first.scriptError).toMatch(/supports straight lines, circles and circular arcs/);
-    expect(first.document.parts).toHaveLength(0);
+    expect(linked.ok, JSON.stringify(linked.report)).toBe(true);
+    const sketch = linked.document.parts[0]!.sketch;
+    const offset = sketch.constraints.find(c => c.type === 'offset');
+    expect(offset?.members[0]).toMatchObject({ kind: 'ellipse', side: 1 });
+    expect(sketch.entities.some(e => e.id === offset?.members[0]?.targetId && e.type === 'spline' && e.closed)).toBe(true);
+
+    const refused = await editCad(
+      null,
+      d => {
+        const p = d.newPart('PointOnly');
+        const ellipse = p.profile.ellipse({ at: [50, 50], rx: 30, ry: 20 });
+        p.profile.offset([ellipse.center], { distance: 2 });
+      },
+      fast
+    );
+    expect(refused.scriptError).toMatch(/Offset/i);
+    expect(refused.document.parts).toHaveLength(0);
+
     const collapsed = await editCad(
       null,
       d => {
@@ -109,6 +125,7 @@ describe('linked scripted offsets', () => {
       fast
     );
     expect(collapsed.scriptError).toMatch(/collapse/);
+    expect(collapsed.document.parts).toHaveLength(0);
   });
 });
 

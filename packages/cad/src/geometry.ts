@@ -251,12 +251,31 @@ export function validateCadDocument(document: CadDocument): CadDiagnostic[] {
         const sources = new Set(c.members.map(member => member.sourceId));
         const targets = new Set<string>();
         for (const member of c.members) {
+          const source = entities.get(member.sourceId);
+          const target = entities.get(member.targetId);
+          const isLegacy = member.kind === 'line' || member.kind === 'circle' || member.kind === 'arc';
+          const isRational = member.kind === 'ellipse' || member.kind === 'conic' || member.kind === 'bezier' || member.kind === 'spline';
+          const rationalClosed = member.kind === 'ellipse' || (source?.type === 'spline' && !!source.closed);
+          const validLegacy =
+            isLegacy &&
+            source?.type === member.kind &&
+            target?.type === member.kind &&
+            (member.kind === 'circle' || ('endpoints' in member && typeof member.endpoints === 'boolean'));
+          const validRational =
+            isRational &&
+            source?.type === member.kind &&
+            target?.type === 'spline' &&
+            (rationalClosed
+              ? !!target.closed &&
+                (!('endpoints' in member) || member.endpoints === undefined) &&
+                (!('openEnd' in member) || member.openEnd === undefined)
+              : !target.closed &&
+                'endpoints' in member &&
+                typeof member.endpoints === 'boolean' &&
+                (member.openEnd === undefined || member.openEnd === 'start' || member.openEnd === 'end'));
           if (
-            !['line', 'circle', 'arc'].includes(member.kind) ||
-            entities.get(member.sourceId)?.type !== member.kind ||
-            entities.get(member.targetId)?.type !== member.kind ||
+            (!validLegacy && !validRational) ||
             (member.side !== 1 && member.side !== -1) ||
-            (member.kind !== 'circle' && typeof member.endpoints !== 'boolean') ||
             sources.has(member.targetId) ||
             targets.has(member.targetId)
           )
