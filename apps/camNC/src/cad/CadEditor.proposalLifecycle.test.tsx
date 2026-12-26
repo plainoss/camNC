@@ -14,6 +14,7 @@ import { readConversation } from './assistant/conversationStore';
 
 vi.mock('./assistant/loop', { spy: true });
 vi.mock('./WorkspaceView', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 const ids: string[] = [];
 afterEach(() => {
   cleanup();
