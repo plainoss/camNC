@@ -17,7 +17,7 @@ import {
   type CarvingItemV1,
   type CarvingV1,
 } from './carving';
-import { maskOutline, outlineArt } from './carvingOutline';
+import { inkMask, maskOutline, outlineArt } from './carvingOutline';
 import { camWorker } from './camQueries';
 import { createCarvingJob, modelKey } from './jobDb';
 import { firstStage } from './openModelFile';
@@ -156,6 +156,61 @@ describe('carving outlines', () => {
 
   it('say why an SVG cannot be read', async () => {
     await expect(outlineArt({ kind: 'svg', svg: '<not svg', fileName: 'x.svg' }, 10)).rejects.toThrow(/could not be read/);
+  });
+
+  it('matches grayscale ink thresholds and captures saturated colors in inkMask', () => {
+    const rgba = (...pixels: [number, number, number, number][]) => new Uint8ClampedArray(pixels.flat());
+    // Grayscale parity: dark gray (100) is ink, light gray (200) and faint paper (240) are background; 127 vs 128 boundary.
+    const gray = inkMask(
+      rgba([100, 100, 100, 255], [200, 200, 200, 255], [240, 240, 240, 255], [127, 127, 127, 255], [128, 128, 128, 255], [0, 0, 0, 120]),
+      6,
+      1
+    );
+    expect(Array.from(gray)).toEqual([1, 0, 0, 1, 0, 0]);
+
+    // Saturated colors (#ffff00 yellow, #00ffff cyan, #ff6600 orange, #ff0000 red) all score ink, white does not.
+    const colored = inkMask(rgba([255, 255, 0, 255], [0, 255, 255, 255], [255, 102, 0, 255], [255, 0, 0, 255], [255, 255, 255, 255]), 5, 1);
+    expect(Array.from(colored)).toEqual([1, 1, 1, 1, 0]);
+  });
+
+  it('recovers light-on-transparent silhouettes only when allowAlphaFallback is set and transparent pixels exist', () => {
+    const rgba = (...pixels: [number, number, number, number][]) => new Uint8ClampedArray(pixels.flat());
+    const whiteOnTransparent = rgba([255, 255, 255, 0], [255, 255, 255, 255], [250, 250, 250, 255], [0, 0, 0, 0]);
+    expect(Array.from(inkMask(whiteOnTransparent, 4, 1))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(inkMask(whiteOnTransparent, 4, 1, { allowAlphaFallback: true }))).toEqual([0, 1, 1, 0]);
+
+    // Solid opaque white canvas has no transparent pixels, so alpha fallback must leave it empty.
+    const solidWhite = rgba([255, 255, 255, 255], [255, 255, 255, 255], [250, 250, 250, 255], [245, 245, 245, 255]);
+    expect(Array.from(inkMask(solidWhite, 4, 1, { allowAlphaFallback: true }))).toEqual([0, 0, 0, 0]);
+  });
+
+  it('traces saturated colored SVGs and white-on-transparent SVGs while leaving solid white SVGs empty', async () => {
+    const cyan =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="60" fill="#00e5ff"/></svg>';
+    const cyanOutline = await outlineArt({ kind: 'svg', svg: cyan, fileName: 'cyan.svg' }, 20);
+    expect(cyanOutline.width).toBeCloseTo(20);
+    expect(cyanOutline.height).toBe(20);
+    expect(cyanOutline.region).toHaveLength(1);
+    expect(box(cyanOutline.region).w).toBeCloseTo(12, 1);
+    expect(box(cyanOutline.region).h).toBeCloseTo(12, 1);
+
+    const yellow =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="40" fill="#ffff00"/></svg>';
+    const yellowOutline = await outlineArt({ kind: 'svg', svg: yellow, fileName: 'yellow.svg' }, 20);
+    expect(yellowOutline.region).toHaveLength(1);
+    expect(box(yellowOutline.region).w).toBeCloseTo(16, 1);
+    expect(box(yellowOutline.region).h).toBeCloseTo(8, 1);
+
+    const whiteOnTransparent =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="60" fill="#ffffff"/></svg>';
+    const whiteOutline = await outlineArt({ kind: 'svg', svg: whiteOnTransparent, fileName: 'white.svg' }, 20);
+    expect(whiteOutline.region).toHaveLength(1);
+    expect(box(whiteOutline.region).w).toBeCloseTo(12, 1);
+    expect(box(whiteOutline.region).h).toBeCloseTo(12, 1);
+
+    const solidWhite = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/></svg>';
+    const emptyOutline = await outlineArt({ kind: 'svg', svg: solidWhite, fileName: 'blank.svg' }, 20);
+    expect(emptyOutline).toEqual({ region: [], width: 20, height: 20 });
   });
 });
 
