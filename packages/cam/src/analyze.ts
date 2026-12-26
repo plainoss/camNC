@@ -1,4 +1,5 @@
 /** G-code geometry, ideal-feed metrics, and path registration for diagnostics and stock analysis. */
+import { resolveArcGeometry } from './arcGeometry';
 import { distPointSeg, maxOf, minOf, type Vec3 } from './geom';
 
 export interface Move {
@@ -90,27 +91,38 @@ export function readGcode(src: string, options: ReadGcodeOptions = {}): Move[] {
       // Map plane to (u, v, axial) indices.
       const [u, v, a] = plane === 17 ? ([0, 1, 2] as const) : plane === 18 ? ([2, 0, 1] as const) : ([1, 2, 0] as const);
       const off: Record<0 | 1 | 2, number> = { 0: w.I ?? 0, 1: w.J ?? 0, 2: w.K ?? 0 };
-      const cu = pos[u] + off[u],
-        cv = pos[v] + off[v];
-      const r = Math.hypot(pos[u] - cu, pos[v] - cv);
-      const a0 = Math.atan2(pos[v] - cv, pos[u] - cu);
-      let a1 = Math.atan2(to[v] - cv, to[u] - cu);
-      const cw = motion === 2;
-      if (cw && a1 >= a0 - 1e-9) a1 -= 2 * Math.PI;
-      if (!cw && a1 <= a0 + 1e-9) a1 += 2 * Math.PI;
-      const sweep = a1 - a0;
-      const n = Math.max(2, Math.ceil(Math.max(Math.abs(sweep) / (Math.PI / 36), (Math.abs(sweep) * r) / 0.5)));
-      let prev = pos;
-      for (let k = 1; k <= n; k++) {
-        const t = k / n;
-        const p: Vec3 = [0, 0, 0];
-        p[u] = cu + r * Math.cos(a0 + sweep * t);
-        p[v] = cv + r * Math.sin(a0 + sweep * t);
-        p[a] = pos[a] + (to[a] - pos[a]) * t;
-        if (k === n) p[u] = to[u];
-        if (k === n) p[v] = to[v];
-        moves.push({ from: prev, to: p, rapid: false, feed, spindle, ...known });
-        prev = p;
+      const hasIJK = w.I !== undefined || w.J !== undefined || w.K !== undefined;
+      const resolved = resolveArcGeometry({
+        motion: motion as 2 | 3,
+        du: to[u] - pos[u],
+        dv: to[v] - pos[v],
+        hasIJK,
+        centerUOffset: off[u],
+        centerVOffset: off[v],
+        radiusWord: w.R,
+      });
+      if (!resolved.ok) {
+        moves.push({ from: pos, to, rapid: false, feed, spindle, ...known });
+      } else {
+        const { centerU, centerV, radius: r, beginAngle: a0, sweep } = resolved.arc;
+        const cu = pos[u] + centerU,
+          cv = pos[v] + centerV;
+        const n = Math.max(2, Math.ceil(Math.max(Math.abs(sweep) / (Math.PI / 36), (Math.abs(sweep) * r) / 0.5)));
+        let prev = pos;
+        for (let k = 1; k <= n; k++) {
+          const t = k / n;
+          const p: Vec3 = [0, 0, 0];
+          p[u] = cu + r * Math.cos(a0 + sweep * t);
+          p[v] = cv + r * Math.sin(a0 + sweep * t);
+          p[a] = pos[a] + (to[a] - pos[a]) * t;
+          if (k === n) {
+            p[u] = to[u];
+            p[v] = to[v];
+            p[a] = to[a];
+          }
+          moves.push({ from: prev, to: p, rapid: false, feed, spindle, ...known });
+          prev = p;
+        }
       }
     }
     (['X', 'Y', 'Z'] as const).forEach((axis, i) => {

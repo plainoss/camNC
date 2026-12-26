@@ -1,3 +1,4 @@
+import { resolveArcGeometry } from './arcGeometry';
 import type { Vec3 } from './geom';
 
 export interface MachineTimingProfile {
@@ -269,7 +270,9 @@ export function estimateProgramTime(
     }
     const machineMove = codes.includes(53);
     const circular = motion === 2 || motion === 3;
-    const hasMove = axes.some(axis => values[axis] !== undefined) || (circular && ['I', 'J', 'K'].some(axis => values[axis] !== undefined));
+    const hasMove =
+      axes.some(axis => values[axis] !== undefined) ||
+      (circular && (values.R !== undefined || ['I', 'J', 'K'].some(axis => values[axis] !== undefined)));
     if (hasMove) {
       const current = machineMove ? machine : work;
       const target = current.slice() as Position;
@@ -313,19 +316,23 @@ export function estimateProgramTime(
       } else if (!circular) append(delta as Vec3, motion === 0);
       else {
         const [u, v, axial] = plane === 17 ? ([0, 1, 2] as const) : plane === 18 ? ([2, 0, 1] as const) : ([1, 2, 0] as const);
-        const center = ['I', 'J', 'K'].map(axis => (values[axis] ?? 0) * units) as Vec3;
-        const radius = Math.hypot(center[u], center[v]);
+        const centerWords = plane === 17 ? (['I', 'J'] as const) : plane === 18 ? (['K', 'I'] as const) : (['J', 'K'] as const);
         const d = delta as Vec3;
-        const radiusError = Math.abs(Math.hypot(d[u] - center[u], d[v] - center[v]) - radius);
-        if (values.R !== undefined || radius <= 0 || (radiusError > 0.005 && (radiusError > 0.5 || radiusError > 0.001 * radius))) {
+        const resolved = resolveArcGeometry({
+          motion: motion as 2 | 3,
+          du: d[u],
+          dv: d[v],
+          hasIJK: ['I', 'J', 'K'].some(axis => values[axis] !== undefined),
+          centerUOffset: (values[centerWords[0]] ?? 0) * units,
+          centerVOffset: (values[centerWords[1]] ?? 0) * units,
+          radiusWord: values.R !== undefined ? values.R * units : undefined,
+        });
+        if (!resolved.ok) {
           skippedMotionCount++;
           issue(`Line ${lineIndex + 1}: unsupported or inconsistent arc geometry`);
           flush();
         } else {
-          const begin = Math.atan2(-center[v], -center[u]);
-          let sweep = Math.atan2(d[v] - center[v], d[u] - center[u]) - begin;
-          if (motion === 2 && sweep >= -1e-9) sweep -= 2 * Math.PI;
-          if (motion === 3 && sweep <= 1e-9) sweep += 2 * Math.PI;
+          const { centerU, centerV, radius, beginAngle: begin, sweep } = resolved.arc;
           const angle = 2 * Math.acos(Math.max(-1, 1 - Math.min(profile.arcToleranceMm, radius) / radius));
           const count = Math.max(2, Math.ceil(Math.abs(sweep) / Math.max(angle, 1e-6)));
           if (timedMotionSegments + count > maxSegments) {
@@ -337,12 +344,13 @@ export function estimateProgramTime(
             for (let index = 1; index <= count; index++) {
               const t = index / count;
               const point: Vec3 = [0, 0, 0];
-              point[u] = center[u] + radius * Math.cos(begin + sweep * t);
-              point[v] = center[v] + radius * Math.sin(begin + sweep * t);
+              point[u] = centerU + radius * Math.cos(begin + sweep * t);
+              point[v] = centerV + radius * Math.sin(begin + sweep * t);
               point[axial] = d[axial] * t;
               if (index === count) {
                 point[u] = d[u];
                 point[v] = d[v];
+                point[axial] = d[axial];
               }
               append(point.map((value, axis) => value - previous[axis]!) as Vec3, false);
               previous = point;

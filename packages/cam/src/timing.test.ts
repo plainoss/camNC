@@ -104,4 +104,40 @@ describe('machine-profile timing', () => {
     );
     expect(() => estimate('G1 X1 F600', { ...LOWRIDER_V4_REFERENCE_PROFILE, plannerBlocks: 1 })).toThrow(/planner blocks/);
   });
+
+  it('models R-radius G2/G3 arcs (minor, major, helical, all planes, and G20 inches) identically to I/J/K', () => {
+    const pairs: [string, string][] = [
+      ['G17\nG3 X-10 Y10 I-10 J0 F600', 'G17\nG3 X-10 Y10 R10 F600'],
+      ['G17\nG2 X10 Y10 I0 J10 F600', 'G17\nG2 X10 Y10 R-10 F600'],
+      ['G18\nG3 X10 Z-10 I0 K-10 F600', 'G18\nG3 X10 Z-10 R10 F600'],
+      ['G19\nG3 Y-10 Z10 J-10 K0 F600', 'G19\nG3 Y-10 Z10 R10 F600'],
+      ['G17\nG3 X-10 Y10 Z-5 I-10 J0 F600', 'G17\nG3 X-10 Y10 Z-5 R10 F600'],
+      ['G17\nG2 X20 Y0 I10 J0 F600', 'G17\nG2 X20 Y0 R10 F600'],
+      ['G17\nG3 X20 Y0 I10 J0 F600', 'G17\nG3 X20 Y0 R-10 F600'],
+    ];
+    for (const [ijkCode, rCode] of pairs) {
+      const byIjk = estimate(ijkCode);
+      const byR = estimate(rCode);
+      expect(byR.complete).toBe(true);
+      expect(byR.timedMotionSegments).toBe(byIjk.timedMotionSegments);
+      expect(byR.motionLowerBoundSeconds).toBeCloseTo(byIjk.motionLowerBoundSeconds, 6);
+      expect(byR.motionEstimateSeconds).toBeCloseTo(byIjk.motionEstimateSeconds, 6);
+      expect(byR.fullStopMotionSeconds).toBeCloseTo(byIjk.fullStopMotionSeconds, 6);
+    }
+
+    const metric = estimate('G21 G91\nG2 X25.4 Y25.4 R25.4 F1524');
+    const inch = estimate('G20 G91\nG2 X1 Y1 R1 F60');
+    expect(inch.complete).toBe(true);
+    expect(inch.motionLowerBoundSeconds).toBeCloseTo(metric.motionLowerBoundSeconds, 6);
+    expect(inch.motionEstimateSeconds).toBeCloseTo(metric.motionEstimateSeconds, 6);
+  });
+
+  it('flags invalid R-radius arcs as incomplete with skippedMotionCount = 1', () => {
+    for (const code of ['G2 X10 Y0 R0 F600', 'G2 X30 Y0 R10 F600', 'G2 X0 Y0 R10 F600', 'G2 R10 F600', 'G2 X10 Y10 I5 R10 F600']) {
+      const result = estimate(code);
+      expect(result.complete).toBe(false);
+      expect(result.skippedMotionCount).toBe(1);
+      expect(result.warnings.join(' ')).toMatch(/unsupported or inconsistent arc geometry/);
+    }
+  });
 });
