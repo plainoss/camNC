@@ -381,6 +381,45 @@ describe('true-shape polygon nesting & yield', () => {
     );
     expect(fitCompact(items, 6, 10, [], { rotation: 'cardinal' })).toEqual(fitCompact(items, 6, 10, [], { rotation: 'cardinal' }));
   });
+
+  it('improves fixed-board concave packing and auto-fit bbox interlocking yield across multi-L and mixed stepped sets', () => {
+    const optsCardinal: PolyNestOptions = { gap: 4, margin: 5, rotation: 'cardinal' };
+    const ls6 = Array.from({ length: 6 }, (_, i) => makePolyItem(`L${i}`, lShape(120, 100, 35)));
+
+    // Fixed board 280x230: baseline placed 4/6 (yield 0.4022); left-aligned interlocking fallback places 5/6 (yield 0.5027).
+    const r280 = nestPolygons(ls6, { ...optsCardinal, board: { w: 280, h: 230 } });
+    checkPolyNest(ls6, { ...optsCardinal, board: { w: 280, h: 230 } }, r280);
+    expect(r280.placements.length).toBeGreaterThan(4);
+    expect(r280.yield).toBeGreaterThan(0.5);
+
+    // Fixed board 260x220: geometry prevents 6/6 at cardinal angles, but valid placements stay clear and within margins.
+    const r260 = nestPolygons(ls6, { ...optsCardinal, board: { w: 260, h: 220 } });
+    checkPolyNest(ls6, { ...optsCardinal, board: { w: 260, h: 220 } }, r260);
+    expect(r260.placements.length).toBeGreaterThanOrEqual(4);
+
+    // Auto-fit multi-L batch (6x 120x100 arm 35): baseline 54,857 mm^2 (yield 0.7082) -> 53,923 mm^2 (yield 0.7205).
+    const rAuto6 = nestPolygons(ls6, optsCardinal);
+    checkPolyNest(ls6, optsCardinal, rAuto6);
+    expect(rAuto6.unplaced).toEqual([]);
+    expect(rAuto6.board.w * rAuto6.board.h).toBeLessThan(54500);
+    expect(rAuto6.yield).toBeGreaterThan(0.715);
+
+    // Auto-fit mixed concave/stepped set: baseline 51,953 mm^2 (yield 0.5930) -> 51,319 mm^2 (yield 0.6003).
+    const mixedSet: PolyNestItem[] = [
+      makePolyItem('M0', lShape(140, 110, 35)),
+      makePolyItem('M1', lShape(140, 110, 35)),
+      makePolyItem('M2', lShape(100, 80, 28)),
+      makePolyItem('M3', lShape(100, 80, 28)),
+      makePolyItem('M4', chevronPoly(120, 75, 24)),
+      makePolyItem('M5', rectPoly(0, 0, 70, 50)),
+    ];
+    const rMixed = nestPolygons(mixedSet, optsCardinal);
+    checkPolyNest(mixedSet, optsCardinal, rMixed);
+    expect(rMixed.unplaced).toEqual([]);
+    expect(rMixed.board.w * rMixed.board.h).toBeLessThan(51900);
+    expect(rMixed.yield).toBeGreaterThan(0.595);
+    expect(nestPolygons(mixedSet, optsCardinal)).toEqual(rMixed);
+  });
 });
 
 describe('grain policy & Side-B multi-angle parity', () => {

@@ -222,7 +222,7 @@ function packSheet(
   order: PreparedItem[],
   bin: { w: number; h: number },
   opts: PolyNestOptions,
-  scoreMode: 'bl' | 'bbox',
+  scoreMode: 'bl' | 'bbox' | 'left',
   templateCache: Map<PreparedOri, OriTemplate>,
   cell: number,
   abortArea?: number
@@ -324,8 +324,8 @@ function packSheet(
     const valid = (x: number, y: number) => !collidesAt(ori.dilated, x, y);
     const p1 = slideLDL(valid, x0, y0, minPx, minPy, 8);
     const p2 = slideDLD(valid, x0, y0, minPx, minPy, 8);
-    const s1 = scoreMode === 'bl' ? [p1.y + ori.box.h, p1.x] : [p1.x + ori.box.w, p1.y];
-    const s2 = scoreMode === 'bl' ? [p2.y + ori.box.h, p2.x] : [p2.x + ori.box.w, p2.y];
+    const s1 = scoreMode === 'bl' ? [p1.y + ori.box.h, p1.x] : scoreMode === 'left' ? [p1.x, p1.y + ori.box.h] : [p1.x + ori.box.w, p1.y];
+    const s2 = scoreMode === 'bl' ? [p2.y + ori.box.h, p2.x] : scoreMode === 'left' ? [p2.x, p2.y + ori.box.h] : [p2.x + ori.box.w, p2.y];
     return s2[0]! < s1[0]! - 1e-6 || (Math.abs(s2[0]! - s1[0]!) <= 1e-6 && s2[1]! < s1[1]!) ? p2 : p1;
   };
 
@@ -451,9 +451,14 @@ function packSheet(
           if (collidesAt(ori.dilated, cx, cy)) return false;
         }
         const c = compactFast(ori, cx, cy, minPx, minPy);
-        const s1 = scoreMode === 'bl' ? c.y + ori.box.h : Math.max(maxX, c.x + ori.box.w) * Math.max(maxY, c.y + ori.box.h);
+        const s1 =
+          scoreMode === 'bl'
+            ? c.y + ori.box.h
+            : scoreMode === 'left'
+              ? c.x
+              : Math.max(maxX, c.x + ori.box.w) * Math.max(maxY, c.y + ori.box.h);
         const s2 = scoreMode === 'bl' ? c.x : c.y + ori.box.h;
-        const s3 = scoreMode === 'bl' ? c.y : c.x;
+        const s3 = scoreMode === 'bl' || scoreMode === 'left' ? c.y : c.x;
         if (!best || s1 < best.s1 - EPS || (s1 <= best.s1 + EPS && (s2 < best.s2 - EPS || (s2 <= best.s2 + EPS && s3 < best.s3 - EPS))))
           best = { ori, x: c.x, y: c.y, rawX: cx, rawY: cy, s1, s2, s3 };
         return true;
@@ -462,20 +467,38 @@ function packSheet(
         for (let gx = 0; gx <= gxMax; gx++) if (tryExactSpot(minPx + gx * cell, y)) return true;
         return maxPx > minPx + gxMax * cell + EPS && tryExactSpot(maxPx, y);
       };
-      const maxSeedObs = order.length > 20 ? 8 : obstacles.length;
+      const isSmallOrder = order.length <= 20;
+      const maxSeedObs = isSmallOrder ? obstacles.length : 8;
+      const concavityThresh = item.netArea * (isSmallOrder ? 0.5 : 0.9);
       let checkedSeedObs = 0;
       for (let oi = obstacles.length - 1; oi >= 0 && checkedSeedObs < maxSeedObs; oi--) {
         const obs = obstacles[oi]!;
-        if (obs.concavityWaste < item.netArea * 0.9) continue;
+        if (obs.concavityWaste < concavityThresh) continue;
         const rb = obs.rawBounds;
-        if (ori.box.w > rb.maxX - rb.minX + EPS || ori.box.h > rb.maxY - rb.minY + EPS) continue;
+        const obW = rb.maxX - rb.minX;
+        const obH = rb.maxY - rb.minY;
+        if (ori.box.w > obW + EPS || ori.box.h > obH + EPS) continue;
         checkedSeedObs++;
-        const xSpan = Math.max(0, rb.maxX - rb.minX - ori.box.w);
-        const ySpan = Math.max(0, rb.maxY - rb.minY - ori.box.h);
+        const xSpan = Math.max(0, obW - ori.box.w);
+        const ySpan = Math.max(0, obH - ori.box.h);
         for (const [tx, ty] of CONCAVE_SEEDS) tryExactSpot(rb.minX + xSpan * tx, rb.minY + ySpan * ty);
+        if (isSmallOrder && (xSpan < cell || ySpan < cell)) {
+          for (const s of [0.25, 0.4]) {
+            const dx = s * obW;
+            const dy = s * obH;
+            const xL = Math.max(minPx, Math.min(maxPx, rb.minX + dx));
+            const xR = Math.max(minPx, Math.min(maxPx, rb.maxX - ori.box.w - dx));
+            const yB = Math.max(minPy, Math.min(maxPy, rb.minY + dy));
+            const yT = Math.max(minPy, Math.min(maxPy, rb.maxY - ori.box.h - dy));
+            tryExactSpot(xL, yB);
+            tryExactSpot(xR, yB);
+            tryExactSpot(xL, yT);
+            tryExactSpot(xR, yT);
+          }
+        }
       }
       let rowsAfterHit = 2;
-      for (let gy = 0; gy <= gyMax && rowsAfterHit > 0; gy++) {
+      for (let gy = 0; gy <= gyMax && (scoreMode !== 'bl' || rowsAfterHit > 0); gy++) {
         const y = minPy + gy * cell;
         if (best && scoreMode === 'bl' && y + ori.box.h > best.s1 + cell + EPS) break;
         const oy = gy + tpl.idy0 - by0Cells;
@@ -492,7 +515,7 @@ function packSheet(
           }
         }
         if (!rowHit && maxPx > minPx + gxMax * cell + EPS && tryExactSpot(maxPx, y)) rowHit = true;
-        if (rowHit) rowsAfterHit--;
+        if (rowHit && scoreMode === 'bl') rowsAfterHit--;
       }
       if (maxPy > minPy + gyMax * cell + EPS) scanExactRow(maxPy);
     }
@@ -505,7 +528,11 @@ function packSheet(
     const minPy = margin;
     const polished = compactPolish(ori, best.rawX, best.rawY, minPx, minPy);
     const pS1 =
-      scoreMode === 'bl' ? polished.y + ori.box.h : Math.max(maxX, polished.x + ori.box.w) * Math.max(maxY, polished.y + ori.box.h);
+      scoreMode === 'bl'
+        ? polished.y + ori.box.h
+        : scoreMode === 'left'
+          ? polished.x
+          : Math.max(maxX, polished.x + ori.box.w) * Math.max(maxY, polished.y + ori.box.h);
     const pS2 = scoreMode === 'bl' ? polished.x : polished.y + ori.box.h;
     const usePolished = pS1 < best.s1 - EPS || (pS1 <= best.s1 + EPS && pS2 < best.s2 - EPS);
     const x = usePolished ? polished.x : best.x;
@@ -649,6 +676,13 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
         }
       }
     }
+    if (best && best.unplaced.length > 0 && items.length <= 12 && !opts.quick) {
+      for (const order of orders) {
+        const p = packSheet(order, bin, opts, 'left', tplCache, cell);
+        if (p && (p.netArea > best.netArea + EPS || (p.netArea >= best.netArea - EPS && p.maxX * p.maxY < best.maxX * best.maxY - EPS)))
+          best = p;
+      }
+    }
     const polyRes = finish(bin, best ?? { placements: [], unplaced: items.map(i => i.id), maxX: 0, maxY: 0, netArea: 0 });
     const rb = rectBaseline(items, opts);
     if (rb && rb.unplaced.length < polyRes.unplaced.length) {
@@ -671,6 +705,7 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
 
   let best: { board: { w: number; h: number }; p: SheetPacked } | undefined;
   const rbArea = rb ? rb.board.w * rb.board.h : Infinity;
+  const autoModes: ('bl' | 'bbox')[] = items.length <= 8 && !opts.quick ? ['bl', 'bbox'] : ['bl'];
   for (const w of widths) {
     const estH = Math.min(
       maxH,
@@ -678,16 +713,19 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
     );
     const cell = Math.max(2.0, w / 220, estH / 220);
     const tplCache = new Map<PreparedOri, OriTemplate>();
-    const bin = { w, h: maxH };
+    const blBin = { w, h: maxH };
     for (const order of orders) {
-      const p = packSheet(order, bin, opts, 'bl', tplCache, cell, Math.min(rbArea, best ? best.board.w * best.board.h : Infinity));
-      if (!p || p.unplaced.length) continue;
-      const bw = Math.max(2 * opts.margin, p.maxX + opts.margin, ...keepOuts.map(k => k.x + k.w + opts.margin));
-      const bh = Math.max(2 * opts.margin, p.maxY + opts.margin, ...keepOuts.map(k => k.y + k.h + opts.margin));
-      const board = { w: bw, h: bh };
-      const a = board.w * board.h;
-      const ba = best ? best.board.w * best.board.h : Infinity;
-      if (a < ba * (1 - 1e-9) || (a <= ba * (1 + 1e-9) && elongation(board) < elongation(best!.board) - 1e-9)) best = { board, p };
+      for (const mode of autoModes) {
+        const bin = mode === 'bbox' ? { w, h: Math.min(maxH, best ? Math.ceil(best.board.h) : maxH) } : blBin;
+        const p = packSheet(order, bin, opts, mode, tplCache, cell, Math.min(rbArea, best ? best.board.w * best.board.h : Infinity));
+        if (!p || p.unplaced.length) continue;
+        const bw = Math.max(2 * opts.margin, p.maxX + opts.margin, ...keepOuts.map(k => k.x + k.w + opts.margin));
+        const bh = Math.max(2 * opts.margin, p.maxY + opts.margin, ...keepOuts.map(k => k.y + k.h + opts.margin));
+        const board = { w: bw, h: bh };
+        const a = board.w * board.h;
+        const ba = best ? best.board.w * best.board.h : Infinity;
+        if (a < ba * (1 - 1e-9) || (a <= ba * (1 + 1e-9) && elongation(board) < elongation(best!.board) - 1e-9)) best = { board, p };
+      }
     }
   }
   if (rb && (!best || rbArea < best.board.w * best.board.h * (1 - 1e-9))) return { ...rb, yield: rbArea > 0 ? estTotalArea / rbArea : 0 };
