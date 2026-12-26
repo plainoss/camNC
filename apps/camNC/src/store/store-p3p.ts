@@ -1,12 +1,12 @@
 import { calculateUndistortionMapsCached } from '@/calibration/rectifyMap';
 import { remapCv } from '@/calibration/remapCv';
-import { computeP3P, projectPoints } from '@/calibration/solveP3P';
+import { computeP3P, computeReprojectionError, projectPoints } from '@/calibration/solveP3P';
 import { averageVideoFrames } from '@/hooks/useStillFrameTexture';
 import { detectAruco, type IMarker } from '@/setup/detect-aruco';
-import { getActiveCamSource, useCameraExtrinsics, useNewCameraMatrix, useStore } from '@/store/store';
+import { type ICamSource, getActiveCamSource, useCameraExtrinsics, useNewCameraMatrix, useStore } from '@/store/store';
 import { acquireVideoSource, releaseVideoSource } from '@wbcnc/go2webrtc/use-video-source';
 import { ensureOpenCvIsLoaded } from '@wbcnc/load-opencv';
-import { Vector3 } from 'three';
+import { type Vector2, Vector3 } from 'three';
 
 function validateCamSourceForPnP() {
   const camSource = getActiveCamSource();
@@ -107,6 +107,126 @@ export function setMarkersAndRecompute(markers: IMarker[]): number {
   camSourceSetters.setExtrinsics({ R, t });
   setPnPResult(Date.now(), reprojectionError);
   return reprojectionError;
+}
+
+export const kMaxAutoScanErrorPx = 3.0;
+export const kStableAutoScanErrorPx = 1.5;
+export const kAutoScanDeadbandPx = 0.75;
+export const kAutoScanErrorImprovementPx = 0.1;
+
+export type AutoScanApplyResult = 'applied' | 'skipped-stale' | 'rejected-quality' | 'skipped-stable' | 'error';
+
+export interface AutoScanPoseDecisionInput {
+  reprojectionError: number;
+  corners: readonly Vector2[];
+  existingError?: number;
+  existingCorners?: readonly Vector2[];
+}
+
+export function maxCornerShiftPx(a: readonly Vector2[], b: readonly Vector2[]): number {
+  if (a.length !== b.length) return Number.POSITIVE_INFINITY;
+  let maxShift = 0;
+  for (let i = 0; i < a.length; i++) {
+    const shift = a[i]!.distanceTo(b[i]!);
+    if (!Number.isFinite(shift)) return Number.POSITIVE_INFINITY;
+    if (shift > maxShift) maxShift = shift;
+  }
+  return maxShift;
+}
+
+export function decideAutoScanPose({
+  reprojectionError,
+  corners,
+  existingError,
+  existingCorners,
+}: AutoScanPoseDecisionInput): 'applied' | 'rejected-quality' | 'skipped-stable' {
+  if (!Number.isFinite(reprojectionError) || reprojectionError > kMaxAutoScanErrorPx) {
+    return 'rejected-quality';
+  }
+  if (
+    existingError !== undefined &&
+    Number.isFinite(existingError) &&
+    existingError <= kStableAutoScanErrorPx &&
+    existingCorners &&
+    existingCorners.length === corners.length
+  ) {
+    const shift = maxCornerShiftPx(corners, existingCorners);
+    if (shift < kAutoScanDeadbandPx && reprojectionError >= existingError - kAutoScanErrorImprovementPx) {
+      return 'skipped-stable';
+    }
+  }
+  return 'applied';
+}
+
+function computeExistingCamReprojectionError(camSource: ICamSource, mp: Vector3[], expectedCornerCount: number): number | undefined {
+  const { extrinsics, markerPosInCam, calibration } = camSource;
+  if (!extrinsics || !calibration?.new_camera_matrix || !markerPosInCam || markerPosInCam.length !== expectedCornerCount) {
+    return undefined;
+  }
+  if (
+    !extrinsics.R?.elements?.every(Number.isFinite) ||
+    !Number.isFinite(extrinsics.t?.x) ||
+    !Number.isFinite(extrinsics.t?.y) ||
+    !Number.isFinite(extrinsics.t?.z) ||
+    !markerPosInCam.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))
+  ) {
+    return undefined;
+  }
+  for (let i = 0; i < mp.length; i++) {
+    const pCam = mp[i]!.clone().applyMatrix3(extrinsics.R).add(extrinsics.t);
+    if (!Number.isFinite(pCam.z) || pCam.z <= 1e-3) {
+      return undefined;
+    }
+  }
+  const reprojected = projectPoints(mp, calibration.new_camera_matrix, extrinsics.R, extrinsics.t);
+  const error = computeReprojectionError(reprojected, markerPosInCam);
+  return Number.isFinite(error) ? error : undefined;
+}
+
+/**
+ * Evaluate auto-scanned markers and apply them to the active camera only if they are
+ * fresh, within quality bounds, and either improve accuracy or reflect genuine motion.
+ */
+export function applyAutoScannedMarkers(markers: IMarker[], expectedCamId?: string): AutoScanApplyResult {
+  const state = useStore.getState();
+  if (expectedCamId !== undefined && state.activeCamId !== expectedCamId) {
+    return 'skipped-stale';
+  }
+
+  let evaluated: ReturnType<typeof evaluateMarkersPose>;
+  try {
+    evaluated = evaluateMarkersPose(markers);
+  } catch {
+    return 'error';
+  }
+
+  const camSource = getActiveCamSource();
+  if (!camSource || !camSource.markerPositions || camSource.arucoTagSize === undefined) {
+    return 'error';
+  }
+
+  const mp = inflateMarkerPositions(camSource.markerPositions.slice(0, kExpectedMarkerCount), camSource.arucoTagSize);
+  const existingError = computeExistingCamReprojectionError(camSource, mp, evaluated.corners.length);
+  const decision = decideAutoScanPose({
+    reprojectionError: evaluated.reprojectionError,
+    corners: evaluated.corners,
+    existingError,
+    existingCorners: camSource.markerPosInCam,
+  });
+
+  if (decision !== 'applied') {
+    return decision;
+  }
+
+  const now = Date.now();
+  useStore.setState(draft => {
+    const activeCam = draft.activeCamId ? draft.camSources[draft.activeCamId] : undefined;
+    if (!activeCam) return;
+    activeCam.markerPosInCam = evaluated.corners;
+    activeCam.extrinsics = { R: evaluated.R, t: evaluated.t };
+    draft.pnpResult = { lastPnPTime: now, lastReprojectionError: evaluated.reprojectionError };
+  });
+  return 'applied';
 }
 
 /** Human-readable reprojection error for toasts. */

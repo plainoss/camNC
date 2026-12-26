@@ -30,11 +30,15 @@ async function frameToImageData(
   height: number,
   ctx: OffscreenCanvasRenderingContext2D
 ): Promise<ImageData> {
-  const bitmap = await createImageBitmap(frame);
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  frame.close();
-  return ctx.getImageData(0, 0, width, height);
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(frame);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    return ctx.getImageData(0, 0, width, height);
+  } finally {
+    bitmap?.close();
+    frame.close();
+  }
 }
 
 /*
@@ -90,13 +94,12 @@ class MarkerScannerWorker implements MarkerScannerWorkerAPI {
     const imageData = await frameToImageData(frame, this.width, this.height, this.ctx);
 
     const undistortedMat = remapCv(imageData, [this.width, this.height], this.mapX, this.mapY);
-
-    // Detect markers
-    const markers = detectAruco(undistortedMat);
-    undistortedMat.delete();
-
-    // Return simplified results
-    return markers;
+    try {
+      // Detect markers
+      return detectAruco(undistortedMat);
+    } finally {
+      undistortedMat.delete();
+    }
   }
 }
 

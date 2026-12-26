@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { IMarker } from '@/setup/detect-aruco';
 import { ICamSource, getActiveCamSource, isCameraReady, useCamSource, useStore } from '@/store/store';
-import { getValidMarkers, kExpectedMarkerCount, setMarkersAndRecompute } from '@/store/store-p3p';
+import { applyAutoScannedMarkers, getValidMarkers, kExpectedMarkerCount } from '@/store/store-p3p';
 import type { MarkerScannerWorkerAPI } from '@/workers/markerScanner.worker';
 import { acquireVideoSource, releaseVideoSource } from '@wbcnc/go2webrtc/use-video-source';
 import { ensureOpenCvIsLoaded } from '@wbcnc/load-opencv';
@@ -43,9 +43,10 @@ export function useAutoScanMarkers({ intervalMs, firstScanDelayMs = 5_000 }: Aut
     const camSource = getActiveCamSource();
     if (!activeCamId || !camSource || !ready) return;
     const service = new MarkerScannerService(camSource, async markers => {
-      if (useStore.getState().activeCamId !== activeCamId) return;
+      if (service.isDisposed || useStore.getState().activeCamId !== activeCamId) return;
       await ensureOpenCvIsLoaded();
-      setMarkersAndRecompute(markers);
+      if (service.isDisposed || useStore.getState().activeCamId !== activeCamId) return;
+      applyAutoScannedMarkers(markers, activeCamId);
     });
     serviceRef.current = service;
 
@@ -73,6 +74,10 @@ class MarkerScannerService {
     private readonly camSource: ICamSource,
     private readonly onMarkersFound: (markers: IMarker[]) => Promise<void>
   ) {}
+
+  get isDisposed(): boolean {
+    return this.disposed;
+  }
 
   /** Bootstraps the Web Worker and prepares scanning. Safe to call multiple times. */
   init(): Promise<void> {

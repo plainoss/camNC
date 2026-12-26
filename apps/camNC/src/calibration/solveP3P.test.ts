@@ -40,6 +40,67 @@ describe('computeP3P', () => {
     const markersInCam = [new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1)];
     expect(() => computeP3P(mp, markersInCam, new Matrix3())).toThrow(/3 image points for 4 marker positions/);
   });
+
+  it('throws if the camera matrix contains non-finite elements', () => {
+    const mp = [new Vector3(0, 0, 0), new Vector3(0, 100, 0), new Vector3(100, 100, 0), new Vector3(100, 0, 0)];
+    const markersInCam = [new Vector2(0, 0), new Vector2(0, 100), new Vector2(100, 100), new Vector2(100, 0)];
+    const badCamMatrix = new Matrix3().set(Number.NaN, 0, 960, 0, 1500, 540, 0, 0, 1);
+    expect(() => computeP3P(mp, markersInCam, badCamMatrix)).toThrow(/camera matrix.*finite/i);
+  });
+
+  it('rejects behind-camera poses where markers transform to z <= 1e-3', () => {
+    const mp = [new Vector3(0, 0, 0), new Vector3(0, 100, 0), new Vector3(100, 100, 0), new Vector3(100, 0, 0)];
+    const markersInCam = [new Vector2(100, 100), new Vector2(100, 200), new Vector2(200, 200), new Vector2(200, 100)];
+    // biome-ignore format: keep the hand-aligned layout
+    const camMatrix = new Matrix3().set(
+      1500, 0, 960,
+      0, 1500, 540,
+      0, 0, 1
+    );
+
+    const cv = (globalThis as any).cv;
+    const spy = vi.spyOn(cv, 'solvePnP').mockImplementation((_obj: any, _img: any, _cam: any, _dist: any, rvec: any, tvec: any) => {
+      const zeroR = cv2.matFromArray(3, 1, cv2.CV_64F, [0, 0, 0]);
+      const behindT = cv2.matFromArray(3, 1, cv2.CV_64F, [0, 0, -500]);
+      zeroR.copyTo(rvec);
+      behindT.copyTo(tvec);
+      zeroR.delete();
+      behindT.delete();
+      return true;
+    });
+    try {
+      expect(() => computeP3P(mp, markersInCam, camMatrix)).toThrow(/non-positive camera depth/i);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('rejects non-finite pose vectors returned by solvePnP', () => {
+    const mp = [new Vector3(0, 0, 0), new Vector3(0, 100, 0), new Vector3(100, 100, 0), new Vector3(100, 0, 0)];
+    const markersInCam = [new Vector2(100, 100), new Vector2(100, 200), new Vector2(200, 200), new Vector2(200, 100)];
+    // biome-ignore format: keep the hand-aligned layout
+    const camMatrix = new Matrix3().set(
+      1500, 0, 960,
+      0, 1500, 540,
+      0, 0, 1
+    );
+
+    const cv = (globalThis as any).cv;
+    const spy = vi.spyOn(cv, 'solvePnP').mockImplementation((_obj: any, _img: any, _cam: any, _dist: any, rvec: any, tvec: any) => {
+      const zeroR = cv2.matFromArray(3, 1, cv2.CV_64F, [0, 0, 0]);
+      const nanT = cv2.matFromArray(3, 1, cv2.CV_64F, [0, Number.NaN, 500]);
+      zeroR.copyTo(rvec);
+      nanT.copyTo(tvec);
+      zeroR.delete();
+      nanT.delete();
+      return true;
+    });
+    try {
+      expect(() => computeP3P(mp, markersInCam, camMatrix)).toThrow(/non-finite values/i);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('projectPoints', () => {

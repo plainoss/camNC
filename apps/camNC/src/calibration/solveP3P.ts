@@ -32,6 +32,9 @@ export function computeP3P(mp: Vector3[], markersInCam: Vector2[], newCamMatrix:
   if (mp.length !== markersInCam.length) {
     throw new Error(`Got ${markersInCam.length} image points for ${mp.length} marker positions`);
   }
+  if (!newCamMatrix.elements.every(Number.isFinite)) {
+    throw new Error('Invalid camera matrix: all elements must be finite.');
+  }
   const objectPoints = markerMachinePosToCv(mp);
   const imagePoints = cv2.matFromArray(
     markersInCam.length,
@@ -69,7 +72,24 @@ export function computeP3P(mp: Vector3[], markersInCam: Vector2[], newCamMatrix:
     cv2.Rodrigues(rvec, R);
     const threeR = cvToMatrix3(R);
     const threeT = cvToVector3(tvec);
+
+    if (!threeR.elements.every(Number.isFinite)) {
+      throw new Error('Invalid P3P pose: rotation matrix contains non-finite values.');
+    }
+    if (!Number.isFinite(threeT.x) || !Number.isFinite(threeT.y) || !Number.isFinite(threeT.z)) {
+      throw new Error('Invalid P3P pose: translation vector contains non-finite values.');
+    }
+    for (let i = 0; i < mp.length; i++) {
+      const pCam = mp[i]!.clone().applyMatrix3(threeR).add(threeT);
+      if (!Number.isFinite(pCam.z) || pCam.z <= 1e-3) {
+        throw new Error(`Invalid P3P pose: marker ${i} transformed to non-positive camera depth (z=${pCam.z}).`);
+      }
+    }
+
     const reprojectionError = computeReprojectionError(projectPoints(mp, newCamMatrix, threeR, threeT), markersInCam);
+    if (!Number.isFinite(reprojectionError)) {
+      throw new Error(`Invalid P3P pose: non-finite reprojection error (${reprojectionError}).`);
+    }
     return { R: threeR, t: threeT, reprojectionError };
   } finally {
     objectPoints.delete();
@@ -82,7 +102,7 @@ export function computeP3P(mp: Vector3[], markersInCam: Vector2[], newCamMatrix:
   }
 }
 
-function computeReprojectionError(reprojectedPoints: Vector2[], markersInCam: Vector2[]) {
+export function computeReprojectionError(reprojectedPoints: Vector2[], markersInCam: Vector2[]) {
   let error = 0;
   for (let i = 0; i < reprojectedPoints.length; i++) {
     error += reprojectedPoints[i].distanceTo(markersInCam[i]);

@@ -4,62 +4,74 @@ import { Vector2 } from 'three';
 const kDictId = 0; // DICT_4X4_50
 const kRefinementMethod = 1; // subpixel
 
-function createDetector() {
-  const cv = cv2 as any;
-  const detectorParams = new cv.aruco_DetectorParameters();
-  detectorParams.cornerRefinementMethod = kRefinementMethod;
-
-  const refineParams = new cv.aruco_RefineParameters(10.0, 3.0, true);
-
-  const dictionary = cv.getPredefinedDictionary(kDictId);
-  const detector = new cv.aruco_ArucoDetector(dictionary, detectorParams, refineParams);
-  return detector;
-}
-
 export type IMarker = {
   id: number;
   corners: Vector2[];
 };
 
+type Deletable = { delete(): void };
+type MatVector = InstanceType<typeof cv2.MatVector>;
+type ArucoDetectorHandle = Deletable & {
+  detectMarkers: (gray: cv2.Mat, corners: MatVector, ids: cv2.Mat, rejected: MatVector) => void;
+};
+
 // Returns markers in camera coordinates. Returns markers in order of id.
 export function detectAruco(img: cv2.Mat) {
-  // const startTime = performance.now();
+  const cv = cv2 as any;
+  let gray: cv2.Mat | null = null;
+  let corners: MatVector | null = null;
+  let ids: cv2.Mat | null = null;
+  let rejected: MatVector | null = null;
+  let detectorParams: Deletable | null = null;
+  let refineParams: Deletable | null = null;
+  let dictionary: Deletable | null = null;
+  let detector: ArucoDetectorHandle | null = null;
 
-  // Convert to grayscale for detection
-  const gray = new cv2.Mat();
-  cv2.cvtColor(img, gray, cv2.COLOR_RGBA2GRAY);
+  try {
+    // Convert to grayscale for detection
+    gray = new cv2.Mat();
+    cv2.cvtColor(img, gray, cv2.COLOR_RGBA2GRAY);
 
-  // Detect markers
-  const corners = new cv2.MatVector();
-  const ids = new cv2.Mat();
-  const rejected = new cv2.MatVector();
+    // Detect markers
+    corners = new cv2.MatVector();
+    ids = new cv2.Mat();
+    rejected = new cv2.MatVector();
 
-  const detector = createDetector();
+    detectorParams = new cv.aruco_DetectorParameters();
+    (detectorParams as any).cornerRefinementMethod = kRefinementMethod;
 
-  // Use the ArucoDetector to detect markers
-  detector.detectMarkers(gray, corners, ids, rejected);
+    refineParams = new cv.aruco_RefineParameters(10.0, 3.0, true);
 
-  // Measure processing time
-  // const currentTime = performance.now() - startTime;
-  // console.log(`Detection time: ${currentTime} ms`);
-  // console.log(`Detected ${ids.rows} markers ${ids.rows} ids, ${rejected.size()} rejected`);
+    dictionary = cv.getPredefinedDictionary(kDictId);
+    detector = new cv.aruco_ArucoDetector(dictionary, detectorParams, refineParams);
 
-  const markers: IMarker[] = [];
-  for (let i = 0; i < corners.size(); i++) {
-    const points = corners.get(i);
-    const cornerVec = Array.from({ length: 4 }, (_, i) => new Vector2(points.data32F[i * 2], points.data32F[i * 2 + 1]));
-    // MatVector.get returns a new Mat that must be freed.
-    points.delete();
-    const idValue = ids.data32S[i];
-    markers.push({ id: idValue, corners: cornerVec });
+    // Use the ArucoDetector to detect markers
+    detector!.detectMarkers(gray, corners, ids, rejected);
+
+    const markers: IMarker[] = [];
+    for (let i = 0; i < corners.size(); i++) {
+      let points: cv2.Mat | null = null;
+      try {
+        points = corners.get(i);
+        const cornerVec = Array.from({ length: 4 }, (_, idx) => new Vector2(points!.data32F[idx * 2], points!.data32F[idx * 2 + 1]));
+        const idValue = ids.data32S[i];
+        markers.push({ id: idValue, corners: cornerVec });
+      } finally {
+        // MatVector.get returns a new Mat that must be freed.
+        points?.delete();
+      }
+    }
+    markers.sort((a, b) => a.id - b.id);
+
+    return markers;
+  } finally {
+    detector?.delete();
+    dictionary?.delete();
+    refineParams?.delete();
+    detectorParams?.delete();
+    rejected?.delete();
+    ids?.delete();
+    corners?.delete();
+    gray?.delete();
   }
-  markers.sort((a, b) => a.id - b.id);
-
-  corners.delete();
-  ids.delete();
-  rejected.delete();
-  gray.delete();
-  detector.delete();
-
-  return markers;
 }
