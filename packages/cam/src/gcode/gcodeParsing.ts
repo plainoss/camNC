@@ -1,4 +1,5 @@
 import GCodeToolpath, { type Modal, type Vector3D } from 'gcode-toolpath';
+import { resolveArcGeometry } from '../arcGeometry';
 
 export interface GcodePoint {
   x: number;
@@ -105,6 +106,33 @@ function withoutMachineMoves(gcode: string) {
   });
 }
 
+type GPlane = 'G17' | 'G18' | 'G19';
+
+interface GCodeToolpathRuntime {
+  handlers: Record<string, (params: Record<string, unknown>) => void>;
+  getPosition(): Vector3D;
+  getModal(): Modal;
+  setPosition(x: number, y: number, z: number): void;
+  setModal(modal: Partial<Modal>): Modal;
+  loadFromStringSync(gcode: string, callback?: (data: { line: string; words: [string, number][] }, index: number) => void): void;
+}
+
+interface ParsedWord {
+  present: boolean;
+  finite: boolean;
+  num: number;
+}
+
+function readWord(value: unknown): ParsedWord {
+  if (value === undefined) return { present: false, finite: true, num: 0 };
+  const num = Number(value);
+  return { present: true, finite: Number.isFinite(num), num };
+}
+
+function isFinitePoint(p: GcodePoint): boolean {
+  return Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+}
+
 /**
  * Parse GCode string into pure headless toolpath segments.
  */
@@ -117,16 +145,129 @@ export function parseGCode(gcode: string): ParsedGcodeToolpath {
     if (line.trim().length > 0) sourceLines.push(i + 1);
   });
   let feed = 0;
+  let linearMotionOverride: 'G2' | 'G3' | null = null;
 
   const toolpath = new GCodeToolpath({
     position: { x: 0, y: 0, z: 0 },
     addLine: (modal: Modal, v1: Vector3D, v2: Vector3D) => {
-      parsed.addLine(modal, { x: v1.x, y: v1.y, z: v1.z }, { x: v2.x, y: v2.y, z: v2.z });
+      const effectiveModal = linearMotionOverride ? { ...modal, motion: linearMotionOverride } : modal;
+      parsed.addLine(effectiveModal, { x: v1.x, y: v1.y, z: v1.z }, { x: v2.x, y: v2.y, z: v2.z });
     },
     addArcCurve: (modal: Modal, v1: Vector3D, v2: Vector3D, v0: Vector3D) => {
       parsed.addArc(modal, { x: v1.x, y: v1.y, z: v1.z }, { x: v2.x, y: v2.y, z: v2.z }, { x: v0.x, y: v0.y, z: v0.z });
     },
-  });
+  }) as unknown as GCodeToolpathRuntime;
+
+  const origG1 = toolpath.handlers.G1;
+  const origG2 = toolpath.handlers.G2;
+  const origG3 = toolpath.handlers.G3;
+
+  const emitLinearArcFallback = (
+    motion: 'G2' | 'G3',
+    pos: Vector3D,
+    xWord: ParsedWord,
+    yWord: ParsedWord,
+    zWord: ParsedWord,
+    unitScale: number,
+    isRelative: boolean
+  ) => {
+    const nextX = xWord.present && xWord.finite ? (isRelative ? pos.x + xWord.num * unitScale : xWord.num * unitScale) : pos.x;
+    const nextY = yWord.present && yWord.finite ? (isRelative ? pos.y + yWord.num * unitScale : yWord.num * unitScale) : pos.y;
+    const nextZ = zWord.present && zWord.finite ? (isRelative ? pos.z + zWord.num * unitScale : zWord.num * unitScale) : pos.z;
+
+    if (
+      Number.isFinite(nextX) &&
+      Number.isFinite(nextY) &&
+      Number.isFinite(nextZ) &&
+      Math.hypot(nextX - pos.x, nextY - pos.y, nextZ - pos.z) > 0 &&
+      origG1
+    ) {
+      linearMotionOverride = motion;
+      try {
+        origG1({
+          X: xWord.present && xWord.finite ? xWord.num : undefined,
+          Y: yWord.present && yWord.finite ? yWord.num : undefined,
+          Z: zWord.present && zWord.finite ? zWord.num : undefined,
+        });
+      } finally {
+        linearMotionOverride = null;
+      }
+    }
+    toolpath.setModal({ motion });
+  };
+
+  const wrapArcHandler = (motion: 'G2' | 'G3', origHandler: (params: Record<string, unknown>) => void) => {
+    const motionNum: 2 | 3 = motion === 'G2' ? 2 : 3;
+    return (params: Record<string, unknown>) => {
+      const pos = toolpath.getPosition();
+      const modal = toolpath.getModal();
+      const plane: GPlane = modal.plane === 'G18' || modal.plane === 'G19' ? modal.plane : 'G17';
+      const isRelative = modal.distance === 'G91';
+      const unitScale = modal.units === 'G20' ? 25.4 : 1;
+
+      const xWord = readWord(params.X);
+      const yWord = readWord(params.Y);
+      const zWord = readWord(params.Z);
+      const iWord = readWord(params.I);
+      const jWord = readWord(params.J);
+      const kWord = readWord(params.K);
+      const rWord = readWord(params.R);
+
+      const hasNonFiniteWord =
+        !xWord.finite || !yWord.finite || !zWord.finite || !iWord.finite || !jWord.finite || !kWord.finite || !rWord.finite;
+      if (hasNonFiniteWord || !isFinitePoint(pos)) {
+        emitLinearArcFallback(motion, pos, xWord, yWord, zWord, unitScale, isRelative);
+        return;
+      }
+
+      if (rWord.present) {
+        const nextX = xWord.present ? (isRelative ? pos.x + xWord.num * unitScale : xWord.num * unitScale) : pos.x;
+        const nextY = yWord.present ? (isRelative ? pos.y + yWord.num * unitScale : yWord.num * unitScale) : pos.y;
+        const nextZ = zWord.present ? (isRelative ? pos.z + zWord.num * unitScale : zWord.num * unitScale) : pos.z;
+
+        const dx = nextX - pos.x;
+        const dy = nextY - pos.y;
+        const dz = nextZ - pos.z;
+
+        const [du, dv] = plane === 'G17' ? [dx, dy] : plane === 'G18' ? [dz, dx] : [dy, dz];
+        const hasIJK = iWord.present || jWord.present || kWord.present;
+        const resolved = resolveArcGeometry({
+          motion: motionNum,
+          du,
+          dv,
+          hasIJK,
+          radiusWord: rWord.num * unitScale,
+        });
+
+        if (!resolved.ok) {
+          emitLinearArcFallback(motion, pos, xWord, yWord, zWord, unitScale, isRelative);
+          return;
+        }
+
+        const cu = resolved.arc.centerU / unitScale;
+        const cv = resolved.arc.centerV / unitScale;
+        const delegated: Record<string, unknown> = { ...params };
+        delete delegated.R;
+        if (plane === 'G17') {
+          delegated.I = cu;
+          delegated.J = cv;
+        } else if (plane === 'G18') {
+          delegated.K = cu;
+          delegated.I = cv;
+        } else {
+          delegated.J = cu;
+          delegated.K = cv;
+        }
+        origHandler(delegated);
+        return;
+      }
+
+      origHandler(params);
+    };
+  };
+
+  if (origG2) toolpath.handlers.G2 = wrapArcHandler('G2', origG2);
+  if (origG3) toolpath.handlers.G3 = wrapArcHandler('G3', origG3);
 
   // Called after each line: the points it added get its line number and feed rate (an F word applies to its own line).
   toolpath.loadFromStringSync(withoutMachineMoves(gcode), (data: { words: [string, number][] }, index: number) => {
@@ -140,7 +281,18 @@ export function parseGCode(gcode: string): ParsedGcodeToolpath {
   return parsed;
 }
 
-type GPlane = 'G17' | 'G18' | 'G19';
+function reprojectPlanePoint(x: number, y: number, z: number, plane: GPlane): GcodePoint {
+  if (plane === 'G17') {
+    return { x, y, z };
+  }
+  if (plane === 'G18') {
+    return { x: y, y: z, z: x }; // XZ plane
+  }
+  if (plane === 'G19') {
+    return { x: z, y: x, z: y }; // YZ plane
+  }
+  throw new Error(`Unsupported plane: ${plane}`);
+}
 
 function generateArcPoints(
   start: GcodePoint, // v1 — transformed to XY plane
@@ -150,9 +302,23 @@ function generateArcPoints(
   plane: GPlane = 'G17',
   numPoints = 30
 ): GcodePoint[] {
-  const points: GcodePoint[] = [];
+  if (!isFinitePoint(start) || !isFinitePoint(end)) {
+    return [];
+  }
+  if (!isFinitePoint(center)) {
+    const startPt = reprojectPlanePoint(start.x, start.y, start.z, plane);
+    const endPt = reprojectPlanePoint(end.x, end.y, end.z, plane);
+    return start.x === end.x && start.y === end.y && start.z === end.z ? [startPt] : [startPt, endPt];
+  }
 
   const radius = Math.hypot(start.x - center.x, start.y - center.y);
+  if (!Number.isFinite(radius) || radius <= 0) {
+    const startPt = reprojectPlanePoint(start.x, start.y, start.z, plane);
+    const endPt = reprojectPlanePoint(end.x, end.y, end.z, plane);
+    return start.x === end.x && start.y === end.y && start.z === end.z ? [startPt] : [startPt, endPt];
+  }
+
+  const points: GcodePoint[] = [];
   const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
   let endAngle = Math.atan2(end.y - center.y, end.x - center.x);
 
@@ -168,28 +334,19 @@ function generateArcPoints(
     }
   }
 
-  for (let i = 0; i <= numPoints; i++) {
-    const t = i / numPoints;
+  const steps = Number.isFinite(numPoints) && numPoints > 0 ? Math.floor(numPoints) : 30;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
     const angle = startAngle + (endAngle - startAngle) * t;
 
     const x = center.x + radius * Math.cos(angle);
     const y = center.y + radius * Math.sin(angle);
     const z = start.z + (end.z - start.z) * t;
 
-    let vertex: GcodePoint;
-
-    // Reproject from arc-in-XY-plane back to 3D space
-    if (plane === 'G17') {
-      vertex = { x, y, z };
-    } else if (plane === 'G18') {
-      vertex = { x: y, y: z, z: x }; // XZ plane
-    } else if (plane === 'G19') {
-      vertex = { x: z, y: x, z: y }; // YZ plane
-    } else {
-      throw new Error(`Unsupported plane: ${plane}`);
+    const vertex = reprojectPlanePoint(x, y, z, plane);
+    if (isFinitePoint(vertex)) {
+      points.push(vertex);
     }
-
-    points.push(vertex);
   }
 
   return points;
