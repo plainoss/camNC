@@ -22,7 +22,7 @@ import {
   type BedPart,
   type BedSelection,
 } from './bedEdit';
-import { entryHolds, entryRotation, entrySide, useCamMachine } from './camMachine';
+import { entryHolds, entryRotation, entrySide, isManufacturingLocked, useCamMachine } from './camMachine';
 import { useMachineLockReason, useMachineSetupLocked } from './useMachineBusy';
 import { useMachineQueue } from './useMachineQueue';
 
@@ -48,7 +48,7 @@ function Editor() {
   const setBed = useBedEdit(s => s.setBed);
   const overlay = useCamMachine(s => s.overlay);
   const setOverlay = useCamMachine(s => s.setOverlay);
-  const { mode, setMode, setApply } = useBedEdit();
+  const { mode, setMode, setApply, setPlace } = useBedEdit();
   const side = current ? entrySide(current) : 'a';
   const busy = useMachineSetupLocked();
   const lockReason = useMachineLockReason();
@@ -89,6 +89,40 @@ function Editor() {
     setApply(edit => saveRef.current(edit));
     return () => setApply(null);
   }, [setApply]);
+
+  // Quick-placement actions save exact coordinates silently without 0.1 mm rounding drift or an Undo entry.
+  const place = (at: { x: number; y: number }) => {
+    const state = useCamMachine.getState();
+    if (
+      !Number.isFinite(at.x) ||
+      !Number.isFinite(at.y) ||
+      isManufacturingLocked() ||
+      busy ||
+      state.preparingRun ||
+      !current ||
+      !board ||
+      state.overlay?.boardId !== board.id
+    )
+      return false;
+    const activeSide = entrySide(current);
+    if ((state.overlay?.side ?? activeSide) !== activeSide) return false;
+    const deg = board.bed?.[activeSide]?.deg;
+    const spot = { x: at.x, y: at.y, ...(deg !== undefined && { deg }) };
+    return save(
+      {
+        boardId: board.id,
+        what: 'Board placed',
+        patch: { bed: { ...board.bed, [activeSide]: spot } },
+      },
+      true
+    );
+  };
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  useEffect(() => {
+    setPlace(at => placeRef.current(at));
+    return () => setPlace(null);
+  }, [setPlace]);
 
   // The board was planned again (a hold moved here or in Boards): the overlay shows its holds as they are now.
   const holds = current ? entryHolds(current) : null;

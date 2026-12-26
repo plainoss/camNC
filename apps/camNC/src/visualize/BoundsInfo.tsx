@@ -1,4 +1,6 @@
-import { isManufacturingLocked } from '@/cam/machine/camMachine';
+import { useBedEdit } from '@/cam/machine/bedEdit';
+import { isManufacturingLocked, useCamMachine } from '@/cam/machine/camMachine';
+import { saveMachinePlacement } from '@/cam/machine/saveMachinePlacement';
 import { useMachineLockReason, useMachineSetupLocked } from '@/cam/machine/useMachineBusy';
 import { getExistingCncApi } from '@/lib/fluidnc/machine';
 import { stopTraceJobBounds, traceBoundsState, traceJobBounds, validateTraceBounds } from '@/lib/machine/traceBounds';
@@ -6,6 +8,7 @@ import { useIsCameraReady, usePnPResult, useStore } from '@/store/store';
 import { ClientOnly } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@wbcnc/ui/components/popover';
+import { toast } from '@wbcnc/ui/components/sonner';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { AlertCircle, AlertTriangle, Info } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -174,12 +177,32 @@ export function BoundsInfo() {
   const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
 
   function applyOffset(next: { x: number; y: number; z: number }) {
+    if (isManufacturingLocked() || setupLocked) return;
     if (typeof setToolpathOffset !== 'function') return;
+    if (!Number.isFinite(next.x) || !Number.isFinite(next.y) || !Number.isFinite(next.z)) return;
     setToolpathOffset(new Vector3(next.x, next.y, next.z));
+    const { jobId, overlay } = useCamMachine.getState();
+    const boardId = overlay?.boardId;
+    if (!jobId || !boardId) return;
+    const side = overlay.side ?? 'a';
+    const place = useBedEdit.getState().place;
+    if (place) {
+      place({ x: next.x, y: next.y });
+      return;
+    }
+    const stillCurrent = () => {
+      const s = useCamMachine.getState();
+      return s.jobId === jobId && s.overlay?.boardId === boardId && (s.overlay?.side ?? 'a') === side && !isManufacturingLocked();
+    };
+    void saveMachinePlacement(next.x, next.y, stillCurrent, { preserveUnsetDeg: true }).catch(err => {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (!stillCurrent()) return;
+      toast.error('Unable to save board placement', { description: err instanceof Error ? err.message : String(err) });
+    });
   }
 
   function moveInsideBed() {
-    if (isManufacturingLocked()) return;
+    if (isManufacturingLocked() || setupLocked) return;
     if (!finiteBounds || !machineBounds || !toolpathOffset) return;
     const next = fitsInBed
       ? fitToolpathOffsetToBounds(finiteBounds, toolpathOffset, machineBounds)
@@ -188,13 +211,13 @@ export function BoundsInfo() {
   }
 
   function centerOnBed() {
-    if (isManufacturingLocked()) return;
+    if (isManufacturingLocked() || setupLocked) return;
     if (!finiteBounds || !machineBounds || !toolpathOffset) return;
     applyOffset(centerToolpathOffset(finiteBounds, toolpathOffset, machineBounds));
   }
 
   function snapToBedOrigin() {
-    if (isManufacturingLocked()) return;
+    if (isManufacturingLocked() || setupLocked) return;
     if (!finiteBounds || !machineBounds || !toolpathOffset) return;
     applyOffset(snapToolpathOffsetToBedOrigin(finiteBounds, toolpathOffset, machineBounds));
   }

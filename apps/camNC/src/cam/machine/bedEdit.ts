@@ -119,6 +119,9 @@ export const useBedEdit = create<{
   /** Saves an edit to the job; set while the top view shows a CAM job. */
   apply: ((edit: BedEdit) => void) | null;
   setApply: (apply: ((edit: BedEdit) => void) | null) => void;
+  /** Saves an exact board XY spot silently (no 0.1 mm rounding drift or Undo entry); set while the top view shows a CAM job. */
+  place?: ((at: { x: number; y: number }) => boolean) | null;
+  setPlace: (place: ((at: { x: number; y: number }) => boolean) | null) => void;
   bed: BedContext | null;
   setBed: (bed: BedContext | null) => void;
   /** Set by `CamBedEditor` while it edits the board shown. */
@@ -141,6 +144,8 @@ export const useBedEdit = create<{
   setMode: mode => set({ mode }),
   apply: null,
   setApply: apply => set({ apply }),
+  place: null,
+  setPlace: place => set({ place }),
   bed: null,
   setBed: bed => set({ bed }),
   tools: null,
