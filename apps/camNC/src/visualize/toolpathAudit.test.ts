@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { ParsedToolpath, parseGCode } from './gcodeParsing';
+import { auditToolpath, formatAuditDuration } from './toolpathAudit';
+
+describe('formatAuditDuration', () => {
+  it('formats seconds, minutes, and hours cleanly', () => {
+    expect(formatAuditDuration(0)).toBe('0s');
+    expect(formatAuditDuration(0.2)).toBe('<1s');
+    expect(formatAuditDuration(42)).toBe('42s');
+    expect(formatAuditDuration(84)).toBe('1m 24s');
+    expect(formatAuditDuration(120)).toBe('2m');
+    expect(formatAuditDuration(3725)).toBe('1h 2m');
+  });
+});
+
+describe('auditToolpath', () => {
+  it('returns null safely for missing or empty toolpaths', () => {
+    expect(auditToolpath(null, 12)).toBeNull();
+    expect(auditToolpath(undefined, 12)).toBeNull();
+    expect(auditToolpath(new ParsedToolpath(), 12)).toBeNull();
+    expect(auditToolpath({ getBounds: () => new ParsedToolpath().getBounds() } as ParsedToolpath, 12)).toBeNull();
+  });
+
+  it('audits a clean Z0=top program with tool info, timing, and zero false-positive rapids', () => {
+    const gcode = [
+      '(Tools Table:)',
+      '(T1 D=3.175 - 1/8 flat)',
+      'G21 G90 G94',
+      'M3 S15000',
+      'G0 X0 Y0 Z2',
+      'G1 Z-6 F300',
+      'G1 X40 F1200',
+      'G1 Y30',
+      'G0 Z5',
+      'M5',
+      'M30',
+    ].join('\n');
+    const tp = parseGCode(gcode);
+    const audit = auditToolpath(tp, 12);
+
+    expect(audit).not.toBeNull();
+    expect(audit?.zeroAt).toBe('top');
+    expect(audit?.tools).toHaveLength(1);
+    expect(audit?.tools[0]?.diameter).toBeCloseTo(3.175);
+    expect(audit?.cutLengthMm).toBeCloseTo(78, 3);
+    expect(audit?.rapidLengthMm).toBeGreaterThan(0);
+    expect(audit?.plunges).toBe(1);
+    expect(audit?.zLevelsCount).toBe(1);
+    expect(audit?.estimatedSeconds).toBeGreaterThan(audit!.motionLowerBoundSeconds);
+    expect(audit?.complete).toBe(true);
+    expect(audit?.warnings).toEqual([]);
+  });
+
+  it('flags G0 rapid below stock top as an error for Z0=top', () => {
+    const tp = parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG0 X20 Y20 Z-1\nG1 X40 F800\nM5');
+    const audit = auditToolpath(tp, 12);
+    expect(audit?.warnings.some(w => w.id === 'rapid-in-stock' && w.severity === 'error')).toBe(true);
+  });
+
+  it('supports Z0=bottom programs without false-positive rapids and catches low rapids below stockTop', () => {
+    const ok = parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z15\nG1 Z2 F400\nG1 X30 F1000\nG0 Z15\nM5');
+    const okAudit = auditToolpath(ok, 12);
+    expect(okAudit?.zeroAt).toBe('bottom');
+    expect(okAudit?.warnings).toEqual([]);
+
+    const bad = parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z15\nG0 X10 Y10 Z8\nG1 Z2 F400\nG1 X30 F1000\nM5');
+    const badAudit = auditToolpath(bad, 12);
+    expect(badAudit?.zeroAt).toBe('bottom');
+    expect(badAudit?.warnings.some(w => w.id === 'rapid-in-stock' && w.severity === 'error')).toBe(true);
+  });
+
+  it('surfaces too-deep as warn when stockHeight > 0', () => {
+    const tp = parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 Z-14 F400\nG1 X20 F800\nM5');
+    const audit = auditToolpath(tp, 10);
+    expect(audit?.warnings).toContainEqual(expect.objectContaining({ id: 'too-deep', severity: 'warn' }));
+  });
+
+  it('skips rapid-in-stock and too-deep when stockHeight <= 0 or non-finite, while keeping bad-feed, line-too-long, and spindle-off', () => {
+    const longLine = `G1 X10 F500 (${'a'.repeat(130)})`;
+    const tp = parseGCode(`G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG0 X5 Z-1\nG1 Z-20 F20000\nM5\n${longLine}`);
+
+    const zeroStock = auditToolpath(tp, 0);
+    expect(zeroStock?.warnings.some(w => w.id === 'rapid-in-stock')).toBe(false);
+    expect(zeroStock?.warnings.some(w => w.id === 'too-deep')).toBe(false);
+    expect(zeroStock?.warnings.some(w => w.id === 'bad-feed' && w.severity === 'error')).toBe(true);
+    expect(zeroStock?.warnings.some(w => w.id === 'line-too-long' && w.severity === 'error')).toBe(true);
+    expect(zeroStock?.warnings.some(w => w.id === 'spindle-off' && w.severity === 'error')).toBe(true);
+
+    // Negative / NaN stockHeight coerces to 0 and hits the same cached entry.
+    expect(auditToolpath(tp, -5)).toBe(zeroStock);
+    expect(auditToolpath(tp, Number.NaN)).toBe(zeroStock);
+  });
+
+  it('distinguishes manual-router programs (info) from M5 mid-cut spindle stops (error)', () => {
+    const manual = parseGCode('G21 G90\nG0 X0 Y0 Z5\nG1 Z-2 F400\nG1 X30 F1000\nG0 Z5');
+    const manualAudit = auditToolpath(manual, 12);
+    expect(manualAudit?.warnings).toEqual([
+      { id: 'manual-spindle', severity: 'info', message: 'No M3/M4 spindle command (manual router?)' },
+    ]);
+
+    const stoppedMidCut = parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 Z-2 F400\nM5\nG1 X30 F1000');
+    const stoppedAudit = auditToolpath(stoppedMidCut, 12);
+    expect(stoppedAudit?.warnings.some(w => w.id === 'spindle-off' && w.severity === 'error')).toBe(true);
+    expect(stoppedAudit?.warnings.some(w => w.id === 'manual-spindle')).toBe(false);
+  });
+
+  it('emits G20/G91 warnings and skips mm-assumed spatial/feed checks while keeping line-too-long', () => {
+    const longComment = `(${'x'.repeat(130)})`;
+    const tp = parseGCode(`G20 G91\nG0 X0 Y0 Z1\nG0 X1 Z-0.1\nG1 X2 F10\n${longComment}`);
+    const audit = auditToolpath(tp, 12);
+
+    expect(audit?.warnings.map(w => ({ id: w.id, severity: w.severity }))).toEqual([
+      { id: 'inch-units', severity: 'error' },
+      { id: 'incremental-mode', severity: 'warn' },
+      { id: 'line-too-long', severity: 'error' },
+    ]);
+  });
+
+  it('caches results per (toolpath, coerced stockHeight) in WeakMap', () => {
+    const tp = parseGCode('G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 Z-2 F500\nG1 X20\nM5');
+    const first = auditToolpath(tp, 12);
+    const second = auditToolpath(tp, 12);
+    const otherStock = auditToolpath(tp, 18);
+
+    expect(first).toBe(second);
+    expect(otherStock).not.toBe(first);
+  });
+});

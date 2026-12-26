@@ -188,6 +188,18 @@ describe('DepthPanel', () => {
     expect(screen.getByText('0.30mm overcut below Z0')).toBeTruthy();
     expect(screen.queryByText(/mm below Z0/)).toBeNull();
   });
+
+  it('shows acceleration-aware Est. time and surfaces audit errors in a compact banner', () => {
+    store.stockHeight = 10;
+    renderPanel('G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 Z-2 F1200\nG1 X120\nM5');
+    const estTime = screen.getByText('Est. time').nextElementSibling?.textContent;
+    expect(estTime).toMatch(/^\d+(s|m)/);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    cleanup();
+    renderPanel('G20 G90\nG0 X0 Y0 Z1\nG1 X2 F20');
+    expect(screen.getByRole('alert').textContent).toContain('Program uses inches (G20)');
+  });
 });
 
 describe('DepthScene', () => {

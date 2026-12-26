@@ -8,6 +8,7 @@ import {
   getPlacedToolpathBounds,
   hasFiniteXYBounds,
   kTravelTol,
+  snapToolpathOffsetToBedOrigin,
   type XYBounds,
 } from './toolpathTravel';
 
@@ -174,6 +175,38 @@ describe('fitToolpathOffsetToBounds & centerToolpathOffset', () => {
       x: -260,
       y: -195,
       z: 7,
+    });
+  });
+});
+
+describe('snapToolpathOffsetToBedOrigin', () => {
+  it('places bounds.min at machineBounds.min while preserving Z', () => {
+    const next = snapToolpathOffsetToBedOrigin(partBounds, { x: 50, y: 80, z: 3.5 }, machineBed);
+    expect(next).toEqual({ x: -10, y: -20, z: 3.5 });
+    expect(getPlacedToolpathBounds(partBounds, next)).toMatchObject({ minX: 0, minY: 0 });
+  });
+
+  it('supports negative machine coordinate origins and preserves Z', () => {
+    const next = snapToolpathOffsetToBedOrigin(partBounds, { x: 0, y: 0, z: -2 }, negativeBed);
+    expect(next).toEqual({ x: -410, y: -320, z: -2 });
+    expect(getPlacedToolpathBounds(partBounds, next)).toMatchObject({ minX: -400, minY: -300 });
+  });
+
+  it('falls back safely when bounds or currentOffset contain non-finite values', () => {
+    expect(snapToolpathOffsetToBedOrigin(new Box3(), { x: 12, y: 34, z: 5 }, machineBed)).toEqual({
+      x: 12,
+      y: 34,
+      z: 5,
+    });
+    expect(snapToolpathOffsetToBedOrigin(new Box3(), { x: Number.NaN, y: Number.POSITIVE_INFINITY, z: Number.NaN }, machineBed)).toEqual({
+      x: 0,
+      y: 0,
+      z: 0,
+    });
+    expect(snapToolpathOffsetToBedOrigin(partBounds, { z: Number.NaN }, machineBed)).toEqual({
+      x: -10,
+      y: -20,
+      z: 0,
     });
   });
 });

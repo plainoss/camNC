@@ -167,6 +167,7 @@
   "src/visualize/machineBedGrid.test.ts",
   "src/visualize/pickLabelLevels.test.ts",
   "src/visualize/smoothedMachinePos.test.ts",
+  "src/visualize/toolpathAudit.test.ts",
   "src/visualize/stockSim/jobTimeline.test.ts",
   "src/visualize/stockSim/stockGrid.test.ts",
   "src/visualize/stockSim/toolShapes.test.ts",

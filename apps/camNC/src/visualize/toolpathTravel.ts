@@ -95,6 +95,26 @@ export function centerToolpathOffset(
   };
 }
 
+export function snapToolpathOffsetToBedOrigin(
+  localBounds: XYBounds,
+  currentOffset: { x?: number; y?: number; z: number },
+  machineBounds: XYBounds
+): { x: number; y: number; z: number } {
+  const safeZ = Number.isFinite(currentOffset.z) ? currentOffset.z : 0;
+  if (!hasFiniteXYBounds(localBounds) || !hasFiniteXYBounds(machineBounds)) {
+    return {
+      x: Number.isFinite(currentOffset.x) ? currentOffset.x! : 0,
+      y: Number.isFinite(currentOffset.y) ? currentOffset.y! : 0,
+      z: safeZ,
+    };
+  }
+  return {
+    x: machineBounds.min.x - localBounds.min.x,
+    y: machineBounds.min.y - localBounds.min.y,
+    z: safeZ,
+  };
+}
+
 export function fitToolpathOffsetToBounds(
   localBounds: XYBounds,
   currentOffset: { x: number; y: number; z: number },

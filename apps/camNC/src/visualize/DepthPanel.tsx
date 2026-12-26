@@ -16,6 +16,7 @@ import {
 import { useDepthView, useHoverInfo, useSelectedLevel, useZeroPlacement } from './depthViewStore';
 import { ParsedToolpath } from './gcodeParsing';
 import { kToolShapeChoices } from './stockSim/toolShapes';
+import { auditToolpath, formatAuditDuration } from './toolpathAudit';
 import { getPlasmaColor } from './toolpathColors';
 
 function formatMm(value: number) {
@@ -200,7 +201,7 @@ const kZScalePresets = [1, 2, 5, 10];
 
 /** Floating panel with the 3D view options, depth summary and cut levels of the toolpath. */
 export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
-  const stockHeight = useStore(s => s.stockHeight);
+  const stockHeight = useStore(s => s.stockHeight ?? 0);
   const stockHeightCheck = useStore(s => s.stockHeightCheck);
   const canShowVideo = useIsCameraReady();
   const zScale = useDepthView(s => s.zScale);
@@ -223,6 +224,8 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
   const levels = useMemo(() => getCutDepthLevels(toolpath), [toolpath]);
   const range = useMemo(() => getCutZRange(toolpath), [toolpath]);
   const bounds = toolpath.getBounds();
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+  const auditErrors = useMemo(() => audit?.warnings.filter(w => w.severity === 'error') ?? [], [audit]);
   // Depth of the deepest cut below the stock bottom, in toolpath Z.
   const belowStock = stockHeight > 0 ? -stockHeight - shift - bounds.min.z : 0;
   const gradient = useMemo(
@@ -323,7 +326,15 @@ export function DepthPanel({ toolpath }: { toolpath: ParsedToolpath }) {
             <div className="grid grid-cols-2 gap-1">
               <Stat label="Min Z" value={formatMm(bounds.min.z)} />
               <Stat label="Max Z" value={formatMm(bounds.max.z)} />
+              {audit && <Stat label="Est. time" value={formatAuditDuration(audit.estimatedSeconds)} className="col-span-2" />}
             </div>
+            {auditErrors.length > 0 && (
+              <div role="alert" className="rounded-md bg-red-500/15 px-1.5 py-1 text-xs text-red-300 ring-1 ring-red-400/30">
+                {auditErrors.map(w => (
+                  <div key={w.id}>{w.message}</div>
+                ))}
+              </div>
+            )}
             {belowStock > kOvercutTolerance ? (
               <div className="rounded-md bg-red-500/15 px-1.5 py-1 text-xs text-red-300 ring-1 ring-red-400/30">
                 {`${formatMm(belowStock)}mm below ${zeroAt === 'bottom' ? 'Z0' : 'stock'}`}

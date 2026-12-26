@@ -4,18 +4,21 @@ import { useIsCameraReady, usePnPResult, useStore } from '@/store/store';
 import { ClientOnly } from '@tanstack/react-router';
 import { Button } from '@wbcnc/ui/components/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@wbcnc/ui/components/popover';
-import { AlertTriangle, Info } from 'lucide-react';
-import { useState } from 'react';
+import { cn } from '@wbcnc/ui/lib/utils';
+import { AlertCircle, AlertTriangle, Info } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import TimeAgo from 'react-timeago-i18n';
 import { Vector3 } from 'three';
 import { RecomputePnpButton } from './RecomputePnpButton';
 import { getTimeAgoLocale } from './timeAgoLocale';
+import { auditToolpath, formatAuditDuration, type ToolpathAuditWarning } from './toolpathAudit';
 import {
   canFitInMachineBounds,
   centerToolpathOffset,
   checkToolpathBedFit,
   fitToolpathOffsetToBounds,
   hasFiniteXYBounds,
+  snapToolpathOffsetToBedOrigin,
 } from './toolpathTravel';
 import { TooltipIconButton } from './toolbar/TooltipIconButton';
 
@@ -25,8 +28,22 @@ function useCameraPnPResult() {
   return useIsCameraReady() ? pnpResult : null;
 }
 
+function formatLengthMm(mm: number): string {
+  if (!Number.isFinite(mm) || mm <= 0) return '0 mm';
+  if (mm >= 1000) return `${(mm / 1000).toFixed(2)} m`;
+  return `${Math.round(mm)} mm`;
+}
+
+function WarningIcon({ severity }: { severity: ToolpathAuditWarning['severity'] }) {
+  if (severity === 'error') return <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />;
+  if (severity === 'warn') return <AlertCircle className="mt-0.5 size-3.5 shrink-0" />;
+  return <Info className="mt-0.5 size-3.5 shrink-0" />;
+}
+
 export function BoundsInfo() {
-  const bounds = useStore(s => s.toolpath?.getBounds());
+  const toolpath = useStore(s => s.toolpath);
+  const stockHeight = useStore(s => s.stockHeight ?? 0);
+  const bounds = toolpath?.getBounds();
   const machineBounds = useStore(s => s.machineBounds ?? null);
   const toolpathOffset = useStore(s => s.toolpathOffset);
   const setToolpathOffset = useStore(s => s.setToolpathOffset);
@@ -40,15 +57,35 @@ export function BoundsInfo() {
   const fit = finiteBounds && machineBounds && toolpathOffset ? checkToolpathBedFit(finiteBounds, toolpathOffset, machineBounds) : null;
   const fitsInBed = finiteBounds && machineBounds ? canFitInMachineBounds(finiteBounds, machineBounds) : true;
   const canUpdateOffset = typeof setToolpathOffset === 'function';
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+
+  function applyOffset(next: { x: number; y: number; z: number }) {
+    if (typeof setToolpathOffset !== 'function') return;
+    setToolpathOffset(new Vector3(next.x, next.y, next.z));
+  }
 
   function moveInsideBed() {
     if (isManufacturingLocked()) return;
-    if (!finiteBounds || !machineBounds || !toolpathOffset || typeof setToolpathOffset !== 'function') return;
+    if (!finiteBounds || !machineBounds || !toolpathOffset) return;
     const next = fitsInBed
       ? fitToolpathOffsetToBounds(finiteBounds, toolpathOffset, machineBounds)
       : centerToolpathOffset(finiteBounds, toolpathOffset, machineBounds);
-    setToolpathOffset(new Vector3(next.x, next.y, next.z));
+    applyOffset(next);
   }
+
+  function centerOnBed() {
+    if (isManufacturingLocked()) return;
+    if (!finiteBounds || !machineBounds || !toolpathOffset) return;
+    applyOffset(centerToolpathOffset(finiteBounds, toolpathOffset, machineBounds));
+  }
+
+  function snapToBedOrigin() {
+    if (isManufacturingLocked()) return;
+    if (!finiteBounds || !machineBounds || !toolpathOffset) return;
+    applyOffset(snapToolpathOffsetToBedOrigin(finiteBounds, toolpathOffset, machineBounds));
+  }
+
+  const lockedTitle = setupLocked ? (lockReason ?? 'Locked while a machine job is active or pending review.') : undefined;
 
   return (
     <div className="flex flex-col gap-2">
@@ -92,16 +129,85 @@ export function BoundsInfo() {
                   variant="destructive"
                   className="h-7 w-full text-xs"
                   disabled={setupLocked}
-                  title={setupLocked ? (lockReason ?? 'Locked while a machine job is active or pending review.') : undefined}
+                  title={lockedTitle}
                   onClick={moveInsideBed}>
                   {fitsInBed ? 'Move inside bed' : 'Center on bed'}
                 </Button>
               )}
             </div>
           )}
+          {machineBounds && canUpdateOffset && fit?.inBounds && (
+            <div className="flex gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 flex-1 px-2 text-xs"
+                disabled={setupLocked}
+                title={lockedTitle ?? 'Center toolpath on machine bed'}
+                onClick={centerOnBed}>
+                Center
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 flex-1 px-2 text-xs"
+                disabled={setupLocked}
+                title={lockedTitle ?? 'Place toolpath lower-left at bed origin'}
+                onClick={snapToBedOrigin}>
+                Bed 0,0
+              </Button>
+            </div>
+          )}
         </>
       ) : (
         <div className="text-xs text-on-surface-variant">{bounds ? 'Empty toolpath (no moves)' : 'No program loaded'}</div>
+      )}
+      {audit && (
+        <>
+          <h3 className="text-sm font-medium">Program</h3>
+          <div className="grid gap-0.5 text-xs text-on-surface-variant">
+            <div>
+              Est. time:{' '}
+              <span className="font-mono text-on-surface">
+                {formatAuditDuration(audit.estimatedSeconds)}
+                {audit.manualPauseCount > 0 && ` (+${audit.manualPauseCount} pause${audit.manualPauseCount > 1 ? 's' : ''})`}
+                {!audit.complete && ' (partial)'}
+              </span>
+            </div>
+            <div className="font-mono">
+              Cut: {formatLengthMm(audit.cutLengthMm)} · Rapid: {formatLengthMm(audit.rapidLengthMm)}
+            </div>
+            {audit.tools.length > 0 && (
+              <div>
+                {audit.tools.length === 1 ? 'Tool' : 'Tools'}:{' '}
+                <span className="font-mono">{audit.tools.map(t => `T${t.tool} ⌀${t.diameter}mm`).join(', ')}</span>
+              </div>
+            )}
+          </div>
+          {audit.warnings.length > 0 && (
+            <>
+              <h3 className="text-sm font-medium">Checks</h3>
+              <div className="flex flex-col gap-1.5">
+                {audit.warnings.map(warning => (
+                  <div
+                    key={warning.id}
+                    role={warning.severity === 'error' ? 'alert' : undefined}
+                    className={cn(
+                      'flex items-start gap-1.5 rounded-md border p-2 text-xs',
+                      warning.severity === 'error' && 'border-error/40 bg-error-container/80 text-on-error-container',
+                      warning.severity === 'warn' && 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-100',
+                      warning.severity === 'info' && 'border-outline-variant/40 bg-surface-container-high text-on-surface-variant'
+                    )}>
+                    <WarningIcon severity={warning.severity} />
+                    <span>{warning.message}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </>
       )}
       {pnpResult && (
         <>
@@ -131,10 +237,16 @@ export function BoundsInfoButton() {
   const [open, setOpen] = useState(false);
   const pnp = useCameraPnPResult();
   const isOld = pnp ? Date.now() - pnp.lastPnPTime > 60_000 : false;
+  const toolpath = useStore(s => s.toolpath);
+  const stockHeight = useStore(s => s.stockHeight ?? 0);
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+  const hasAuditError = audit?.warnings.some(w => w.severity === 'error') ?? false;
+  const hasAuditWarn = audit?.warnings.some(w => w.severity === 'warn') ?? false;
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <div>
+        <div className="relative">
           <TooltipIconButton
             label="Info"
             icon={<Info />}
@@ -142,6 +254,16 @@ export function BoundsInfoButton() {
             onClick={() => setOpen(true)}
             className={isOld ? 'bg-warning' : ''}
           />
+          {(hasAuditError || hasAuditWarn) && (
+            <span
+              aria-hidden="true"
+              data-testid="bounds-info-badge"
+              className={cn(
+                'pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full',
+                hasAuditError ? 'bg-error' : 'bg-amber-400'
+              )}
+            />
+          )}
         </div>
       </PopoverTrigger>
       <PopoverContent>
