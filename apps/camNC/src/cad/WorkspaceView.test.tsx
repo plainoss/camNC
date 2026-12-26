@@ -3,6 +3,8 @@ import { createCadDocument, createPlateDocument, type CadDocument, type CadPart 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WorkspaceView from './WorkspaceView';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 afterEach(cleanup);
 
 const panel = (name: string): CadPart => ({ ...createPlateDocument({ width: 200, height: 100 }).parts[0]!, name });

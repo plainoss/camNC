@@ -7,6 +7,8 @@ import { CadEditor } from './CadEditor';
 import cabinet from '../../../../packages/cad-script/fixtures/designs/cabinet-consumed-cable-chase.json';
 import { closeStudioMenu, studioCommand } from './studioToolbarTesting';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 let session: string | undefined;
 afterEach(() => {
   cleanup();

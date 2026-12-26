@@ -7,6 +7,8 @@ import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import { studioCommand } from './studioToolbarTesting';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 let session: string | undefined;
 afterEach(() => {
   cleanup();
