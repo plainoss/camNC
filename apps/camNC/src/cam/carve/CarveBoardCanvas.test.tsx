@@ -279,44 +279,44 @@ describe('CarveBoardCanvas', () => {
     expect((boxAfterY.y0 + boxAfterY.y1) / 2).toBeCloseTo(kBoard.h / 2, 5);
   });
 
-  it('duplicates and flips items from SelectionBar menu while keeping hit-box and SelectionBar anchor mirrored cleanly', async () => {
-    const onUpdateSpy = vi.fn();
-    const onSaveSpy = vi.fn();
-    const onSelectSpy = vi.fn();
-    const onFlushSpy = vi.fn();
+  const makeAsymItem = (overrides: Partial<CarvingItemV1> = {}): CarvingItemV1 => ({
+    id: 'item-1',
+    art: { kind: 'svg', svg: '<svg/>', fileName: 'asym.svg' },
+    height: 20,
+    x: 150,
+    y: 70,
+    rotation: 0,
     // Asymmetric outline so flipX/flipY visibly changes hit-box bounds and SelectionBar anchor.
-    const item: CarvingItemV1 = {
-      id: 'item-1',
-      art: { kind: 'svg', svg: '<svg/>', fileName: 'asym.svg' },
+    outline: rect(-5, 0, 25, 20),
+    generated: {
+      assetId: 'asset-1',
+      sourceSvg: '<svg/>',
+      prompt: 'asym',
+      summary: 'Asym',
+      detail: 'balanced',
+      width: 30,
       height: 20,
-      x: 150,
-      y: 70,
-      rotation: 0,
-      outline: rect(-5, 0, 25, 20),
-      generated: {
-        assetId: 'asset-1',
-        sourceSvg: '<svg/>',
-        prompt: 'asym',
-        summary: 'Asym',
-        detail: 'balanced',
-        width: 30,
-        height: 20,
-        checkedFor: 'k',
-      },
-    };
-    render(
-      <CanvasHarness
-        initialItems={[item]}
-        onUpdateSpy={onUpdateSpy}
-        onSaveSpy={onSaveSpy}
-        onSelectSpy={onSelectSpy}
-        onFlushSpy={onFlushSpy}
-      />
-    );
+      checkedFor: 'k',
+    },
+    ...overrides,
+  });
+
+  const waitForMoreMenuClosed = async (more: () => HTMLElement) => {
+    await waitFor(() => {
+      expect(more()).toHaveAttribute('aria-expanded', 'false');
+      expect(more()).toHaveAttribute('data-state', 'closed');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    await settled();
+  };
+
+  it('flips items horizontally from SelectionBar menu while keeping hit-box mirrored and clearing flipX cleanly', async () => {
+    const onUpdateSpy = vi.fn();
+    const onFlushSpy = vi.fn();
+    render(<CanvasHarness initialItems={[makeAsymItem()]} onUpdateSpy={onUpdateSpy} onFlushSpy={onFlushSpy} />);
     await settled();
 
     const hitRect = () => screen.getByTestId('carving-item-box');
-    const bar = () => screen.getByRole('toolbar', { name: 'asym.svg' });
     const more = () => screen.getByRole('button', { name: 'More' });
 
     // Initial hit-box: x in [-5, 25], y in [-20, 0] in SVG Y-down coords.
@@ -327,40 +327,71 @@ describe('CarveBoardCanvas', () => {
     await userEvent.click(more());
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Flip horizontally' }));
     await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(1));
-    await settled();
+    await waitForMoreMenuClosed(more);
     expect(onFlushSpy).toHaveBeenCalled();
     expect(onUpdateSpy.mock.calls[0]![1]).toEqual({ flipX: true });
     expect(Number(hitRect().getAttribute('x'))).toBeCloseTo(-25, 5);
     expect(Number(hitRect().getAttribute('y'))).toBeCloseTo(-20, 5);
 
-    // Flip vertically: mirrors y so local [0, 20] becomes [-20, 0] -> SVG Y-down y is 0.
-    // SelectionBar MUST remain ABOVE the mirrored item (bar bottom <= item top in screen pixels).
+    // Flip horizontally again clears flipX (omitted / undefined) and restores x to [-5, 25].
+    await userEvent.click(more());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Flip horizontally' }));
+    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(2));
+    await waitForMoreMenuClosed(more);
+    expect(onUpdateSpy.mock.calls[1]![1]).toEqual({ flipX: undefined });
+    expect(Number(hitRect().getAttribute('x'))).toBeCloseTo(-5, 5);
+  });
+
+  it('flips items vertically from SelectionBar menu while keeping hit-box and SelectionBar anchor mirrored cleanly', async () => {
+    const onUpdateSpy = vi.fn();
+    const onFlushSpy = vi.fn();
+    render(<CanvasHarness initialItems={[makeAsymItem({ flipX: true })]} onUpdateSpy={onUpdateSpy} onFlushSpy={onFlushSpy} />);
+    await settled();
+
+    const hitRect = () => screen.getByTestId('carving-item-box');
+    const bar = () => screen.getByRole('toolbar', { name: 'asym.svg' });
+    const more = () => screen.getByRole('button', { name: 'More' });
+
+    expect(Number(hitRect().getAttribute('x'))).toBeCloseTo(-25, 5);
+    expect(Number(hitRect().getAttribute('y'))).toBeCloseTo(-20, 5);
+
+    // Flip vertically with flipX active: mirrors y so local [0, 20] becomes [-20, 0] -> SVG Y-down y is 0.
+    // SelectionBar MUST remain ABOVE the combined flipX + flipY mirrored item (bar bottom <= item top in screen pixels).
     await userEvent.click(more());
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Flip vertically' }));
-    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(2));
-    await settled();
-    expect(onUpdateSpy.mock.calls[1]![1]).toEqual({ flipY: true });
+    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(1));
+    await waitForMoreMenuClosed(more);
+    expect(onFlushSpy).toHaveBeenCalled();
+    expect(onUpdateSpy.mock.calls[0]![1]).toEqual({ flipY: true });
+    expect(Number(hitRect().getAttribute('x'))).toBeCloseTo(-25, 5);
     expect(Number(hitRect().getAttribute('y'))).toBeCloseTo(0, 5);
     const barRect = bar().getBoundingClientRect();
     const itemScreenRect = screen.getByTestId('carving-item').getBoundingClientRect();
     expect(barRect.bottom).toBeLessThanOrEqual(itemScreenRect.top + 1);
+  });
 
-    // Flip horizontally again clears flipX (omitted / undefined).
-    await userEvent.click(more());
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Flip horizontally' }));
-    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledTimes(3));
-    await waitFor(() => {
-      expect(more()).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('menu')).toBeNull();
-    });
+  it('duplicates items from SelectionBar menu without generated metadata while preserving flipY and omitting cleared flipX', async () => {
+    const onSaveSpy = vi.fn();
+    const onSelectSpy = vi.fn();
+    const onFlushSpy = vi.fn();
+    render(
+      <CanvasHarness
+        initialItems={[makeAsymItem({ flipX: undefined, flipY: true })]}
+        onSaveSpy={onSaveSpy}
+        onSelectSpy={onSelectSpy}
+        onFlushSpy={onFlushSpy}
+      />
+    );
     await settled();
-    expect(onUpdateSpy.mock.calls[2]![1]).toEqual({ flipX: undefined });
 
-    // Duplicate creates a second item without `generated` and selects it.
+    const more = () => screen.getByRole('button', { name: 'More' });
+
+    // Duplicate creates a second item without `generated` or cleared `flipX` and selects it.
     await userEvent.click(more());
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
     await waitFor(() => expect(onSaveSpy).toHaveBeenCalledTimes(1));
-    await settled();
+    await waitForMoreMenuClosed(more);
+    expect(onFlushSpy).toHaveBeenCalled();
     const saved = onSaveSpy.mock.calls[0]![0] as CarvingV1;
     expect(saved.items).toHaveLength(2);
     const copy = saved.items[1]!;
