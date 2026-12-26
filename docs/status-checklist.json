@@ -356,7 +356,7 @@
           "item": "Offset lines, circles, arcs and closed line/arc loops by one signed distance",
           "status": "partial",
           "evidence": ["sketch/offset/loop-inward-default", "sketch/offset/negative-reverses", "packages/cad/src/offset.test.ts"],
-          "note": "Partial or open multi-edge chains and rational curves are refused."
+          "note": "Rational curves are refused."
         },
         {
           "item": "Mirror points, lines, circles and arcs about a straight axis as linked copies",

@@ -451,7 +451,141 @@ describe('linked Offset command', () => {
     expect(sketch).toEqual(before);
   });
 
-  it('rejects an oversized circular radius and an unsupported or partial connected selection', () => {
+  it('offsets a partial 2-edge L-corner from a rectangle, supports sign flip, source resize, round-trip, and release', async () => {
+    const document = createPlateDocument({ width: 120, height: 80 });
+    const source = structuredClone(document.parts[0]!.sketch);
+    const cornerIds = lines(source)
+      .slice(0, 2)
+      .map(line => line.id);
+    const result = apply(source, cornerIds, 5);
+    expect(result.sourceIds).toEqual(cornerIds);
+    expect(result.entityIds).toHaveLength(2);
+    const added = result.sketch.entities.filter(entity => !source.entities.some(original => original.id === entity.id));
+    expect(added.filter(entity => entity.type === 'point')).toHaveLength(3);
+    const constraint = result.sketch.constraints.find(c => c.id === result.dimensionId)!;
+    if (constraint.type !== 'offset') throw new Error('Missing offset');
+    expect(constraint.members).toEqual([
+      { kind: 'line', sourceId: cornerIds[0]!, targetId: result.entityIds[0]!, side: 1, endpoints: false, openEnd: 'start' },
+      { kind: 'line', sourceId: cornerIds[1]!, targetId: result.entityIds[1]!, side: 1, endpoints: false, openEnd: 'end' },
+    ]);
+    document.parts[0]!.sketch = result.sketch;
+    expect(validateCadDocument(document)).toEqual([]);
+    const initial = await solved(document);
+    expect(initial.sketches[0]!.dof).toBe(0);
+    expectBounds(initial.document.parts[0]!.sketch, result.entityIds, { x0: 0, y0: 5, x1: 115, y1: 80 });
+    const outward = await solved(updateDimension(initial.document, result.dimensionId, -5));
+    expectBounds(outward.document.parts[0]!.sketch, result.entityIds, { x0: 0, y0: -5, x1: 125, y1: 80 });
+    const width = outward.document.parts[0]!.sketch.constraints.find(c => c.label === 'Width')!;
+    const resized = await solved(updateDimension(outward.document, width.id, 160));
+    expectBounds(resized.document.parts[0]!.sketch, result.entityIds, { x0: 0, y0: -5, x1: 165, y1: 80 });
+    expect(resized.sketches[0]!.dof).toBe(0);
+    expect(parseCadDocument(JSON.parse(JSON.stringify(resized.document)))).toEqual(resized.document);
+    const released = await solved({
+      ...resized.document,
+      parts: [{ ...resized.document.parts[0]!, sketch: removeConstraint(resized.document.parts[0]!.sketch, result.dimensionId) }],
+    });
+    expect(released.sketches[0]!.dof).toBe(6);
+  });
+
+  it('offsets a 3-edge U-channel regardless of selection order or reversed leg orientation', async () => {
+    let sketch = createCadPart().sketch;
+    sketch = addLine(sketch, { x1: 0, y1: 80, x2: 0, y2: 0 });
+    sketch = addLine(sketch, { x1: 0, y1: 0, x2: 100, y2: 0 });
+    sketch = addLine(sketch, { x1: 100, y1: 80, x2: 100, y2: 0 });
+    sketch = fixPoints(sketch);
+    const [left, bottom, right] = lines(sketch);
+    // Pass middle edge first so orderChain walks upstream and keeps middle-edge forward left-normal orientation.
+    const result = apply(sketch, [bottom!.id, right!.id, left!.id], 10);
+    expect(result.entityIds).toHaveLength(3);
+    const constraint = result.sketch.constraints.find(c => c.id === result.dimensionId)!;
+    if (constraint.type !== 'offset') throw new Error('Missing offset');
+    // Both left and right legs point toward bottom, so both open ends sit at each leg's 'start'.
+    expect(constraint.members.map(m => ('openEnd' in m ? m.openEnd : undefined))).toEqual(['start', undefined, 'start']);
+    expect(constraint.members.every(m => m.kind !== 'circle' && !m.endpoints)).toBe(true);
+    const native = await solved(documentFor(result.sketch));
+    expect(native.sketches[0]!.dof).toBe(0);
+    expectBounds(native.document.parts[0]!.sketch, result.entityIds, { x0: 10, y0: 10, x1: 90, y1: 80 });
+    const whole = apply(sketch, [bottom!.id], 10, true);
+    expect(whole.sourceIds).toHaveLength(3);
+    const outward = await solved(updateDimension(native.document, result.dimensionId, -10));
+    expectBounds(outward.document.parts[0]!.sketch, result.entityIds, { x0: -10, y0: -10, x1: 110, y1: 80 });
+  });
+
+  it('offsets a mixed line+arc tangent open chain without adding DOF or fixing free source points', async () => {
+    let sketch = createCadPart().sketch;
+    sketch = addLine(sketch, { x1: 20, y1: 0, x2: 100, y2: 0 });
+    sketch = addArc(sketch, { cx: 100, cy: 20, radius: 20, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 });
+    const [line, arc] = sketch.entities.filter(entity => entity.type !== 'point');
+    if (line?.type !== 'line' || arc?.type !== 'arc') throw new Error('Invalid line+arc fixture');
+    sketch.constraints.push(
+      { id: 'line-horizontal', type: 'horizontal', entityId: line.id },
+      { id: 'arc-radius', type: 'radius', entityId: arc.id, value: 20 },
+      { id: 'line-length', type: 'distance', pointAId: line.startId, pointBId: line.endId, sourceEntityId: line.id, value: 80 },
+      { id: 'join-tangent', type: 'tangent', entityAId: line.id, entityBId: arc.id }
+    );
+    const initial = await solved(documentFor(sketch));
+    const result = apply(initial.document.parts[0]!.sketch, [line.id, arc.id], 5);
+    const constraint = result.sketch.constraints.find(c => c.id === result.dimensionId)!;
+    if (constraint.type !== 'offset') throw new Error('Missing offset');
+    expect(constraint.members).toMatchObject([
+      { kind: 'line', endpoints: false, openEnd: 'start' },
+      { kind: 'arc', endpoints: false, openEnd: 'end' },
+    ]);
+    const native = await solved({ ...initial.document, parts: [{ ...initial.document.parts[0]!, sketch: result.sketch }] });
+    expect(native.sketches[0]!.dof).toBe(initial.sketches[0]!.dof);
+    const editedRadius = await solved(updateDimension(native.document, 'arc-radius', 25));
+    const editedOffset = await solved(updateDimension(editedRadius.document, result.dimensionId, -6));
+    expect(editedOffset.sketches[0]!.dof).toBe(initial.sketches[0]!.dof);
+    const targetArc = editedOffset.document.parts[0]!.sketch.entities.find(e => e.type === 'arc' && result.entityIds.includes(e.id));
+    if (targetArc?.type !== 'arc') throw new Error('Missing offset arc');
+    expect(targetArc.radius).toBeCloseTo(31, 6);
+    for (const entity of editedOffset.document.parts[0]!.sketch.entities)
+      if (entity.type === 'point' && entity.id !== `${sketch.id}:origin`) expect(entity.fixed).not.toBe(true);
+  });
+
+  it('rejects T-branched, self-crossing, and collapsed open chains atomically', () => {
+    let branched = createCadPart().sketch;
+    branched = addLine(branched, { x1: 0, y1: 0, x2: 50, y2: 0 });
+    branched = addLine(branched, { x1: 50, y1: 0, x2: 100, y2: 0 });
+    branched = addLine(branched, { x1: 50, y1: 0, x2: 50, y2: 40 });
+    const branchBefore = structuredClone(branched);
+    expect(
+      offsetSketch(branched, {
+        entityIds: lines(branched).map(l => l.id),
+        value: 5,
+      }).ok
+    ).toBe(false);
+    expect(branched).toEqual(branchBefore);
+
+    let uChannel = createCadPart().sketch;
+    uChannel = addLine(uChannel, { x1: 0, y1: 50, x2: 0, y2: 0 });
+    uChannel = addLine(uChannel, { x1: 0, y1: 0, x2: 20, y2: 0 });
+    uChannel = addLine(uChannel, { x1: 20, y1: 0, x2: 20, y2: 50 });
+    const uBefore = structuredClone(uChannel);
+    expect(
+      offsetSketch(uChannel, {
+        entityIds: lines(uChannel).map(l => l.id),
+        value: 15,
+      }).ok
+    ).toBe(false);
+    expect(uChannel).toEqual(uBefore);
+
+    let crossing = createCadPart().sketch;
+    crossing = addLine(crossing, { x1: 0, y1: 30, x2: 0, y2: 0 });
+    crossing = addLine(crossing, { x1: 0, y1: 0, x2: 40, y2: 0 });
+    crossing = addLine(crossing, { x1: 40, y1: 0, x2: 40, y2: 25 });
+    crossing = addLine(crossing, { x1: 40, y1: 25, x2: 12, y2: 25 });
+    const crossBefore = structuredClone(crossing);
+    expect(
+      offsetSketch(crossing, {
+        entityIds: lines(crossing).map(l => l.id),
+        value: 15,
+      }).ok
+    ).toBe(false);
+    expect(crossing).toEqual(crossBefore);
+  });
+
+  it('rejects an oversized circular radius, unsupported curves, missing IDs, and empty selections', () => {
     let sketch = addCircle(createCadPart().sketch, { x: 40, y: 50, radius: 20 });
     const circle = sketch.entities.find(entity => entity.type === 'circle')!;
     const before = structuredClone(sketch);
@@ -460,14 +594,6 @@ describe('linked Offset command', () => {
     sketch = addConic(sketch, { start: { x: 0, y: 0 }, end: { x: 60, y: 0 }, control: { x: 30, y: 40 } });
     expect(offsetSketch(sketch, { entityIds: [sketch.entities.at(-1)!.id], value: 5 }).ok).toBe(false);
     const rectangle = createPlateDocument().parts[0]!.sketch;
-    expect(
-      offsetSketch(rectangle, {
-        entityIds: lines(rectangle)
-          .slice(0, 2)
-          .map(line => line.id),
-        value: 5,
-      }).ok
-    ).toBe(false);
     expect(offsetSketch(rectangle, { entityIds: ['missing'], value: 5 }).ok).toBe(false);
     expect(offsetSketch(rectangle, { entityIds: [], value: 5 }).ok).toBe(false);
   });

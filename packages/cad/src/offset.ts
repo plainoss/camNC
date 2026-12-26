@@ -1,4 +1,5 @@
 import { entityPointIds, newCadId } from './document';
+import { curveContacts } from './curveContacts';
 import { offsetSupport, projectOffsetSupport, intersectOffsetSupports, type OffsetSupport } from './offsetGeometry';
 import { tessellateCurve } from './curves';
 import { CAD_GEOMETRY_TOLERANCE, evaluateCadPart, polygonArea } from './geometry';
@@ -121,6 +122,51 @@ function orderLoop(curves: Edge[], sketch: CadSketch): Step[] | null {
   return cursor === equivalent.canonical(first.startId) ? out : null;
 }
 
+function orderChain(curves: Edge[], sketch: CadSketch): Step[] | null {
+  const equivalent = pointEquivalence(sketch.constraints);
+  const degree = new Map<string, number>();
+  for (const curve of curves)
+    for (const id of endpoints(curve)) degree.set(equivalent.canonical(id), (degree.get(equivalent.canonical(id)) ?? 0) + 1);
+  let openEndCount = 0;
+  for (const count of degree.values()) {
+    if (count > 2 || (count !== 1 && count !== 2)) return null;
+    if (count === 1) openEndCount++;
+  }
+  if (openEndCount !== 2) return null;
+  const first = curves[0]!,
+    s0 = equivalent.canonical(first.startId),
+    e0 = equivalent.canonical(first.endId);
+  let startCursor: string;
+  if (degree.get(s0) === 1) {
+    startCursor = s0;
+  } else if (degree.get(e0) === 1) {
+    startCursor = e0;
+  } else {
+    let back = s0;
+    const visited = new Set<string>([first.id]);
+    while (degree.get(back) === 2) {
+      const prev = curves.find(curve => !visited.has(curve.id) && endpoints(curve).some(id => equivalent.canonical(id) === back));
+      if (!prev) return null;
+      visited.add(prev.id);
+      back = equivalent.canonical(equivalent.canonical(prev.startId) === back ? prev.endId : prev.startId);
+    }
+    if (degree.get(back) !== 1) return null;
+    startCursor = back;
+  }
+  const out: Step[] = [];
+  const remaining = [...curves];
+  let cursor = startCursor;
+  while (remaining.length) {
+    const index = remaining.findIndex(curve => endpoints(curve).some(id => equivalent.canonical(id) === cursor));
+    if (index < 0) return null;
+    const curve = remaining.splice(index, 1)[0]!;
+    const forward = equivalent.canonical(curve.startId) === cursor;
+    out.push({ curve, forward });
+    cursor = equivalent.canonical(forward ? curve.endId : curve.startId);
+  }
+  return degree.get(cursor) === 1 ? out : null;
+}
+
 function profile(curves: Curve[], points: CadPointEntity[], sketch: CadSketch) {
   return evaluateCadPart({
     id: 'offset-validation',
@@ -187,8 +233,10 @@ export function offsetSketch(sketch: CadSketch, options: CadOffsetOptions): CadO
     }
     const edges = group as Edge[];
     const loop = edges.length > 1 ? orderLoop(edges, sketch) : null;
-    if (edges.length > 1 && !loop) return fail('Select one finite edge or every edge of a closed, unbranched profile.');
-    const steps = loop ?? [{ curve: edges[0]!, forward: true }];
+    const chain = edges.length > 1 && !loop ? orderChain(edges, sketch) : null;
+    if (edges.length > 1 && !loop && !chain)
+      return fail('Select one finite edge, an unbranched chain, or every edge of a closed, unbranched profile.');
+    const steps = loop ?? chain ?? [{ curve: edges[0]!, forward: true }];
     const sourcePoints: CadPoint[] = [];
     if (loop) {
       for (const step of steps) {
@@ -201,39 +249,53 @@ export function offsetSketch(sketch: CadSketch, options: CadOffsetOptions): CadO
     if (loop && (!Number.isFinite(area) || Math.abs(area) <= tolerance || !profile(edges, [...points.values()], sketch)))
       return fail('Repair the closed source profile before offsetting it.');
     const supports: OffsetSupport[] = [];
+    const inward = loop ? (area > 0 ? 1 : -1) : 1;
     for (const step of steps) {
       const direction = step.forward ? 1 : -1;
-      const inward = area > 0 ? 1 : -1;
-      const side = (loop ? (step.curve.type === 'arc' ? -inward * direction : inward * direction) : step.curve.type === 'arc' ? -1 : 1) as
-        | 1
-        | -1;
+      const side = (step.curve.type === 'arc' ? -inward * direction : inward * direction) as 1 | -1;
       const built = offsetSupport(step.curve, points, side, options.value);
       if (typeof built === 'string') return fail(built);
       supports.push(built);
     }
     const vertices: CadPointEntity[] = [];
+    const construction = edges.every(edge => !!edge.construction);
+    const addJoin = (prevSupport: OffsetSupport, nextSupport: OffsetSupport, original: CadPoint | undefined) => {
+      if (!original) return fail('Repair the missing source endpoints before offsetting.');
+      const candidates = intersectOffsetSupports(prevSupport, nextSupport, original)
+        .filter(candidate => Number.isFinite(candidate.x) && Number.isFinite(candidate.y))
+        .sort((a, b) => distance(a, original) - distance(b, original));
+      if (!candidates.length) return fail('This offset would disconnect or collapse a corner. Choose a smaller value.');
+      if (
+        candidates[1] &&
+        distance(candidates[0]!, candidates[1]) > tolerance &&
+        Math.abs(distance(candidates[0]!, original) - distance(candidates[1], original)) <= tolerance
+      )
+        return fail('This offset corner is ambiguous. Choose a smaller value.');
+      vertices.push(point(candidates[0]!, construction));
+      return null;
+    };
     if (loop) {
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i]!,
           original = points.get(step.forward ? step.curve.startId : step.curve.endId);
-        if (!original) return fail('Repair the missing source endpoints before offsetting.');
-        const candidates = intersectOffsetSupports(supports[(i + supports.length - 1) % supports.length]!, supports[i]!, original)
-          .filter(candidate => Number.isFinite(candidate.x) && Number.isFinite(candidate.y))
-          .sort((a, b) => distance(a, original) - distance(b, original));
-        if (!candidates.length) return fail('This offset would disconnect or collapse a corner. Choose a smaller value.');
-        if (
-          candidates[1] &&
-          distance(candidates[0]!, candidates[1]) > tolerance &&
-          Math.abs(distance(candidates[0]!, original) - distance(candidates[1], original)) <= tolerance
-        )
-          return fail('This offset corner is ambiguous. Choose a smaller value.');
-        vertices.push(
-          point(
-            candidates[0]!,
-            edges.every(edge => !!edge.construction)
-          )
-        );
+        const error = addJoin(supports[(i + supports.length - 1) % supports.length]!, supports[i]!, original);
+        if (error) return error;
       }
+    } else if (chain) {
+      const first = steps[0]!,
+        last = steps.at(-1)!;
+      const originalStart = points.get(first.forward ? first.curve.startId : first.curve.endId);
+      if (!originalStart) return fail('Repair the missing source endpoints before offsetting.');
+      vertices.push(point(projectOffsetSupport(supports[0]!, originalStart), construction));
+      for (let i = 1; i < steps.length; i++) {
+        const step = steps[i]!,
+          original = points.get(step.forward ? step.curve.startId : step.curve.endId);
+        const error = addJoin(supports[i - 1]!, supports[i]!, original);
+        if (error) return error;
+      }
+      const originalEnd = points.get(last.forward ? last.curve.endId : last.curve.startId);
+      if (!originalEnd) return fail('Repair the missing source endpoints before offsetting.');
+      vertices.push(point(projectOffsetSupport(supports.at(-1)!, originalEnd), construction));
     } else {
       const source = edges[0]!;
       const start = points.get(source.startId),
@@ -250,7 +312,7 @@ export function offsetSketch(sketch: CadSketch, options: CadOffsetOptions): CadO
       const step = steps[i]!,
         s = supports[i]!;
       const from = vertices[i]!,
-        to = vertices[loop ? (i + 1) % vertices.length : 1]!;
+        to = vertices[loop ? (i + 1) % vertices.length : i + 1]!;
       const start = step.forward ? from : to,
         end = step.forward ? to : from;
       if (distance(start, end) <= tolerance) return fail('This offset would consume an entire edge. Choose a smaller value.');
@@ -282,7 +344,25 @@ export function offsetSketch(sketch: CadSketch, options: CadOffsetOptions): CadO
         };
       }
       targets.push(target);
-      members.push({ kind: target.type, sourceId: step.curve.id, targetId: target.id, side: s.side, endpoints: !loop });
+      const openEnd = chain
+        ? i === 0
+          ? step.forward
+            ? 'start'
+            : 'end'
+          : i === steps.length - 1
+            ? step.forward
+              ? 'end'
+              : 'start'
+            : undefined
+        : undefined;
+      members.push({
+        kind: target.type,
+        sourceId: step.curve.id,
+        targetId: target.id,
+        side: s.side,
+        endpoints: !loop && !chain,
+        ...(openEnd && { openEnd }),
+      });
     }
     if (loop) {
       const allPoints = [...points.values(), ...addedPoints];
@@ -294,6 +374,26 @@ export function offsetSketch(sketch: CadSketch, options: CadOffsetOptions): CadO
         targetArea = Math.abs(polygonArea(targetProfile.outline));
       if (options.value > 0 ? targetArea >= sourceArea - tolerance : targetArea <= sourceArea + tolerance)
         return fail('This offset would reverse the profile. Choose a smaller value.');
+    } else if (chain) {
+      const allPoints = new Map<string, CadPoint>(points);
+      for (const p of addedPoints) allPoints.set(p.id, p);
+      for (let i = 0; i < targets.length; i++) {
+        for (let j = i + 1; j < targets.length; j++) {
+          const contacts = curveContacts(targets[i]!, targets[j]!, allPoints, tolerance);
+          if (j === i + 1) {
+            const join = vertices[i + 1]!;
+            if (contacts.overlap || contacts.points.length > 1 || contacts.points.some(p => distance(p, join) > tolerance))
+              return fail('This offset would cross or overlap itself. Choose a smaller value.');
+          } else if (contacts.overlap || contacts.points.length > 0) {
+            return fail('This offset would cross or overlap itself. Choose a smaller value.');
+          }
+        }
+        for (const source of edges) {
+          const contacts = curveContacts(targets[i]!, source, allPoints, tolerance);
+          if (contacts.overlap || contacts.points.length > 0)
+            return fail('This offset would cross or touch its source chain. Choose a smaller value.');
+        }
+      }
     }
     addedCurves.push(...targets);
   }

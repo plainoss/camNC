@@ -251,4 +251,80 @@ describe('one native signed Offset driver', () => {
     const solved = await solve(circles, circles.constraints.at(-1)!.id, 8);
     expect(solved.document.parts[0]!.sketch.entities.find(e => e.id === b.id)).toMatchObject({ radius: 18 });
   });
+
+  it('compiles open-end line and arc members without foot/redundant angle equations and validates openEnd serialization', async () => {
+    // Non-tangent line + arc open chain verifies exact zero-redundancy compilation without tangentJoins.
+    const startAngle = -Math.PI / 3;
+    const joinX = 60 + 20 * Math.cos(startAngle),
+      joinY = 20 + 20 * Math.sin(startAngle);
+    let sketch = freeze(addLine(createCadPart().sketch, { x1: 0, y1: joinY, x2: joinX, y2: joinY }));
+    const sourceLine = sketch.entities.at(-1)!;
+    sketch = freeze(addArc(sketch, { cx: 60, cy: 20, radius: 20, startAngle, endAngle: Math.PI / 2 }));
+    const sourceArc = sketch.entities.at(-1)!;
+    const offset = offsetSketch(sketch, { entityIds: [sourceLine.id, sourceArc.id], value: 5 });
+    if (!offset.ok) throw new Error(offset.message);
+    const group = offset.sketch.constraints.find(c => c.id === offset.dimensionId)!;
+    if (group.type !== 'offset') throw new Error('Missing offset');
+    const entities = new Map(offset.sketch.entities.map(e => [e.id, e]));
+    const primitives = offsetNativePrimitives(group, entities, offset.sketch.constraints);
+    expect(primitives.some(p => p.type === 'point_on_line_pl')).toBe(false);
+    expect(primitives.filter(p => p.type === 'parallel')).toHaveLength(1);
+    expect(primitives.filter(p => p.type === 'l2l_angle_ll')).toHaveLength(1);
+    expect(primitives.filter(p => p.type === 'p2p_distance')).toHaveLength(1);
+    expect(primitives.filter(p => p.type === 'equal')).toEqual([
+      expect.objectContaining({ param1: { o_id: sourceArc.id, prop: 'end_angle' } }),
+    ]);
+
+    const doc = documentOf(offset.sketch);
+    const initial = await solveCadDocument(doc);
+    expect(initial.sketches[0]!.status, JSON.stringify(initial.diagnostics)).toBe('solved');
+    expect(initial.sketches[0]!.dof).toBe(0);
+    expect(initial.diagnostics.filter(d => d.code === 'redundant-constraint')).toEqual([]);
+    expect(measureDimension(initial.document.parts[0]!.sketch, group)).toBeCloseTo(5, 6);
+    expect(dimensionWitnessPoints(initial.document.parts[0]!.sketch, group)).toHaveLength(2);
+
+    const flipped = await solveCadDocument(updateDimension(initial.document, offset.dimensionId, -5));
+    expect(flipped.sketches[0]!.status, JSON.stringify(flipped.diagnostics)).toBe('solved');
+    expect(flipped.sketches[0]!.dof).toBe(0);
+    expect(measureDimension(flipped.document.parts[0]!.sketch, group)).toBeCloseTo(-5, 6);
+
+    const collapsed = updateDimension(initial.document, offset.dimensionId, 25);
+    const invalid = await solveCadDocument(collapsed);
+    expect(invalid.sketches[0]!.status).toBe('invalid');
+    expect(invalid.document).toEqual(collapsed);
+
+    let uSketch = freeze(addLine(createCadPart().sketch, { x1: 0, y1: 50, x2: 0, y2: 0 }));
+    uSketch = freeze(addLine(uSketch, { x1: 0, y1: 0, x2: 40, y2: 0 }));
+    uSketch = freeze(addLine(uSketch, { x1: 40, y1: 0, x2: 40, y2: 50 }));
+    const uOffset = offsetSketch(uSketch, {
+      entityIds: uSketch.entities.filter(e => e.type === 'line').map(e => e.id),
+      value: 5,
+    });
+    if (!uOffset.ok) throw new Error(uOffset.message);
+    const uInitial = await solveCadDocument(documentOf(uOffset.sketch));
+    expect(uInitial.sketches[0]!.status).toBe('solved');
+    expect(uInitial.sketches[0]!.dof).toBe(0);
+    expect(uInitial.diagnostics.filter(d => d.code === 'redundant-constraint')).toEqual([]);
+    const uReversed = updateDimension(uInitial.document, uOffset.dimensionId, 25);
+    const uInvalid = await solveCadDocument(uReversed);
+    expect(uInvalid.sketches[0]!.status).toBe('invalid');
+    expect(uInvalid.document).toEqual(uReversed);
+    expect(uInvalid.diagnostics.some(d => d.code === 'invalid-offset' && d.constraintIds?.includes(uOffset.dimensionId))).toBe(true);
+
+    const badEnd = structuredClone(doc);
+    const badOffset = badEnd.parts[0]!.sketch.constraints.find(c => c.id === offset.dimensionId)!;
+    if (badOffset.type !== 'offset') throw new Error('Missing offset');
+    (badOffset.members[0] as { openEnd?: string }).openEnd = 'middle';
+    expect(() => parseCadDocument(badEnd)).toThrow();
+
+    let circleDoc = documentOf(addCircle(createCadPart().sketch, { x: 0, y: 0, radius: 20 }));
+    const circle = circleDoc.parts[0]!.sketch.entities.find(e => e.type === 'circle')!;
+    const circleOffset = offsetSketch(circleDoc.parts[0]!.sketch, { entityIds: [circle.id], value: 5 });
+    if (!circleOffset.ok) throw new Error(circleOffset.message);
+    circleDoc = documentOf(circleOffset.sketch);
+    const circleGroup = circleDoc.parts[0]!.sketch.constraints.find(c => c.id === circleOffset.dimensionId)!;
+    if (circleGroup.type !== 'offset') throw new Error('Missing circle offset');
+    (circleGroup.members[0] as { openEnd?: string }).openEnd = 'start';
+    expect(() => parseCadDocument(circleDoc)).toThrow();
+  });
 });

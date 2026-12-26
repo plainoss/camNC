@@ -167,6 +167,12 @@ export function checkCadSketch(sketch: CadSketch, add: (id: unknown) => void): v
           throw new Error('Invalid offset member.');
         if ((member.kind === 'line' || member.kind === 'arc') && typeof member.endpoints !== 'boolean')
           throw new Error('Invalid offset endpoint relationship.');
+        if (member.kind === 'circle') {
+          if ('openEnd' in member && (member as { openEnd?: unknown }).openEnd !== undefined)
+            throw new Error('Invalid offset endpoint relationship.');
+        } else if (member.openEnd !== undefined && member.openEnd !== 'start' && member.openEnd !== 'end') {
+          throw new Error('Invalid offset endpoint relationship.');
+        }
         reference(member.sourceId);
         reference(member.targetId);
       }

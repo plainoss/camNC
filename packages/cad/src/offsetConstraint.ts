@@ -15,11 +15,13 @@ export function offsetMemberWitness(member: CadOffsetMember, entities: ReadonlyM
   const source = entities.get(member.sourceId),
     target = entities.get(member.targetId);
   if (member.kind === 'line' && source?.type === 'line' && target?.type === 'line') {
+    const endKey = !member.endpoints && member.openEnd === 'end' ? 'endId' : 'startId';
     const a = point(entities, source.startId),
       b = point(entities, source.endId),
-      p = point(entities, target.startId);
+      p = point(entities, target[endKey]);
     if (!a || !b || !p) return null;
     if (member.endpoints) return [a, p];
+    if (member.openEnd) return [endKey === 'endId' ? b : a, p];
     const dx = b.x - a.x,
       dy = b.y - a.y,
       squared = dx * dx + dy * dy;
@@ -31,6 +33,11 @@ export function offsetMemberWitness(member: CadOffsetMember, entities: ReadonlyM
     const a = point(entities, source.centerId),
       b = point(entities, target.centerId);
     if (!a || !b) return null;
+    if (member.kind === 'arc' && !member.endpoints && member.openEnd && source.type === 'arc' && target.type === 'arc') {
+      const s = point(entities, source[`${member.openEnd}Id`]),
+        t = point(entities, target[`${member.openEnd}Id`]);
+      if (s && t) return [s, t];
+    }
     const angle = target.type === 'arc' ? target.startAngle : 0;
     return [
       { x: a.x + source.radius * Math.cos(angle), y: a.y + source.radius * Math.sin(angle) },
@@ -73,17 +80,23 @@ export function offsetNativePrimitives(
     const source = entities.get(member.sourceId)!,
       target = entities.get(member.targetId)!;
     if (member.kind === 'line' && source.type === 'line' && target.type === 'line') {
-      const pairs = member.endpoints
-        ? [
-            [source.startId, target.startId],
-            [source.endId, target.endId],
-          ]
-        : [[`${prefix}:foot`, target.startId]];
-      if (!member.endpoints) {
+      let pairs: [string, string][];
+      if (member.endpoints) {
+        pairs = [
+          [source.startId, target.startId],
+          [source.endId, target.endId],
+        ];
+      } else if (member.openEnd) {
+        result.push({ id: `${prefix}:parallel`, type: 'parallel', l1_id: source.id, l2_id: target.id });
+        const from = member.openEnd === 'start' ? source.startId : source.endId;
+        const to = member.openEnd === 'start' ? target.startId : target.endId;
+        pairs = [[from, to]];
+      } else {
         const witness = offsetMemberWitness(member, entities)!;
         result.push({ id: `${prefix}:foot`, type: 'point', ...witness[0], fixed: false });
         result.push({ id: `${prefix}:on-line`, type: 'point_on_line_pl', p_id: `${prefix}:foot`, l_id: source.id });
         result.push({ id: `${prefix}:parallel`, type: 'parallel', l1_id: source.id, l2_id: target.id });
+        pairs = [[`${prefix}:foot`, target.startId]];
       }
       pairs.forEach(([from, to], end) => {
         const normal = `${prefix}:normal:${end}`;
@@ -106,9 +119,15 @@ export function offsetNativePrimitives(
         param2: { o_id: member.side === 1 ? target.id : source.id, prop: 'radius' },
         difference: `${c.id}:offset-value`,
       });
-      if (member.kind === 'arc' && member.endpoints && source.type === 'arc' && target.type === 'arc')
-        for (const prop of ['start_angle', 'end_angle'] as const)
+      if (member.kind === 'arc' && source.type === 'arc' && target.type === 'arc') {
+        const props = member.endpoints
+          ? (['start_angle', 'end_angle'] as const)
+          : member.openEnd
+            ? ([member.openEnd === 'start' ? 'start_angle' : 'end_angle'] as const)
+            : ([] as const);
+        for (const prop of props)
           result.push({ id: `${prefix}:${prop}`, type: 'equal', param1: { o_id: source.id, prop }, param2: { o_id: target.id, prop } });
+      }
     }
   });
   for (const join of tangentJoins(c, entities, constraints))
@@ -221,12 +240,13 @@ export function offsetNativeSeed(sketch: CadSketch): ReadonlyMap<string, CadEnti
       if (target.type !== source.type || member.kind === 'circle') continue;
       const support = offsetSupport(source, points, member.side, c.value);
       if (typeof support === 'string') continue;
-      for (const end of ['startId', 'endId'] as const) {
-        if (member.endpoints) movePoint(target[end], projectOffsetSupport(support, points.get(source[end])!));
+      for (const end of ['start', 'end'] as const) {
+        const endId = `${end}Id` as const;
+        if (member.endpoints || member.openEnd === end) movePoint(target[endId], projectOffsetSupport(support, points.get(source[endId])!));
         else {
-          const key = equivalent.canonical(target[end]),
+          const key = equivalent.canonical(target[endId]),
             entries = joins.get(key) ?? [];
-          entries.push({ support, sourcePointId: source[end], targetPointId: target[end] });
+          entries.push({ support, sourcePointId: source[endId], targetPointId: target[endId] });
           joins.set(key, entries);
         }
       }
@@ -252,11 +272,18 @@ export function offsetNativeSeed(sketch: CadSketch): ReadonlyMap<string, CadEnti
       if (radius <= CAD_GEOMETRY_TOLERANCE) continue;
       entities.set(target.id, { ...target, radius });
       movePoint(target.centerId, center);
-      if (member.kind === 'arc' && member.endpoints && source.type === 'arc' && target.type === 'arc') {
-        entities.set(target.id, { ...target, radius, startAngle: source.startAngle, endAngle: source.endAngle });
-        for (const end of ['start', 'end'] as const) {
-          const angle = source[`${end}Angle`];
-          movePoint(target[`${end}Id`], { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) });
+      if (member.kind === 'arc' && source.type === 'arc' && target.type === 'arc') {
+        if (member.endpoints) {
+          entities.set(target.id, { ...target, radius, startAngle: source.startAngle, endAngle: source.endAngle });
+          for (const end of ['start', 'end'] as const) {
+            const angle = source[`${end}Angle`];
+            movePoint(target[`${end}Id`], { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) });
+          }
+        } else if (member.openEnd) {
+          const angleProp = `${member.openEnd}Angle` as const;
+          const angle = source[angleProp];
+          entities.set(target.id, { ...target, radius, [angleProp]: angle });
+          movePoint(target[`${member.openEnd}Id`], { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) });
         }
       }
     }
