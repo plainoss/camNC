@@ -337,9 +337,9 @@
         },
         {
           "item": "Trim line, circle and arc spans",
-          "status": "partial",
+          "status": "done",
           "evidence": ["sketch/modify/trim-crossing", "sketch/modify/trim-stops-at-point", "packages/cad-editor/src/trimCurves.test.ts"],
-          "note": "Rational curves can bound a trim but can't be interval-trimmed themselves."
+          "note": "Supports lines, circles, arcs, ellipses, conics, fit splines and Bézier curves."
         },
         {
           "item": "Split an edge at points",

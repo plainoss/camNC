@@ -431,7 +431,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       if (sketchPatternOwner(sketch, id)) return setMessage('Remove the pattern relation before trimming its finite geometry.');
       const trimmed = trimSketchCurveAt(sketch, id, p);
       if (trimmed) changeSketch(trimmed);
-      else setMessage('Trim supports line, circle and arc intervals. Select other curves and press Delete to remove them.');
+      else setMessage('Trim removes intervals between intersections or endpoints. Select other curves and press Delete to remove them.');
     }
     return;
   }

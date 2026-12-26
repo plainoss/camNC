@@ -7,6 +7,7 @@ import {
   curveContacts,
   curveEndpointIds,
   entityPointIds,
+  isNurbsCurve,
   isOwnedSplineHandle,
   newCadId,
   originId,
@@ -19,6 +20,7 @@ import {
   type CadSketch,
 } from '@wbcnc/cad';
 import { trimLineAt } from './geometry';
+import { trimRationalAt } from './trimRational';
 
 const tau = 2 * Math.PI;
 const epsilon = CAD_GEOMETRY_TOLERANCE;
@@ -226,12 +228,14 @@ function trimCircularAt(sketch: CadSketch, curve: Circular, hit: CadPoint): CadS
   return next;
 }
 
-/** Shared entry point: line, circle and finite arc trims use the same atomic editor command. */
+/** Shared entry point: line, circle, arc, and rational curve trims use the same atomic editor command. */
 export function trimSketchCurveAt(sketch: CadSketch, id: string, hit: CadPoint): CadSketch | null {
+  if (!Number.isFinite(hit.x) || !Number.isFinite(hit.y)) return null;
   const curve = sketch.entities.find(entity => entity.id === id);
   if (sketchPatternOwner(sketch, id) || sketchSlotOwner(sketch, id)) return null;
   if (curve && (isOwnedSplineHandle(curve) || curve.faceEdge)) return null;
   if (curve?.type === 'line') return trimLineAt(sketch, id, hit);
   if (curve?.type === 'circle' || curve?.type === 'arc') return trimCircularAt(sketch, curve, hit);
+  if (curve && isNurbsCurve(curve)) return trimRationalAt(sketch, curve, hit);
   return null;
 }
