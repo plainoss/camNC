@@ -1,5 +1,6 @@
 import { simplifyLoop, unionPaths } from '@wbcnc/cam';
 import { isWebFont, kCarvingFonts, type CarvingArt } from './carving';
+import { normalizeSvgForOutline, svgLengthPx } from './svgNormalize';
 import { ensureWebFont, webFontCss } from './webFonts';
 
 type Loop = { x: number; y: number }[];
@@ -105,15 +106,6 @@ function canvas(w: number, h: number) {
 
 export const kUnreadableSvg = 'This SVG could not be read. Use filled shapes, without linked images or fonts.';
 
-/** Absolute SVG lengths in CSS pixels; relative or missing dimensions do not define a viewport. */
-function svgLengthPx(length: string | null): number | undefined {
-  const match = length?.trim().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(px|mm|cm|in|pt|pc|q)?$/i);
-  if (!match) return undefined;
-  const pxPerUnit: Record<string, number> = { px: 1, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, pt: 96 / 72, pc: 16, q: 96 / 101.6 };
-  const px = Number(match[1]) * pxPerUnit[match[2]?.toLowerCase() ?? 'px'];
-  return Number.isFinite(px) && px > 0 ? px : undefined;
-}
-
 async function svgImage(svg: string): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
@@ -187,6 +179,9 @@ export async function outlineArt(
   const w = Math.max(1, Math.round(width * ppm)),
     h = Math.max(1, Math.round(height * ppm));
   // Give the image an explicit pixel viewport: intrinsic sizes may be missing or use physical/percentage units.
+  const vbW = validViewBox ? viewBox[2] : sourceWidth;
+  const vbH = validViewBox ? viewBox[3] : sourceHeight;
+  normalizeSvgForOutline(svg, w, h, vbW, vbH);
   svg.setAttribute('width', `${w}px`);
   svg.setAttribute('height', `${h}px`);
   if (!svg.namespaceURI) svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { addLine, sketchToSvg, type CadSketch } from '@wbcnc/cad';
 import lobsterUrl from './testdata/lobster-oil.ttf?url';
 import { resetWebFontsForTests } from './webFonts';
 import { boardRequest, edgeNote, nestBoard, reconcileBoards } from './boards';
@@ -18,6 +19,7 @@ import {
   type CarvingV1,
 } from './carving';
 import { inkMask, maskOutline, outlineArt } from './carvingOutline';
+import { normalizeSvgForOutline } from './svgNormalize';
 import { camWorker } from './camQueries';
 import { createCarvingJob, modelKey } from './jobDb';
 import { firstStage } from './openModelFile';
@@ -211,6 +213,109 @@ describe('carving outlines', () => {
     const solidWhite = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/></svg>';
     const emptyOutline = await outlineArt({ kind: 'svg', svg: solidWhite, fileName: 'blank.svg' }, 20);
     expect(emptyOutline).toEqual({ region: [], width: 20, height: 20 });
+  });
+
+  it('traces camNC sketchToSvg round-trip exports with 0.25mm strokes', async () => {
+    let sketch: CadSketch = { id: 's', entities: [], constraints: [] };
+    sketch = addLine(sketch, { x1: 0, y1: 0, x2: 150, y2: 0 });
+    sketch = addLine(sketch, { x1: 150, y1: 0, x2: 150, y2: 100 });
+    sketch = addLine(sketch, { x1: 150, y1: 100, x2: 0, y2: 100 });
+    sketch = addLine(sketch, { x1: 0, y1: 100, x2: 0, y2: 0 });
+    const svg = sketchToSvg(sketch);
+    expect(svg).toContain('stroke-width="0.25"');
+
+    const outlined = await outlineArt({ kind: 'svg', svg, fileName: 'sketch.svg' }, 40);
+    expect(outlined.height).toBe(40);
+    expect(outlined.width).toBeCloseTo(60, 0);
+    expect(outlined.region).toHaveLength(2);
+    expect(box(outlined.region).w).toBeCloseTo(60, 0);
+    expect(box(outlined.region).h).toBeCloseTo(40, 0);
+  });
+
+  it.each([
+    [
+      'hairline 0.1',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="none" stroke="#000" stroke-width="0.1"/></svg>',
+    ],
+    [
+      'vector-effect non-scaling-stroke attribute & style',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="none" stroke="#000" stroke-width="0.2" vector-effect="non-scaling-stroke"/></svg>',
+    ],
+    [
+      'style tag rule without trailing semicolon',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>.line{fill:none;stroke:#000;stroke-width:0.2}</style><rect class="line" x="10" y="10" width="80" height="80"/></svg>',
+    ],
+    [
+      'style tag with comments and missing stroke-width without trailing semicolon',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><style>/* .ignored{stroke-width:0.01} */ .line{fill:none;stroke:#000}</style><rect class="line" x="100" y="100" width="800" height="800"/></svg>',
+    ],
+    [
+      'default stroke-width on large viewBox 2000x2000',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000"><rect x="200" y="200" width="1600" height="1600" fill="none" stroke="#000"/></svg>',
+    ],
+  ])('traces thin-stroke SVGs (%s) into continuous closed regions', async (_, svg) => {
+    const outlined = await outlineArt({ kind: 'svg', svg, fileName: 'hairline.svg' }, 30);
+    expect(outlined.height).toBe(30);
+    expect(outlined.width).toBeCloseTo(30, 1);
+    expect(outlined.region).toHaveLength(2);
+    expect(box(outlined.region).w).toBeCloseTo(24, 0);
+    expect(box(outlined.region).h).toBeCloseTo(24, 0);
+  });
+
+  it('strips root inline CSS sizing so requested outline height wins while preserving non-sizing styles', async () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" style="width: 12px; height: 12px; max-width: 100%; fill: #000">' +
+      '<rect x="10" y="10" width="80" height="80"/></svg>';
+    const outlined = await outlineArt({ kind: 'svg', svg, fileName: 'styled-root.svg' }, 40);
+    expect(outlined.width).toBeCloseTo(40, 1);
+    expect(outlined.height).toBe(40);
+    expect(outlined.region).toHaveLength(1);
+    expect(box(outlined.region).w).toBeCloseTo(32, 0);
+    expect(box(outlined.region).h).toBeCloseTo(32, 0);
+  });
+
+  it('leaves thick strokes, percentage widths, zero/invisible strokes, and filled shapes invariant', async () => {
+    const thick =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="60" fill="none" stroke="#000" stroke-width="10"/></svg>';
+    const thickOutline = await outlineArt({ kind: 'svg', svg: thick, fileName: 'thick.svg' }, 20);
+    expect(thickOutline.region).toHaveLength(2);
+    expect(box(thickOutline.region).w).toBeCloseTo(14, 1);
+    expect(box(thickOutline.region).h).toBeCloseTo(14, 1);
+
+    const invisible =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">' +
+      '<rect x="100" y="100" width="200" height="200" fill="none" stroke="#000" stroke-opacity="0"/>' +
+      '<rect x="400" y="100" width="200" height="200" fill="none" stroke="rgba(0, 0, 0, 0)"/>' +
+      '<rect x="700" y="100" width="200" height="200" fill="none" stroke="rgb(0 0 0 / 0)"/>' +
+      '</svg>';
+    const invisibleOutline = await outlineArt({ kind: 'svg', svg: invisible, fileName: 'invisible.svg' }, 30);
+    expect(invisibleOutline.region).toEqual([]);
+
+    const doc = new DOMParser().parseFromString(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000" style="width:12px;max-height:50%;color:#111">' +
+        '<style>/* .c{stroke-width:0.1} */ .a{stroke:#000} .b{stroke:hsla(0,0%,0%,0)} .pct{stroke:#000;stroke-width:5%}</style>' +
+        '<path id="thick" stroke="#000" stroke-width="20" d="M0 0H100"/>' +
+        '<path id="pct" stroke="#000" stroke-width="2%" d="M0 0H100"/>' +
+        '<path id="zero" stroke="#000" stroke-width="0" d="M0 0H100"/>' +
+        '<path id="mm" stroke="#000" stroke-width="0.1mm" d="M0 0H100"/>' +
+        '<path id="ve" style="stroke:#000;vector-effect:non-scaling-stroke" d="M0 0H100"/>' +
+        '</svg>',
+      'image/svg+xml'
+    );
+    const root = doc.documentElement;
+    normalizeSvgForOutline(root, 200, 200, 2000, 2000);
+    expect(root.getAttribute('style')).toBe('color:#111');
+    expect(root.querySelector('#thick')?.getAttribute('stroke-width')).toBe('20');
+    expect(root.querySelector('#pct')?.getAttribute('stroke-width')).toBe('2%');
+    expect(root.querySelector('#zero')?.getAttribute('stroke-width')).toBe('0');
+    expect(Number(root.querySelector('#mm')?.getAttribute('stroke-width'))).toBeCloseTo(16, 4);
+    expect(root.querySelector('#ve')?.getAttribute('style')).toBe('stroke:#000');
+    expect(Number(root.querySelector('#ve')?.getAttribute('stroke-width'))).toBeCloseTo(16, 4);
+    const css = root.querySelector('style')?.textContent ?? '';
+    expect(css).toContain('.a{stroke:#000;stroke-width:16px;}');
+    expect(css).toContain('.b{stroke:hsla(0,0%,0%,0)}');
+    expect(css).toContain('.pct{stroke:#000;stroke-width:5%}');
+    expect(css).not.toContain('.c{stroke-width:16px');
   });
 });
 
