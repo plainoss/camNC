@@ -10,6 +10,12 @@ import {
   simplifyPathsD,
   ClipperD,
   ClipType,
+  Point64Utils,
+  PointDUtils,
+  PointInPolygonResult,
+  pointInPolygon,
+  scalePath64,
+  type Path64,
   type PathD,
   type PathsD,
 } from 'clipper2-ts';
@@ -17,9 +23,11 @@ import { roundOffsetPaths } from './roundOffset';
 
 export type Vec3 = [number, number, number];
 export type Pt = { x: number; y: number };
+export type Pt2 = Pt;
 
 /** Decimal places Clipper works with (1e-4 mm). */
 export const PRECISION = 4;
+const SCALE = 10 ** PRECISION;
 
 export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -244,6 +252,96 @@ export function distPointSegSq(px: number, py: number, ax: number, ay: number, b
 /** Distance from point to segment ab. */
 export function distPointSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
   return Math.sqrt(distPointSegSq(px, py, ax, ay, bx, by));
+}
+
+export interface RegionBox {
+  path: PathD;
+  scaled: Path64;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+/** Pre-compute AABBs and Clipper `Path64` coordinates once per region for repeated point-in-polygon queries. */
+export function buildRegionBoxes(region: PathsD): RegionBox[] {
+  const boxes: RegionBox[] = new Array(region.length);
+  for (let i = 0; i < region.length; i++) {
+    const path = region[i]!;
+    if (path.length === 0) {
+      boxes[i] = { path, scaled: [], minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      continue;
+    }
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (let j = 0; j < path.length; j++) {
+      const p = path[j]!;
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    boxes[i] = { path, scaled: scalePath64(path, SCALE), minX, maxX, minY, maxY };
+  }
+  return boxes;
+}
+
+/** Point-in-polygon classification against a single pre-scaled `RegionBox` at `PRECISION`. */
+export function pointInRegionBox(p: Pt2, box: RegionBox): PointInPolygonResult {
+  const scaledPt = Point64Utils.fromPointD(PointDUtils.scale(p, SCALE));
+  if (box.scaled.length === 0) return PointInPolygonResult.IsOutside;
+  return pointInPolygon(scaledPt, box.scaled);
+}
+
+/** Even-odd containment across pre-scaled `RegionBox` loops, bit-identical to `pointInPolygonD(p, path, PRECISION) === IsInside`. */
+export function insideRegionBoxes(p: Pt2, boxes: readonly RegionBox[]): boolean {
+  if (boxes.length === 0) return false;
+  const scaledPt = Point64Utils.fromPointD(PointDUtils.scale(p, SCALE));
+  const { x, y } = p;
+  let n = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i]!;
+    if (b.scaled.length === 0 || x < b.minX || x > b.maxX || y < b.minY || y > b.maxY) continue;
+    if (pointInPolygon(scaledPt, b.scaled) === PointInPolygonResult.IsInside) n++;
+  }
+  return (n & 1) === 1;
+}
+
+/** Sample segment `a -> b` every <= 0.5 mm (minimum 2 intervals) and test containment against `boxes`. */
+export function segmentInsideBoxes(
+  a: Pt2,
+  b: Pt2,
+  boxes: readonly RegionBox[],
+  options?: { includeStart?: boolean; includeEnd?: boolean }
+): boolean {
+  if (boxes.length === 0) return false;
+  if (
+    !Number.isFinite(a.x) ||
+    !Number.isFinite(a.y) ||
+    !Number.isFinite(b.x) ||
+    !Number.isFinite(b.y) ||
+    Math.abs(a.x * SCALE) > Number.MAX_SAFE_INTEGER ||
+    Math.abs(a.y * SCALE) > Number.MAX_SAFE_INTEGER ||
+    Math.abs(b.x * SCALE) > Number.MAX_SAFE_INTEGER ||
+    Math.abs(b.y * SCALE) > Number.MAX_SAFE_INTEGER
+  ) {
+    throw new RangeError('Scaled coordinate exceeds Number.MAX_SAFE_INTEGER in segmentInsideBoxes');
+  }
+  const includeStart = options?.includeStart ?? true;
+  const includeEnd = options?.includeEnd ?? true;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const rawN = Math.ceil(Math.hypot(dx, dy) / 0.5);
+  const n = rawN > 2 ? rawN : 2;
+  const start = includeStart ? 0 : 1;
+  const end = includeEnd ? n : n - 1;
+  for (let k = start; k <= end; k++) {
+    const t = k / n;
+    if (!insideRegionBoxes({ x: a.x + t * dx, y: a.y + t * dy }, boxes)) return false;
+  }
+  return true;
 }
 
 export type { PathD, PathsD };

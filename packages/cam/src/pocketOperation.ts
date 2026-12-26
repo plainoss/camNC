@@ -1,6 +1,6 @@
-import { pointInPolygonD, PointInPolygonResult, type PathD, type PathsD } from 'clipper2-ts';
+import type { PathsD } from 'clipper2-ts';
 import { CamInputError, validateCamSettings, validateDepthRange, validatePaths, validateTool } from './validation';
-import { difference, offset, pathLength, PRECISION, type Vec3 } from './geom';
+import { buildRegionBoxes, difference, insideRegionBoxes, offset, pathLength, segmentInsideBoxes, type RegionBox, type Vec3 } from './geom';
 import type { MotionRole } from './motion';
 import { geometryTolerances, planAccuracy } from './accuracy';
 import { buildLoopBoxes, capsuleInsideRegion } from './stockGeometry';
@@ -28,55 +28,6 @@ import {
   scheduledPass,
   finishRoles,
 } from './passPlanning';
-
-interface RegionBox {
-  path: PathD;
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-
-function buildRegionBoxes(region: PathsD): RegionBox[] {
-  const boxes: RegionBox[] = new Array(region.length);
-  for (let i = 0; i < region.length; i++) {
-    const path = region[i]!;
-    let x0 = Infinity,
-      y0 = Infinity,
-      x1 = -Infinity,
-      y1 = -Infinity;
-    for (let j = 0; j < path.length; j++) {
-      const p = path[j]!;
-      if (p.x < x0) x0 = p.x;
-      if (p.y < y0) y0 = p.y;
-      if (p.x > x1) x1 = p.x;
-      if (p.y > y1) y1 = p.y;
-    }
-    boxes[i] = { path, x0, y0, x1, y1 };
-  }
-  return boxes;
-}
-
-function insideRegionBoxes(p: { x: number; y: number }, boxes: RegionBox[]) {
-  let n = 0;
-  const x = p.x,
-    y = p.y;
-  for (let i = 0; i < boxes.length; i++) {
-    const b = boxes[i]!;
-    if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) continue;
-    if (pointInPolygonD(p, b.path, PRECISION) === PointInPolygonResult.IsInside) n++;
-  }
-  return n % 2 === 1;
-}
-
-function segmentInside(a: { x: number; y: number }, b: { x: number; y: number }, boxes: RegionBox[]) {
-  const n = Math.max(2, Math.ceil(Math.sqrt(dist2(a, b)) / 0.5));
-  for (let k = 0; k <= n; k++) {
-    const t = k / n;
-    if (!insideRegionBoxes({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, boxes)) return false;
-  }
-  return true;
-}
 
 function closestPointOnLoop(loop: Loop, p: { x: number; y: number }): { x: number; y: number; d2: number } {
   let bq = loop[0]!;
@@ -208,14 +159,20 @@ function wallPassWithLeads(
       const leadOut = Array.from({ length: steps }, (_, i) => at(90 + (90 * (i + 1)) / steps));
       let fits = true;
       for (let i = 0; i < leadIn.length; i++) {
-        if (!insideRegionBoxes(leadIn[i]!, freeBoxes) || (i > 0 && !segmentInside(leadIn[i - 1]!, leadIn[i]!, freeBoxes))) {
+        if (
+          !insideRegionBoxes(leadIn[i]!, freeBoxes) ||
+          (i > 0 && !segmentInsideBoxes(leadIn[i - 1]!, leadIn[i]!, freeBoxes, { includeStart: false, includeEnd: false }))
+        ) {
           fits = false;
           break;
         }
       }
       if (fits) {
         for (let i = 0; i < leadOut.length; i++) {
-          if (!insideRegionBoxes(leadOut[i]!, freeBoxes) || (i > 0 && !segmentInside(leadOut[i - 1]!, leadOut[i]!, freeBoxes))) {
+          if (
+            !insideRegionBoxes(leadOut[i]!, freeBoxes) ||
+            (i > 0 && !segmentInsideBoxes(leadOut[i - 1]!, leadOut[i]!, freeBoxes, { includeStart: false, includeEnd: false }))
+          ) {
             fits = false;
             break;
           }
@@ -228,7 +185,7 @@ function wallPassWithLeads(
         const d = Math.hypot(anchor.x - leadStart.x, anchor.y - leadStart.y);
         if (d > 1e-9) {
           if (enforceMaxHop && d + reach.hopDev > reach.maxHop) continue;
-          if (!segmentInside(anchor, leadStart, reach.linkBoxes ?? freeBoxes)) continue;
+          if (!segmentInsideBoxes(anchor, leadStart, reach.linkBoxes ?? freeBoxes)) continue;
           if (
             reach.compBoxes &&
             reach.clearanceRadius !== undefined &&
@@ -500,7 +457,7 @@ export function pocketOperation(
               });
             if (
               lead &&
-              segmentInside({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes) &&
+              segmentInsideBoxes({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes) &&
               capsuleInsideRegion({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, r + pathTol, compBoxes)
             ) {
               const snapped =
@@ -516,7 +473,7 @@ export function pocketOperation(
           const directLinkable = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }) => {
             const d = Math.hypot(fromPt.x - toPt.x, fromPt.y - toPt.y);
             if (d <= 1e-9) return true;
-            if (d + hopDev > maxHop || !segmentInside(fromPt, toPt, linkBoxes)) return false;
+            if (d + hopDev > maxHop || !segmentInsideBoxes(fromPt, toPt, linkBoxes)) return false;
             return open ? true : capsuleInsideRegion(fromPt, toPt, r + pathTol + allowance, compBoxes);
           };
           const near = !!last && last[2] === z && directLinkable({ x: last[0], y: last[1] }, nearest[0]!);

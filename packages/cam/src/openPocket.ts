@@ -1,6 +1,16 @@
 import { areaD, pointInPolygonD, PointInPolygonResult, type PathD, type PathsD } from 'clipper2-ts';
 import { geometryTolerances, planAccuracy } from './accuracy';
-import { clipLines, intersect, offset, pathLength, PRECISION, type Vec3 } from './geom';
+import {
+  buildRegionBoxes,
+  clipLines,
+  insideRegionBoxes,
+  intersect,
+  offset,
+  pathLength,
+  segmentInsideBoxes,
+  type RegionBox,
+  type Vec3,
+} from './geom';
 import type { MotionRole } from './motion';
 import { dist2, depthLevels, finishRoles, offsetToleranceFor, stepdownFor, type Loop } from './passPlanning';
 import { pocketCoverageScope, pocketRowsCoverFloor, type PocketCoverageScope } from './pocketCoverage';
@@ -78,43 +88,38 @@ export function rampOnWasteEdge(loop: Loop, zFrom: number, zTo: number, s: CamSe
   return { pts, feeds, link: 'retract' };
 }
 
-/** Inside a region given as Clipper paths (outer loops + holes), by crossing parity. */
-function insideRegion(p: { x: number; y: number }, region: PathsD) {
-  let n = 0;
-  for (const path of region) if (pointInPolygonD(p, path, PRECISION) === PointInPolygonResult.IsInside) n++;
-  return n % 2 === 1;
-}
-
-/** True when all interior samples along `a -> b` stay inside `region` (endpoint `b` may lie on the boundary). */
-function segmentInsideRegion(a: Pt2, b: Pt2, region: PathsD, includeEnd = true): boolean {
-  const n = Math.max(2, Math.ceil(Math.sqrt(dist2(a, b)) / 0.5));
-  const limit = includeEnd ? n : n - 1;
-  for (let k = 0; k <= limit; k++) {
-    const t = k / n;
-    if (!insideRegion({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, region)) return false;
-  }
-  if (!includeEnd && n > 1) {
-    const t = 1 - 0.02 / Math.max(0.1, Math.sqrt(dist2(a, b)));
-    if (t > 0 && t < 1 && !insideRegion({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, region)) return false;
+/** True when all interior samples along `a -> b` stay inside `boxes` (endpoint `b` may lie on the boundary). */
+function segmentInsideRegion(a: Pt2, b: Pt2, boxes: readonly RegionBox[], includeEnd = true): boolean {
+  if (!segmentInsideBoxes(a, b, boxes, { includeStart: true, includeEnd })) return false;
+  if (!includeEnd) {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = Math.max(2, Math.ceil(len / 0.5));
+    if (n > 1) {
+      const t = 1 - 0.02 / Math.max(0.1, len);
+      if (t > 0 && t < 1 && !insideRegionBoxes({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, boxes)) return false;
+    }
   }
   return true;
 }
 
-/** Find a cleared point near `p` inside `clearedCenters` with a safe lead chord inside `clipArea`. */
+/** Find a cleared point near `p` inside `clearedCentersBoxes` with a safe lead chord inside `clipBoxes`. */
 function findClearedEndpoint(
   p: Pt2,
-  clearedCenters: PathsD,
-  clipArea: PathsD,
+  clearedCentersBoxes: readonly RegionBox[],
+  clipBoxes: readonly RegionBox[],
   localStock: StockModel,
   r: number,
   zProbe: number | undefined,
   maxSearchDist: number
 ): Pt2 | undefined {
-  if (insideRegion(p, clearedCenters) && (zProbe === undefined || localStock.certifyLink([p.x, p.y, zProbe], [p.x, p.y, zProbe], r).clear))
+  if (
+    insideRegionBoxes(p, clearedCentersBoxes) &&
+    (zProbe === undefined || localStock.certifyLink([p.x, p.y, zProbe], [p.x, p.y, zProbe], r).clear)
+  )
     return p;
   let bestD2 = Infinity;
   let bestQ: Pt2 | undefined;
-  for (const loop of clearedCenters) {
+  for (const { path: loop } of clearedCentersBoxes) {
     for (let i = 0; i < loop.length; i++) {
       const a = loop[i]!;
       const b = loop[(i + 1) % loop.length]!;
@@ -138,14 +143,14 @@ function findClearedEndpoint(
   // Keep lead segments >= 0.15 mm where possible to avoid tiny cutting line blocks, and nudge slightly inside `clearedCenters`.
   const step = Math.max(d + 0.02, 0.15);
   const nudged = { x: p.x + ux * step, y: p.y + uy * step };
-  let cand = insideRegion(nudged, clearedCenters) ? nudged : bestQ;
+  let cand = insideRegionBoxes(nudged, clearedCentersBoxes) ? nudged : bestQ;
   if (Math.hypot(cand.x - p.x, cand.y - p.y) < 0.11) return undefined;
-  if (!segmentInsideRegion(cand, p, clipArea, false)) return undefined;
+  if (!segmentInsideRegion(cand, p, clipBoxes, false)) return undefined;
   if (zProbe !== undefined && !localStock.certifyLink([cand.x, cand.y, zProbe], [cand.x, cand.y, zProbe], r).clear) {
     const deeper = { x: p.x + ux * (d + 0.05), y: p.y + uy * (d + 0.05) };
     if (
-      !insideRegion(deeper, clearedCenters) ||
-      !segmentInsideRegion(deeper, p, clipArea, false) ||
+      !insideRegionBoxes(deeper, clearedCentersBoxes) ||
+      !segmentInsideRegion(deeper, p, clipBoxes, false) ||
       !localStock.certifyLink([deeper.x, deeper.y, zProbe], [deeper.x, deeper.y, zProbe], r).clear
     )
       return undefined;
@@ -154,8 +159,8 @@ function findClearedEndpoint(
   return cand;
 }
 
-/** `line` turned so that `walls` (a region it runs along the boundary of) is on its right: climb with an M3 spindle. */
-function wallsOnRight(line: PathD, walls: PathsD): PathD {
+/** `line` turned so that `wallBoxes` (a region it runs along the boundary of) is on its right: climb with an M3 spindle. */
+function wallsOnRight(line: PathD, wallBoxes: readonly RegionBox[]): PathD {
   let best = 1;
   for (let i = 2; i < line.length; i++) if (dist2(line[i - 1]!, line[i]!) > dist2(line[best - 1]!, line[best]!)) best = i;
   const a = line[best - 1]!,
@@ -163,7 +168,7 @@ function wallsOnRight(line: PathD, walls: PathsD): PathD {
   const len = Math.sqrt(dist2(a, b)) || 1;
   // A point just to the right of the longest segment.
   const probe = { x: (a.x + b.x) / 2 + ((b.y - a.y) / len) * 0.01, y: (a.y + b.y) / 2 - ((b.x - a.x) / len) * 0.01 };
-  return insideRegion(probe, walls) ? line : [...line].reverse();
+  return insideRegionBoxes(probe, wallBoxes) ? line : [...line].reverse();
 }
 
 /**
@@ -331,6 +336,7 @@ export function openPocketPasses(
     const hit = cache.get(d);
     if (hit) return hit;
     const around = offsetPaths(localWalls, d);
+    const aroundBoxes = buildRegionBoxes(around);
     const out = joinAtSeams(
       clipLines(
         around.map(l => [...l, l[0]!]),
@@ -339,7 +345,7 @@ export function openPocketPasses(
       around.map(l => l[0]!)
     )
       .filter(l => l.length > 1 && pathLength(l, false) > 0.5)
-      .map(l => wallsOnRight(l, around));
+      .map(l => wallsOnRight(l, aroundBoxes));
     cache.set(d, out);
     return out;
   };
@@ -574,6 +580,10 @@ export function openPocketPasses(
           })()
         : [];
 
+      const freeBoxes = buildRegionBoxes(free);
+      const clearedCentersBoxes = clearedCenters.length ? buildRegionBoxes(clearedCenters) : [];
+      const clipBoxes = clearedCenters.length ? buildRegionBoxes(clipArea) : [];
+
       interface ClosedFinishFeature {
         kind: 'closed';
         line: PathD;
@@ -632,8 +642,8 @@ export function openPocketPasses(
                   const ns = { x: leadGeom.leadStart.x + extra * nx, y: leadGeom.leadStart.y + extra * ny };
                   const ne = { x: leadGeom.leadEnd.x + extra * nx, y: leadGeom.leadEnd.y + extra * ny };
                   if (
-                    segmentInsideRegion(ns, leadGeom.leadStart, free) &&
-                    segmentInsideRegion(leadGeom.leadEnd, ne, free) &&
+                    segmentInsideRegion(ns, leadGeom.leadStart, freeBoxes) &&
+                    segmentInsideRegion(leadGeom.leadEnd, ne, freeBoxes) &&
                     localStock.certifyLink([ns.x, ns.y, zProbe], [ns.x, ns.y, zProbe], r).clear &&
                     localStock.certifyLink([ne.x, ne.y, zProbe], [ne.x, ne.y, zProbe], r).clear
                   ) {
@@ -654,14 +664,14 @@ export function openPocketPasses(
           closedFeatures.push({ kind: 'closed', line, leadGeom });
         } else {
           const searchDist = Math.max(2 * r, r + allowance + 1);
-          const entryClear = clearedCenters.length
-            ? findClearedEndpoint(line[0]!, clearedCenters, clipArea, localStock, r, hasClearedDepth ? zProbe : undefined, searchDist)
+          const entryClear = clearedCentersBoxes.length
+            ? findClearedEndpoint(line[0]!, clearedCentersBoxes, clipBoxes, localStock, r, hasClearedDepth ? zProbe : undefined, searchDist)
             : undefined;
-          const exitClear = clearedCenters.length
+          const exitClear = clearedCentersBoxes.length
             ? findClearedEndpoint(
                 line[line.length - 1]!,
-                clearedCenters,
-                clipArea,
+                clearedCentersBoxes,
+                clipBoxes,
                 localStock,
                 r,
                 hasClearedDepth ? zProbe : undefined,

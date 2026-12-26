@@ -1,5 +1,5 @@
-import { pointInPolygonD, PointInPolygonResult, type PathD, type PathsD } from 'clipper2-ts';
-import { distPointSeg, offset, PRECISION, type Vec3 } from './geom';
+import type { PathsD } from 'clipper2-ts';
+import { buildRegionBoxes, distPointSeg, insideRegionBoxes, offset, segmentInsideBoxes, type Pt2, type RegionBox, type Vec3 } from './geom';
 import type { MotionRole } from './motion';
 import { dist2, type Loop } from './passPlanning';
 import type { CamSettings, Pass } from './toolpathTypes';
@@ -7,10 +7,7 @@ import type { CamSettings, Pass } from './toolpathTypes';
 export const kMinProfileLeadRadius = 0.25;
 const kLeadRadiusFactors = [1, 0.75, 0.5, 0.25] as const;
 
-export interface Pt2 {
-  x: number;
-  y: number;
-}
+export type { Pt2 };
 
 export interface ProfileLeadTabExclusion {
   centers: readonly Pt2[];
@@ -42,54 +39,6 @@ export interface ProfileLeadGeometry {
   lap: Pt2[];
   radius: number;
   directDropSafe: boolean;
-}
-
-interface RegionBox {
-  path: PathD;
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-
-function buildRegionBoxes(region: PathsD): RegionBox[] {
-  const boxes: RegionBox[] = new Array(region.length);
-  for (let i = 0; i < region.length; i++) {
-    const path = region[i]!;
-    let x0 = Infinity,
-      y0 = Infinity,
-      x1 = -Infinity,
-      y1 = -Infinity;
-    for (let j = 0; j < path.length; j++) {
-      const p = path[j]!;
-      if (p.x < x0) x0 = p.x;
-      if (p.y < y0) y0 = p.y;
-      if (p.x > x1) x1 = p.x;
-      if (p.y > y1) y1 = p.y;
-    }
-    boxes[i] = { path, x0, y0, x1, y1 };
-  }
-  return boxes;
-}
-
-function insideRegionBoxes(p: Pt2, boxes: RegionBox[]): boolean {
-  let n = 0;
-  const { x, y } = p;
-  for (let i = 0; i < boxes.length; i++) {
-    const b = boxes[i]!;
-    if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) continue;
-    if (pointInPolygonD(p, b.path, PRECISION) === PointInPolygonResult.IsInside) n++;
-  }
-  return n % 2 === 1;
-}
-
-function segmentInside(a: Pt2, b: Pt2, boxes: RegionBox[]): boolean {
-  const n = Math.max(2, Math.ceil(Math.sqrt(dist2(a, b)) / 0.5));
-  for (let k = 0; k <= n; k++) {
-    const t = k / n;
-    if (!insideRegionBoxes({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, boxes)) return false;
-  }
-  return true;
 }
 
 function distPointToLoop(p: Pt2, loop: Loop): number {
@@ -159,8 +108,8 @@ function findInwardSetback(
     return (
       insideRegionBoxes(ls, centersBoxes) &&
       insideRegionBoxes(le, centersBoxes) &&
-      segmentInside(ls, inStart, interiorBoxes) &&
-      segmentInside(outEnd, le, interiorBoxes)
+      segmentInsideBoxes(ls, inStart, interiorBoxes) &&
+      segmentInsideBoxes(outEnd, le, interiorBoxes)
     );
   };
   if (ok(0)) return 0;
@@ -246,10 +195,10 @@ export function buildProfileLeads(options: ProfileLeadOptions): ProfileLeadGeome
         if (!arcIn.every(q => insideRegionBoxes(q, interiorBoxes)) || !arcOut.every(q => insideRegionBoxes(q, interiorBoxes))) continue;
         let arcFits = true;
         for (let k = 1; k < arcIn.length && arcFits; k++) {
-          if (!segmentInside(arcIn[k - 1]!, arcIn[k]!, interiorBoxes)) arcFits = false;
+          if (!segmentInsideBoxes(arcIn[k - 1]!, arcIn[k]!, interiorBoxes, { includeStart: false, includeEnd: false })) arcFits = false;
         }
         for (let k = 1; k < arcOut.length && arcFits; k++) {
-          if (!segmentInside(arcOut[k - 1]!, arcOut[k]!, interiorBoxes)) arcFits = false;
+          if (!segmentInsideBoxes(arcOut[k - 1]!, arcOut[k]!, interiorBoxes, { includeStart: false, includeEnd: false })) arcFits = false;
         }
         if (!arcFits) continue;
 
@@ -264,7 +213,7 @@ export function buildProfileLeads(options: ProfileLeadOptions): ProfileLeadGeome
         if (!clearOfTabs([...leadIn, P, ...leadOut], tabs, r)) continue;
 
         const lap = [P, ...loop.slice(seg.i + 1), ...loop.slice(0, seg.i + 1), P];
-        const directDropSafe = segmentInside(leadEnd, leadStart, centersBoxes);
+        const directDropSafe = segmentInsideBoxes(leadEnd, leadStart, centersBoxes);
         return { segIndex: seg.i, entryPoint: P, leadStart, leadEnd, leadIn, leadOut, lap, radius: rho, directDropSafe };
       }
     }
