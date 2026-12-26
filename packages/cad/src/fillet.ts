@@ -1,6 +1,6 @@
 import { sketchSlotOwner } from './slot';
 import { sketchPatternOwner } from './pattern';
-import { newCadId } from './document';
+import { constraintEntityIds, newCadId } from './document';
 import { CAD_GEOMETRY_TOLERANCE, evaluateCadPart } from './geometry';
 import type { CadArcEntity, CadConstraint, CadLineEntity, CadPoint, CadPointEntity, CadSketch } from './types';
 import { pointEquivalence, type CadPointEquivalence } from './pointEquivalence';
@@ -149,6 +149,12 @@ export function filletLineCorners(sketch: CadSketch, options: CadFilletOptions):
       return { ok: false, message: 'Remove the slot relation before filleting its geometry.', cornerPointIds: [] };
     if (corner.lines.some(line => sketchPatternOwner(sketch, line.id)))
       return { ok: false, cornerPointIds, message: 'Remove the pattern relation before filleting its finite geometry.' };
+    if (corner.lines.some(line => line.faceEdge))
+      return {
+        ok: false,
+        cornerPointIds: [id],
+        message: 'The edges of the face this part is drawn on stay as they are. Draw your own geometry onto them instead.',
+      };
     corners.push(corner);
   }
   const consumption = new Map<string, { length: number; factor: number; corners: string[] }>();
@@ -172,6 +178,11 @@ export function filletLineCorners(sketch: CadSketch, options: CadFilletOptions):
     };
 
   const next = structuredClone(sketch);
+  const changed = new Set(corners.flatMap(corner => corner.lines.map(line => line.id)));
+  // Finite ownership no longer describes the shortened boundary. Keep unrelated dimensions and support relations.
+  next.constraints = next.constraints.filter(
+    c => !((c.type === 'offset' || c.type === 'regularPolygon') && constraintEntityIds(c).some(id => changed.has(id)))
+  );
   const arcIds: string[] = [];
   const radiusConstraintId = shared?.id ?? newCadId();
   let equalToArcId = sharedArc?.id;
