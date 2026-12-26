@@ -1,6 +1,81 @@
 import { Clipper64, ClipType, FillRule, areaD } from 'clipper2-ts';
 import type { PathsD, Pt } from './geom';
 
+const kMaxSafeCrossCoord = 67_108_863;
+
+function crossAndDotSigns(dx1: number, dy1: number, dx2: number, dy2: number): { cross: number; dot: number; angle: number } {
+  if (
+    Math.abs(dx1) <= kMaxSafeCrossCoord &&
+    Math.abs(dy1) <= kMaxSafeCrossCoord &&
+    Math.abs(dx2) <= kMaxSafeCrossCoord &&
+    Math.abs(dy2) <= kMaxSafeCrossCoord
+  ) {
+    const cross = dx1 * dy2 - dy1 * dx2;
+    const dot = dx1 * dx2 + dy1 * dy2;
+    return { cross, dot, angle: Math.atan2(cross, dot) };
+  }
+  const bx1 = BigInt(Math.trunc(dx1));
+  const by1 = BigInt(Math.trunc(dy1));
+  const bx2 = BigInt(Math.trunc(dx2));
+  const by2 = BigInt(Math.trunc(dy2));
+  const crossBig = bx1 * by2 - by1 * bx2;
+  const dotBig = bx1 * bx2 + by1 * by2;
+  const cross = crossBig > 0n ? 1 : crossBig < 0n ? -1 : 0;
+  const dot = dotBig > 0n ? 1 : dotBig < 0n ? -1 : 0;
+  return { cross, dot, angle: Math.atan2(Number(crossBig), Number(dotBig)) };
+}
+
+function isForwardCollinear(a: Pt, b: Pt, c: Pt): boolean {
+  const { cross, dot } = crossAndDotSigns(b.x - a.x, b.y - a.y, c.x - b.x, c.y - b.y);
+  return cross === 0 && dot > 0;
+}
+
+function stripForwardCollinear(path: readonly Pt[]): Pt[] {
+  const res: Pt[] = [];
+  for (let i = 0; i < path.length; i++) {
+    const pt = path[i]!;
+    while (res.length >= 2 && isForwardCollinear(res[res.length - 2]!, res[res.length - 1]!, pt)) {
+      res.pop();
+    }
+    res.push(pt);
+  }
+  let start = 0;
+  while (res.length - start >= 3) {
+    if (isForwardCollinear(res[res.length - 1]!, res[start]!, res[start + 1]!)) {
+      start++;
+    } else if (isForwardCollinear(res[res.length - 2]!, res[res.length - 1]!, res[start]!)) {
+      res.pop();
+    } else {
+      break;
+    }
+  }
+  return start > 0 ? res.slice(start) : res;
+}
+
+/**
+ * Verify a single non-degenerate loop is strictly convex with total turning angle ±2π matching `!pathsReversed`.
+ * Returns the collinear-stripped loop when eligible for the outward Clipper64 bypass, or `null` otherwise.
+ */
+function convexOutwardCandidate(path: Pt[], pathsReversed: boolean): Pt[] | null {
+  if (areaD(path) === 0) return null;
+  const stripped = stripForwardCollinear(path);
+  const n = stripped.length;
+  if (n < 3) return null;
+  const wantPositive = !pathsReversed;
+  let turnAngle = 0;
+  for (let j = 0; j < n; j++) {
+    const prevPt = stripped[(j + n - 1) % n]!;
+    const curr = stripped[j]!;
+    const nextPt = stripped[(j + 1) % n]!;
+    const { cross, angle } = crossAndDotSigns(curr.x - prevPt.x, curr.y - prevPt.y, nextPt.x - curr.x, nextPt.y - curr.y);
+    if (wantPositive ? cross <= 0 : cross >= 0) return null;
+    turnAngle += angle;
+  }
+  const expectedTurn = wantPositive ? 2 * Math.PI : -2 * Math.PI;
+  if (Math.abs(turnAngle - expectedTurn) > 1e-6) return null;
+  return stripped;
+}
+
 /**
  * Round polygon offset at a given decimal precision.
  *
@@ -66,8 +141,11 @@ export function roundOffsetPaths(paths: PathsD, delta: number, tolerance: number
   // coarse screening tolerances must not collapse tighter fillets into positive self-intersection slivers.
   const collapseTol = Math.max(2, Math.min(10, tolerance * scale));
 
+  const convexPath = sDelta > 0 && intPaths.length === 1 ? convexOutwardCandidate(intPaths[0]!, pathsReversed) : null;
+  const activePaths = convexPath ? [convexPath] : intPaths;
+
   const rawOut: Pt[][] = [];
-  for (const path of intPaths) {
+  for (const path of activePaths) {
     const cnt = path.length;
     const nx = new Float64Array(cnt);
     const ny = new Float64Array(cnt);
@@ -178,6 +256,17 @@ export function roundOffsetPaths(paths: PathsD, delta: number, tolerance: number
     }
     flushCollapse();
     rawOut.push(out);
+  }
+
+  if (convexPath) {
+    const out = rawOut[0]!;
+    while (out.length > 1 && out[0]!.x === out[out.length - 1]!.x && out[0]!.y === out[out.length - 1]!.y) {
+      out.pop();
+    }
+    const cleanOut = stripForwardCollinear(out);
+    if (cleanOut.length >= 3) {
+      return [cleanOut.map(pt => ({ x: pt.x / scale, y: pt.y / scale }))];
+    }
   }
 
   const clipper = new Clipper64();

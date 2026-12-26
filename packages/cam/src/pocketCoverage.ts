@@ -82,6 +82,31 @@ export function pocketCoverageScope(region: PathsD, diameter: number, settings: 
   return scope;
 }
 
+function ringMinExtent(ring: PathsD): number {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const path of ring) {
+    for (const pt of path) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+  }
+  return minX <= maxX && minY <= maxY ? Math.min(maxX - minX, maxY - minY) : 0;
+}
+
+function ringBand(ring: PathsD, minExtent: number, radius: number, tolerance: number): PathsD {
+  const outer = offset(ring, radius, tolerance);
+  // On the 1e-6 query grid, coordinate rounding shifts bounds by <= 1e-6 per side, so any ring narrower than
+  // 2 * radius - 2e-6 has an empty inward offset and needs no Clipper pass.
+  if (minExtent <= 2 * radius - 2e-6) return outer;
+  const inner = offset(ring, -radius, tolerance);
+  return inner.length ? difference(outer, inner) : outer;
+}
+
 /** Check actual rounded ring geometry, not only nominal spacing between parallel offsets. */
 export function pocketRingsCoverFloor(
   region: PathsD,
@@ -94,17 +119,14 @@ export function pocketRingsCoverFloor(
   const activeScope = scope ?? pocketCoverageScope(region, diameter, settings, material);
   const { radius, tolerance } = activeScope;
   if (radius <= 0) return false;
+  const ringExtents = rings.map(ringMinExtent);
   const fastTol = fastToleranceFor(radius, diameter, tolerance);
   if (fastTol !== undefined) {
     const targetOver = activeScope.targetOver;
     if (targetOver !== undefined) {
       if (!targetOver.length) return true;
       const rUnder = radius - 2 * fastTol;
-      const bandsUnder = rings.map(ring => {
-        const outer = offset(ring, rUnder, fastTol);
-        const inner = offset(ring, -rUnder, fastTol);
-        return inner.length ? difference(outer, inner) : outer;
-      });
+      const bandsUnder = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rUnder, fastTol));
       const unionUnder = unionMany(bandsUnder);
       if (difference(targetOver, unionUnder).length === 0) return true;
 
@@ -112,11 +134,7 @@ export function pocketRingsCoverFloor(
       let unionOver: PathsD | undefined;
       if (targetUnder !== undefined && targetUnder.length) {
         const rOver = radius + 2 * fastTol;
-        const bandsOver = rings.map(ring => {
-          const outer = offset(ring, rOver, fastTol);
-          const inner = offset(ring, -rOver, fastTol);
-          return inner.length ? difference(outer, inner) : outer;
-        });
+        const bandsOver = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rOver, fastTol));
         unionOver = unionMany(bandsOver);
         const uncovered = difference(targetUnder, unionOver);
         if (uncovered.length > 0 && polyArea(uncovered) > 1e-3) return false;
@@ -132,11 +150,7 @@ export function pocketRingsCoverFloor(
       }
     }
   }
-  const bands = rings.map(ring => {
-    const outer = offset(ring, radius, tolerance);
-    const inner = offset(ring, -radius, tolerance);
-    return inner.length ? difference(outer, inner) : outer;
-  });
+  const bands = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, radius, tolerance));
   return difference(activeScope.target, unionMany(bands)).length === 0;
 }
 

@@ -1,0 +1,251 @@
+import { areaD, differenceD, EndType, FillRule, inflatePathsD, JoinType, type PathD, type PathsD } from 'clipper2-ts';
+import { describe, expect, it } from 'vitest';
+import { distPointSeg } from './geom';
+import { roundOffsetPaths } from './roundOffset';
+
+const rect = (x0: number, y0: number, x1: number, y1: number): PathD => [
+  { x: x0, y: y0 },
+  { x: x1, y: y0 },
+  { x: x1, y: y1 },
+  { x: x0, y: y1 },
+];
+
+const ngon = (cx: number, cy: number, r: number, n: number): PathD =>
+  Array.from({ length: n }, (_, i) => {
+    const a = (2 * Math.PI * i) / n;
+    return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+  });
+
+const roundedRectApprox = (w: number, h: number, cornerR: number, arcSegs = 8): PathD => {
+  const pts: PathD = [];
+  const corners = [
+    { cx: w - cornerR, cy: cornerR, a0: -Math.PI / 2 },
+    { cx: w - cornerR, cy: h - cornerR, a0: 0 },
+    { cx: cornerR, cy: h - cornerR, a0: Math.PI / 2 },
+    { cx: cornerR, cy: cornerR, a0: Math.PI },
+  ];
+  for (const c of corners) {
+    for (let i = 0; i <= arcSegs; i++) {
+      const a = c.a0 + (Math.PI / 2) * (i / arcSegs);
+      pts.push({ x: c.cx + cornerR * Math.cos(a), y: c.cy + cornerR * Math.sin(a) });
+    }
+  }
+  return pts;
+};
+
+/** Force `roundOffsetPaths` through `Clipper64.execute(ClipType.Union)` by adding a far-away same-orientation dummy at low Y. */
+function clipperUnionForSingleLoop(loop: PathD, delta: number, tolerance: number, precision: number): PathsD {
+  const cw = areaD(loop) < 0;
+  const minY = Math.min(...loop.map(p => p.y));
+  const yBase = minY - 10_000;
+  const dummy: PathD = cw
+    ? [
+        { x: 0, y: yBase },
+        { x: 0, y: yBase - 10 },
+        { x: 10, y: yBase - 10 },
+      ]
+    : [
+        { x: 0, y: yBase },
+        { x: 10, y: yBase - 10 },
+        { x: 10, y: yBase },
+      ];
+  const combined = roundOffsetPaths([loop, dummy], delta, tolerance, precision);
+  return combined.filter(p => p.some(pt => pt.y > yBase + 5_000));
+}
+
+function maxPointToLoopBoundaryDist(pts: PathD, target: PathD): number {
+  let maxDist = 0;
+  for (const p of pts) {
+    let best = Infinity;
+    for (let i = 0; i < target.length; i++) {
+      const a = target[i]!;
+      const b = target[(i + 1) % target.length]!;
+      const d = distPointSeg(p.x, p.y, a.x, a.y, b.x, b.y);
+      if (d < best) best = d;
+    }
+    if (best > maxDist) maxDist = best;
+  }
+  return maxDist;
+}
+
+function expectSamePolygon(actual: PathsD, expected: PathsD, precision: number, maxVertexDist = 10 ** -precision * 2, label = '') {
+  expect(actual.length, label).toBe(expected.length);
+  if (!actual.length) return;
+  const symDiff1 = differenceD(actual, expected, FillRule.NonZero, precision);
+  const symDiff2 = differenceD(expected, actual, FillRule.NonZero, precision);
+  expect(symDiff1, label).toEqual([]);
+  expect(symDiff2, label).toEqual([]);
+  expect(Math.sign(areaD(actual[0]!)), label).toBe(Math.sign(areaD(expected[0]!)));
+  expect(actual[0]!.length, label).toBe(expected[0]!.length);
+  expect(maxPointToLoopBoundaryDist(actual[0]!, expected[0]!), label).toBeLessThanOrEqual(maxVertexDist);
+  expect(maxPointToLoopBoundaryDist(expected[0]!, actual[0]!), label).toBeLessThanOrEqual(maxVertexDist);
+}
+
+describe('roundOffsetPaths', () => {
+  it('matches full Clipper union identically on convex CCW and CW polygons across precisions', () => {
+    const convexShapes: { name: string; path: PathD }[] = [
+      { name: 'rectangle', path: rect(10, 20, 60, 45) },
+      {
+        name: 'rectangle with collinear midpoints',
+        path: [
+          { x: 0, y: 0 },
+          { x: 15, y: 0 },
+          { x: 30, y: 0 },
+          { x: 30, y: 10 },
+          { x: 30, y: 20 },
+          { x: 0, y: 20 },
+        ],
+      },
+      {
+        name: 'triangle',
+        path: [
+          { x: 0, y: 0 },
+          { x: 40, y: 5 },
+          { x: 12, y: 33 },
+        ],
+      },
+      { name: 'octagon', path: ngon(25, 25, 18, 8) },
+      { name: 'rounded-rect approx', path: roundedRectApprox(50, 30, 6, 8) },
+      { name: 'large coordinates', path: rect(100_000, 100_000, 100_080, 100_040) },
+    ];
+
+    for (const { name, path } of convexShapes) {
+      for (const cw of [false, true]) {
+        const poly = cw ? [...path].reverse() : path;
+        for (const [precision, tolerance, delta] of [
+          [4, 0.005, 3.175],
+          [4, 0.001, 0.5],
+          [6, 0.0005, 2.5],
+          [2, 0.05, 6],
+        ] as const) {
+          const label = `${name} cw=${cw} p=${precision} d=${delta}`;
+          const fast = roundOffsetPaths([poly], delta, tolerance, precision);
+          const refClipper = clipperUnionForSingleLoop(poly, delta, tolerance, precision);
+          expectSamePolygon(fast, refClipper, precision, 10 ** -precision, label);
+
+          // Also cross-check against stock Clipper2 inflatePathsD within tolerance + quantization
+          const stock = inflatePathsD([poly], delta, JoinType.Round, EndType.Polygon, 2, precision, tolerance);
+          expect(fast).toHaveLength(1);
+          expect(stock).toHaveLength(1);
+          expect(maxPointToLoopBoundaryDist(fast[0]!, stock[0]!)).toBeLessThanOrEqual(tolerance + 1e-4);
+        }
+      }
+    }
+  });
+
+  it('never bypasses Clipper on inward CW holes (sDelta < 0 with groupDelta > 0)', () => {
+    const cwSquare = [...rect(0, 0, 20, 20)].reverse();
+    expect(areaD(cwSquare)).toBeLessThan(0);
+
+    // Moderate inward offset on CW hole shrinks it and keeps CW winding (negative area).
+    const shrunk = roundOffsetPaths([cwSquare], -3, 0.005, 4);
+    const refShrunk = clipperUnionForSingleLoop(cwSquare, -3, 0.005, 4);
+    expectSamePolygon(shrunk, refShrunk, 4);
+    expect(shrunk).toHaveLength(1);
+    expect(areaD(shrunk[0]!)).toBeLessThan(0);
+    expect(Math.abs(areaD(shrunk[0]!))).toBeCloseTo(14 * 14, 1);
+
+    // Collapsing inward offset on CW hole must return [] rather than a self-inverted polygon.
+    expect(roundOffsetPaths([cwSquare], -12, 0.005, 4)).toEqual([]);
+  });
+
+  it('keeps full Clipper union behavior for concave shapes, spikes, zero-area paths, multi-wrap stars, multi-islands, and inward offsets', () => {
+    // 1. Concave L-shape (CCW and CW)
+    const lShape: PathD = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 10 },
+      { x: 10, y: 10 },
+      { x: 10, y: 40 },
+      { x: 0, y: 40 },
+    ];
+    for (const poly of [lShape, [...lShape].reverse()]) {
+      for (const delta of [3, -2, -6]) {
+        const res = roundOffsetPaths([poly], delta, 0.005, 4);
+        const ref = clipperUnionForSingleLoop(poly, delta, 0.005, 4);
+        expectSamePolygon(res, ref, 4);
+      }
+    }
+
+    // 2. Concave C-shape whose outward offset closes the mouth into a hole
+    const cShape: PathD = [
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+      { x: 30, y: 8 },
+      { x: 8, y: 8 },
+      { x: 8, y: 22 },
+      { x: 30, y: 22 },
+      { x: 30, y: 30 },
+      { x: 0, y: 30 },
+    ];
+    const cOut = roundOffsetPaths([cShape], 8, 0.005, 4);
+    expect(cOut.length).toBeGreaterThanOrEqual(1);
+    expect(differenceD(cOut, clipperUnionForSingleLoop(cShape, 8, 0.005, 4), FillRule.NonZero, 4)).toEqual([]);
+
+    // 3. 180-degree spike reversal (must NOT strip spike or bypass Clipper64)
+    const spiked: PathD = [
+      { x: 0, y: 0 },
+      { x: 25, y: 0 },
+      { x: 12, y: 0 },
+      { x: 12, y: 15 },
+      { x: 0, y: 15 },
+    ];
+    const spikedOut = roundOffsetPaths([spiked], 2, 0.005, 4);
+    const spikedRef = clipperUnionForSingleLoop(spiked, 2, 0.005, 4);
+    expectSamePolygon(spikedOut, spikedRef, 4);
+    expect(Math.max(...spikedOut[0]!.map(p => p.x))).toBeGreaterThan(26.5);
+
+    // 4. Zero-area / collinear-collapsed path (must not take fast path; matches Clipper64)
+    const zeroArea = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 20, y: 0 },
+    ];
+    expectSamePolygon(roundOffsetPaths([zeroArea], 2, 0.005, 4), clipperUnionForSingleLoop(zeroArea, 2, 0.005, 4), 4);
+    expect(roundOffsetPaths([zeroArea], -2, 0.005, 4)).toEqual([]);
+    expect(
+      roundOffsetPaths(
+        [
+          [
+            { x: 0, y: 0 },
+            { x: 0.00001, y: 0 },
+            { x: 10, y: 0 },
+          ],
+        ],
+        2,
+        0.005,
+        4
+      )
+    ).toEqual([]);
+
+    // 5. Multi-wrap {5/2} pentagram (all turns have same cross sign, but total turn is +-4*PI, not +-2*PI!)
+    const pentagram = Array.from({ length: 5 }, (_, i) => {
+      const a = (i * 4 * Math.PI) / 5;
+      return { x: 30 + 20 * Math.cos(a), y: 30 + 20 * Math.sin(a) };
+    });
+    for (const star of [pentagram, [...pentagram].reverse()]) {
+      const starOut = roundOffsetPaths([star], 2, 0.005, 4);
+      const starRef = clipperUnionForSingleLoop(star, 2, 0.005, 4);
+      expect(starOut).toHaveLength(1);
+      expect(differenceD(starOut, starRef, FillRule.NonZero, 4)).toEqual([]);
+      expect(differenceD(starRef, starOut, FillRule.NonZero, 4)).toEqual([]);
+    }
+
+    // 6. Multi-island union (two nearby squares merge into one loop)
+    const twoIslands = roundOffsetPaths([rect(0, 0, 10, 10), rect(13, 0, 23, 10)], 2.5, 0.005, 4);
+    expect(twoIslands).toHaveLength(1);
+
+    // 7. Outer + hole group
+    const frame = [rect(0, 0, 40, 40), [...rect(12, 12, 28, 28)].reverse()];
+    const frameInward = roundOffsetPaths(frame, -2, 0.005, 4);
+    expect(frameInward).toHaveLength(2);
+    const frameOutward = roundOffsetPaths(frame, 2, 0.005, 4);
+    expect(frameOutward).toHaveLength(2);
+
+    // 8. Inward offset on CCW convex polygon (shrinks and collapses cleanly)
+    expect(roundOffsetPaths([rect(0, 0, 10, 10)], -6, 0.005, 4)).toEqual([]);
+    const ccwShrunk = roundOffsetPaths([rect(0, 0, 20, 20)], -3, 0.005, 4);
+    expect(ccwShrunk).toHaveLength(1);
+    expect(areaD(ccwShrunk[0]!)).toBeCloseTo(14 * 14, 1);
+  });
+});

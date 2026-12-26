@@ -404,7 +404,7 @@ describe('holdTimeline parity and scaling', () => {
     expectTimelineParity(skinBeforeHole, board, { points: singleScrewInHole });
   });
 
-  it('matches naive prefix holdState and scales linearly from 5 to 15 parts on kinderregal', async () => {
+  async function buildKinderregalBoards() {
     const { bodies, items, features } = await loadKinderregal();
     const nest = nestRects(items, { gap: 10, margin: 6.7 });
     const baseParts: BoardSpec['parts'] = nest.placements.map(p => {
@@ -420,15 +420,6 @@ describe('holdTimeline parity and scaling', () => {
     };
     const cam5 = camBoard(board5, {});
     const opts5 = holdOptionsOf(board5);
-    expectTimelineParity(cam5, board5, opts5);
-
-    const tightNest = nestRects(items, { gap: 8, margin: 5.2 });
-    const tightParts: BoardSpec['parts'] = tightNest.placements.map(p => {
-      const b = bodies.find(x => x.name === p.id)!;
-      return { id: p.id, name: p.id, features: features.get(p.id)!, size: b.size, x: p.x, y: p.y, rotated: p.rotated };
-    });
-    const tightBoard = spec(tightParts, tightNest.board.w, tightNest.board.h);
-    expectTimelineParity(camBoard(tightBoard, {}), tightBoard, holdOptionsOf(tightBoard));
 
     const parts15: BoardSpec['parts'] = [0, 1, 2].flatMap(copy =>
       baseParts.map(p => ({
@@ -443,35 +434,54 @@ describe('holdTimeline parity and scaling', () => {
     };
     const cam15 = camBoard(board15, {});
     const opts15 = holdOptionsOf(board15);
+    return { bodies, items, features, board5, cam5, opts5, board15, cam15, opts15 };
+  }
 
-    // Warmup
-    holdTimeline(cam5, board5, opts5);
-    const warmup15 = holdTimeline(cam15, board15, opts15);
-    expect(warmup15.length).toBeGreaterThan(0);
+  it('matches naive prefix holdState and final holdCheck on kinderregal 5-part and 15-part boards', async () => {
+    const { bodies, items, features, board5, cam5, opts5, board15, cam15, opts15 } = await buildKinderregalBoards();
+    expectTimelineParity(cam5, board5, opts5);
+
+    const tightNest = nestRects(items, { gap: 8, margin: 5.2 });
+    const tightParts: BoardSpec['parts'] = tightNest.placements.map(p => {
+      const b = bodies.find(x => x.name === p.id)!;
+      return { id: p.id, name: p.id, features: features.get(p.id)!, size: b.size, x: p.x, y: p.y, rotated: p.rotated };
+    });
+    const tightBoard = spec(tightParts, tightNest.board.w, tightNest.board.h);
+    expectTimelineParity(camBoard(tightBoard, {}), tightBoard, holdOptionsOf(tightBoard));
+
+    const timeline15 = holdTimeline(cam15, board15, opts15);
+    expect(timeline15.length).toBeGreaterThan(0);
     const unheld15 = holdCheck(cam15, board15, opts15)
       .filter(h => !h.ok)
       .map(h => h.id)
       .sort();
-    const loose15 = warmup15
+    const loose15 = timeline15
       .filter(e => e.kind === 'loose')
       .map(e => e.id)
       .sort();
     expect(loose15).toEqual(unheld15);
-    holdState(cam15, board15, opts15);
+  }, 120_000);
+
+  it('scales linearly from 5 to 15 parts on kinderregal', async () => {
+    const { board5, cam5, opts5, board15, cam15, opts15 } = await buildKinderregalBoards();
+
+    // Warm up both 5-part and 15-part workloads once before timing.
+    holdTimeline(cam5, board5, opts5);
+    holdTimeline(cam15, board15, opts15);
 
     const timed = <T>(fn: () => T) => {
       const t0 = performance.now();
       const out = fn();
       return { out, ms: performance.now() - t0 };
     };
-    const pairs = Array.from({ length: 3 }, (_, k) => {
+    const pairs = Array.from({ length: 5 }, (_, k) => {
       const a = k % 2 === 0 ? timed(() => holdTimeline(cam5, board5, opts5)) : timed(() => holdTimeline(cam15, board15, opts15));
       const b = k % 2 === 0 ? timed(() => holdTimeline(cam15, board15, opts15)) : timed(() => holdTimeline(cam5, board5, opts5));
       const ms5 = k % 2 === 0 ? a.ms : b.ms;
       const ms15 = k % 2 === 0 ? b.ms : a.ms;
       return { ms5, ms15, ratio: ms15 / Math.max(1, ms5) };
     });
-    const median = [...pairs].sort((x, y) => x.ratio - y.ratio)[1]!;
+    const median = [...pairs].sort((x, y) => x.ratio - y.ratio)[2]!;
     const s15 = timed(() => holdState(cam15, board15, opts15));
     console.info(
       `holdTimeline median timing: 5-part ${median.ms5.toFixed(1)} ms, 15-part ${median.ms15.toFixed(1)} ms (ratio ${median.ratio.toFixed(2)}x), holdState 15-part ${s15.ms.toFixed(1)} ms`

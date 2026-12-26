@@ -297,3 +297,26 @@ it('does not invent innerOver collapse slivers on tight rounded rectangles or 12
     expect(pocketRingsCoverFloor(c.region, rings, c.diameter, c.settings, c.material, scope), c.name).toBe(true);
   }
 });
+
+it('matches exact reference on narrow rings right around the 2 * r - 2e-6 inward-offset elision threshold', () => {
+  const settings = { ...DEFAULT_SETTINGS, geometryTolerance: 0.01, sourceTolerance: 0 };
+  const diameter = 3.175;
+  const scope = pocketCoverageScope([rectangle(0, 0, 20, 20)], diameter, settings);
+  const r = scope.radius;
+  // Ring widths bracketing the exact 2 * r - 2e-6 threshold against a wider target where interior coverage matters.
+  const region = [rectangle(0, 0, 20, 20)];
+  const fullScope = pocketCoverageScope(region, diameter, settings);
+  for (const width of [2 * r - 1e-3, 2 * r - 2e-6, 2 * r - 1e-6, 2 * r, 2 * r + 1e-5, 2 * r + 0.2]) {
+    const ring: PathsD = [rectangle(10 - width / 2, 2, 10 + width / 2, 18)];
+    // Narrow strip alone cannot cover 20x20, and with surrounding outer rings it leaves or covers the strip center.
+    expect(pocketRingsCoverFloor(region, [ring], diameter, settings, undefined, fullScope)).toBe(
+      exactRingsCoverFloorReference(region, [ring], diameter, settings)
+    );
+    // Also test on a region sized just around the ring so the inward-hole carving decision can flip true/false!
+    const tightRegion = [rectangle(10 - width / 2 - r + 0.01, 2 - r + 0.01, 10 + width / 2 + r - 0.01, 18 + r - 0.01)];
+    const tightScope = pocketCoverageScope(tightRegion, diameter, settings);
+    expect(pocketRingsCoverFloor(tightRegion, [ring], diameter, settings, undefined, tightScope)).toBe(
+      exactRingsCoverFloorReference(tightRegion, [ring], diameter, settings)
+    );
+  }
+});

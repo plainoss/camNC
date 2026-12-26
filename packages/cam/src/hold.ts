@@ -6,6 +6,7 @@ import { ownerOf } from './toolpathTypes';
 
 type P2 = { x: number; y: number };
 type Box = { x0: number; y0: number; x1: number; y1: number };
+type LoopBox = { loop: PathsD[number]; box: Box };
 
 export interface TabHold {
   /** Middle of the tab, on the bit's path. */
@@ -83,6 +84,28 @@ function inside(p: P2, region: PathsD) {
   return n % 2 === 1;
 }
 
+function loopBounds(loop: readonly P2[]): Box {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const q of loop) {
+    if (q.x < x0) x0 = q.x;
+    if (q.y < y0) y0 = q.y;
+    if (q.x > x1) x1 = q.x;
+    if (q.y > y1) y1 = q.y;
+  }
+  return { x0, y0, x1, y1 };
+}
+
+function boxContains(b: Box, p: P2): boolean {
+  return p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
+}
+
+function boxMidpoint(b: Box): P2 {
+  return Number.isFinite(b.x0) ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } : { x: 0, y: 0 };
+}
+
 function pathBounds(region: PathsD): Box {
   let x0 = Infinity,
     y0 = Infinity,
@@ -99,8 +122,7 @@ function pathBounds(region: PathsD): Box {
 }
 
 function boxMiddle(region: PathsD): P2 {
-  const b = pathBounds(region);
-  return Number.isFinite(b.x0) ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } : { x: 0, y: 0 };
+  return boxMidpoint(pathBounds(region));
 }
 
 function positiveSeeds(region: PathsD): P2[] {
@@ -131,10 +153,10 @@ function expandClamped(b: Box, pad: number, board: HoldBoard): Box {
   };
 }
 
-function insideLoopBoxes(p: P2, loopBoxes: readonly { loop: PathsD[number]; box: Box }[]) {
+function insideLoopBoxes(p: P2, loopBoxes: readonly LoopBox[]) {
   let n = 0;
   for (const { loop, box } of loopBoxes) {
-    if (p.x < box.x0 || p.x > box.x1 || p.y < box.y0 || p.y > box.y1) continue;
+    if (!boxContains(box, p)) continue;
     if (pointInPolygonD(p, loop) === PointInPolygonResult.IsInside) n++;
   }
   return n % 2 === 1;
@@ -142,25 +164,18 @@ function insideLoopBoxes(p: P2, loopBoxes: readonly { loop: PathsD[number]; box:
 
 /** Split a region into its pieces: each outer loop with the holes inside it. */
 function pieces(region: PathsD): PathsD[] {
-  const outers: { loop: PathsD[number]; box: Box }[] = [];
+  const outers: LoopBox[] = [];
   const holes: PathsD[number][] = [];
   for (const l of region) {
     const a = areaD(l);
-    if (a > 0) outers.push({ loop: l, box: pathBounds([l]) });
+    if (a > 0) outers.push({ loop: l, box: loopBounds(l) });
     else if (a < 0) holes.push(l);
   }
   const out = outers.map(o => [o.loop]);
   for (const h of holes) {
     const p = h[0];
     if (!p) continue;
-    const idx = outers.findIndex(
-      o =>
-        p.x >= o.box.x0 &&
-        p.x <= o.box.x1 &&
-        p.y >= o.box.y0 &&
-        p.y <= o.box.y1 &&
-        pointInPolygonD(p, o.loop) !== PointInPolygonResult.IsOutside
-    );
+    const idx = outers.findIndex(o => boxContains(o.box, p) && pointInPolygonD(p, o.loop) !== PointInPolygonResult.IsOutside);
     if (idx >= 0) out[idx]!.push(h);
   }
   return out;
@@ -224,6 +239,7 @@ type CompiledSkinPart = {
   id?: string;
   ownerKey: string;
   interior: PathsD;
+  box: Box;
   posSeeds: P2[];
 };
 type CompiledHoldOp = {
@@ -352,7 +368,7 @@ function compileHoldOp(op: PartCam['operations'][number]): CompiledHoldOp | null
     if (loopPts?.length) {
       const loop = loopPts.map(q => ({ x: q[0], y: q[1] }));
       const interior = offset(union([loop]), -r);
-      if (interior.length) skinPart = { part: name, id, ownerKey, interior, posSeeds: positiveSeeds(interior) };
+      if (interior.length) skinPart = { part: name, id, ownerKey, interior, box: pathBounds(interior), posSeeds: positiveSeeds(interior) };
     }
   }
   return { feature: op.feature, hasAnyThroughPt, firstPt, cuts, bridges, throughOutlines, throughHoles, skinPart };
@@ -373,7 +389,7 @@ type SturdyPiece = {
   piece: PathsD;
   box: Box;
   holeBoxes: Box[];
-  loopBoxes: { loop: PathsD[number]; box: Box }[];
+  loopBoxes: LoopBox[];
   area: number;
   on: P2[];
   centre: P2;
@@ -385,12 +401,10 @@ type HoleEntry = { loop: PathsD[number]; box: Box; owner: string };
 
 function makeSturdyPiece(piece: PathsD, board: HoldBoard, edge: PathsD, points: P2[] | undefined): SturdyPiece {
   const area = polyArea(piece);
-  const loopBoxes = piece.map(loop => ({ loop, box: pathBounds([loop]) }));
+  const loopBoxes = piece.map(loop => ({ loop, box: loopBounds(loop) }));
   const box = loopBoxes[0]?.box ?? pathBounds(piece);
   const holeBoxes = loopBoxes.slice(1).map(lb => lb.box);
-  const on = points
-    ? points.filter(p => p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1 && insideLoopBoxes(p, loopBoxes))
-    : [];
+  const on = points ? points.filter(p => boxContains(box, p) && insideLoopBoxes(p, loopBoxes)) : [];
   const centre = centroid(piece);
   const fixed = on.length >= 2 && heldByPoints(on, centre, piece.flat());
   const atEdge =
@@ -417,7 +431,7 @@ function unionBox(a: Box | null, b: Box): Box {
  */
 function updateSturdyPieces(
   prevSturdy: SturdyPiece[],
-  waste: PathsD,
+  waste: readonly LoopBox[],
   dirtyBox: Box,
   board: HoldBoard,
   edge: PathsD,
@@ -426,7 +440,8 @@ function updateSturdyPieces(
 ): SturdyPiece[] {
   const winInner = expandClamped(dirtyBox, minWeb + 0.5, board);
   const winOuter = expandClamped(dirtyBox, 2 * minWeb + 1.5, board);
-  const wasteNearWin = waste.filter(l => boxesOverlap(pathBounds([l]), winOuter, 1e-3));
+  const wasteNearWin: PathsD = [];
+  for (const w of waste) if (boxesOverlap(w.box, winOuter, 1e-3)) wasteNearWin.push(w.loop);
   const localWaste = wasteNearWin.length ? intersect(wasteNearWin, [boxToPath(winOuter)]) : [];
   const localSturdy = localWaste.length ? fastOffset(fastOffset(simplifyPathsD(localWaste, 0.002, true), -minWeb / 2), minWeb / 2) : [];
   const winInnerPoly = [boxToPath(winInner)];
@@ -434,7 +449,7 @@ function updateSturdyPieces(
 
   const untouched: SturdyPiece[] = [];
   const touchedClips: PathsD = [];
-  const disjointHoles: { loop: PathsD[number]; box: Box }[] = [];
+  const disjointHoles: LoopBox[] = [];
   for (const sp of prevSturdy) {
     if (!boxesOverlap(sp.box, winInner, 1e-3)) {
       untouched.push(sp);
@@ -451,38 +466,24 @@ function updateSturdyPieces(
   if (!touchedClips.length && !localSturdyInWin.length) return untouched;
   const outsideWin = touchedClips.length ? difference(touchedClips, winInnerPoly) : [];
   const merged = union(outsideWin, localSturdyInWin);
-  const outers: { loop: PathsD[number]; box: Box }[] = [];
+  const outers: LoopBox[] = [];
   const localHoles: PathsD[number][] = [];
   for (const l of merged) {
     const a = areaD(l);
-    if (a > 0) outers.push({ loop: l, box: pathBounds([l]) });
+    if (a > 0) outers.push({ loop: l, box: loopBounds(l) });
     else if (a < 0) localHoles.push(l);
   }
   const mergedPieces = outers.map(o => [o.loop]);
   for (const h of localHoles) {
     const p = h[0];
     if (!p) continue;
-    const idx = outers.findIndex(
-      o =>
-        p.x >= o.box.x0 &&
-        p.x <= o.box.x1 &&
-        p.y >= o.box.y0 &&
-        p.y <= o.box.y1 &&
-        pointInPolygonD(p, o.loop) !== PointInPolygonResult.IsOutside
-    );
+    const idx = outers.findIndex(o => boxContains(o.box, p) && pointInPolygonD(p, o.loop) !== PointInPolygonResult.IsOutside);
     if (idx >= 0) mergedPieces[idx]!.push(h);
   }
   for (const dh of disjointHoles) {
     const p = dh.loop[0];
     if (!p) continue;
-    const idx = outers.findIndex(
-      o =>
-        p.x >= o.box.x0 &&
-        p.x <= o.box.x1 &&
-        p.y >= o.box.y0 &&
-        p.y <= o.box.y1 &&
-        pointInPolygonD(p, o.loop) !== PointInPolygonResult.IsOutside
-    );
+    const idx = outers.findIndex(o => boxContains(o.box, p) && pointInPolygonD(p, o.loop) !== PointInPolygonResult.IsOutside);
     if (idx >= 0) mergedPieces[idx]!.push(dh.loop);
   }
   return [...untouched, ...mergedPieces.map(piece => makeSturdyPiece(piece, board, edge, points))];
@@ -491,25 +492,25 @@ function updateSturdyPieces(
 function evaluateStock(
   sturdyPieces: SturdyPiece[],
   holeEntries: HoleEntry[],
-  allOutlines: readonly { ownerKey: string; posSeeds: P2[] }[],
+  allOutlines: readonly { ownerKey: string; posSeeds: P2[]; box: Box }[],
   opts: HoldOptions
 ) {
-  const allHoleLoops = holeEntries.map(h => h.loop);
-  const occupiedHoleLoops = holeEntries.length
-    ? holeEntries
-        .filter(({ loop, box, owner }) =>
-          allOutlines.some(
-            p =>
-              p.ownerKey !== owner &&
-              p.posSeeds.some(pt => pt.x >= box.x0 && pt.x <= box.x1 && pt.y >= box.y0 && pt.y <= box.y1 && inside(pt, [loop]))
-          )
+  const occupiedHoleEntries = holeEntries.length
+    ? holeEntries.filter(({ loop, box, owner }) =>
+        allOutlines.some(
+          p =>
+            p.ownerKey !== owner &&
+            boxesOverlap(p.box, box) &&
+            p.posSeeds.some(pt => boxContains(box, pt) && pointInPolygonD(pt, loop) === PointInPolygonResult.IsInside)
         )
-        .map(h => h.loop)
+      )
     : [];
-  const boxes: (Box & { loopBoxes: { loop: PathsD[number]; box: Box }[] })[] = [];
+  const boxes: (Box & { loopBoxes: LoopBox[] })[] = [];
   const stock = sturdyPieces.map(({ piece, box, loopBoxes, area, on, centre, fixed, atEdge }) => {
-    const inHole = allHoleLoops.length > 0 && inside(centre, allHoleLoops);
-    const hasPartInside = inHole && occupiedHoleLoops.some(hl => inside(centre, [hl]));
+    const inHole = holeEntries.length > 0 && insideLoopBoxes(centre, holeEntries);
+    const hasPartInside =
+      inHole &&
+      occupiedHoleEntries.some(h => boxContains(h.box, centre) && pointInPolygonD(centre, h.loop) === PointInPolygonResult.IsInside);
     const screwedHoleSlug = inHole && on.length >= 1 && !hasPartInside;
     const anchors = !!opts.taped || fixed || atEdge;
     if (anchors) boxes.push({ loopBoxes, ...box });
@@ -525,7 +526,7 @@ function evaluateStock(
     };
   });
   // Many spots are asked about (every tab candidate): a bounding box per piece rules most of them out cheaply.
-  const held = (p: P2) => boxes.some(b => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && insideLoopBoxes(p, b.loopBoxes));
+  const held = (p: P2) => boxes.some(b => boxContains(b, p) && insideLoopBoxes(p, b.loopBoxes));
   return { held, stock };
 }
 
@@ -550,14 +551,23 @@ export function holdState(cam: PartCam, board: HoldBoard, opts: HoldOptions = {}
     for (const h of c.throughHoles) {
       const prev = holeLoopsByOwner.get(h.ownerKey);
       holeLoopsByOwner.set(h.ownerKey, prev ? [...prev, ...h.holeRegion] : [...h.holeRegion]);
-      for (const hl of h.positiveLoops) holeEntries.push({ loop: hl, box: pathBounds([hl]), owner: h.ownerKey });
+      for (const hl of h.positiveLoops) holeEntries.push({ loop: hl, box: loopBounds(hl), owner: h.ownerKey });
     }
     if (c.skinPart) skinPartsState.push(c.skinPart);
   }
   const partEntries = rawParts.map(o => {
     const holes = holeLoopsByOwner.get(o.ownerKey);
     const interior = holes?.length ? difference(o.rawInterior, holes) : o.rawInterior;
-    return { part: o.part, id: o.id, ownerKey: o.ownerKey, interior, posSeeds: positiveSeeds(interior), tabs: o.tabs, r: o.r };
+    return {
+      part: o.part,
+      id: o.id,
+      ownerKey: o.ownerKey,
+      interior,
+      box: pathBounds(interior),
+      posSeeds: positiveSeeds(interior),
+      tabs: o.tabs,
+      r: o.r,
+    };
   });
   const rect = boardRect(board);
   const edge = difference(rect, offset(rect, -0.5));
@@ -620,6 +630,7 @@ type TimelinePart = {
   ownerKey: string;
   rawInterior: PathsD;
   interior: PathsD;
+  box: Box;
   posSeeds: P2[];
   tabs: Tab[];
   r: number;
@@ -632,9 +643,9 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
   const minArea = opts.minArea ?? 2500;
   const events: HoldEvent[] = [];
   const seenStock: { x: number; y: number }[] = [];
-  const seenPieces: PathsD[] = [];
+  const seenPieces: { box: Box; loopBoxes: LoopBox[] }[] = [];
   const seenParts = new Set<string>();
-  const seenHoleRegions: PathsD = [];
+  const seenHoleRegions: LoopBox[] = [];
   // Not held before anything is cut: nothing below can hold it either (parts on a skin never split it at all).
   if (opts.points && !opts.taped) {
     const outline = [
@@ -650,7 +661,7 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
 
   const rect = boardRect(board);
   const edge = difference(rect, offset(rect, -0.5));
-  let waste: PathsD = rect;
+  let waste: LoopBox[] = rect.map(loop => ({ loop, box: loopBounds(loop) }));
   let dirtyBox: Box | null = null;
   let forceRebuildSturdy = false;
   let cachedSturdy: SturdyPiece[] | null = null;
@@ -675,13 +686,14 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
       const prev = holeLoopsByOwner.get(h.ownerKey);
       const nextHoles = prev ? [...prev, ...h.holeRegion] : [...h.holeRegion];
       holeLoopsByOwner.set(h.ownerKey, nextHoles);
-      for (const hl of h.positiveLoops) holeEntries.push({ loop: hl, box: pathBounds([hl]), owner: h.ownerKey });
-      seenHoleRegions.push(...h.holeRegion);
+      for (const hl of h.positiveLoops) holeEntries.push({ loop: hl, box: loopBounds(hl), owner: h.ownerKey });
+      for (const hl of h.holeRegion) seenHoleRegions.push({ loop: hl, box: loopBounds(hl) });
       const existingOwnerParts = partsByOwner.get(h.ownerKey);
       if (existingOwnerParts?.length) {
         outOfOrderHole = true;
         for (const ep of existingOwnerParts) {
           ep.interior = difference(ep.rawInterior, nextHoles);
+          ep.box = pathBounds(ep.interior);
           ep.posSeeds = positiveSeeds(ep.interior);
           ep.beyondPts = undefined;
         }
@@ -698,6 +710,7 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
         ownerKey: o.ownerKey,
         rawInterior: o.rawInterior,
         interior,
+        box: pathBounds(interior),
         posSeeds: positiveSeeds(interior),
         tabs: o.tabs,
         r: o.r,
@@ -714,25 +727,45 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
     if (outOfOrderHole) {
       // An owner's hole ran after its outline: recompute exact waste cleanly from accumulated clips so the
       // owner hole-slug region is restored everywhere not cut by other ops.
-      waste = difference(rect, union(allCuts, [...parts.flatMap(p => p.interior), ...allBridges]));
+      waste = difference(rect, union(allCuts, [...parts.flatMap(p => p.interior), ...allBridges])).map(loop => ({
+        loop,
+        box: loopBounds(loop),
+      }));
       forceRebuildSturdy = true;
       dirtyBox = null;
     } else if (compiled.cuts.length || compiled.bridges.length || addedInteriors.length) {
       const stepClips = [...compiled.cuts, ...addedInteriors, ...compiled.bridges];
-      waste = difference(waste, stepClips);
       const stepBox = pathBounds(stepClips);
-      if (Number.isFinite(stepBox.x0)) dirtyBox = unionBox(dirtyBox, stepBox);
+      if (Number.isFinite(stepBox.x0)) {
+        const touched: PathsD = [];
+        const nextWaste: LoopBox[] = [];
+        for (const w of waste) {
+          if (boxesOverlap(w.box, stepBox, 1e-3)) touched.push(w.loop);
+          else nextWaste.push(w);
+        }
+        if (touched.length) {
+          for (const loop of difference(touched, stepClips)) nextWaste.push({ loop, box: loopBounds(loop) });
+          waste = nextWaste;
+        }
+        dirtyBox = unionBox(dirtyBox, stepBox);
+      }
     }
 
     if (compiled.feature !== 'outline' && compiled.feature !== 'hole') return;
     if (!compiled.hasAnyThroughPt) {
       // Only re-check non-through outlines if an already-cut through-hole encloses them (out-of-order manual cam).
       const pt = compiled.firstPt;
-      if (compiled.feature !== 'outline' || !seenHoleRegions.length || !pt || !inside(pt, seenHoleRegions)) return;
+      if (compiled.feature !== 'outline' || !seenHoleRegions.length || !pt || !insideLoopBoxes(pt, seenHoleRegions)) return;
     }
 
     if (!cachedSturdy || forceRebuildSturdy) {
-      cachedSturdy = buildSturdyPieces(waste, board, edge, minWeb, opts.points);
+      cachedSturdy = buildSturdyPieces(
+        waste.map(w => w.loop),
+        board,
+        edge,
+        minWeb,
+        opts.points
+      );
       forceRebuildSturdy = false;
       dirtyBox = null;
     } else if (dirtyBox) {
@@ -741,13 +774,19 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
     }
     const { held, stock } = evaluateStock(cachedSturdy, holeEntries, [...parts, ...skinParts], opts);
 
-    for (const s of stock) {
+    for (let idx = 0; idx < stock.length; idx++) {
+      const s = stock[idx]!;
       if (s.held || s.area < minArea) continue;
       // The same piece at a later step (cut down a little more) is not news.
       // A piece of stock that is already reported, or a piece of it (later cuts only split it), is not news.
-      if (seenStock.some(c => Math.hypot(c.x - s.centre.x, c.y - s.centre.y) < 20) || seenPieces.some(r => inside(s.centre, r))) continue;
+      if (
+        seenStock.some(c => Math.hypot(c.x - s.centre.x, c.y - s.centre.y) < 20) ||
+        seenPieces.some(r => boxContains(r.box, s.centre) && insideLoopBoxes(s.centre, r.loopBoxes))
+      )
+        continue;
       seenStock.push(s.centre);
-      seenPieces.push(s.piece);
+      const sp = cachedSturdy[idx]!;
+      seenPieces.push({ box: sp.box, loopBoxes: sp.loopBoxes });
       events.push({ step: i, kind: 'pivot', what: 'stock', at: s.centre, holds: s.holds });
     }
     for (const p of parts) {
@@ -758,13 +797,13 @@ export function holdTimeline(cam: PartCam, board: HoldBoard, opts: HoldOptions &
       for (const bp of p.beyondPts) if (held(bp)) anchored++;
       if (p.tabs.length && anchored >= Math.min(minTabs, p.tabs.length)) continue;
       seenParts.add(p.ownerKey);
-      events.push({ step: i, kind: 'loose', what: p.part, ...(p.id && { id: p.id }), at: boxMiddle(p.interior) });
+      events.push({ step: i, kind: 'loose', what: p.part, ...(p.id && { id: p.id }), at: boxMidpoint(p.box) });
     }
     for (const sp of skinParts) {
       if (seenParts.has(sp.ownerKey)) continue;
       if (sp.interior.some(l => l.some(pt => held(pt)))) continue;
       seenParts.add(sp.ownerKey);
-      events.push({ step: i, kind: 'loose', what: sp.part, ...(sp.id && { id: sp.id }), at: boxMiddle(sp.interior) });
+      events.push({ step: i, kind: 'loose', what: sp.part, ...(sp.id && { id: sp.id }), at: boxMidpoint(sp.box) });
     }
   });
   if (opts.layer) events.push(...pocketEvents(cam, parts, { ...opts, layer: opts.layer }, minTabs));
