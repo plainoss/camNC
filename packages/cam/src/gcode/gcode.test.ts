@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveArcGeometry } from '../arcGeometry';
+import { kMaxGcodeLine, toGcode } from '../gcode';
+import type { PartCam, Tool } from '../toolpathTypes';
 import { hasProbeOrZeroCommand, parseGCode, parseToolInfo } from './index';
 
 describe('headless gcode parser', () => {
@@ -248,6 +250,70 @@ describe('parseToolInfo', () => {
     expect(parseToolInfo(gcode)).toEqual([
       { tool: 1, diameter: 3.175, name: 'flat end mill', isFlat: true },
       { tool: 2, diameter: 6.35, taper: 30, cornerRadius: 0.5, name: 'chamfer mill', isFlat: false },
+    ]);
+  });
+
+  const makeCam = (tool: Tool, z = 18): PartCam => ({
+    stockTop: 20,
+    operations: [
+      {
+        name: 'Round over',
+        kind: 'profile',
+        feature: 'outline',
+        tool,
+        passes: [
+          {
+            pts: [
+              [0, 0, z],
+              [20, 0, z],
+            ],
+            feeds: [800, 800],
+            link: 'retract',
+          },
+        ],
+      },
+    ],
+    warnings: [],
+  });
+
+  it('emits and parses roundover radius and tip diameter including explicit TIP=0 and long UTF-8 names', () => {
+    const zeroTip = toGcode(makeCam({ number: 2, diameter: 6, shape: 'roundover', radius: 2, tipDiameter: 0, name: 'Pointed roundover' }));
+    expect(zeroTip).toContain('ROUNDOVER R=2 TIP=0');
+    expect(parseToolInfo(zeroTip)).toEqual([
+      { tool: 2, diameter: 6, roundoverRadius: 2, tipDiameter: 0, name: 'Pointed roundover', isFlat: false },
+    ]);
+
+    const longName = `R1.5 corner-rounding bit ⌀12.7 — ${'extra-long-description-'.repeat(4)}`;
+    const withTip = toGcode(makeCam({ number: 3, diameter: 12.7, shape: 'roundover', radius: 1.5, tipDiameter: 3, name: longName }));
+    expect(withTip).toContain('ROUNDOVER R=1.5 TIP=3');
+    const encoder = new TextEncoder();
+    for (const line of withTip.split('\n')) {
+      expect(encoder.encode(line).length).toBeLessThanOrEqual(kMaxGcodeLine);
+    }
+    const parsedLong = parseToolInfo(withTip);
+    expect(parsedLong).toHaveLength(1);
+    expect(parsedLong[0]).toMatchObject({
+      tool: 3,
+      diameter: 12.7,
+      roundoverRadius: 1.5,
+      tipDiameter: 3,
+      isFlat: false,
+    });
+  });
+
+  it('parses external roundover tool tables without TIP= and scans all multi-program tool tables (first wins)', () => {
+    const external = ['(Tools Table:)', '(T5 D=10 CR=0 ROUNDOVER R=3 - ZMIN=-3 - external roundover)'].join('\n');
+    expect(parseToolInfo(external)).toEqual([{ tool: 5, diameter: 10, roundoverRadius: 3, name: 'external roundover', isFlat: false }]);
+
+    const p1 = toGcode(makeCam({ number: 1, diameter: 6, name: 'flat end mill' }, 0));
+    const p2 = toGcode(makeCam({ number: 2, diameter: 8, shape: 'roundover', radius: 2, tipDiameter: 4, name: 'R2 roundover' }, 18));
+    const p3 = toGcode(makeCam({ number: 1, diameter: 6, name: 'duplicate flat bit' }, 0));
+    const p4 = toGcode(makeCam({ number: 4, diameter: 6, shape: 'ball', name: 'ball end mill' }, 16));
+    const combined = [p1, p2, p3, p4].join('\n');
+    expect(parseToolInfo(combined)).toEqual([
+      { tool: 1, diameter: 6, name: 'flat end mill', isFlat: true },
+      { tool: 2, diameter: 8, roundoverRadius: 2, tipDiameter: 4, name: 'R2 roundover', isFlat: false },
+      { tool: 4, diameter: 6, cornerRadius: 3, name: 'ball end mill', isFlat: false },
     ]);
   });
 });

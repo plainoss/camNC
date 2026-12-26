@@ -1,6 +1,6 @@
 import { ToolInfo } from '../guess-tools';
 
-export type ToolKind = 'flat' | 'ball' | 'vbit';
+export type ToolKind = 'flat' | 'ball' | 'vbit' | 'roundover';
 
 export interface ToolShape {
   kind: ToolKind;
@@ -8,6 +8,10 @@ export interface ToolShape {
   radius: number;
   /** V-bits: half of the included tip angle, in degrees. */
   halfAngle?: number;
+  /** Roundover bits: radius of the quarter-round flank, in mm. */
+  roundoverRadius?: number;
+  /** Roundover bits: radius of the tip below the quarter-round, in mm. */
+  tipRadius?: number;
 }
 
 /** User choice for the tool shape: guessed from the tool table, or one shape for every tool. */
@@ -21,9 +25,15 @@ export const kToolShapeChoices: { value: ToolShapeChoice; label: string }[] = [
   { value: 'vbit90', label: 'V 90°' },
 ];
 
-/** Shape of a tool from a Fusion 360 tool table entry: tapered tools are V-bits, "ball" in the name means a ball end. */
+/** Shape of a tool from a G-code tool table entry: roundover bits by ROUNDOVER R=, tapered tools are V-bits, "ball" in the name means a ball end. */
 export function shapeFromToolInfo(info: ToolInfo): ToolShape {
   const radius = info.diameter / 2;
+  if (info.roundoverRadius !== undefined && info.roundoverRadius > 0) {
+    const tipRadius =
+      info.tipDiameter !== undefined ? Math.max(0, Math.min(radius, info.tipDiameter / 2)) : Math.max(0, radius - info.roundoverRadius);
+    const roundoverRadius = Math.min(info.roundoverRadius, Math.max(0, radius - tipRadius));
+    return { kind: 'roundover', radius, roundoverRadius, tipRadius };
+  }
   if (info.taper !== undefined && info.taper > 0 && info.taper < 90) return { kind: 'vbit', radius, halfAngle: info.taper };
   // A corner radius of half the diameter is a ball end, whatever its name.
   if (info.cornerRadius !== undefined && info.cornerRadius >= radius * 0.99) return { kind: 'ball', radius };
@@ -71,6 +81,14 @@ export function toolProfile(shape: ToolShape, d: number): number {
       return r - Math.sqrt(r * r - d * d);
     case 'vbit':
       return d / Math.tan(((shape.halfAngle ?? 45) * Math.PI) / 180);
+    case 'roundover': {
+      const tip = Math.max(0, Math.min(r, shape.tipRadius ?? 0));
+      const R = Math.max(0, Math.min(r - tip, shape.roundoverRadius ?? 0));
+      if (d <= tip || R <= 0) return 0;
+      if (d >= tip + R) return R;
+      const u = d - tip;
+      return Math.sqrt(Math.max(0, R * R - (R - u) * (R - u)));
+    }
   }
 }
 
@@ -115,8 +133,17 @@ export function sweptToolDepth(shape: ToolShape, a: P3, b: P3, px: number, py: n
   if (shape.kind === 'flat') return Math.min(depthAt(t0), depthAt(t1));
   let best = Math.min(depthAt(t0), depthAt(t1));
   if (len2 >= 1e-12) {
-    const closest = Math.min(Math.max(-(ox * dx + oy * dy) / len2, t0), t1);
+    const bq = (ox * dx + oy * dy) / len2;
+    const closest = Math.min(Math.max(-bq, t0), t1);
     best = Math.min(best, depthAt(closest));
+    if (shape.kind === 'roundover') {
+      const tip = Math.max(0, Math.min(r, shape.tipRadius ?? 0));
+      const h2 = Math.max(0, ox * ox + oy * oy - bq * bq * len2);
+      if (tip > 0 && h2 < tip * tip) {
+        const dt = Math.sqrt((tip * tip - h2) / len2);
+        best = Math.min(best, depthAt(Math.min(Math.max(-bq - dt, t0), t1)), depthAt(Math.min(Math.max(-bq + dt, t0), t1)));
+      }
+    }
   }
   for (let i = 1; i < samples; i++) best = Math.min(best, depthAt(t0 + ((t1 - t0) * i) / samples));
   return best;

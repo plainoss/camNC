@@ -27,8 +27,8 @@ export function loadIntoMachineView(
   loaded = key ? { toolKey: key, gcode: plan.gcode, diameter: plan.bits[0] ?? useStore.getState().toolDiameter } : null;
   const depth = useDepthView.getState();
   depth.setZeroAt('bottom');
-  // A V-bit's program names its taper in the tool table: the simulation reads the shape from there.
-  depth.setToolShape(/TAPER=/.test(plan.gcode.slice(0, 4000)) ? 'auto' : 'flat');
+  // A V-bit's or roundover bit's program names its shape in the tool table: the simulation reads the shape from there.
+  depth.setToolShape(/TAPER=|ROUNDOVER R=/.test(plan.gcode) ? 'auto' : 'flat');
 }
 
 /** The physical tool identity key of the program currently in the machine view, or `null` if unknown / cleared / mismatched. */

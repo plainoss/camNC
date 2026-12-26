@@ -23,7 +23,7 @@ import { isRapidSegment } from '../depthInspection';
 import { Playhead } from './jobTimeline';
 import { ToolShape } from './toolShapes';
 
-const kToolKindIds = { flat: 0, ball: 1, vbit: 2 } as const;
+const kToolKindIds = { flat: 0, ball: 1, vbit: 2, roundover: 3 } as const;
 export const kHeightmapChunkSize = 2048;
 
 /** Area and depth range the heightmap covers, in toolpath (work) coordinates. */
@@ -52,14 +52,13 @@ const kStampVertex = /* glsl */ `
   in vec2 corner; // x: 0 at the start, 1 at the end; y: -1 / 1 for the two sides
   in vec3 aStart;
   in vec3 aEnd;
-  in vec3 aTool; // kind, radius (< 0: skip), 1 / tan(half angle)
+  in vec4 aTool; // kind, radius (< 0: skip), param1 (cot / roundoverRadius), param2 (tipRadius)
   uniform vec4 uFootprint; // min x, min y, size x, size y
   uniform float uPad;
   uniform int uFrom;
-  out vec2 vXY;
   flat out vec3 vStart;
   flat out vec3 vEnd;
-  flat out vec3 vTool;
+  flat out vec4 vTool;
   void main() {
     vStart = aStart;
     vEnd = aEnd;
@@ -74,7 +73,6 @@ const kStampVertex = /* glsl */ `
     vec2 normal = vec2(-dir.y, dir.x);
     float r = aTool.y + uPad;
     vec2 xy = mix(aStart.xy, aEnd.xy, corner.x) + dir * (corner.x * 2.0 - 1.0) * r + normal * corner.y * r;
-    vXY = xy;
     vec2 ndc = (xy - uFootprint.xy) / uFootprint.zw * 2.0 - 1.0;
     gl_Position = vec4(ndc, 0.0, 1.0);
   }
@@ -83,17 +81,24 @@ const kStampVertex = /* glsl */ `
 // Fragment shader: lowest point of the tool over this texel during the move, the same method as `sweptToolDepth`.
 const kStampFragment = /* glsl */ `
   precision highp float;
-  in vec2 vXY;
   flat in vec3 vStart;
   flat in vec3 vEnd;
-  flat in vec3 vTool;
+  flat in vec4 vTool;
+  uniform vec4 uFootprint; // min x, min y, size x, size y
+  uniform vec2 uSize; // width, height in texels
   uniform vec2 uZRange; // low, top
   out vec4 outColor;
 
   float profile(float d, float r) {
     if (vTool.x < 0.5) return 0.0;
     if (vTool.x < 1.5) return r - sqrt(max(r * r - d * d, 0.0));
-    return d * vTool.z;
+    if (vTool.x < 2.5) return d * vTool.z;
+    float R = vTool.z;
+    float tip = vTool.w;
+    if (d <= tip || R <= 0.0) return 0.0;
+    float u = d - tip;
+    if (u >= R) return R;
+    return sqrt(max(R * R - (R - u) * (R - u), 0.0));
   }
 
   float depthAt(float t, vec2 o, vec2 dxy, float r) {
@@ -103,8 +108,9 @@ const kStampFragment = /* glsl */ `
 
   void main() {
     float r = vTool.y;
+    vec2 fragXY = uFootprint.xy + (gl_FragCoord.xy / uSize) * uFootprint.zw;
     vec2 dxy = vEnd.xy - vStart.xy;
-    vec2 o = vStart.xy - vXY;
+    vec2 o = vStart.xy - fragXY;
     float len2 = dot(dxy, dxy);
     float z;
     if (len2 < 1e-12) {
@@ -127,6 +133,18 @@ const kStampFragment = /* glsl */ `
         float dz = vEnd.z - vStart.z;
         if (abs(dz) < 1e-6) {
           z = depthAt(closest, o, dxy, r);
+        } else if (vTool.x >= 2.5) {
+          z = min(depthAt(t0, o, dxy, r), min(depthAt(t1, o, dxy, r), depthAt(closest, o, dxy, r)));
+          float perp = o.x * dxy.y - o.y * dxy.x;
+          float h2 = (perp * perp) / len2;
+          float tip = vTool.w;
+          if (tip > 0.0 && h2 < tip * tip) {
+            float dt = sqrt((tip * tip - h2) / len2);
+            z = min(z, min(depthAt(clamp(-b - dt, t0, t1), o, dxy, r), depthAt(clamp(-b + dt, t0, t1), o, dxy, r)));
+          }
+          for (int i = 1; i < 24; i++) {
+            z = min(z, depthAt(mix(t0, t1, float(i) / 24.0), o, dxy, r));
+          }
         } else {
           float perp = o.x * dxy.y - o.y * dxy.x;
           float h2 = (perp * perp) / len2;
@@ -161,6 +179,7 @@ function createStampMaterial(domain: HeightmapDomain) {
       uFootprint: {
         value: [footprint.min.x, footprint.min.y, footprint.max.x - footprint.min.x, footprint.max.y - footprint.min.y],
       },
+      uSize: { value: [domain.width, domain.height] },
       uPad: { value: cell * 1.5 },
       uFrom: { value: 0 },
       uZRange: { value: [domain.zLow, domain.zTop] },
@@ -229,12 +248,13 @@ export class HeightmapStamper {
     this.count = Math.max(points.length - 1, 0);
     this.starts = new Float32Array(this.count * 3);
     this.ends = new Float32Array(this.count * 3);
-    this.tools = new Float32Array(this.count * 3);
-    const toolValues = new Map<number | undefined, [number, number, number]>();
+    this.tools = new Float32Array(this.count * 4);
+    const toolValues = new Map<number | undefined, [number, number, number, number]>();
     for (let i = 0; i < this.count; i++) {
       const a = points[i];
       const b = points[i + 1];
       const j = i * 3;
+      const tj = i * 4;
       this.starts[j] = a.x;
       this.starts[j + 1] = a.y;
       this.starts[j + 2] = a.z;
@@ -250,9 +270,10 @@ export class HeightmapStamper {
       // Rapids are not stamped: moves before the first position is known (from the assumed origin) and machine
       // coordinate moves (G53, G28) are reported as work coordinate rapids and would cut into the stock.
       const skip = isRapidSegment(toolpath, i + 1);
-      this.tools[j] = t[0];
-      this.tools[j + 1] = skip ? -1 : t[1];
-      this.tools[j + 2] = t[2];
+      this.tools[tj] = t[0];
+      this.tools[tj + 1] = skip ? -1 : t[1];
+      this.tools[tj + 2] = t[2];
+      this.tools[tj + 3] = t[3];
     }
 
     this.material = createStampMaterial(domain);
@@ -262,7 +283,7 @@ export class HeightmapStamper {
       const geometry = createQuad(new InstancedBufferGeometry());
       geometry.setAttribute('aStart', new InstancedBufferAttribute(this.starts.subarray(start * 3, end * 3), 3));
       geometry.setAttribute('aEnd', new InstancedBufferAttribute(this.ends.subarray(start * 3, end * 3), 3));
-      geometry.setAttribute('aTool', new InstancedBufferAttribute(this.tools.subarray(start * 3, end * 3), 3));
+      geometry.setAttribute('aTool', new InstancedBufferAttribute(this.tools.subarray(start * 4, end * 4), 4));
       geometry.instanceCount = 0;
       const mesh = new Mesh(geometry, this.material);
       mesh.frustumCulled = false;
@@ -274,7 +295,7 @@ export class HeightmapStamper {
     this.partial = createQuad(new InstancedBufferGeometry());
     this.partialStart = new InstancedBufferAttribute(new Float32Array(3), 3);
     this.partialEnd = new InstancedBufferAttribute(new Float32Array(3), 3);
-    this.partialTool = new InstancedBufferAttribute(new Float32Array(3), 3);
+    this.partialTool = new InstancedBufferAttribute(new Float32Array(4), 4);
     this.partial.setAttribute('aStart', this.partialStart);
     this.partial.setAttribute('aEnd', this.partialEnd);
     this.partial.setAttribute('aTool', this.partialTool);
@@ -339,6 +360,7 @@ export class HeightmapStamper {
 
   private setPartial(instance: number, fraction: number) {
     const i = instance * 3;
+    const ti = instance * 4;
     const start = this.partialStart.array as Float32Array;
     const end = this.partialEnd.array as Float32Array;
     const tool = this.partialTool.array as Float32Array;
@@ -351,9 +373,10 @@ export class HeightmapStamper {
     end[0] = sx + (this.ends[i] - sx) * fraction;
     end[1] = sy + (this.ends[i + 1] - sy) * fraction;
     end[2] = sz + (this.ends[i + 2] - sz) * fraction;
-    tool[0] = this.tools[i];
-    tool[1] = this.tools[i + 1];
-    tool[2] = this.tools[i + 2];
+    tool[0] = this.tools[ti];
+    tool[1] = this.tools[ti + 1];
+    tool[2] = this.tools[ti + 2];
+    tool[3] = this.tools[ti + 3];
     this.partialStart.needsUpdate = true;
     this.partialEnd.needsUpdate = true;
     this.partialTool.needsUpdate = true;
@@ -371,7 +394,16 @@ export class HeightmapStamper {
   }
 }
 
-function toolData(shape: ToolShape, skip: boolean): [number, number, number] {
-  const cot = shape.kind === 'vbit' ? 1 / Math.tan(((shape.halfAngle ?? 45) * Math.PI) / 180) : 0;
-  return [kToolKindIds[shape.kind], skip ? -1 : shape.radius, cot];
+function toolData(shape: ToolShape, skip: boolean): [number, number, number, number] {
+  const radiusOrSkip = skip ? -1 : shape.radius;
+  if (shape.kind === 'vbit') {
+    const cot = 1 / Math.tan(((shape.halfAngle ?? 45) * Math.PI) / 180);
+    return [kToolKindIds.vbit, radiusOrSkip, cot, 0];
+  }
+  if (shape.kind === 'roundover') {
+    const tip = Math.max(0, Math.min(shape.radius, shape.tipRadius ?? 0));
+    const roundoverRadius = Math.max(0, Math.min(shape.radius - tip, shape.roundoverRadius ?? 0));
+    return [kToolKindIds.roundover, radiusOrSkip, roundoverRadius, tip];
+  }
+  return [kToolKindIds[shape.kind], radiusOrSkip, 0, 0];
 }

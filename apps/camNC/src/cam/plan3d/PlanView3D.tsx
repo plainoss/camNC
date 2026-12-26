@@ -252,14 +252,14 @@ function Scene({
   const playhead = playheadAt(model.times, time);
   const selectedOps = useMemo(() => (selected === null ? [] : groupOpsOf(model, selected)), [model, selected]);
   const highlight = selected !== null ? model.groups[selected].color : '#ffffff';
-  // The program's tool table says each bit's shape: V-bits by TAPER, ball ends by a corner radius of half the
-  // diameter; every other bit is flat.
+  // The program's tool table says each bit's shape: V-bits by TAPER, roundover bits by ROUNDOVER R=, ball ends by a
+  // corner radius of half the diameter; every other bit is flat.
   const infos = useMemo(() => new Map(parseToolInfo(plan.gcode).map(t => [t.tool, t] as const)), [plan.gcode]);
   const toolShape = useCallback(
     (tool: number | undefined): ToolShape => {
       const d = (tool !== undefined && model.bits.get(tool)) || (plan.bits[0] ?? 3);
       const info = tool !== undefined ? infos.get(tool) : undefined;
-      return info ? { ...shapeFromToolInfo(info), radius: d / 2 } : { kind: 'flat', radius: d / 2 };
+      return info ? shapeFromToolInfo(info.diameter === d ? info : { ...info, diameter: d }) : { kind: 'flat', radius: d / 2 };
     },
     [plan, model, infos]
   );
@@ -330,7 +330,7 @@ function Scene({
 
 /**
  * The bit at the playhead, faint, standing on the cut, in its own shape: a flat end, a ball end (its tip at the
- * cut, the ball's centre one radius above), or a V-bit's cone.
+ * cut, the ball's centre one radius above), a V-bit's cone, or a roundover bit's flared quarter-round profile.
  */
 function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhead: Playhead; shape: ToolShape; top: number }) {
   const points = model.toolpath.pathPoints;
@@ -338,10 +338,23 @@ function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhea
   const a = points[Math.max(playhead.index - 1, 0)];
   const p = new Vector3().lerpVectors(a, b, playhead.fraction);
   const radius = shape.radius;
-  // How far up the tip shape goes before the shank: the ball's radius, or the cone's height.
-  const tip = shape.kind === 'ball' ? radius : shape.kind === 'vbit' ? radius / Math.tan(((shape.halfAngle ?? 45) * Math.PI) / 180) : 0;
+  const roundTipRadius = shape.kind === 'roundover' ? Math.max(0, Math.min(radius, shape.tipRadius ?? 0)) : 0;
+  const roundRadius = shape.kind === 'roundover' ? Math.max(0, Math.min(radius - roundTipRadius, shape.roundoverRadius ?? 0)) : 0;
+  // How far up the tip shape goes before the shank: the ball's radius, the cone's height, or the roundover's radius.
+  const tip =
+    shape.kind === 'ball' ? radius : shape.kind === 'vbit' ? radius / Math.tan(((shape.halfAngle ?? 45) * Math.PI) / 180) : roundRadius;
   const length = Math.max(top - p.z - tip, 0) + 20;
   const material = <meshBasicMaterial color="#f4f4f5" transparent opacity={0.55} depthTest={false} />;
+  const roundBands =
+    shape.kind === 'roundover' && roundRadius > 0
+      ? Array.from({ length: 4 }, (_, k) => {
+          const z0 = (k / 4) * roundRadius;
+          const z1 = ((k + 1) / 4) * roundRadius;
+          const r0 = roundTipRadius + roundRadius - Math.sqrt(Math.max(0, roundRadius * roundRadius - z0 * z0));
+          const r1 = roundTipRadius + roundRadius - Math.sqrt(Math.max(0, roundRadius * roundRadius - z1 * z1));
+          return { zMid: (z0 + z1) / 2, height: z1 - z0, r0, r1 };
+        })
+      : [];
   return (
     <group position={[p.x, p.y, p.z]} renderOrder={4}>
       <mesh position={[0, 0, tip + length / 2]} rotation={[Math.PI / 2, 0, 0]} renderOrder={4}>
@@ -361,6 +374,19 @@ function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhea
           <coneGeometry args={[radius, tip, 24]} />
           {material}
         </mesh>
+      )}
+      {roundBands.map((band, k) =>
+        band.r0 <= 0 ? (
+          <mesh key={k} position={[0, 0, band.zMid]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
+            <coneGeometry args={[band.r1, band.height, 24]} />
+            {material}
+          </mesh>
+        ) : (
+          <mesh key={k} position={[0, 0, band.zMid]} rotation={[Math.PI / 2, 0, 0]} renderOrder={4}>
+            <cylinderGeometry args={[band.r1, band.r0, band.height, 24]} />
+            {material}
+          </mesh>
+        )
       )}
     </group>
   );

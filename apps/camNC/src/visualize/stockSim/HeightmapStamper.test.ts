@@ -12,6 +12,9 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
+import { loadIntoMachineView } from '@/cam/showOnMachine';
+import { useStore } from '@/store/store';
+import { useDepthView } from '@/visualize/depthViewStore';
 import { parseGCode } from '../gcodeParsing';
 import { HeightmapDomain, HeightmapStamper, kHeightmapChunkSize } from './HeightmapStamper';
 import { computeJobTimes, playheadAt } from './jobTimeline';
@@ -59,7 +62,7 @@ function referenceHeight(toolpath: ReturnType<typeof parseGCode>, shape: ToolSha
   let z = 0;
   for (let i = 1; i < end; i++) {
     if (toolpath.modals[i]?.motion === 'G0') continue;
-    z = Math.min(z, sweptToolDepth(shape, toolpath.pathPoints[i - 1], toolpath.pathPoints[i], x, y));
+    z = Math.min(z, sweptToolDepth(shape, toolpath.pathPoints[i - 1], toolpath.pathPoints[i], x, y, 128));
   }
   return Math.max(z, -11);
 }
@@ -71,6 +74,7 @@ describe('HeightmapStamper', () => {
     { kind: 'flat', radius: 3 },
     { kind: 'ball', radius: 3 },
     { kind: 'vbit', radius: 3, halfAngle: 30 },
+    { kind: 'roundover', radius: 5, roundoverRadius: 3, tipRadius: 2 },
   ] as ToolShape[]) {
     it(`matches the CPU reference for a ${shape.kind} tool`, () => {
       const { toolpath, stamper } = makeStamper(kGcode, shape);
@@ -206,6 +210,7 @@ describe('HeightmapStamper', () => {
       { kind: 'vbit', radius: 3, halfAngle: 30 },
       { kind: 'vbit', radius: 3, halfAngle: 45 },
       { kind: 'vbit', radius: 3, halfAngle: 60 },
+      { kind: 'roundover', radius: 5, roundoverRadius: 3, tipRadius: 2 },
     ];
 
     for (const shape of shapes) {
@@ -309,6 +314,63 @@ describe('HeightmapStamper', () => {
     } finally {
       drawSpy.mockRestore();
       stamper.dispose();
+    }
+  });
+
+  it('stamps a constant-Z edge roundover pass as a smooth concave quarter-round bevel', () => {
+    const R = 3;
+    const tipRadius = 2;
+    const shape: ToolShape = { kind: 'roundover', radius: 5, roundoverRadius: R, tipRadius };
+    const passGcode = ['G0 X-5 Y0 Z2', 'G1 Z-3 F100', 'G1 X25 Y0 F500', 'G0 Z2'].join('\n');
+    const { toolpath, stamper } = makeStamper(passGcode, shape);
+    stamper.update(renderer, { index: toolpath.pathPoints.length - 1, fraction: 1 });
+    const heightAt = readHeights(stamper);
+    let maxError = 0;
+    // Domain y runs from -10 to +10 in 0.5 mm cells (ty = 0..39 -> py = -9.75..+9.75).
+    const tx = 40; // px = 10.25 (well along the straight pass)
+    for (let ty = 20; ty < 36; ty++) {
+      const py = -10 + (ty + 0.5) * 0.5;
+      const into = py - tipRadius;
+      const expected =
+        py > shape.radius ? 0 : into <= 0 ? -R : into >= R ? 0 : -R + Math.sqrt(Math.max(0, R * R - (R - into) * (R - into)));
+      maxError = Math.max(maxError, Math.abs(heightAt(tx, ty) - expected));
+    }
+    expect(maxError).toBeLessThan(0.05);
+    stamper.dispose();
+  });
+
+  it('sets Depth Inspector toolShape to auto on roundover plans and flat on flat-bit plans', () => {
+    const prevDepth = useDepthView.getState();
+    const prevStore = useStore.getState();
+    try {
+      const padding = '; '.padEnd(4200, 'x') + '\n';
+      loadIntoMachineView(
+        {
+          gcode: `${padding}( Tools Table:)\n(  T2 D=10 CR=0 ROUNDOVER R=3 TIP=4 - ZMIN=-3 - R3 roundover )\nG21\nG1 X10 F300\n`,
+          size: [100, 80, 20],
+          bits: [10],
+        },
+        'roundover-plan.gcode'
+      );
+      expect(useDepthView.getState().toolShape).toBe('auto');
+
+      loadIntoMachineView(
+        {
+          gcode: '( Tools Table:)\n(  T1 D=6 CR=0 - ZMIN=-4 - flat end mill )\nG21\nG1 X10 F300\n',
+          size: [100, 80, 20],
+          bits: [6],
+        },
+        'flat-plan.gcode'
+      );
+      expect(useDepthView.getState().toolShape).toBe('flat');
+    } finally {
+      useDepthView.setState({ zeroAt: prevDepth.zeroAt, toolShape: prevDepth.toolShape });
+      useStore.setState({
+        toolpath: prevStore.toolpath,
+        toolpathName: prevStore.toolpathName,
+        stockHeight: prevStore.stockHeight,
+        toolDiameter: prevStore.toolDiameter,
+      });
     }
   });
 });
