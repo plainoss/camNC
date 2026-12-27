@@ -7,9 +7,16 @@ import { useState } from 'react';
 import { IMarker } from './detect-aruco';
 
 const kNumFrames = 5;
-export function DetectArucosButton({ onMarkersDetected }: { onMarkersDetected: (markers: IMarker[]) => void }) {
+export function DetectArucosButton({
+  onMarkersDetected,
+  disabled = false,
+}: {
+  onMarkersDetected: (markers: IMarker[]) => void;
+  disabled?: boolean;
+}) {
   const [isDetecting, setIsDetecting] = useState(false);
   const handleClick = async () => {
+    if (disabled || isDetecting) return;
     setIsDetecting(true);
     try {
       const markers = await detectMarkersInStillFrame(kNumFrames);
@@ -24,7 +31,7 @@ export function DetectArucosButton({ onMarkersDetected }: { onMarkersDetected: (
   };
 
   return (
-    <Button onClick={handleClick} disabled={isDetecting}>
+    <Button onClick={handleClick} disabled={disabled || isDetecting}>
       {isDetecting ? <LoadingSpinner /> : <ScanQrCode />} Detect Arucos
     </Button>
   );

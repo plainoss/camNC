@@ -79,4 +79,14 @@ describe('DetectArucosButton', () => {
     expect(button.disabled).toBe(false);
     expect(onMarkersDetected).not.toHaveBeenCalled();
   });
+
+  it('does not invoke detection when disabled by parent video readiness gating', async () => {
+    render(<DetectArucosButton onMarkersDetected={vi.fn()} disabled />);
+    await settled();
+
+    const button = screen.getByRole('button', { name: /Detect Arucos/i }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(mocks.detectMarkersInStillFrame).not.toHaveBeenCalled();
+  });
 });

@@ -68,4 +68,71 @@ describe('MarkerPositionsForm', () => {
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(useStore.getState().camSources['cam-1']?.arucoTagSize).toBe(30.5);
   });
+
+  it('survives intermediate invalid decimal strings ("-", ".", "") without crashing and disables pocket download', async () => {
+    const { container } = render(<MarkerPositionsForm onConfirmed={vi.fn()} />);
+    await settled();
+
+    const xInput = container.querySelector('input[name="markers.0.x"]') as HTMLInputElement;
+    expect(xInput).toBeTruthy();
+
+    fireEvent.change(xInput, { target: { value: '-' } });
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: /Generate pockets gcode/i }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    fireEvent.change(xInput, { target: { value: '.' } });
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: /Generate pockets gcode/i }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    fireEvent.change(xInput, { target: { value: '' } });
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: /Generate pockets gcode/i }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    fireEvent.change(xInput, { target: { value: '-12.5' } });
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: /Generate pockets gcode/i }) as HTMLButtonElement).disabled).toBe(false);
+    });
+  });
+
+  it('submits negative/decimal marker coordinates accurately', async () => {
+    const onConfirmed = vi.fn();
+    const { container } = render(<MarkerPositionsForm onConfirmed={onConfirmed} />);
+    await settled();
+
+    const xInput = container.querySelector('input[name="markers.0.x"]') as HTMLInputElement;
+    const yInput = container.querySelector('input[name="markers.0.y"]') as HTMLInputElement;
+    fireEvent.change(xInput, { target: { value: '12.5' } });
+    fireEvent.change(yInput, { target: { value: '-4.25' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
+    const submitted = useStore.getState().camSources['cam-1']?.markerPositions;
+    expect(submitted?.[0]?.x).toBe(12.5);
+    expect(submitted?.[0]?.y).toBe(-4.25);
+    expect(useStore.getState().camSources['cam-1']?.arucoTagSize).toBe(30);
+  });
+
+  it('rejects Infinity and -Infinity in marker coordinate fields without crashing and blocks G-code download and Confirm', async () => {
+    const onConfirmed = vi.fn();
+    const { container } = render(<MarkerPositionsForm onConfirmed={onConfirmed} />);
+    await settled();
+
+    const xInput = container.querySelector('input[name="markers.0.x"]') as HTMLInputElement;
+    const yInput = container.querySelector('input[name="markers.0.y"]') as HTMLInputElement;
+
+    fireEvent.change(xInput, { target: { value: 'Infinity' } });
+    fireEvent.change(yInput, { target: { value: '-Infinity' } });
+
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: /Generate pockets gcode/i }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await settled();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
 });
