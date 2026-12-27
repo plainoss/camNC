@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   api: null as unknown as {
     isConnected: ReturnType<typeof signal<boolean>>;
     state: ReturnType<typeof signal<string | null>>;
+    homed?: ReturnType<typeof signal<boolean>>;
+    zZeroedAt?: ReturnType<typeof signal<number | null>>;
     jobProgress: ReturnType<typeof signal<unknown>>;
     jobStartedAt: ReturnType<typeof signal<number | null>>;
     listFiles: ReturnType<typeof vi.fn>;
@@ -297,5 +299,79 @@ describe('FileManager', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect(h.api.deleteFile).toHaveBeenCalledWith('part.gcode'));
     await waitFor(() => expect(h.api.listFiles).toHaveBeenCalledTimes(2));
+  });
+
+  it('sorts directories first then case-insensitive alphabetically and adds mobile touch-target classes', async () => {
+    h.api = makeApi([
+      { name: 'zeta.gcode', size: 100, isDirectory: false },
+      { name: 'Sub', size: 0, isDirectory: true },
+      { name: 'alpha.gcode', size: 2048, isDirectory: false },
+      { name: 'docs', size: 0, isDirectory: true },
+    ]);
+    render(<FileManager />);
+
+    const list = screen.getByTestId('sd-files');
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(4));
+
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map(li => li.querySelector('span[title]')?.getAttribute('title'))).toEqual(['docs', 'Sub', 'alpha.gcode', 'zeta.gcode']);
+    expect(within(items[0]!).queryByRole('button')).toBeNull();
+    expect(within(items[2]!).getByRole('button', { name: 'Run alpha.gcode' }).className).toContain('max-sm:size-10');
+    expect(within(items[2]!).getByRole('button', { name: 'Delete' }).className).toContain('max-sm:size-10');
+    expect(screen.getByRole('button', { name: 'Refresh' }).className).toContain('max-sm:size-10');
+    expect(screen.getByRole('button', { name: /Upload file/ }).className).toContain('max-sm:h-10');
+  });
+
+  it('shows clear disconnected and empty SD card states', async () => {
+    h.api = makeApi([]);
+    h.api.isConnected.value = false;
+    const { rerender } = render(<FileManager />);
+
+    expect(screen.getByText('Connect to the machine to browse SD card files.')).toBeTruthy();
+    expect(screen.queryByText('No files on SD card.')).toBeNull();
+    expect(h.api.listFiles).not.toHaveBeenCalled();
+
+    h.api.isConnected.value = true;
+    rerender(<FileManager />);
+    await waitFor(() => expect(screen.getByText('No files on SD card.')).toBeTruthy());
+    expect(screen.queryByText('Connect to the machine to browse SD card files.')).toBeNull();
+  });
+
+  it('shows cold-start unhomed / Z-not-zeroed warning inside Run dialog description without nested block tags', async () => {
+    h.api.homed = signal(false);
+    h.api.zZeroedAt = signal<number | null>(null);
+
+    const { rerender } = render(<FileManager />);
+    const runBtn = await screen.findByRole('button', { name: 'Run part.gcode' });
+
+    fireEvent.click(runBtn);
+    const dialog1 = await screen.findByRole('alertdialog');
+    expect(within(dialog1).getByText('Only run this if you know the machine is clear and ready to cut part.gcode.')).toBeTruthy();
+    const bothWarn = within(dialog1).getByText('Warning: machine is not homed and Z zero has not been set since connecting.');
+    expect(bothWarn.tagName).toBe('SPAN');
+    expect(bothWarn.closest('p')?.querySelector('p, div')).toBeNull();
+    fireEvent.click(within(dialog1).getByRole('button', { name: 'Cancel' }));
+
+    h.api.homed!.value = true;
+    rerender(<FileManager />);
+    fireEvent.click(runBtn);
+    const dialog2 = await screen.findByRole('alertdialog');
+    expect(within(dialog2).getByText('Warning: Z zero has not been set since connecting.')).toBeTruthy();
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Cancel' }));
+
+    h.api.homed!.value = false;
+    h.api.zZeroedAt!.value = 1000;
+    rerender(<FileManager />);
+    fireEvent.click(runBtn);
+    const dialog3 = await screen.findByRole('alertdialog');
+    expect(within(dialog3).getByText('Warning: machine is not homed.')).toBeTruthy();
+    fireEvent.click(within(dialog3).getByRole('button', { name: 'Cancel' }));
+
+    h.api.homed!.value = true;
+    rerender(<FileManager />);
+    fireEvent.click(runBtn);
+    const dialog4 = await screen.findByRole('alertdialog');
+    expect(within(dialog4).getByText('Only run this if you know the machine is clear and ready to cut part.gcode.')).toBeTruthy();
+    expect(within(dialog4).queryByText(/Warning:/)).toBeNull();
   });
 });
