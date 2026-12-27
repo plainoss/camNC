@@ -2,15 +2,35 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readGcode, type Move } from './analyze';
 import {
   boardBits,
+  boardGap,
   boardToolKeys,
+  boardWork,
   camBoard,
+  defaultMargin,
+  fitCompact,
+  fitOnMachine,
+  holdOptionsOf,
+  holdsOnParts,
+  jobHoldClashes,
+  nestOnSize,
   orderBoardQueue,
+  partPolygonToBoard,
   partToBoard,
+  partWork,
+  releasesAtEnd,
+  rotateAboutOrigin,
   splitByBit,
+  transformOperation,
+  usesTabs,
   type BoardPart,
   type BoardSpec,
   type HoldDown,
 } from './board';
+import * as boardGeometry from './boardGeometry';
+import * as boardModel from './boardModel';
+import * as boardTypes from './boardTypes';
+import * as camIndex from './index';
+import { planTabs } from './tabPlan';
 import { extractFeatures, type PartFeatures } from './features';
 import { difference } from './geom';
 import { readStep } from './fixtures';
@@ -398,5 +418,81 @@ describe('boardToolKeys and plan toolKey population', () => {
     );
     expect(plan.programs[0]!.toolKey).toBe(keys[0]);
     expect(plan.release?.[0]?.toolKey).toBe(keys[0]);
+  });
+});
+
+describe('boardTypes / boardGeometry / board split parity', () => {
+  it('preserves exact runtime re-exports across board, boardTypes, boardGeometry, boardModel, and index', () => {
+    expect(releasesAtEnd).toBe(boardTypes.releasesAtEnd);
+    expect(holdOptionsOf).toBe(boardGeometry.holdOptionsOf);
+    expect(holdsOnParts).toBe(boardGeometry.holdsOnParts);
+    expect(jobHoldClashes).toBe(boardGeometry.jobHoldClashes);
+    expect(partPolygonToBoard).toBe(boardGeometry.partPolygonToBoard);
+    expect(partToBoard).toBe(boardGeometry.partToBoard);
+    expect(partWork).toBe(boardGeometry.partWork);
+    expect(rotateAboutOrigin).toBe(boardGeometry.rotateAboutOrigin);
+    expect(transformOperation).toBe(boardGeometry.transformOperation);
+    expect(usesTabs).toBe(boardGeometry.usesTabs);
+    expect(boardWork).toBe(boardGeometry.boardWork);
+
+    expect(fitCompact).toBe(boardModel.fitCompact);
+    expect(fitOnMachine).toBe(boardModel.fitOnMachine);
+    expect(nestOnSize).toBe(boardModel.nestOnSize);
+    expect(boardGap).toBe(boardModel.boardGap);
+    expect(defaultMargin).toBe(boardModel.defaultMargin);
+
+    expect(camBoard).toBe(camIndex.camBoard);
+    expect(holdOptionsOf).toBe(camIndex.holdOptionsOf);
+    expect(partToBoard).toBe(camIndex.partToBoard);
+    expect(partPolygonToBoard).toBe(camIndex.partPolygonToBoard);
+    expect(rotateAboutOrigin).toBe(camIndex.rotateAboutOrigin);
+    expect(releasesAtEnd).toBe(camIndex.releasesAtEnd);
+    expect(usesTabs).toBe(camIndex.usesTabs);
+  });
+
+  it('computes identical geometry, hold checks, and tab plans through board and boardGeometry', () => {
+    const rect = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 60 },
+      { x: 0, y: 60 },
+    ];
+    const features: PartFeatures = {
+      thickness: 8,
+      footprint: [rect],
+      outlines: [rect],
+      throughHoles: [],
+      levels: [],
+      pockets: [],
+      bottomFaces: [],
+      slopedArea: 0,
+    };
+    const spec: BoardSpec = {
+      id: 'split-parity',
+      name: 'SplitParity',
+      w: 200,
+      h: 200,
+      thickness: 8,
+      holdDown: 'tabs',
+      rotationDeg: 15,
+      holdPoints: [{ kind: 'screw', x: 50, y: 50, d: 8 }],
+      parts: [{ id: 'p1', name: 'P1', features, size: [100, 60, 8], x: 20, y: 20, rotated: true, angleDeg: 90 }],
+    };
+
+    expect(usesTabs(spec.holdDown)).toBe(true);
+    expect(releasesAtEnd(spec.holdDown)).toBe(false);
+    expect(releasesAtEnd('skin')).toBe(true);
+    expect(partToBoard(spec.parts[0]!, [10, 20, 4])).toEqual(boardGeometry.partToBoard(spec.parts[0]!, [10, 20, 4]));
+    expect(partPolygonToBoard(spec.parts[0]!, rect)).toEqual(boardGeometry.partPolygonToBoard(spec.parts[0]!, rect));
+    expect(partWork(features)).toBe(boardGeometry.partWork(features));
+    expect(boardWork(spec)).toEqual(boardGeometry.boardWork(spec));
+    expect(holdsOnParts(spec)).toHaveLength(1);
+    expect(holdOptionsOf(spec, { tools: [T3] })).toEqual(boardGeometry.holdOptionsOf(spec, { tools: [T3] }));
+    const tabs = planTabs(spec, { tools: [T3] });
+    expect(tabs.get('p1')?.how).toBe('placed');
+    const cam = camBoard(spec, { tools: [T3] });
+    expect(jobHoldClashes(spec, spec.thickness, [{ gcode: toGcode(cam), diameter: T3.diameter }])).toHaveLength(0);
+    const turnedOp = transformOperation(cam.operations[0]!, rotateAboutOrigin(15));
+    expect(turnedOp.passes[0]!.pts.length).toBe(cam.operations[0]!.passes[0]!.pts.length);
   });
 });

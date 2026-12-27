@@ -1,16 +1,6 @@
-import { areaD, differenceD, EndType, FillRule, inflatePathsD, JoinType, unionD, type PathsD } from 'clipper2-ts';
+import { areaD, differenceD, EndType, FillRule, inflatePathsD, JoinType } from 'clipper2-ts';
 import { PRECISION } from './geom';
-import {
-  nestRects,
-  normalizeAngleDeg,
-  toPlacementFields,
-  type NestItem,
-  type NestOptions,
-  type NestResult,
-  type Placement,
-  type Poly2D,
-  type RotationPolicy,
-} from './nest';
+import { nestRects, toPlacementFields, type NestItem, type NestResult, type Placement } from './nest';
 import {
   compilePoly,
   ensureCCW,
@@ -22,39 +12,22 @@ import {
   polysOverlap,
   rasterizeMasks,
   rectPath,
-  sameShape,
-  sumAbsArea,
   testMask,
-  toPathD,
-  transformPaths,
   type CompiledPoly,
   type MaskGrid,
   type OriTemplate,
 } from './nestPolyGeom';
+import {
+  candidateAngles,
+  prepareItems,
+  type PolyNestItem,
+  type PolyNestOptions,
+  type PreparedItem,
+  type PreparedOri,
+} from './nestPolyPrepare';
 import { simplifyLoop } from './simplifyLoop';
-import { freeCandidateAngles, POLICY_ANGLES } from './nestPolyAngles';
 
-export interface PolyNestItem extends NestItem {
-  /** Closed outer contours in part-local coordinates (mm), relative to [0..w, 0..h]. */
-  outlines: Poly2D[];
-  /** Closed inner cutouts / through-holes in part-local coordinates (mm). */
-  holes?: Poly2D[];
-  /** Per-item grain override; falls back to PolyNestOptions.rotation. */
-  grain?: boolean;
-  /** Explicit candidate angles (overrides rotation policy when provided). */
-  anglesDeg?: readonly number[];
-}
-
-export interface PolyNestOptions extends NestOptions {
-  /** Rotation policy for items without explicit anglesDeg. Default: 'grain'. */
-  rotation?: RotationPolicy;
-  /** Allow placing smaller parts inside parent through-holes. Default: true in nestPolygons; nestBoard gates on slug hold safety. */
-  allowInHole?: boolean;
-  /** Minimum clearance from hole walls when nesting inside a hole (defaults to gap). */
-  inHoleGap?: number;
-  /** Outward-conservative DP simplification tolerance (mm). Default: 0.15. */
-  simplifyEps?: number;
-}
+export { polyNetArea, type PolyNestItem, type PolyNestOptions } from './nestPolyPrepare';
 
 const EPS = 1e-6;
 const CONCAVE_SEEDS: readonly [number, number][] = [
@@ -64,125 +37,6 @@ const CONCAVE_SEEDS: readonly [number, number][] = [
   [0.25, 0.75],
   [0.75, 0.75],
 ];
-function candidateAngles(item: PolyNestItem, opts: PolyNestOptions): number[] {
-  if (item.anglesDeg?.length) return [...new Set(item.anglesDeg.map(a => normalizeAngleDeg(a)))];
-  const policy = opts.rotation ?? 'grain';
-  if (policy === 'none') return [0];
-  if (item.grain === true) return [0, 180];
-  if (policy === 'free') return freeCandidateAngles(item.outlines);
-  if (item.grain === false || (item.canRotate === true && opts.rotation === undefined)) {
-    return [...POLICY_ANGLES.cardinal];
-  }
-  return [...POLICY_ANGLES[policy]];
-}
-
-interface PreparedOri {
-  angleDeg: number;
-  box: { minX: number; minY: number; w: number; h: number };
-  raw: CompiledPoly;
-  dilated: CompiledPoly;
-  rawLoops: PathsD;
-  holesLocal: PathsD;
-}
-
-interface PreparedItem {
-  id: string;
-  inputIndex: number;
-  w: number;
-  h: number;
-  netArea: number;
-  outerArea: number;
-  concavityWaste: number;
-  hasHoles: boolean;
-  oris: PreparedOri[];
-}
-
-function prepareItems(items: PolyNestItem[], opts: PolyNestOptions): PreparedItem[] {
-  const eps = opts.simplifyEps ?? 0.15;
-  const halfGap = opts.gap / 2;
-  return items.map((item, inputIndex) => {
-    let rawOuters = item.outlines
-      .map(toPathD)
-      .filter(p => p.length >= 3 && Math.abs(areaD(p)) > 1e-4)
-      .map(ensureCCW);
-    if (!rawOuters.length) rawOuters = [rectPath(0, 0, item.w, item.h)];
-    if (rawOuters.length > 1) rawOuters = unionD(rawOuters, [], FillRule.NonZero, PRECISION);
-    const rawHoles = (item.holes ?? [])
-      .map(toPathD)
-      .filter(p => p.length >= 3 && Math.abs(areaD(p)) > 1e-4)
-      .map(ensureCCW);
-    const outerArea = sumAbsArea(rawOuters);
-    const netArea = Math.max(0, outerArea - sumAbsArea(rawHoles));
-    let dropped = false;
-    const simpOuters =
-      eps > 0
-        ? rawOuters.map(p => {
-            if (p.length <= 40) return p;
-            const s = ensureCCW(simplifyLoop(p, eps));
-            if (s.length < p.length) dropped = true;
-            return s;
-          })
-        : rawOuters;
-    const effEps = dropped ? eps : 0;
-    const safeArcTol = effEps > 0 ? Math.min(0.04, Math.max(0.005, effEps * 0.25)) : 0;
-    const safeOuters =
-      effEps > 0 ? inflatePathsD(simpOuters, effEps + safeArcTol, JoinType.Round, EndType.Polygon, 2, PRECISION, safeArcTol) : simpOuters;
-
-    // Compensate outward radius by +arcTol so inscribed JoinType.Round chord sagitta never undercuts halfGap.
-    const dilateBase = halfGap + effEps;
-    const arcTol = dilateBase > 0 ? Math.min(0.12, Math.max(0.005, dilateBase * 0.04)) : 0;
-    let dilatedOuters =
-      dilateBase > 0 ? inflatePathsD(simpOuters, dilateBase + arcTol, JoinType.Round, EndType.Polygon, 2, PRECISION, arcTol) : simpOuters;
-    if (dilatedOuters.some(p => p.length > 64)) {
-      const tol = dilatedOuters.some(p => p.length > 100) ? 0.5 : 0.2;
-      const arcTol2 = Math.min(0.05, tol * 0.2);
-      dilatedOuters = inflatePathsD(
-        dilatedOuters.map(p => (p.length > 64 ? ensureCCW(simplifyLoop(p, tol)) : p)),
-        tol + arcTol2,
-        JoinType.Round,
-        EndType.Polygon,
-        2,
-        PRECISION,
-        arcTol2
-      );
-    }
-
-    const oris: PreparedOri[] = [];
-    for (const angleDeg of candidateAngles(item, opts)) {
-      const { paths: rawLoops, box } = transformPaths(safeOuters, item.w, item.h, angleDeg);
-      const { paths: holesLocal } = transformPaths(rawHoles, item.w, item.h, angleDeg);
-      if (
-        oris.some(
-          o =>
-            Math.abs(o.box.w - box.w) < 1e-3 &&
-            Math.abs(o.box.h - box.h) < 1e-3 &&
-            sameShape(o.rawLoops, rawLoops) &&
-            sameShape(o.holesLocal, holesLocal)
-        )
-      )
-        continue;
-      oris.push({
-        angleDeg,
-        box,
-        raw: compilePoly(rawLoops),
-        dilated: compilePoly(transformPaths(dilatedOuters, item.w, item.h, angleDeg).paths),
-        rawLoops,
-        holesLocal,
-      });
-    }
-    return {
-      id: item.id,
-      inputIndex,
-      w: item.w,
-      h: item.h,
-      netArea,
-      outerArea,
-      concavityWaste: Math.max(0, item.w * item.h - netArea),
-      hasHoles: rawHoles.length > 0,
-      oris,
-    };
-  });
-}
 
 interface HoleBin {
   parentId: string;
@@ -195,6 +49,10 @@ interface PlacedObstacle {
   dilated: CompiledPoly;
   x: number;
   y: number;
+  dMinX: number;
+  dMinY: number;
+  dMaxX: number;
+  dMaxY: number;
   rawBounds: { minX: number; minY: number; maxX: number; maxY: number };
   concavityWaste: number;
 }
@@ -252,11 +110,38 @@ function packSheet(
   };
 
   const obstacles: PlacedObstacle[] = [];
+  const bucketH = Math.max(16, maxItemH * 0.5);
+  const yBuckets = new Map<number, number[]>();
+  const seenStamp = new Uint32Array(keepOuts.length + order.length);
+  let stamp = 0;
+
+  const pushObstacle = (
+    dilated: CompiledPoly,
+    x: number,
+    y: number,
+    rawBounds: { minX: number; minY: number; maxX: number; maxY: number },
+    concavityWaste: number
+  ) => {
+    const dMinX = dilated.bounds.minX + x;
+    const dMinY = dilated.bounds.minY + y;
+    const dMaxX = dilated.bounds.maxX + x;
+    const dMaxY = dilated.bounds.maxY + y;
+    const idx = obstacles.length;
+    obstacles.push({ dilated, x, y, dMinX, dMinY, dMaxX, dMaxY, rawBounds, concavityWaste });
+    const b0 = Math.floor((dMinY - EPS) / bucketH);
+    const b1 = Math.floor((dMaxY + EPS) / bucketH);
+    for (let b = b0; b <= b1; b++) {
+      let bucket = yBuckets.get(b);
+      if (!bucket) yBuckets.set(b, (bucket = []));
+      bucket.push(idx);
+    }
+  };
+
   for (const k of keepOuts) {
     const kp = compilePoly([rectPath(k.x - halfGap, k.y - halfGap, k.x + k.w + halfGap, k.y + k.h + halfGap)]);
     ensureRows(Math.ceil((kp.bounds.maxY - margin - by0Cells * cell) / cell) + 1);
     rasterizeMasks(kp, -margin, -margin, cell, cols, allocRows, boardMask, bx0Cells, by0Cells);
-    obstacles.push({ dilated: kp, x: 0, y: 0, rawBounds: kp.bounds, concavityWaste: 0 });
+    pushObstacle(kp, 0, 0, kp.bounds, 0);
   }
 
   const getTemplate = (ori: PreparedOri): OriTemplate => {
@@ -275,9 +160,37 @@ function packSheet(
   };
 
   const collidesAt = (poly: CompiledPoly, x: number, y: number): boolean => {
-    for (let i = obstacles.length - 1; i >= 0; i--) {
-      const o = obstacles[i]!;
-      if (polysOverlap(poly, x, y, o.dilated, o.x, o.y)) return true;
+    const qMinX = poly.bounds.minX + x;
+    const qMinY = poly.bounds.minY + y;
+    const qMaxX = poly.bounds.maxX + x;
+    const qMaxY = poly.bounds.maxY + y;
+    if (obstacles.length <= 8) {
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const o = obstacles[i]!;
+        if (qMaxX < o.dMinX - EPS || qMinX > o.dMaxX + EPS || qMaxY < o.dMinY - EPS || qMinY > o.dMaxY + EPS) continue;
+        if (polysOverlap(poly, x, y, o.dilated, o.x, o.y)) return true;
+      }
+      return false;
+    }
+    if (stamp === 0xffffffff) {
+      seenStamp.fill(0);
+      stamp = 1;
+    } else {
+      stamp++;
+    }
+    const b0 = Math.floor((qMinY - EPS) / bucketH);
+    const b1 = Math.floor((qMaxY + EPS) / bucketH);
+    for (let b = b0; b <= b1; b++) {
+      const bucket = yBuckets.get(b);
+      if (!bucket) continue;
+      for (let i = bucket.length - 1; i >= 0; i--) {
+        const idx = bucket[i]!;
+        if (seenStamp[idx] === stamp) continue;
+        seenStamp[idx] = stamp;
+        const o = obstacles[idx]!;
+        if (qMaxX < o.dMinX - EPS || qMinX > o.dMaxX + EPS || qMaxY < o.dMinY - EPS || qMinY > o.dMaxY + EPS) continue;
+        if (polysOverlap(poly, x, y, o.dilated, o.x, o.y)) return true;
+      }
     }
     return false;
   };
@@ -535,13 +448,7 @@ function packSheet(
 
     ensureRows(Math.ceil((y - margin + ori.dilated.bounds.maxY - by0Cells * cell) / cell) + 1);
     rasterizeMasks(ori.dilated, x - margin, y - margin, cell, cols, allocRows, boardMask, bx0Cells, by0Cells);
-    obstacles.push({
-      dilated: ori.dilated,
-      x,
-      y,
-      rawBounds: { minX: x, minY: y, maxX: x + ori.box.w, maxY: y + ori.box.h },
-      concavityWaste: item.concavityWaste,
-    });
+    pushObstacle(ori.dilated, x, y, { minX: x, minY: y, maxX: x + ori.box.w, maxY: y + ori.box.h }, item.concavityWaste);
     placements.push({ id: item.id, x, y, ...toPlacementFields(ori.angleDeg) });
     registerHoles(item, ori, x, y);
     maxX = Math.max(maxX, x + ori.box.w);
@@ -701,13 +608,15 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
   let best: { board: { w: number; h: number }; p: SheetPacked } | undefined;
   const rbArea = rb ? rb.board.w * rb.board.h : Infinity;
   const autoModes: ('bl' | 'bbox')[] = items.length <= 8 && !opts.quick ? ['bl', 'bbox'] : ['bl'];
+  const tplCacheByCell = new Map<number, Map<PreparedOri, OriTemplate>>();
   for (const w of widths) {
     const estH = Math.min(
       maxH,
       Math.max(maxItemH + 2 * opts.margin, (estTotalArea / Math.max(1, w - 2 * opts.margin)) * 2.5 + 2 * opts.margin)
     );
     const cell = Math.max(2.0, w / 220, estH / 220);
-    const tplCache = new Map<PreparedOri, OriTemplate>();
+    let tplCache = tplCacheByCell.get(cell);
+    if (!tplCache) tplCacheByCell.set(cell, (tplCache = new Map<PreparedOri, OriTemplate>()));
     const blBin = { w, h: maxH };
     for (const order of orders) {
       for (const mode of autoModes) {
@@ -726,11 +635,4 @@ export function nestPolygons(items: PolyNestItem[], opts: PolyNestOptions): Nest
   if (rb && (!best || rbArea < best.board.w * best.board.h * (1 - 1e-9))) return { ...rb, yield: rbArea > 0 ? estTotalArea / rbArea : 0 };
   if (!best) throw new Error('nestPolygons: no board fits the parts');
   return finish(best.board, best.p);
-}
-
-export function polyNetArea(outlines: Poly2D[], holes: Poly2D[] = []): number {
-  return Math.max(
-    0,
-    sumAbsArea(outlines.map(toPathD).filter(p => p.length >= 3)) - sumAbsArea(holes.map(toPathD).filter(p => p.length >= 3))
-  );
 }

@@ -37,6 +37,8 @@ import { fitCompact, fitOnMachine, nestOnSize } from './boardModel';
 import { pocketOperationClashes } from './boardEntrySafety';
 import { distPointSeg, PRECISION, type Vec3 } from './geom';
 import { holdState } from './hold';
+import { polyNetArea as polyNetAreaFromPoly } from './nestPoly';
+import { candidateAngles, polyNetArea as polyNetAreaFromPrepare, prepareItems } from './nestPolyPrepare';
 import type { Operation } from './toolpaths';
 
 const ANGLES_8 = [0, 45, 90, 135, 180, 225, 270, 315] as const;
@@ -1080,5 +1082,65 @@ describe('performance gates', () => {
     checkPolyNest(shapes, { gap: 6, margin: 10, rotation: 'grain' }, res);
     // ~5.6x reference work locally (~116 ms vs ~21 ms); 12.0 gives ~2x CI contention headroom.
     expect(ratio).toBeLessThan(12.0);
+  });
+});
+
+describe('spatial index, template cache, and prepare split edges', () => {
+  it('handles >8 obstacles with negative dilated keepOuts at y=0, dMaxY > bin.h, and margin < halfGap deterministically', () => {
+    const items = Array.from({ length: 12 }, (_, i) => makePolyItem(`G${i}`, triangleGusset(75, 55)));
+    const keepOuts: Rect[] = [
+      { x: 0, y: 0, w: 35, h: 35 },
+      { x: 340, y: 310, w: 40, h: 40 },
+    ];
+    const opts: PolyNestOptions = { gap: 8, margin: 2, board: { w: 370, h: 330 }, keepOuts, rotation: 'grain' };
+    const r1 = nestPolygons(items, opts);
+    const r2 = nestPolygons(items, opts);
+    expect(r1).toEqual(r2);
+    expect(r1.unplaced).toEqual([]);
+    checkPolyNest(items, opts, r1);
+  });
+
+  it('handles large bin.h (1e6) with >8 obstacles without dense bucket allocation', () => {
+    const items = Array.from({ length: 12 }, (_, i) => makePolyItem(`L${i}`, lShape(90, 75, 24)));
+    const opts: PolyNestOptions = { gap: 6, margin: 10, board: { w: 360, h: 1e6 }, quick: true, rotation: 'grain' };
+    const res = nestPolygons(items, opts);
+    expect(res.unplaced).toEqual([]);
+    checkPolyNest(items, opts, res);
+  });
+
+  it('preserves 1e-6 bucket-boundary touch clearance with >8 obstacles and auto-board cell=2.0 template cache sharing', () => {
+    // maxItemH = 32 -> bucketH = 16; keepOut y=0..29 dilated by halfGap=3 puts dMaxY right on bucket boundary y=32.
+    const keepOuts: Rect[] = [
+      { x: 0, y: 0, w: 45, h: 29 },
+      { x: 60, y: 0, w: 20, h: 10 },
+      { x: 90, y: 0, w: 20, h: 10 },
+      { x: 120, y: 0, w: 20, h: 10 },
+    ];
+    const items = Array.from({ length: 10 }, (_, i) => makePolyItem(`S${i}`, lShape(42, 32, 12)));
+    const fixedOpts: PolyNestOptions = { gap: 6, margin: 10, board: { w: 220, h: 200 }, keepOuts, rotation: 'grain', simplifyEps: 0 };
+    const fixedRes = nestPolygons(items, fixedOpts);
+    expect(fixedRes.unplaced).toEqual([]);
+    checkPolyNest(items, fixedOpts, fixedRes);
+
+    // Auto-board with small parts so multiple candidate widths share cell=2.0 template cache.
+    const autoOpts: PolyNestOptions = { gap: 6, margin: 10, rotation: 'grain' };
+    const a1 = nestPolygons(items, autoOpts);
+    const a2 = nestPolygons(items, autoOpts);
+    expect(a1).toEqual(a2);
+    expect(a1.unplaced).toEqual([]);
+    checkPolyNest(items, autoOpts, a1);
+  });
+
+  it('re-exports polyNetArea and prepare helpers cleanly from nestPoly / nestPolyPrepare', () => {
+    const tri = triangleGusset(100, 60);
+    const hole = rectPoly(10, 10, 30, 20);
+    expect(polyNetAreaFromPoly([tri], [hole])).toBeCloseTo(2800, 6);
+    expect(polyNetAreaFromPrepare([tri], [hole])).toBeCloseTo(2800, 6);
+    const item = makePolyItem('t', tri, { holes: [hole] });
+    expect(candidateAngles(item, { gap: 6, margin: 10, rotation: 'grain' })).toEqual([0, 180]);
+    const prep = prepareItems([item], { gap: 6, margin: 10, rotation: 'grain' });
+    expect(prep).toHaveLength(1);
+    expect(prep[0]!.netArea).toBeCloseTo(2800, 6);
+    expect(prep[0]!.hasHoles).toBe(true);
   });
 });
