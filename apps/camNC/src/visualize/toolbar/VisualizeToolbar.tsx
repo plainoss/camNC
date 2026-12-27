@@ -33,8 +33,8 @@ import { TooltipIconButton } from './TooltipIconButton';
 import { openGcodeFile } from '../openGcodeFile';
 import { useNavigate } from '@tanstack/react-router';
 
-/** A value beside its icon: with the machine panel open on a narrower window, only in its dialog, for the bar to stay one row. */
-const kValue = (panelOpen: boolean) => cn('text-xs text-muted-foreground', panelOpen && 'max-[1680px]:hidden');
+/** A value beside its icon: with the machine panel open on a narrow window (<1120px), only in its dialog, for the bar to stay one row. */
+const kValue = (panelOpen: boolean) => cn('text-xs text-muted-foreground', panelOpen && 'max-[1120px]:hidden');
 
 function PlayPauseButton() {
   const showStillFrame = useShowStillFrame();

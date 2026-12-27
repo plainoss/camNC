@@ -2,6 +2,7 @@ import '@/style.css';
 import { useStore } from '@/store/store';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { page } from '@vitest/browser/context';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
 import { NumberInput } from '@wbcnc/ui/components/number-input';
 import { Slider } from '@wbcnc/ui/components/slider';
@@ -24,7 +25,7 @@ vi.mock('@tanstack/react-router', async () => {
 
 afterEach(() => {
   cleanup();
-  useStore.setState({ stockHeight: 0, toolDiameter: 6, toolpath: null });
+  useStore.setState({ stockHeight: 0, toolDiameter: 6, toolpath: null, machinePanelOpen: false });
 });
 
 describe('@wbcnc/ui Slider', () => {
@@ -193,5 +194,35 @@ describe('Visualize toolbar HeroUI replacements', () => {
     fireEvent.blur(input);
     expect(useStore.getState().stockHeight).toBe(12.5);
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+  });
+
+  it('keeps Tool Diameter and Stock Height values visible at laptop widths (1280px) with machinePanelOpen, and hides them below 1120px', async () => {
+    useStore.setState({ toolDiameter: 6, stockHeight: 18, machinePanelOpen: true });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TooltipProvider>
+          <VisualizeToolbar />
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+
+    const toolValue = screen.getByText('6mm');
+    const stockValue = screen.getByText('18mm');
+    expect(toolValue.className).toContain('max-[1120px]:hidden');
+    expect(toolValue.className).not.toContain('max-[1680px]:hidden');
+    expect(stockValue.className).toContain('max-[1120px]:hidden');
+    expect(stockValue.className).not.toContain('max-[1680px]:hidden');
+
+    try {
+      await page.viewport(1280, 800);
+      expect(getComputedStyle(toolValue).display).not.toBe('none');
+      expect(getComputedStyle(stockValue).display).not.toBe('none');
+
+      await page.viewport(1024, 800);
+      expect(getComputedStyle(toolValue).display).toBe('none');
+      expect(getComputedStyle(stockValue).display).toBe('none');
+    } finally {
+      await page.viewport(1280, 800);
+    }
   });
 });

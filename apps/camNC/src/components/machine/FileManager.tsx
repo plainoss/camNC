@@ -1,5 +1,9 @@
+import { isManufacturingLocked } from '@/cam/machine/camMachine';
+import { useMachineLockReason, useMachineSetupLocked } from '@/cam/machine/useMachineBusy';
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { errorText } from '@/lib/machine/jobs';
+import { useStore } from '@/store/store';
+import { auditGcodeSafety } from '@/visualize/toolpathAudit';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,8 +31,11 @@ export function FileManager() {
   const api = getCncApi();
   const connected = api.isConnected.value;
   const idle = api.state.value === 'Idle';
+  const setupLocked = useMachineSetupLocked();
+  const lockReason = useMachineLockReason();
   const [files, setFiles] = useState<SdFile[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [toRun, setToRun] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<string | null>(null);
 
   async function refresh() {
@@ -54,7 +61,34 @@ export function FileManager() {
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      const promise = file.text().then(text => api.uploadGcode(text, file.name));
+      let text: string;
+      let warnings: ReturnType<typeof auditGcodeSafety>;
+      try {
+        text = await file.text();
+        warnings = auditGcodeSafety({
+          gcode: text,
+          stockHeight: useStore.getState().stockHeight ?? 0,
+          checkMotionSafety: true,
+        });
+      } catch (err) {
+        toast.error('Could not read file', { description: errorText(err) });
+        return;
+      }
+      const errors = warnings.filter(w => w.severity === 'error');
+      if (errors.length > 0) {
+        toast.error('Unsafe G-code file — upload blocked', {
+          description: errors.map(e => e.message).join('; '),
+        });
+        return;
+      }
+      const warns = warnings.filter(w => w.severity === 'warn');
+      if (warns.length > 0) {
+        const notify = typeof toast.warning === 'function' ? toast.warning : toast.info;
+        notify('G-code safety warning', {
+          description: warns.map(w => w.message).join('; '),
+        });
+      }
+      const promise = api.uploadGcode(text, file.name);
       toast.promise(promise, { loading: `Uploading ${file.name}…`, success: 'Uploaded', error: err => `Upload failed: ${errorText(err)}` });
       await promise.catch(() => {});
       void refresh();
@@ -85,11 +119,10 @@ export function FileManager() {
                 <Button
                   size="icon"
                   variant="ghost"
-                  title="Run"
-                  disabled={!idle}
-                  onClick={() =>
-                    api.runFile(file.name).catch(err => toast.error(`Could not run ${file.name}`, { description: errorText(err) }))
-                  }>
+                  aria-label={`Run ${file.name}`}
+                  title={setupLocked ? (lockReason ?? 'Machine setup is locked') : !idle ? 'Machine must be idle' : 'Run'}
+                  disabled={!idle || setupLocked}
+                  onClick={() => setToRun(file.name)}>
                   <Play />
                 </Button>
                 <Button size="icon" variant="ghost" title="Delete" disabled={!idle} onClick={() => setToDelete(file.name)}>
@@ -100,6 +133,27 @@ export function FileManager() {
           </li>
         ))}
       </ul>
+      <AlertDialog open={toRun !== null} onOpenChange={open => !open && setToRun(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Run {toRun}?</AlertDialogTitle>
+            <AlertDialogDescription>Starts {toRun} from the SD card on the machine.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const name = toRun;
+                setToRun(null);
+                if (!idle || setupLocked || api.state.value !== 'Idle' || isManufacturingLocked()) return;
+                if (!name) return;
+                void api.runFile(name).catch(err => toast.error(`Could not run ${name}`, { description: errorText(err) }));
+              }}>
+              Run
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={toDelete !== null} onOpenChange={open => !open && setToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

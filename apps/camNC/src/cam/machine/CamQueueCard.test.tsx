@@ -503,4 +503,84 @@ describe('the machine queue card', () => {
     expect(api.zInvalidatedReason.value).toBeNull();
     expect(card().queryByText(/Swap the bit/)).toBeNull();
   });
+
+  it('allows reviewing the last board after all boards are cut via Previous board or Review last board without falsely invalidating Z0', () => {
+    const api = getCncApi();
+    const p = plan([3.175, 6], 'a');
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+
+    // Complete 1/2 -> 2/2 -> done.
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(useStore.getState().toolDiameter).toBe(6);
+
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBeNull();
+    expect(loadedGcode()).toBeUndefined();
+    expect(card().getByText('All boards are cut.')).toBeTruthy();
+    expect(card().getByText('2 programs complete.')).toBeTruthy();
+
+    const prevBtn = card().getByRole<HTMLButtonElement>('button', { name: 'Previous board' });
+    const reviewBtn = card().getByRole<HTMLButtonElement>('button', { name: 'Review last board' });
+    expect(prevBtn.disabled).toBe(false);
+    expect(reviewBtn.disabled).toBe(false);
+
+    // Setup lock disables both review controls.
+    useCamMachine.setState({ preparingRun: true });
+    rerender(view());
+    expect(prevBtn.disabled).toBe(true);
+    expect(reviewBtn.disabled).toBe(true);
+    useCamMachine.setState({ preparingRun: false });
+    rerender(view());
+
+    // Reviewing last board from completed state preserves Z0 (does not falsely compare against e.bitBefore = 3.175).
+    api.zZeroedAt.value = 789;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(reviewBtn);
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(loadedGcode()).toBe(p.programs[1].gcode);
+    expect(api.zZeroedAt.value).toBe(789);
+    expect(api.zInvalidatedReason.value).toBeNull();
+
+    // Navigating backward from A:bit:1 (6 mm) to A:bit:0 (3.175 mm) DOES invalidate Z0.
+    fireEvent.click(card().getByRole('button', { name: 'Previous board' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(loadedGcode()).toBe(p.programs[0].gcode);
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+  });
+
+  it('Previous board from completed single-program queue loads the last program, and incompatible machine toolDiameter still invalidates Z0', () => {
+    const api = getCncApi();
+    const p = plan([6], 'single');
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+
+    expect(card().getByText('All boards are cut.')).toBeTruthy();
+    expect(card().getByText('1 program complete.')).toBeTruthy();
+
+    // Simulate a different bit loaded in the machine before clicking Previous board.
+    useStore.getState().setToolDiameter(3.175);
+    api.zZeroedAt.value = 654;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Previous board' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(loadedGcode()).toBe(p.programs[0].gcode);
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+  });
 });

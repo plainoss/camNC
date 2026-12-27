@@ -84,10 +84,14 @@ export function CamQueueCard() {
       if (force || useStore.getState().toolpath?.gcode !== gcode) {
         const currentToolKey = showOnMachine.loadedToolKey?.() ?? null;
         // Auto-loading another bit clears Z zero, just like switching entries directly.
+        // When reviewing from a completed queue (`!current` / `active === null`), don't compare against `e.bitBefore`
+        // (only check if the machine already has an incompatible `loadedToolKey()` / `toolDiameter` loaded).
         if (
           program.diameter !== useStore.getState().toolDiameter ||
           (currentToolKey !== null && program.toolKey !== undefined && program.toolKey !== currentToolKey) ||
-          (e.key !== active &&
+          (current !== null &&
+            active !== null &&
+            e.key !== active &&
             e.bitBefore !== undefined &&
             !sameProgramTool({ diameter: e.bitBefore, tool: e.toolBefore, shape: e.toolShapeBefore, toolKey: e.toolKeyBefore }, program))
         )
@@ -140,6 +144,8 @@ export function CamQueueCard() {
     if (isManufacturingLocked()) return;
     const program = entryProgram(e);
     if (
+      current !== null &&
+      active !== null &&
       e.key !== active &&
       program !== undefined &&
       e.bitBefore !== undefined &&
@@ -322,8 +328,8 @@ export function CamQueueCard() {
           variant="ghost"
           className="size-7"
           aria-label="Previous board"
-          disabled={setupLocked || reviewing || at <= 0}
-          onClick={() => load(queue[at - 1]!)}>
+          disabled={setupLocked || reviewing || queue.length === 0 || (current !== null && at <= 0)}
+          onClick={() => load(current ? queue[at - 1]! : queue[queue.length - 1]!)}>
           <ChevronLeft />
         </Button>
         <Button
@@ -547,7 +553,22 @@ export function CamQueueCard() {
           )}
         </fieldset>
       )}
-      {!current && queue.length > 0 && <p className="text-[13px]">All boards are cut.</p>}
+      {!current && queue.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-[13px]">All boards are cut.</p>
+          <p className="text-xs text-muted-foreground">
+            {queue.length} program{queue.length === 1 ? '' : 's'} complete.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
+            disabled={setupLocked || reviewing}
+            onClick={() => load(queue[queue.length - 1]!)}>
+            Review last board
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
