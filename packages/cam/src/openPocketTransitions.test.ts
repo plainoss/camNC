@@ -398,4 +398,45 @@ describe('open-pocket closed island finish leads and reduced finish retracts', (
     expect(() => validateFluidNCOutput(code)).not.toThrow();
     expect(checkGcodeSafety(code, { stockTop: 16, size: [120, 80], minZ: 6, toolRadius: 3 })).toEqual([]);
   });
+
+  it('refines floor spacing iteratively on diagonal open pockets and chains multi-segment open finish walls safely', () => {
+    // Angled open notch forces diagonal stepover refinement retries (coverageAttempt > 0) alongside open-wall finish chaining.
+    const outline = rect(0, 0, 160, 100);
+    const angledPocket: PathD = [
+      { x: 30, y: -2 },
+      { x: 110, y: -2 },
+      { x: 135, y: 45 },
+      { x: 95, y: 65 },
+      { x: 45, y: 45 },
+    ];
+    // Add two small closed islands inside the open pocket to exercise both closed-island leads and multi-segment open wall chaining.
+    const region: PathsD = [angledPocket, rect(62, 18, 72, 28).reverse(), rect(86, 22, 96, 32).reverse()];
+    const job = camPart(customOpenPart(outline, region, 10, 18), {
+      tools: [{ number: 1, diameter: 6 }],
+      stepoverFactor: 0.7,
+      cutThrough: false,
+      pocketWallAllowance: 0.3,
+    });
+    const op = job.operations[0]!;
+    const finishPasses = op.passes.filter(p => p.phase === 'finish');
+    expect(finishPasses.length).toBeGreaterThan(0);
+    expect(finishPasses.every(p => p.materialSide === 'right')).toBe(true);
+    expect(hasDiagonalFinishDescent(op.passes)).toBe(false);
+    expect(job.stockSummary!.retractedLinks).toBe(0);
+
+    const floorMoves = readGcode(toGcode(job, { stockSize: [160, 100, 18] })).filter(
+      m => !m.rapid && Math.abs(m.from[2] - 10) < 0.001 && Math.abs(m.to[2] - 10) < 0.001
+    );
+    for (const [tx, ty] of [
+      [55, 25],
+      [80, 42],
+      [110, 35],
+    ]) {
+      expect(Math.min(...floorMoves.map(m => distPointSeg(tx!, ty!, m.from[0], m.from[1], m.to[0], m.to[1])))).toBeLessThanOrEqual(3.01);
+    }
+
+    const code = toGcode(job, { stockSize: [160, 100, 18] });
+    expect(() => validateFluidNCOutput(code)).not.toThrow();
+    expect(checkGcodeSafety(code, { stockTop: 18, size: [160, 100], minZ: 10, toolRadius: 3 })).toEqual([]);
+  });
 });

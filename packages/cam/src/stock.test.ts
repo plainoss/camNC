@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { difference, distPointSeg, intersect, polyArea, type PathD, type Pt } from './geom';
 import { StockModel, sweptCapsule, type PocketTransitionPolicy } from './stock';
-import { kGridGuard } from './stockTypes';
+import { selectCoveringSweeps } from './stockIndex';
+import { kGridGuard, type Sweep } from './stockTypes';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): PathD => [
   { x: x0, y: y0 },
@@ -747,5 +748,108 @@ describe('StockModel spatial certificate acceleration & parity', () => {
     expect(first).toEqual(second);
     expect(first.every(r => r.clear && r.area === 0)).toBe(true);
     expect(elapsed).toBeLessThan(5000);
+  });
+
+  it('selectCoveringSweeps matches brute-force greedy argmax and tie-breaking identically across dense and tied sweep sets', () => {
+    const pointSegDistSq = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
+      const dx = bx - ax,
+        dy = by - ay;
+      const square = dx * dx + dy * dy;
+      let t = square ? ((px - ax) * dx + (py - ay) * dy) / square : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const ex = px - (ax + t * dx),
+        ey = py - (ay + t * dy);
+      return ex * ex + ey * ey;
+    };
+
+    const bruteSelect = (sweeps: readonly Sweep[], pts: readonly number[], limit: number, tolerance: number) => {
+      const n = sweeps.length;
+      const nPts = pts.length >> 1;
+      const used = new Uint8Array(n);
+      const picked: Sweep[] = [];
+      if (!n || !nPts || limit <= 0) return { picked, used };
+      const rEff2 = sweeps.map(s => {
+        const rEff = Math.max(0, s.radius - kGridGuard - Math.min(tolerance, s.radius * 0.25));
+        return rEff * rEff;
+      });
+      const active = new Uint8Array(nPts).fill(1);
+      for (let step = 0; step < limit; step++) {
+        let bestIdx = -1;
+        let bestGain = 0;
+        for (let i = 0; i < n; i++) {
+          if (used[i] || rEff2[i]! <= 0) continue;
+          const s = sweeps[i]!;
+          let gain = 0;
+          for (let p = 0; p < nPts; p++) {
+            if (!active[p]) continue;
+            if (pointSegDistSq(pts[2 * p]!, pts[2 * p + 1]!, s.fx, s.fy, s.tx, s.ty) <= rEff2[i]!) gain++;
+          }
+          if (gain > bestGain) {
+            bestGain = gain;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx < 0) break;
+        used[bestIdx] = 1;
+        const chosen = sweeps[bestIdx]!;
+        picked.push(chosen);
+        for (let p = 0; p < nPts; p++) {
+          if (active[p] && pointSegDistSq(pts[2 * p]!, pts[2 * p + 1]!, chosen.fx, chosen.fy, chosen.tx, chosen.ty) <= rEff2[bestIdx]!)
+            active[p] = 0;
+        }
+      }
+      return { picked, used };
+    };
+
+    // Deterministic PRNG for multi-sweep parity across ties, zero-radius, disjoint boxes, and dense overlaps.
+    let seed = 0x12345678;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    for (const [nSweeps, nPts, limit] of [
+      [1, 10, 5],
+      [25, 60, 10],
+      [80, 180, 24],
+      [160, 250, 32],
+    ] as const) {
+      const sweeps: Sweep[] = [];
+      for (let i = 0; i < nSweeps; i++) {
+        // Include exact duplicate coordinates to force frequent tie-breaking on lowest index.
+        const quantized = i % 5 === 0 ? Math.floor(rand() * 4) * 5 : rand() * 30;
+        const y0 = i % 7 === 0 ? 0 : rand() * 20;
+        const radius = i % 13 === 0 ? 0.0001 : 0.8 + (i % 4) * 0.4;
+        sweeps.push({
+          fx: quantized,
+          fy: y0,
+          tx: quantized + (rand() - 0.5) * 12,
+          ty: y0 + (rand() - 0.5) * 12,
+          fz: 5,
+          tz: 5,
+          oz: 5,
+          radius,
+          cutterRadius: radius + 0.01,
+        });
+      }
+      const pts: number[] = [];
+      for (let p = 0; p < nPts; p++) pts.push(rand() * 30, rand() * 20);
+
+      const got = selectCoveringSweeps(sweeps, pts, limit, 0.01);
+      const expected = bruteSelect(sweeps, pts, limit, 0.01);
+      expect(got.picked).toEqual(expected.picked);
+      expect(Array.from(got.used)).toEqual(Array.from(expected.used));
+    }
+
+    // Explicit exact tie-breaking check: identical sweeps at indices 1, 3, 5 must be picked in index order.
+    const tiedPts = [0, 0, 1, 0, 2, 0, 10, 0, 11, 0];
+    const tiedSweeps: Sweep[] = [
+      { fx: 10, fy: 0, tx: 10, ty: 0, fz: 5, tz: 5, oz: 5, radius: 0.5, cutterRadius: 0.5 }, // covers 1 pt
+      { fx: 1, fy: 0, tx: 1, ty: 0, fz: 5, tz: 5, oz: 5, radius: 1.5, cutterRadius: 1.5 }, // covers 3 pts (idx 1)
+      { fx: 10.5, fy: 0, tx: 10.5, ty: 0, fz: 5, tz: 5, oz: 5, radius: 1.5, cutterRadius: 1.5 }, // covers 2 pts (idx 2)
+      { fx: 1, fy: 0, tx: 1, ty: 0, fz: 5, tz: 5, oz: 5, radius: 1.5, cutterRadius: 1.5 }, // duplicate (idx 3)
+      { fx: 10.5, fy: 0, tx: 10.5, ty: 0, fz: 5, tz: 5, oz: 5, radius: 1.5, cutterRadius: 1.5 }, // duplicate (idx 4)
+    ];
+    expect(selectCoveringSweeps(tiedSweeps, tiedPts, 3, 0.01)).toEqual(bruteSelect(tiedSweeps, tiedPts, 3, 0.01));
   });
 });

@@ -405,54 +405,149 @@ export function selectCoveringSweeps(
   }
 
   const remPts = new Int32Array(nPts);
-  for (let p = 0; p < nPts; p++) remPts[p] = p;
+  let remX0 = Infinity,
+    remX1 = -Infinity,
+    remY0 = Infinity,
+    remY1 = -Infinity;
+  for (let p = 0; p < nPts; p++) {
+    remPts[p] = p;
+    const px = pts[2 * p]!,
+      py = pts[2 * p + 1]!;
+    remX0 = Math.min(remX0, px);
+    remX1 = Math.max(remX1, px);
+    remY0 = Math.min(remY0, py);
+    remY1 = Math.max(remY1, py);
+  }
   let remCount = nPts;
   const picked: Sweep[] = [];
+  const upperGain = new Int32Array(n);
 
-  for (let step = 0; step < limit && remCount > 0; step++) {
+  const countGain = (i: number): number => {
+    const x0 = sx0[i]!,
+      x1 = sx1[i]!,
+      y0 = sy0[i]!,
+      y1 = sy1[i]!;
+    if (x1 < remX0 || x0 > remX1 || y1 < remY0 || y0 > remY1) return 0;
+    const { fx, fy, tx, ty } = sweeps[i]!,
+      r2 = rEff2[i]!;
+    let gain = 0;
+    for (let k = 0; k < remCount; k++) {
+      const p = remPts[k]!,
+        px = pts[2 * p]!,
+        py = pts[2 * p + 1]!;
+      if (px >= x0 && px <= x1 && py >= y0 && py <= y1 && pointSegDistSq(px, py, fx, fy, tx, ty) <= r2) gain++;
+    }
+    return gain;
+  };
+
+  const acceptSweep = (chosenIdx: number): void => {
+    used[chosenIdx] = 1;
+    exhausted[chosenIdx] = 1;
+    const chosen = sweeps[chosenIdx]!;
+    picked.push(chosen);
+    const { fx, fy, tx, ty } = chosen,
+      r2 = rEff2[chosenIdx]!;
+    let nextCount = 0,
+      nx0 = Infinity,
+      nx1 = -Infinity,
+      ny0 = Infinity,
+      ny1 = -Infinity;
+    for (let k = 0; k < remCount; k++) {
+      const p = remPts[k]!,
+        px = pts[2 * p]!,
+        py = pts[2 * p + 1]!;
+      if (pointSegDistSq(px, py, fx, fy, tx, ty) > r2) {
+        remPts[nextCount++] = p;
+        if (px < nx0) nx0 = px;
+        if (px > nx1) nx1 = px;
+        if (py < ny0) ny0 = py;
+        if (py > ny1) ny1 = py;
+      }
+    }
+    remCount = nextCount;
+    remX0 = nx0;
+    remX1 = nx1;
+    remY0 = ny0;
+    remY1 = ny1;
+  };
+
+  // Step 0: exact scan populates `upperGain` for lazy-greedy (CELF) on subsequent steps.
+  let best0Idx = -1,
+    best0Gain = 0;
+  for (let i = 0; i < n; i++) {
+    if (exhausted[i]) continue;
+    const gain = countGain(i);
+    if (gain === 0) exhausted[i] = 1;
+    else {
+      upperGain[i] = gain;
+      if (gain > best0Gain) {
+        best0Gain = gain;
+        best0Idx = i;
+      }
+    }
+  }
+  if (best0Idx < 0) return { picked, used };
+  acceptSweep(best0Idx);
+  if (limit === 1 || remCount === 0) return { picked, used };
+
+  // Binary max-heap ordered by (upperGain desc, idx asc) for exact deterministic tie-breaking.
+  const heap = new Int32Array(n);
+  let heapSize = 0;
+  for (let i = 0; i < n; i++) if (!exhausted[i]) heap[heapSize++] = i;
+  if (heapSize === 0) return { picked, used };
+
+  const higher = (a: number, b: number) => upperGain[a]! > upperGain[b]! || (upperGain[a]! === upperGain[b]! && a < b);
+  const siftDown = (pos: number): void => {
+    const item = heap[pos]!,
+      half = heapSize >> 1;
+    while (pos < half) {
+      let child = (pos << 1) + 1;
+      if (child + 1 < heapSize && higher(heap[child + 1]!, heap[child]!)) child++;
+      if (higher(item, heap[child]!)) break;
+      heap[pos] = heap[child]!;
+      pos = child;
+    }
+    heap[pos] = item;
+  };
+  const pushHeap = (item: number): void => {
+    let pos = heapSize++;
+    while (pos > 0) {
+      const parent = (pos - 1) >> 1;
+      if (higher(heap[parent]!, item)) break;
+      heap[pos] = heap[parent]!;
+      pos = parent;
+    }
+    heap[pos] = item;
+  };
+  for (let k = (heapSize >> 1) - 1; k >= 0; k--) siftDown(k);
+
+  const evaluated: number[] = [];
+  for (let step = 1; step < limit && remCount > 0 && heapSize > 0; step++) {
     let bestIdx = -1,
       bestGain = 0;
-    for (let i = 0; i < n; i++) {
-      if (exhausted[i]) continue;
-      const s = sweeps[i]!,
-        x0 = sx0[i]!,
-        x1 = sx1[i]!,
-        y0 = sy0[i]!,
-        y1 = sy1[i]!,
-        r2 = rEff2[i]!;
-      const fx = s.fx,
-        fy = s.fy,
-        tx = s.tx,
-        ty = s.ty;
-      let gain = 0;
-      for (let k = 0; k < remCount; k++) {
-        const p = remPts[k]!;
-        const px = pts[2 * p]!,
-          py = pts[2 * p + 1]!;
-        if (px >= x0 && px <= x1 && py >= y0 && py <= y1 && pointSegDistSq(px, py, fx, fy, tx, ty) <= r2) gain++;
+    evaluated.length = 0;
+    while (heapSize > 0) {
+      const topIdx = heap[0]!,
+        topUpper = upperGain[topIdx]!;
+      if (bestIdx >= 0 && (topUpper < bestGain || (topUpper === bestGain && topIdx > bestIdx))) break;
+      if (--heapSize > 0) {
+        heap[0] = heap[heapSize]!;
+        siftDown(0);
       }
-      if (gain === 0) exhausted[i] = 1;
-      else if (gain > bestGain) {
-        bestGain = gain;
-        bestIdx = i;
+      const gain = countGain(topIdx);
+      if (gain === 0) exhausted[topIdx] = 1;
+      else {
+        upperGain[topIdx] = gain;
+        evaluated.push(topIdx);
+        if (gain > bestGain || (gain === bestGain && topIdx < bestIdx)) {
+          bestGain = gain;
+          bestIdx = topIdx;
+        }
       }
     }
     if (bestIdx < 0) break;
-    used[bestIdx] = 1;
-    exhausted[bestIdx] = 1;
-    const chosen = sweeps[bestIdx]!;
-    picked.push(chosen);
-    const fx = chosen.fx,
-      fy = chosen.fy,
-      tx = chosen.tx,
-      ty = chosen.ty,
-      r2 = rEff2[bestIdx]!;
-    let nextCount = 0;
-    for (let k = 0; k < remCount; k++) {
-      const p = remPts[k]!;
-      if (pointSegDistSq(pts[2 * p]!, pts[2 * p + 1]!, fx, fy, tx, ty) > r2) remPts[nextCount++] = p;
-    }
-    remCount = nextCount;
+    acceptSweep(bestIdx);
+    if (step + 1 < limit && remCount > 0) for (const idx of evaluated) if (idx !== bestIdx) pushHeap(idx);
   }
   return { picked, used };
 }

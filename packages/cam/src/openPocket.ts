@@ -1,23 +1,12 @@
-import { areaD, pointInPolygonD, PointInPolygonResult, type PathD, type PathsD } from 'clipper2-ts';
-import { geometryTolerances, planAccuracy } from './accuracy';
-import {
-  buildRegionBoxes,
-  clipLines,
-  insideRegionBoxes,
-  intersect,
-  offset,
-  pathLength,
-  segmentInsideBoxes,
-  type RegionBox,
-  type Vec3,
-} from './geom';
-import type { MotionRole } from './motion';
-import { dist2, depthLevels, finishRoles, offsetToleranceFor, stepdownFor, type Loop } from './passPlanning';
+import { pointInPolygonD, PointInPolygonResult, type PathD, type PathsD } from 'clipper2-ts';
+import { planAccuracy } from './accuracy';
+import { bounds2, buildRegionBoxes, clipLines, insideRegionBoxes, intersect, offset, pathLength, type RegionBox, type Vec3 } from './geom';
+import { openPocketFinishPasses } from './openPocketFinish';
+import { depthLevels, dist2, offsetToleranceFor, stepdownFor, type Loop } from './passPlanning';
 import { pocketCoverageScope, pocketRowsCoverFloor, type PocketCoverageScope } from './pocketCoverage';
 import { nextPocketFloorSpacing } from './pocketFloorRefinement';
 import { forEachRegion, regionLinks } from './pocketRegionOrder';
 import { conservativePocketRingSpacing, pocketEndpointDeviation, pocketRingSpacing } from './pocketSpacing';
-import { buildProfileLeadPass, buildProfileLeads, type ProfileLeadGeometry, type Pt2 } from './profileLeads';
 import { StockModel } from './stock';
 import type { CamSettings, Pass, Tool } from './toolpathTypes';
 import { CamInputError } from './validation';
@@ -27,7 +16,6 @@ export const kOpenWallAllowance = 0.2;
 
 const kMaxOpenBridgeMm = 10;
 const kMaxBridgeSubsteps = 16;
-const kMaxFinishClearLinkMm = 85;
 
 const samePose = (a: Vec3, b: Vec3) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
@@ -88,77 +76,6 @@ export function rampOnWasteEdge(loop: Loop, zFrom: number, zTo: number, s: CamSe
   return { pts, feeds, link: 'retract' };
 }
 
-/** True when all interior samples along `a -> b` stay inside `boxes` (endpoint `b` may lie on the boundary). */
-function segmentInsideRegion(a: Pt2, b: Pt2, boxes: readonly RegionBox[], includeEnd = true): boolean {
-  if (!segmentInsideBoxes(a, b, boxes, { includeStart: true, includeEnd })) return false;
-  if (!includeEnd) {
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    const n = Math.max(2, Math.ceil(len / 0.5));
-    if (n > 1) {
-      const t = 1 - 0.02 / Math.max(0.1, len);
-      if (t > 0 && t < 1 && !insideRegionBoxes({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, boxes)) return false;
-    }
-  }
-  return true;
-}
-
-/** Find a cleared point near `p` inside `clearedCentersBoxes` with a safe lead chord inside `clipBoxes`. */
-function findClearedEndpoint(
-  p: Pt2,
-  clearedCentersBoxes: readonly RegionBox[],
-  clipBoxes: readonly RegionBox[],
-  localStock: StockModel,
-  r: number,
-  zProbe: number | undefined,
-  maxSearchDist: number
-): Pt2 | undefined {
-  if (
-    insideRegionBoxes(p, clearedCentersBoxes) &&
-    (zProbe === undefined || localStock.certifyLink([p.x, p.y, zProbe], [p.x, p.y, zProbe], r).clear)
-  )
-    return p;
-  let bestD2 = Infinity;
-  let bestQ: Pt2 | undefined;
-  for (const { path: loop } of clearedCentersBoxes) {
-    for (let i = 0; i < loop.length; i++) {
-      const a = loop[i]!;
-      const b = loop[(i + 1) % loop.length]!;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const l2 = dx * dx + dy * dy;
-      const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-      const q = t === 0 ? a : t === 1 ? b : { x: a.x + t * dx, y: a.y + t * dy };
-      const d2 = dist2(p, q);
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        bestQ = q;
-      }
-    }
-  }
-  if (!bestQ || bestD2 > maxSearchDist * maxSearchDist) return undefined;
-  const d = Math.sqrt(bestD2);
-  if (d <= 1e-9) return undefined;
-  const ux = (bestQ.x - p.x) / d;
-  const uy = (bestQ.y - p.y) / d;
-  // Keep lead segments >= 0.15 mm where possible to avoid tiny cutting line blocks, and nudge slightly inside `clearedCenters`.
-  const step = Math.max(d + 0.02, 0.15);
-  const nudged = { x: p.x + ux * step, y: p.y + uy * step };
-  let cand = insideRegionBoxes(nudged, clearedCentersBoxes) ? nudged : bestQ;
-  if (Math.hypot(cand.x - p.x, cand.y - p.y) < 0.11) return undefined;
-  if (!segmentInsideRegion(cand, p, clipBoxes, false)) return undefined;
-  if (zProbe !== undefined && !localStock.certifyLink([cand.x, cand.y, zProbe], [cand.x, cand.y, zProbe], r).clear) {
-    const deeper = { x: p.x + ux * (d + 0.05), y: p.y + uy * (d + 0.05) };
-    if (
-      !insideRegionBoxes(deeper, clearedCentersBoxes) ||
-      !segmentInsideRegion(deeper, p, clipBoxes, false) ||
-      !localStock.certifyLink([deeper.x, deeper.y, zProbe], [deeper.x, deeper.y, zProbe], r).clear
-    )
-      return undefined;
-    cand = deeper;
-  }
-  return cand;
-}
-
 /** `line` turned so that `wallBoxes` (a region it runs along the boundary of) is on its right: climb with an M3 spindle. */
 function wallsOnRight(line: PathD, wallBoxes: readonly RegionBox[]): PathD {
   let best = 1;
@@ -192,19 +109,47 @@ function joinAtSeams(pieces: PathsD, seams: { x: number; y: number }[]): PathsD 
   return out;
 }
 
-/** Distance from p to the nearest edge of `paths` (closed loops). */
-function distToEdges(p: { x: number; y: number }, paths: PathsD): number {
+type WallLoopBox = { loop: PathD; x0: number; y0: number; x1: number; y1: number };
+
+function buildWallBoxes(paths: PathsD): WallLoopBox[] {
+  const boxes: WallLoopBox[] = [];
+  for (const loop of paths) {
+    if (!loop.length) continue;
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const p of loop) {
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x;
+      if (p.y > y1) y1 = p.y;
+    }
+    boxes.push({ loop, x0, y0, x1, y1 });
+  }
+  return boxes;
+}
+
+/** Distance from p to the nearest edge of `wallBoxes` (closed loops) with exact AABB early-reject. */
+function distToEdges(px: number, py: number, wallBoxes: readonly WallLoopBox[]): number {
   let best = Infinity;
-  for (const loop of paths)
+  for (const box of wallBoxes) {
+    const dxBox = px < box.x0 ? box.x0 - px : px > box.x1 ? px - box.x1 : 0;
+    const dyBox = py < box.y0 ? box.y0 - py : py > box.y1 ? py - box.y1 : 0;
+    if (dxBox * dxBox + dyBox * dyBox >= best) continue;
+    const loop = box.loop;
     for (let i = 0; i < loop.length; i++) {
       const a = loop[i]!,
         b = loop[(i + 1) % loop.length]!;
       const dx = b.x - a.x,
-        dy = b.y - a.y;
-      const l2 = dx * dx + dy * dy;
-      const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-      best = Math.min(best, (a.x + t * dx - p.x) ** 2 + (a.y + t * dy - p.y) ** 2);
+        dy = b.y - a.y,
+        l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2)) : 0;
+      const ex = a.x + t * dx - px,
+        ey = a.y + t * dy - py;
+      best = Math.min(best, ex * ex + ey * ey);
     }
+  }
   return Math.sqrt(best);
 }
 
@@ -306,6 +251,7 @@ export function openPocketPasses(
   // a hair more. Paths are at least `d` >= r from the walls anyway.
   const clipArea = offsetPaths(free, 0.01);
   // Survey useful center positions inside the part, then search farther to find any wider chamber's interior.
+  const wallBoxes = buildWallBoxes(walls);
   let far = 0;
   for (const loop of physicalFree.length ? physicalFree : free)
     for (let i = 0; i < loop.length; i++) {
@@ -313,13 +259,12 @@ export function openPocketPasses(
         b = loop[(i + 1) % loop.length]!;
       const steps = Math.max(1, Math.ceil(Math.sqrt(dist2(a, b))));
       for (let k = 0; k < steps; k++)
-        far = Math.max(far, distToEdges({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps }, walls));
+        far = Math.max(far, distToEdges(a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps, wallBoxes));
     }
   // Only the walls within reach matter: offsetting the whole part for every pass is what's slow.
-  const xs = comp.flat().map(q => q.x),
-    ys = comp.flat().map(q => q.y);
+  const { minX: cx0, minY: cy0, maxX: cx1, maxY: cy1 } = bounds2(comp);
   const reach = (m: number) => {
-    const [x0, y0, x1, y1] = [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m];
+    const [x0, y0, x1, y1] = [cx0 - m, cy0 - m, cx1 + m, cy1 + m];
     return intersect(walls, [
       [
         { x: x0, y: y0 },
@@ -358,43 +303,42 @@ export function openPocketPasses(
   const roughReserve = allowance > 0 ? openingReserve : 0;
   const near = r + allowance + roughReserve;
   if (!along(near).length) return [];
-  // A thin exterior margin preserves the ramp in waste without adding a whole row at the extended clip boundary.
-  let lo = Math.max(near, physicalFree.length ? far + openingReserve / 2 : far - 0.01);
-  for (let i = 0; i < 200 && useful(lo + 0.5 * stepover); i++) {
-    lo += 0.5 * stepover;
-    if (lo + r + 2 > far + r + 2) {
-      far = lo;
-      localWalls = reach(far + r + 2);
-      cache.clear();
-    }
-  }
-  while (lo > near && !useful(lo)) lo = Math.max(near, lo - 0.05);
-  // Every row hop must fit the selected stepover with both endpoint deviations reserved.
-  const span = lo - near;
-  const n = Math.max(0, Math.ceil(span / stepover - 1e-9));
-  if (coverageAttempt && n > 10_000)
-    throw new CamInputError([{ field: 'stepoverFactor', message: 'would require more than 10000 pocket coverage rows' }]);
-  const rows = Array.from({ length: n + 1 }, (_, k) => along(n ? lo - (k * (lo - near)) / n : near));
   const conservative = conservativePocketRingSpacing(s, tool.diameter);
-  const floorLines = [...rows.flat(), ...(allowance > 0 ? along(r) : [])];
   const scope = coverageScope ?? pocketCoverageScope(comp, tool.diameter, s, solid);
-  // Parallel spacing alone misses diagonal gaps. Rebuild only this component until its actual clipped rows prove coverage.
-  if (!pocketRowsCoverFloor(comp, floorLines, tool.diameter, s, solid, scope))
-    return openPocketPasses(
-      comp,
-      walls,
-      solid,
-      topZ,
-      floorZ,
-      tool,
-      s,
-      from,
-      nextPocketFloorSpacing(stepover, conservative, coverageAttempt),
-      coverageAttempt + 1,
-      scope
-    );
+  let finishLines = allowance > 0 ? along(r) : [];
+  const baseFar = far;
+  let curStepover = stepover;
+  let attempt = coverageAttempt;
+  let rows!: PathD[][];
+  let n!: number;
+  // Parallel spacing alone misses diagonal gaps. Rebuild only this component's rows until they prove floor coverage.
+  for (;;) {
+    // A thin exterior margin preserves the ramp in waste without adding a whole row at the extended clip boundary.
+    let lo = Math.max(near, physicalFree.length ? baseFar + openingReserve / 2 : baseFar - 0.01);
+    for (let i = 0; i < 200 && useful(lo + 0.5 * curStepover); i++) {
+      lo += 0.5 * curStepover;
+      if (lo > far) {
+        const prevFar = far;
+        far = lo;
+        localWalls = reach(far + r + 2);
+        for (const key of cache.keys()) if (key > prevFar) cache.delete(key);
+        if (allowance > 0 && r > prevFar) finishLines = along(r);
+      }
+    }
+    while (lo > near && !useful(lo)) lo = Math.max(near, lo - 0.05);
+    // Every row hop must fit the selected stepover with both endpoint deviations reserved.
+    const span = lo - near;
+    n = Math.max(0, Math.ceil(span / curStepover - 1e-9));
+    if (attempt && n > 10_000)
+      throw new CamInputError([{ field: 'stepoverFactor', message: 'would require more than 10000 pocket coverage rows' }]);
+    rows = Array.from({ length: n + 1 }, (_, k) => along(n ? lo - (k * (lo - near)) / n : near));
+    const floorLines = [...rows.flat(), ...finishLines];
+    if (pocketRowsCoverFloor(comp, floorLines, tool.diameter, s, solid, scope)) break;
+    curStepover = nextPocketFloorSpacing(curStepover, conservative, attempt);
+    attempt++;
+  }
   // Where the rows split (the arms of an edge groove), each arm is cut through all its depths before the next.
-  const links = regionLinks(rows, 1.5 * stepover, false);
+  const links = regionLinks(rows, 1.5 * curStepover, false);
   const reversedRows = new Set<PathD>();
   // The row next to the walls is climb; each row before it runs the way that ends where the one it leads into starts.
   for (let k = n - 1; k >= 0; k--)
@@ -443,18 +387,8 @@ export function openPocketPasses(
     passes.push(pass);
     last = pass.pts[pass.pts.length - 1]!;
   };
-  const run = (line: PathD, z: number, feed: number, rampFrom?: number, isFinish = false, isLastRow = false) => {
-    const materialSide: Pass['materialSide'] =
-      isFinish || (allowance === 0 && isLastRow) ? (reversedRows.has(line) ? 'left' : 'right') : undefined;
-    if (isFinish) {
-      emit({
-        pts: line.map(q => [q.x, q.y, z]),
-        feeds: line.map((_, k) => (k === 0 ? s.plungeFeed : feed)),
-        link: 'retract',
-        ...(materialSide && { materialSide }),
-      });
-      return;
-    }
+  const run = (line: PathD, z: number, feed: number, rampFrom?: number, isLastRow = false) => {
+    const materialSide: Pass['materialSide'] = allowance === 0 && isLastRow ? (reversedRows.has(line) ? 'left' : 'right') : undefined;
     if (rampFrom !== undefined) {
       const pass = rampAlong(line, rampFrom, z, s);
       if (materialSide) pass.materialSide = materialSide;
@@ -554,319 +488,29 @@ export function openPocketPasses(
   forEachRegion(rows, links, false, from, region => {
     let prevZ = topZ;
     for (const z of levels) {
-      region.forEach(({ group, index }, i) => run(rows[group]![index]!, z, s.feed, i === 0 ? prevZ : undefined, false, group === n));
+      region.forEach(({ group, index }, i) => run(rows[group]![index]!, z, s.feed, i === 0 ? prevZ : undefined, group === n));
       prevZ = z;
     }
     return last && { x: last[0], y: last[1] };
   });
   // Finish the walls at bounded axial depths, climb (`wallsOnRight` always keeps material on the right).
   if (allowance > 0) {
-    const finishLines = along(r);
-    const finishLevels = depthLevels(topZ, floorZ, s.pocketFinishStepdown ?? stepdown);
-    if (finishLines.length && finishLevels.length) {
-      const ffeed = s.finishFeed ?? s.feed * s.pocketFinishFeedFactor;
-      const offsetTol = offsetToleranceFor(s);
-      const leadTol = geometryTolerances(s.geometryTolerance, s.sourceTolerance).lead;
-      const leadInFeed = s.leadFeed ?? s.feed;
-      const leadOutFeed = s.leadOutFeed ?? leadInFeed;
-      const transitionFeed = s.transitionFeed ?? s.feed;
-      const zProbe = floorZ + 2 * localStock.verticalTolerance + 1e-3;
-      const hasClearedDepth = zProbe <= topZ;
-      const roughCleared = hasClearedDepth ? localStock.clearedAt(floorZ + localStock.verticalTolerance) : [];
-      const clearedCenters = roughCleared.length
-        ? (() => {
-            const safe = offsetPaths(roughCleared, -(r + pathTol + localStock.tolerance + 0.15));
-            return safe.length ? safe : offsetPaths(roughCleared, -(r + pathTol + localStock.tolerance + 0.05));
-          })()
-        : [];
-
-      const freeBoxes = buildRegionBoxes(free);
-      const clearedCentersBoxes = clearedCenters.length ? buildRegionBoxes(clearedCenters) : [];
-      const clipBoxes = clearedCenters.length ? buildRegionBoxes(clipArea) : [];
-
-      interface ClosedFinishFeature {
-        kind: 'closed';
-        line: PathD;
-        leadGeom?: ProfileLeadGeometry;
-      }
-      interface OpenFinishFeature {
-        kind: 'open';
-        line: PathD;
-        entryClear?: Pt2;
-        exitClear?: Pt2;
-      }
-
-      const closedFeatures: ClosedFinishFeature[] = [];
-      const openFeatures: OpenFinishFeature[] = [];
-
-      for (const line of finishLines) {
-        const isClosed = line.length >= 3 && dist2(line[0]!, line[line.length - 1]!) < 1e-6;
-        if (isClosed) {
-          const ring = line.slice(0, -1);
-          let leadGeom =
-            ring.length >= 3 && Math.abs(areaD(ring)) > 1e-6
-              ? buildProfileLeads({
-                  loop: ring,
-                  toolRadius: r,
-                  offsetTolerance: offsetTol,
-                  pathTolerance: pathTol,
-                  leadTolerance: leadTol,
-                  clearedInterior: free,
-                  inside: areaD(ring) > 0,
-                })
-              : undefined;
-          if (leadGeom && hasClearedDepth) {
-            const startClear = localStock.certifyLink(
-              [leadGeom.leadStart.x, leadGeom.leadStart.y, zProbe],
-              [leadGeom.leadStart.x, leadGeom.leadStart.y, zProbe],
-              r
-            ).clear;
-            const endClear = localStock.certifyLink(
-              [leadGeom.leadEnd.x, leadGeom.leadEnd.y, zProbe],
-              [leadGeom.leadEnd.x, leadGeom.leadEnd.y, zProbe],
-              r
-            ).clear;
-            if (!startClear || !endClear) {
-              // When allowance > r, try extending leadStart/leadEnd along the inward normal into rough-cleared stock.
-              const mx = (leadGeom.leadStart.x + leadGeom.leadEnd.x) / 2 - leadGeom.entryPoint.x;
-              const my = (leadGeom.leadStart.y + leadGeom.leadEnd.y) / 2 - leadGeom.entryPoint.y;
-              const ml = Math.hypot(mx, my);
-              let extended: ProfileLeadGeometry | undefined;
-              if (ml > 1e-9 && allowance > r) {
-                const nx = mx / ml;
-                const ny = my / ml;
-                for (const extra of [
-                  allowance - r + openingReserve + pathTol + offsetTol,
-                  allowance - r + openingReserve + 2 * pathTol + offsetTol + 0.1,
-                ]) {
-                  const ns = { x: leadGeom.leadStart.x + extra * nx, y: leadGeom.leadStart.y + extra * ny };
-                  const ne = { x: leadGeom.leadEnd.x + extra * nx, y: leadGeom.leadEnd.y + extra * ny };
-                  if (
-                    segmentInsideRegion(ns, leadGeom.leadStart, freeBoxes) &&
-                    segmentInsideRegion(leadGeom.leadEnd, ne, freeBoxes) &&
-                    localStock.certifyLink([ns.x, ns.y, zProbe], [ns.x, ns.y, zProbe], r).clear &&
-                    localStock.certifyLink([ne.x, ne.y, zProbe], [ne.x, ne.y, zProbe], r).clear
-                  ) {
-                    extended = {
-                      ...leadGeom,
-                      leadStart: ns,
-                      leadEnd: ne,
-                      leadIn: [ns, ...leadGeom.leadIn],
-                      leadOut: [...leadGeom.leadOut, ne],
-                    };
-                    break;
-                  }
-                }
-              }
-              leadGeom = extended;
-            }
-          }
-          closedFeatures.push({ kind: 'closed', line, leadGeom });
-        } else {
-          const searchDist = Math.max(2 * r, r + allowance + 1);
-          const entryClear = clearedCentersBoxes.length
-            ? findClearedEndpoint(line[0]!, clearedCentersBoxes, clipBoxes, localStock, r, hasClearedDepth ? zProbe : undefined, searchDist)
-            : undefined;
-          const exitClear = clearedCentersBoxes.length
-            ? findClearedEndpoint(
-                line[line.length - 1]!,
-                clearedCentersBoxes,
-                clipBoxes,
-                localStock,
-                r,
-                hasClearedDepth ? zProbe : undefined,
-                searchDist
-              )
-            : undefined;
-          openFeatures.push({ kind: 'open', line, entryClear, exitClear });
-        }
-      }
-
-      const canDirectHorizontal = (from: Vec3 | undefined, destXY: Pt2, z: number, maxDist = kMaxFinishClearLinkMm): boolean => {
-        if (!from || from[2] < z - 1e-9) return false;
-        const d = Math.hypot(from[0] - destXY.x, from[1] - destXY.y);
-        if (d <= 1e-9) return true;
-        if (d > maxDist || from[2] <= floorZ + 2 * localStock.verticalTolerance + 1e-6) return false;
-        return localStock.certifyLink(from, [destXY.x, destXY.y, from[2]], r).clear;
-      };
-
-      // Cut closed finish features (e.g. islands) feature-by-feature across depths using tangent leads.
-      const remainingClosed = [...closedFeatures];
-      while (remainingClosed.length) {
-        let bestIdx = 0;
-        let bestD2 = Infinity;
-        for (let i = 0; i < remainingClosed.length; i++) {
-          const feat = remainingClosed[i]!;
-          const target = feat.leadGeom ? feat.leadGeom.leadStart : feat.line[0]!;
-          const d2 = last ? dist2({ x: last[0], y: last[1] }, target) : 0;
-          if (d2 < bestD2) {
-            bestD2 = d2;
-            bestIdx = i;
-          }
-        }
-        const feat = remainingClosed.splice(bestIdx, 1)[0]!;
-        for (const z of finishLevels) {
-          if (feat.leadGeom) {
-            const direct = canDirectHorizontal(last, feat.leadGeom.leadStart, z, Infinity);
-            let pass = buildProfileLeadPass(feat.leadGeom, {
-              z,
-              ...(direct ? { prevZ: last![2] } : {}),
-              feed: ffeed,
-              phase: 'finish',
-              settings: s,
-              link: direct ? 'direct' : 'retract',
-            });
-            if (direct && Math.abs(last![2] - z) <= 1e-9 && pass.pts.length > 1) {
-              pass = {
-                ...pass,
-                pts: [pass.pts[0]!, ...pass.pts.slice(2)],
-                feeds: [pass.feeds[0]!, ...pass.feeds.slice(2)],
-                roles: pass.roles ? [pass.roles[0]!, ...pass.roles.slice(2)] : undefined,
-              };
-            }
-            const finished = finishRoles(pass);
-            emit({ ...finished, materialSide: 'right' });
-          } else {
-            // Narrow-channel fallback: step down vertically at sameXY if already at loop start, otherwise retract safely.
-            const p0 = feat.line[0]!;
-            const sameXY = !!last && last[2] > z + 1e-9 && Math.hypot(last[0] - p0.x, last[1] - p0.y) <= 1e-9;
-            if (sameXY) {
-              const pts: Vec3[] = [[...last!], [last![0], last![1], z], ...feat.line.slice(1).map(q => [q.x, q.y, z] as Vec3)];
-              const feeds = [transitionFeed, s.plungeFeed, ...feat.line.slice(1).map(() => ffeed)];
-              const roles: MotionRole[] = ['link', 'plunge', ...feat.line.slice(1).map(() => 'finish' as const)];
-              emit({ pts, feeds, roles, phase: 'finish', link: 'direct', materialSide: 'right' });
-            } else {
-              const pass: Pass = {
-                pts: feat.line.map(q => [q.x, q.y, z]),
-                feeds: feat.line.map((_, k) => (k === 0 ? s.plungeFeed : ffeed)),
-                link: 'retract',
-                materialSide: 'right',
-              };
-              emit({ ...finishRoles(pass), materialSide: 'right' });
-            }
-          }
-        }
-      }
-
-      // Cut open wall finish segments depth-by-depth, chaining cleared horizontal links at z_prev > floorZ.
-      const hasNextDirectTarget = (exitClear: Pt2, z: number, remainingAtZ: OpenFinishFeature[], nextZ: number | undefined): boolean => {
-        if (z <= floorZ + 2 * localStock.verticalTolerance + 1e-6) return false;
-        const candidates = remainingAtZ.length ? remainingAtZ : nextZ !== undefined ? openFeatures : [];
-        for (const cand of candidates) {
-          if (!cand.entryClear) continue;
-          const d = Math.hypot(exitClear.x - cand.entryClear.x, exitClear.y - cand.entryClear.y);
-          if (
-            d <= kMaxFinishClearLinkMm &&
-            localStock.certifyLink([exitClear.x, exitClear.y, z], [cand.entryClear.x, cand.entryClear.y, z], r).clear
-          )
-            return true;
-        }
-        return false;
-      };
-
-      for (let zi = 0; zi < finishLevels.length; zi++) {
-        const z = finishLevels[zi]!;
-        const nextZ = finishLevels[zi + 1];
-        const remaining = [...openFeatures];
-        while (remaining.length) {
-          let bestIdx = 0;
-          let bestDirect = false;
-          let bestHead = false;
-          let bestD2 = Infinity;
-          const hasPredecessor = (cand: OpenFinishFeature) =>
-            !!cand.entryClear &&
-            remaining.some(
-              other =>
-                other !== cand &&
-                !!other.exitClear &&
-                Math.hypot(other.exitClear.x - cand.entryClear!.x, other.exitClear.y - cand.entryClear!.y) <= kMaxFinishClearLinkMm &&
-                localStock.certifyLink([other.exitClear.x, other.exitClear.y, zProbe], [cand.entryClear!.x, cand.entryClear!.y, zProbe], r)
-                  .clear
-            );
-          const hasAnyDirectOrChain =
-            remaining.some(cand => !!cand.entryClear && canDirectHorizontal(last, cand.entryClear, z)) ||
-            (hasClearedDepth &&
-              remaining.length > 1 &&
-              remaining.some(
-                a =>
-                  !!a.exitClear &&
-                  remaining.some(
-                    b =>
-                      b !== a &&
-                      !!b.entryClear &&
-                      Math.hypot(a.exitClear!.x - b.entryClear.x, a.exitClear!.y - b.entryClear.y) <= kMaxFinishClearLinkMm &&
-                      localStock.certifyLink([a.exitClear!.x, a.exitClear!.y, zProbe], [b.entryClear.x, b.entryClear.y, zProbe], r).clear
-                  )
-              ));
-          if (hasAnyDirectOrChain) {
-            const canChain = hasClearedDepth && remaining.length > 1;
-            for (let i = 0; i < remaining.length; i++) {
-              const cand = remaining[i]!;
-              const direct = !!cand.entryClear && canDirectHorizontal(last, cand.entryClear, z);
-              const head = !direct && canChain ? !hasPredecessor(cand) : false;
-              const target = direct ? cand.entryClear! : cand.line[0]!;
-              const d2 = last ? dist2({ x: last[0], y: last[1] }, target) : 0;
-              if (
-                (direct && !bestDirect) ||
-                (direct === bestDirect && head && !bestHead) ||
-                (direct === bestDirect && head === bestHead && d2 < bestD2)
-              ) {
-                bestIdx = i;
-                bestDirect = direct;
-                bestHead = head;
-                bestD2 = d2;
-              }
-            }
-          }
-          const feat = remaining.splice(bestIdx, 1)[0]!;
-          const pts: Vec3[] = [];
-          const feeds: number[] = [];
-          const roles: MotionRole[] = [];
-          let link: 'direct' | 'retract' = 'retract';
-
-          if (bestDirect && feat.entryClear && last) {
-            link = 'direct';
-            if (Math.abs(last[2] - z) <= 1e-9) {
-              pts.push([feat.entryClear.x, feat.entryClear.y, z]);
-              feeds.push(transitionFeed);
-              roles.push('link');
-            } else {
-              pts.push([feat.entryClear.x, feat.entryClear.y, last[2]], [feat.entryClear.x, feat.entryClear.y, z]);
-              feeds.push(transitionFeed, s.plungeFeed);
-              roles.push('link', 'plunge');
-            }
-            pts.push([feat.line[0]!.x, feat.line[0]!.y, z]);
-            feeds.push(leadInFeed);
-            roles.push('lead-in');
-          } else {
-            pts.push([feat.line[0]!.x, feat.line[0]!.y, z]);
-            feeds.push(s.plungeFeed);
-            roles.push('approach');
-          }
-
-          for (const q of feat.line.slice(1)) {
-            pts.push([q.x, q.y, z]);
-            feeds.push(ffeed);
-            roles.push('finish');
-          }
-
-          if (feat.exitClear && hasNextDirectTarget(feat.exitClear, z, remaining, nextZ)) {
-            pts.push([feat.exitClear.x, feat.exitClear.y, z]);
-            feeds.push(leadOutFeed);
-            roles.push('lead-out');
-          }
-
-          emit({
-            pts,
-            feeds,
-            roles,
-            phase: 'finish',
-            link,
-            materialSide: 'right',
-          });
-        }
-      }
-    }
+    openPocketFinishPasses({
+      finishLines,
+      free,
+      clipArea,
+      topZ,
+      floorZ,
+      stepdown,
+      r,
+      allowance,
+      openingReserve,
+      pathTol,
+      s,
+      localStock,
+      getLast: () => last,
+      emit,
+    });
   }
   return passes;
 }
