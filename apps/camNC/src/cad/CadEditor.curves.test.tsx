@@ -221,6 +221,73 @@ describe('conic and spline drawing commands', () => {
     key('z', { ctrlKey: true });
     expect(latest().entities.find(e => e.id === curve.id)).toEqual(curve);
   });
+
+  it('adds a blue fit point on a closed periodic spline, drags it through native interpolation, and undoes drag and insertion separately', async () => {
+    const original = addSpline(createCadPart().sketch, {
+        closed: true,
+        points: [
+          { x: 20, y: 40 },
+          { x: 50, y: 10 },
+          { x: 80, y: 40 },
+          { x: 50, y: 70 },
+        ],
+      }),
+      curve = original.entities.at(-1)!;
+    if (curve.type !== 'spline') throw Error();
+    const map = (s: CadSketch) => new Map(s.entities.filter((e): e is CadPointEntity => e.type === 'point').map(e => [e.id, e]));
+    const before = Array.from({ length: 51 }, (_, i) => evaluateCurvePoint(curve, map(original), i / 50));
+    const { canvas, latest } = await setup(original);
+    await tool('Spline control point');
+    const p = evaluateCurvePoint(curve, map(original), 0.875);
+    click(p.x, p.y);
+    await checked();
+    const next = latest().entities.find(e => e.id === curve.id)!;
+    if (next.type !== 'spline') throw Error();
+    expect(next.closed).toBe(true);
+    expect(next.fitPointIds).toHaveLength(5);
+    expect(next.controlPointIds).toHaveLength(5);
+    for (let i = 1; i < next.fitParameters.length; i++) {
+      expect(next.fitParameters[i]!).toBeGreaterThan(next.fitParameters[i - 1]!);
+    }
+    before.forEach((pt, i) => {
+      const q = evaluateCurvePoint(next, map(latest()), i / 50);
+      expect(q.x).toBeCloseTo(pt.x, 5);
+      expect(q.y).toBeCloseTo(pt.y, 5);
+    });
+    const id = next.fitPointIds.find(fitId => !curve.fitPointIds.includes(fitId))!,
+      added = map(latest()).get(id)!;
+    expect(canvas.querySelector(`circle.cad-point[data-entity-id="${id}"]`)!.getAttribute('fill')).toBe('#0000ff');
+    const beforeDrag = map(latest());
+    const start = new DOMPoint(added.x, -added.y).matrixTransform(canvas.getScreenCTM()!),
+      end = new DOMPoint(added.x - 6, -added.y - 12).matrixTransform(canvas.getScreenCTM()!);
+    fireEvent.pointerDown(canvas.querySelector(`circle.cad-point[data-entity-id="${id}"]`)!, {
+      clientX: start.x,
+      clientY: start.y,
+      button: 0,
+      pointerId: 1,
+    });
+    fireEvent.pointerMove(canvas, { clientX: end.x, clientY: end.y, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: end.x, clientY: end.y, button: 0, pointerId: 1 });
+    await waitFor(() => expect(map(latest()).get(id)!.y).toBeGreaterThan(added.y + 6), { timeout: 20000 });
+    await checked();
+    const moved = latest().entities.find(e => e.id === curve.id)!;
+    if (moved.type !== 'spline') throw Error();
+    const out = map(latest());
+    for (const stableId of curve.fitPointIds) {
+      expect(out.get(stableId)!.x).toBeCloseTo(beforeDrag.get(stableId)!.x, 5);
+      expect(out.get(stableId)!.y).toBeCloseTo(beforeDrag.get(stableId)!.y, 5);
+    }
+    moved.fitParameters.forEach((t, i) => {
+      const a = evaluateCurvePoint(moved, out, t),
+        b = out.get(moved.fitPointIds[i]!)!;
+      expect(a.x).toBeCloseTo(b.x, 5);
+      expect(a.y).toBeCloseTo(b.y, 5);
+    });
+    key('z', { ctrlKey: true });
+    expect(map(latest()).get(id)!.y).toBeCloseTo(added.y, 5);
+    key('z', { ctrlKey: true });
+    expect(latest().entities.find(e => e.id === curve.id)).toEqual(curve);
+  });
   it('protects a spline tangent handle from direct Delete while explicit curve Delete still removes its geometry', async () => {
     const original = addSpline(createCadPart().sketch, {
         points: [

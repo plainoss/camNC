@@ -437,6 +437,82 @@ export function insertRationalKnot(data: RationalCurveData, parameter: number): 
   };
 }
 
+/** Periodic Boehm knot insertion adds one ring pole without moving the closed cubic spline. */
+export function insertPeriodicRationalKnot(
+  data: RationalCurveData,
+  parameter: number
+): RationalCurveData & { insertedPoleIndex: number; insertedKnotIndex: number } {
+  if (data.degree !== 3) throw new Error('Periodic knot insertion supports cubic splines.');
+  const p = 3;
+  const n = data.poles.length;
+  if (n < 3 || data.weights.length !== n || data.knots.length !== n + 7) throw new Error('Invalid periodic spline data.');
+  if (!Number.isFinite(parameter) || parameter <= 1e-7 || parameter >= 1 - 1e-7) throw new Error('Choose an interior point on the spline.');
+  const lo = data.knots[3]!;
+  const hi = data.knots[n + 3]!;
+  const T = hi - lo;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(T > 0)) throw new Error('Invalid periodic spline knot domain.');
+  const kInt = data.knots.slice(3, n + 4);
+  let u = lo + parameter * T;
+  const snapped = kInt.find(k => Math.abs(k - u) < 1e-12);
+  if (snapped !== undefined) u = snapped;
+  if (u <= lo || u >= hi) throw new Error('Choose an interior point on the spline.');
+  if (kInt.filter(k => Math.abs(k - u) < 1e-12).length >= p) throw new Error('That spline knot already has its maximum multiplicity.');
+
+  const kWrap = (j: number) => kInt[((j % n) + n) % n]! + Math.floor(j / n) * T;
+  const poleWrap = (j: number) => ((j % n) + n) % n;
+  const kk: number[] = [];
+  for (let j = -n - 3; j <= 2 * n + 3; j++) kk.push(kWrap(j));
+  let poles: Homogeneous[] = [];
+  for (let j = -n - 1; j < 2 * n + 2; j++) {
+    const idx = poleWrap(j);
+    const pt = data.poles[idx]!;
+    const w = data.weights[idx]!;
+    poles.push([pt.x * w, pt.y * w, w]);
+  }
+
+  const insertAt = (rawU: number) => {
+    const near = kk.find(value => Math.abs(value - rawU) < 1e-12);
+    const targetU = near !== undefined ? near : rawU;
+    const k = spanAt(kk, p, poles.length, targetU);
+    const s = kk.filter(value => Math.abs(value - targetU) < 1e-12).length;
+    const next: Homogeneous[] = Array(poles.length + 1);
+    for (let i = 0; i <= k - p; i++) next[i] = poles[i]!;
+    for (let i = k - s; i < poles.length; i++) next[i + 1] = poles[i]!;
+    for (let i = k - p + 1; i <= k - s; i++) {
+      const denom = kk[i + p]! - kk[i]!;
+      const alpha = denom ? (targetU - kk[i]!) / denom : 0;
+      next[i] = poles[i]!.map((v, j) => alpha * v + (1 - alpha) * poles[i - 1]![j]!) as Homogeneous;
+    }
+    kk.splice(k + 1, 0, targetU);
+    poles = next;
+    return { k, s };
+  };
+
+  insertAt(u - T);
+  const curLoIdx = kk.indexOf(lo);
+  const { k: kU, s } = insertAt(u);
+  const insertedPoleIndex = (((kU - s - (curLoIdx - 2)) % (n + 1)) + (n + 1)) % (n + 1);
+  insertAt(u + T);
+
+  const loIdx = kk.indexOf(lo);
+  const hiIdx = kk.indexOf(hi);
+  const newKInt = kk.slice(loIdx, hiIdx + 1);
+  const m = n + 1;
+  const newKWrap = (j: number) => newKInt[((j % m) + m) % m]! + Math.floor(j / m) * T;
+  const newKnots = Array.from({ length: m + 7 }, (_, t) => newKWrap(t - 3));
+  const ringPoles = poles.slice(loIdx - 2, loIdx - 2 + m);
+  const insertedKnotIndex = 3 + (kU + 1 - loIdx);
+
+  return {
+    poles: ringPoles.map(h => ({ x: h[0] / h[2], y: h[1] / h[2] })),
+    weights: ringPoles.map(h => h[2]),
+    degree: p,
+    knots: newKnots,
+    insertedPoleIndex,
+    insertedKnotIndex,
+  };
+}
+
 /** Exact homogeneous degree elevation adds one Bézier control without changing its shape. */
 export function elevateBezierData(data: RationalCurveData): RationalCurveData {
   const n = data.degree;

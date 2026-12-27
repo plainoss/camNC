@@ -13,6 +13,9 @@ import {
   evaluateCadDocument,
   evaluateCurvePoint,
   evaluateCurveTangent,
+  evaluateRationalCurve,
+  fitSplineData,
+  insertPeriodicRationalKnot,
   parseCadDocument,
   insertCurveControlPoint,
   removeEntity,
@@ -324,5 +327,160 @@ describe('analytic editable sketch curves', () => {
       before = structuredClone(sketch);
     expect(() => insertCurveControlPoint(sketch, curve.id, 0.4)).toThrow(/64 fit points/);
     expect(sketch).toEqual(before);
+  });
+
+  it('preserves periodic cubic spline geometry within < 1e-11 mm across spans and ring sizes', () => {
+    const padPeriodic = (data: { poles: { x: number; y: number }[]; weights: number[]; knots: number[]; degree: number }) => ({
+      poles: [data.poles.at(-1)!, ...data.poles, data.poles[0]!, data.poles[1]!],
+      weights: [data.weights.at(-1)!, ...data.weights, data.weights[0]!, data.weights[1]!],
+      knots: data.knots,
+      degree: data.degree,
+    });
+    for (const n of [3, 4, 5, 7]) {
+      const fitPts = Array.from({ length: n }, (_, i) => {
+        const angle = (2 * Math.PI * i) / n;
+        const r = 30 + (i % 2) * 8;
+        return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
+      });
+      const base = fitSplineData(fitPts, true);
+      const paddedBefore = padPeriodic(base);
+      for (const param of [0.01, 0.17, 0.5, 0.83, 0.99]) {
+        const refined = insertPeriodicRationalKnot(base, param);
+        expect(refined.poles).toHaveLength(n + 1);
+        expect(refined.weights).toHaveLength(n + 1);
+        expect(refined.knots).toHaveLength(n + 8);
+        expect(refined.insertedPoleIndex).toBeGreaterThanOrEqual(0);
+        expect(refined.insertedPoleIndex).toBeLessThanOrEqual(n);
+        const paddedAfter = padPeriodic(refined);
+        for (let k = 0; k <= 100; k++) {
+          const t = k === 0 ? 0 : k === 100 ? 1 : k / 100;
+          const p = evaluateRationalCurve(paddedBefore, t);
+          const q = evaluateRationalCurve(paddedAfter, t);
+          expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeLessThan(1e-11);
+        }
+        for (const seamT of [0, 0.01, 0.99, 1]) {
+          const p = evaluateRationalCurve(paddedBefore, seamT);
+          const q = evaluateRationalCurve(paddedAfter, seamT);
+          expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeLessThan(1e-11);
+        }
+      }
+      // Multiple sequential insertions, including repeated knot up to multiplicity 3 and rejection beyond multiplicity 3.
+      const once = insertPeriodicRationalKnot(base, 0.13);
+      const twice = insertPeriodicRationalKnot(once, 0.13);
+      const thriceSame = insertPeriodicRationalKnot(twice, 0.13);
+      const fourth = insertPeriodicRationalKnot(thriceSame, 0.89);
+      const paddedFourth = padPeriodic(fourth);
+      for (let k = 0; k <= 100; k++) {
+        const t = k / 100;
+        const p = evaluateRationalCurve(paddedBefore, t);
+        const q = evaluateRationalCurve(paddedFourth, t);
+        expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeLessThan(1e-11);
+      }
+      expect(() => insertPeriodicRationalKnot(thriceSame, 0.13)).toThrow(/maximum multiplicity/);
+      expect(() => insertPeriodicRationalKnot(base, 0)).toThrow(/interior/);
+      expect(() => insertPeriodicRationalKnot(base, 1)).toThrow(/interior/);
+    }
+  });
+
+  it('inserts fit points into closed periodic splines including the closing span and solves drags cleanly', async () => {
+    let sketch = addSpline(createCadPart().sketch, {
+      closed: true,
+      points: [
+        { x: 0, y: 30 },
+        { x: 30, y: 0 },
+        { x: 60, y: 30 },
+        { x: 30, y: 60 },
+      ],
+    });
+    const curve = lastCurve(sketch);
+    if (curve.type !== 'spline') throw Error();
+    const before = Array.from({ length: 101 }, (_, i) => evaluateCurvePoint(curve, points(sketch), i / 100));
+
+    // Closing span (0.75, 1) insertion keeps fitParameters strictly ascending and curve unchanged.
+    sketch = insertCurveControlPoint(sketch, curve.id, 0.875);
+    sketch = insertCurveControlPoint(sketch, curve.id, 0.125);
+    const after = sketch.entities.find(e => e.id === curve.id)!;
+    if (after.type !== 'spline') throw Error();
+    expect(after.closed).toBe(true);
+    expect(after.fitPointIds).toHaveLength(6);
+    expect(after.controlPointIds).toHaveLength(6);
+    expect(after.fitParameters).toEqual([0, 0.125, 0.25, 0.5, 0.75, 0.875]);
+    before.forEach((p, i) => {
+      const q = evaluateCurvePoint(after, points(sketch), i / 100);
+      expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeLessThan(1e-11);
+    });
+    expect(validateCadDocument(document(sketch)).filter(d => d.severity === 'error')).toEqual([]);
+
+    // Reject duplicate near seam (0 / 1) without modifying sketch.
+    const snapshot = structuredClone(sketch);
+    expect(() => insertCurveControlPoint(sketch, curve.id, 1 - 1e-8)).toThrow();
+    expect(() => insertCurveControlPoint(sketch, curve.id, 1e-8)).toThrow();
+    expect(() => insertCurveControlPoint(sketch, curve.id, 0.875)).toThrow(/already has a spline fit point/);
+    expect(sketch).toEqual(snapshot);
+
+    // Fix an existing fit point and drag the closing-span inserted fit point; verify 0 conflicts & 0 redundants.
+    const fixedFitId = after.fitPointIds[0]!;
+    const fixedBefore = points(sketch).get(fixedFitId)!;
+    sketch = {
+      ...sketch,
+      entities: sketch.entities.map(e => (e.id === fixedFitId ? { ...e, fixed: true } : e)),
+    };
+    const newFitId = after.fitPointIds[5]!;
+    const newFitBefore = points(sketch).get(newFitId)!;
+    const solved = await solveCadDocument(document(sketch), {
+      drag: { pointId: newFitId, x: newFitBefore.x - 8, y: newFitBefore.y + 10 },
+    });
+    expect(solved.status).toBe('solved');
+    expect(solved.diagnostics.filter(d => d.code === 'constraint-conflict' || d.code === 'redundant-constraint')).toEqual([]);
+    const out = solved.document.parts[0]!.sketch;
+    const map = points(out);
+    const finalCurve = out.entities.find(e => e.id === curve.id)!;
+    if (finalCurve.type !== 'spline') throw Error();
+    expect(map.get(fixedFitId)!).toMatchObject({ x: fixedBefore.x, y: fixedBefore.y, fixed: true });
+    expect(map.get(newFitId)!.x).toBeCloseTo(newFitBefore.x - 8, 5);
+    expect(map.get(newFitId)!.y).toBeCloseTo(newFitBefore.y + 10, 5);
+    finalCurve.fitParameters.forEach((t, i) => {
+      const p = evaluateCurvePoint(finalCurve, map, t);
+      const q = map.get(finalCurve.fitPointIds[i]!)!;
+      expect(p.x).toBeCloseTo(q.x, 5);
+      expect(p.y).toBeCloseTo(q.y, 5);
+    });
+
+    // Minimal 3-fit-point periodic spline supports first-span and closing-span insertions with driving distance preserved.
+    let minimal = addSpline(createCadPart().sketch, {
+      closed: true,
+      points: [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 20, y: 35 },
+      ],
+    });
+    const minCurve = lastCurve(minimal);
+    if (minCurve.type !== 'spline') throw Error();
+    minimal = {
+      ...minimal,
+      entities: minimal.entities.map(e => (e.id === minCurve.fitPointIds[0] ? { ...e, fixed: true } : e)),
+    };
+    minimal = addConstraint(minimal, {
+      type: 'distance',
+      pointAId: minCurve.fitPointIds[0]!,
+      pointBId: minCurve.fitPointIds[1]!,
+      value: 40,
+    });
+    minimal = insertCurveControlPoint(minimal, minCurve.id, 0.08);
+    minimal = insertCurveControlPoint(minimal, minCurve.id, 0.91);
+    const minAfter = minimal.entities.find(e => e.id === minCurve.id)!;
+    if (minAfter.type !== 'spline') throw Error();
+    expect(minAfter.fitParameters).toEqual([0, 0.08, 1 / 3, 2 / 3, 0.91]);
+    expect(validateCadDocument(document(minimal)).filter(d => d.severity === 'error')).toEqual([]);
+    const minSolved = await solveCadDocument(document(minimal), {
+      drag: { pointId: minAfter.fitPointIds[4]!, x: 5, y: 22 },
+    });
+    expect(minSolved.status).toBe('solved');
+    expect(minSolved.diagnostics.filter(d => d.code === 'constraint-conflict' || d.code === 'redundant-constraint')).toEqual([]);
+    const minMap = points(minSolved.document.parts[0]!.sketch);
+    const minP0 = minMap.get(minCurve.fitPointIds[0]!)!;
+    const minP1 = minMap.get(minCurve.fitPointIds[1]!)!;
+    expect(Math.hypot(minP1.x - minP0.x, minP1.y - minP0.y)).toBeCloseTo(40, 5);
   });
 });

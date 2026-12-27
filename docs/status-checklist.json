@@ -375,7 +375,7 @@
             "sketch/draw/bezier-escape-keeps-points",
             "apps/camNC/src/cad/CadEditor.curves.test.tsx"
           ],
-          "note": "Adding a fit point to a periodic spline is unsupported. Bezier degree is limited to 15. Inserting a fit point may reshape unconstrained geometry while keeping fixed points and driving dimensions."
+          "note": "Supports fit-point insertion on open and closed periodic splines. Bezier degree is limited to 15. Inserting a fit point may reshape unconstrained geometry while keeping fixed points and driving dimensions."
         },
         {
           "item": "Ellipses",

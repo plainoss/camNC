@@ -288,7 +288,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       );
     const curve = sketch.entities.find(entity => entity.id === hit?.entityId);
     if (!curve || (curve.type !== 'spline' && curve.type !== 'bezier'))
-      return setMessage('Choose an open spline or a Bezier control-polygon segment.');
+      return setMessage('Choose a spline or a Bezier control-polygon segment.');
     try {
       changeSketch(insertCurveControlPoint(sketch, curve.id, hit?.parameter ?? 0.5));
       chooseTool('select');

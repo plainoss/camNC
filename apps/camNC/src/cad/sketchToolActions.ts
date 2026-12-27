@@ -253,7 +253,7 @@ export function chooseSketchTool(editor: SketchEditorInput, next: Tool) {
                                                   : next === 'spline' || next === 'bezier'
                                                     ? `Click ${next === 'spline' ? 'fit' : 'control'} points. Double-click the last point or press Enter to finish.`
                                                     : next === 'curveControlPoint'
-                                                      ? 'Click an open spline or a segment of a Bezier control polygon to add a point while preserving its shape.'
+                                                      ? 'Click a spline or a segment of a Bezier control polygon to add a point while preserving its shape.'
                                                       : 'Select a line, circle, point pair or existing dimension.'
   );
   svg.current?.focus();
