@@ -138,6 +138,7 @@ const CONSTRAINT_TOOLS: readonly ConstraintCommandTool[] = [
   'perpendicular',
   'equal',
   'tangent',
+  'normal',
 ];
 
 /** Some selection of 1–`max` entities of any kind. */

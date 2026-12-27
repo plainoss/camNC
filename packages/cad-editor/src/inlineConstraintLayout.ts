@@ -51,6 +51,7 @@ const labels: Record<InlineConstraintKind, string> = {
   equal: 'Equal',
   parallel: 'Parallel',
   perpendicular: 'Perpendicular',
+  normal: 'Normal',
   symmetricPoints: 'Symmetric',
   symmetricCurves: 'Symmetric',
   fix: 'Fixed point',
@@ -177,6 +178,18 @@ export function layoutInlineConstraints(sketch: CadSketch, scale: number): Inlin
     // Equal and parallel relations mark both members, with a shared logical selection ID.
     if ((kind === 'parallel' || kind === 'equal') && refs.length === 2) {
       refs.forEach(e => add(curveAnchor(e), e));
+    } else if (constraint.type === 'normal') {
+      const pt = constraint.pointId ? points.get(constraint.pointId) : undefined;
+      const shared = pt ?? joinedAnchor(refs);
+      const anchors = refs.flatMap(e => {
+        const p = curveAnchor(e);
+        return p ? [p] : [];
+      });
+      const [firstAnchor, secondAnchor] = anchors;
+      add(
+        shared ?? (firstAnchor && secondAnchor && anchors.length === 2 ? midpoint(firstAnchor, secondAnchor) : (firstAnchor ?? null)),
+        refs[0]
+      );
     } else if ('pointId' in constraint) {
       add(points.get(constraint.pointId) ?? null, entities.get(constraint.entityId));
     } else if ('pointAId' in constraint) {

@@ -481,27 +481,13 @@ function resolveEvaluatedPointWorld(
   return used.pointId ? cornerAt(document, part, used.pointId, used.side, used.copyId) : null;
 }
 
-/**
- * The corners of the other parts, as a sketch on `frame` sees them, so an edge used from the view can be tied to the
- * corners it runs between. Keys are positions rounded to a thousandth of a mm.
- */
-export function cadCornerSources(
-  document: CadDocument,
-  frame: Frame,
-  except?: string,
-  sourcePart?: string | CornerInstance,
-  preEvaluated?: readonly EvaluatedCadPart[]
-): Map<string, CadUsedPointReference> {
-  const sources = new Map<string, CadUsedPointReference>();
-  const { resolvedDoc, candidateParts, evaluatedMap } = prepareSourceLookup(document, except, sourcePart, preEvaluated);
-  const add = (part: CadPart, copyId: string | undefined, local: Vec3, ref: CadUsedPointReference) => {
-    const at = localToWorld(resolvedDoc, part, local, copyId);
-    if (!at) return;
-    const { x, y } = onPlane(frame, at);
-    const key = cornerKey(x, y);
-    if (!sources.has(key)) sources.set(key, ref);
-  };
-
+function visitPartCornerSources(
+  resolvedDoc: CadDocument,
+  candidateParts: readonly CadPart[],
+  evaluatedMap: ReadonlyMap<string, EvaluatedCadPart>,
+  sourcePart: string | CornerInstance | undefined,
+  visit: (part: CadPart, copyId: string | undefined, local: Vec3, ref: CadUsedPointReference) => void
+) {
   for (const part of candidateParts) {
     const copyIds = typeof sourcePart === 'object' ? [sourcePart.copyId] : [undefined, ...(part.copies ?? []).map(copy => copy.id)];
     const evaluated = evaluatedMap.get(part.id);
@@ -512,7 +498,7 @@ export function cadCornerSources(
       if (entity.type !== 'point' || entity.construction) continue;
       for (const copyId of copyIds)
         for (const side of ['top', 'bottom'] as const)
-          add(part, copyId, [entity.x, entity.y, side === 'top' ? part.thickness : 0], {
+          visit(part, copyId, [entity.x, entity.y, side === 'top' ? part.thickness : 0], {
             partId: part.id,
             pointId: entity.id,
             side,
@@ -528,7 +514,7 @@ export function cadCornerSources(
             ['start', info.start],
             ['end', info.end],
           ] as const)
-            add(part, copyId, [pt.x, pt.y, side === 'top' ? part.thickness : 0], {
+            visit(part, copyId, [pt.x, pt.y, side === 'top' ? part.thickness : 0], {
               partId: part.id,
               ...(copyId && { copyId }),
               side,
@@ -548,7 +534,7 @@ export function cadCornerSources(
               side = cutLevelSide(cut, level),
               featureId = `cut:${cut.id}:${level}`;
             for (const pt of corners)
-              add(part, copyId, [entry.underside ? -pt.x : pt.x, pt.y, z], {
+              visit(part, copyId, [entry.underside ? -pt.x : pt.x, pt.y, z], {
                 partId: part.id,
                 ...(copyId && { copyId }),
                 side,
@@ -561,7 +547,7 @@ export function cadCornerSources(
             const z = cutLevelZ(part, cut, level),
               side = cutLevelSide(cut, level);
             cut.outline.forEach((pt, i) =>
-              add(part, copyId, [pt.x, pt.y, z], {
+              visit(part, copyId, [pt.x, pt.y, z], {
                 partId: part.id,
                 ...(copyId && { copyId }),
                 side,
@@ -572,7 +558,7 @@ export function cadCornerSources(
             cut.islands.forEach((island, islandIdx) => {
               if (!fitCirclePolygon(island))
                 island.forEach((pt, i) =>
-                  add(part, copyId, [pt.x, pt.y, z], {
+                  visit(part, copyId, [pt.x, pt.y, z], {
                     partId: part.id,
                     ...(copyId && { copyId }),
                     side,
@@ -600,7 +586,7 @@ export function cadCornerSources(
             continue;
           loop.points.forEach((pt, i) => {
             for (const side of ['top', 'bottom'] as const)
-              add(part, copyId, [pt.x, pt.y, side === 'top' ? part.thickness : 0], {
+              visit(part, copyId, [pt.x, pt.y, side === 'top' ? part.thickness : 0], {
                 partId: part.id,
                 ...(copyId && { copyId }),
                 side,
@@ -612,7 +598,48 @@ export function cadCornerSources(
       }
     }
   }
+}
+
+/**
+ * The corners of the other parts, as a sketch on `frame` sees them, so an edge used from the view can be tied to the
+ * corners it runs between. Keys are positions rounded to a thousandth of a mm.
+ */
+export function cadCornerSources(
+  document: CadDocument,
+  frame: Frame,
+  except?: string,
+  sourcePart?: string | CornerInstance,
+  preEvaluated?: readonly EvaluatedCadPart[]
+): Map<string, CadUsedPointReference> {
+  const sources = new Map<string, CadUsedPointReference>();
+  const { resolvedDoc, candidateParts, evaluatedMap } = prepareSourceLookup(document, except, sourcePart, preEvaluated);
+  visitPartCornerSources(resolvedDoc, candidateParts, evaluatedMap, sourcePart, (part, copyId, local, ref) => {
+    const at = localToWorld(resolvedDoc, part, local, copyId);
+    if (!at) return;
+    const { x, y } = onPlane(frame, at);
+    const key = cornerKey(x, y);
+    if (!sources.has(key)) sources.set(key, ref);
+  });
   return sources;
+}
+
+/** Match an exact 3D world vertex on a physical part/copy, keeping vertical endpoints distinct across Z. */
+export function cadEndpointSourceAtWorld(
+  document: CadDocument,
+  owner: CornerInstance,
+  worldPos: Vec3,
+  preEvaluated?: readonly EvaluatedCadPart[]
+): CadUsedPointReference | undefined {
+  const { resolvedDoc, candidateParts, evaluatedMap } = prepareSourceLookup(document, undefined, owner, preEvaluated);
+  let best: { ref: CadUsedPointReference; dist: number } | undefined;
+  visitPartCornerSources(resolvedDoc, candidateParts, evaluatedMap, owner, (part, copyId, local, ref) => {
+    if (best && best.dist < 1e-3) return;
+    const at = localToWorld(resolvedDoc, part, local, copyId);
+    if (!at) return;
+    const dist = Math.hypot(at[0] - worldPos[0], at[1] - worldPos[1], at[2] - worldPos[2]);
+    if (dist < 1e-2 && (!best || dist < best.dist)) best = { ref, dist };
+  });
+  return best?.ref;
 }
 
 /**
@@ -748,6 +775,13 @@ export function cadCurveSources(
   return curves;
 }
 
+const usedRefHasCopyId = (ref: CadUsedPointReference): boolean =>
+  Boolean(ref.copyId || (ref.pierce && (usedRefHasCopyId(ref.pierce.a) || usedRefHasCopyId(ref.pierce.b))));
+const usedRefNeedsEval = (ref: CadUsedPointReference): boolean =>
+  Boolean(ref.featureId || ref.entityId || (ref.pierce && (usedRefNeedsEval(ref.pierce.a) || usedRefNeedsEval(ref.pierce.b))));
+const usedRefPartIds = (ref: CadUsedPointReference): string[] =>
+  ref.pierce ? [ref.partId, ...usedRefPartIds(ref.pierce.a), ...usedRefPartIds(ref.pierce.b)] : [ref.partId];
+
 /**
  * A part's sketch with its used points, circles, and arcs where the references they came from are now, so geometry
  * used from another part follows it. A source that's gone leaves the geometry where it was, still fixed.
@@ -755,7 +789,11 @@ export function cadCurveSources(
 export function withUsedPoints(document: CadDocument, part: CadPart): CadSketch {
   if (!part.sketch.entities.some(entity => 'used' in entity && !!entity.used)) return part.sketch;
   // Copy placements may still be from before this solver pass; regenerate them before reading a bound vertex or curve.
-  if (part.sketch.entities.some(entity => 'used' in entity && !!entity.used?.copyId))
+  if (
+    part.sketch.entities.some(
+      entity => 'used' in entity && entity.used && (entity.type === 'point' ? usedRefHasCopyId(entity.used) : Boolean(entity.used.copyId))
+    )
+  )
     document = resolvePartPatterns(resolveDrawnPlacements(document).document);
   const frame = cadSketchFrame(document, part);
   if (!frame) return part.sketch;
@@ -764,19 +802,44 @@ export function withUsedPoints(document: CadDocument, part: CadPart): CadSketch 
     entity =>
       'used' in entity &&
       entity.used &&
-      (entity.type === 'circle' || entity.type === 'arc' || Boolean(entity.used.featureId) || Boolean(entity.used.entityId))
+      (entity.type === 'circle' || entity.type === 'arc' || (entity.type === 'point' && usedRefNeedsEval(entity.used)))
   );
   const resolvedDoc = needsEval ? resolveFeatureDocument(document) : document;
   const evaluatedMap = needsEval
     ? evaluateSourceParts(
         resolvedDoc,
-        new Set(part.sketch.entities.flatMap(entity => ('used' in entity && entity.used ? [entity.used.partId] : [])))
+        new Set(
+          part.sketch.entities.flatMap(entity =>
+            'used' in entity && entity.used ? (entity.type === 'point' ? usedRefPartIds(entity.used) : [entity.used.partId]) : []
+          )
+        )
       )
     : new Map<string, EvaluatedCadPart>();
 
   let changed = false;
   const entities = part.sketch.entities.map((entity): CadEntity => {
     if (entity.type === 'point' && entity.used) {
+      if (entity.used.pierce) {
+        const { a, b } = entity.used.pierce;
+        const sourceA = resolvedDoc.parts.find(candidate => candidate.id === a.partId);
+        const sourceB = resolvedDoc.parts.find(candidate => candidate.id === b.partId);
+        const worldA = sourceA && resolveEvaluatedPointWorld(resolvedDoc, sourceA, a, evaluatedMap.get(sourceA.id));
+        const worldB = sourceB && resolveEvaluatedPointWorld(resolvedDoc, sourceB, b, evaluatedMap.get(sourceB.id));
+        if (!worldA || !worldB) return entity;
+        const pA = onPlane(frame, worldA),
+          pB = onPlane(frame, worldB);
+        if (
+          Math.abs(pA.z - pB.z) <= kOnPlane ||
+          !(pA.z * pB.z <= kOnPlane * kOnPlane || Math.abs(pA.z) <= kOnPlane || Math.abs(pB.z) <= kOnPlane)
+        )
+          return entity;
+        const t = Math.max(0, Math.min(1, -pA.z / (pB.z - pA.z)));
+        const x = pA.x + t * (pB.x - pA.x);
+        const y = pA.y + t * (pB.y - pA.y);
+        if (Math.abs(x - entity.x) < 1e-9 && Math.abs(y - entity.y) < 1e-9) return entity;
+        changed = true;
+        return { ...entity, x, y };
+      }
       const source = resolvedDoc.parts.find(candidate => candidate.id === entity.used!.partId);
       const at = source && resolveEvaluatedPointWorld(resolvedDoc, source, entity.used, evaluatedMap.get(source.id));
       if (!at) return entity;

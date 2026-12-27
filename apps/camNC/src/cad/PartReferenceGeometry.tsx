@@ -1,4 +1,4 @@
-import type { PartEdge } from './partEdges';
+import type { PartEdge, PiercingEdge } from './partEdges';
 import { partVertices } from './partVertices';
 
 function arcPath(cx: number, cy: number, r: number, startAngle: number, endAngle: number): string {
@@ -11,7 +11,19 @@ function arcPath(cx: number, cy: number, r: number, startAngle: number, endAngle
 }
 
 /** Vertices follow edges in paint order so a corner can be picked without selecting its incident edge. */
-export function PartReferenceGeometry({ edges, picked, pixelScale }: { edges: PartEdge[]; picked: string[]; pixelScale: number }) {
+export function PartReferenceGeometry({
+  edges,
+  piercingEdges,
+  picked,
+  pendingPierceKey,
+  pixelScale,
+}: {
+  edges: PartEdge[];
+  piercingEdges?: PiercingEdge[];
+  picked: string[];
+  pendingPierceKey?: string | null;
+  pixelScale: number;
+}) {
   return (
     <g className="cad-part-edges" aria-label="Edges and vertices of the parts behind the sketch">
       {edges.map(edge => {
@@ -47,6 +59,53 @@ export function PartReferenceGeometry({ edges, picked, pixelScale }: { edges: Pa
           vectorEffect="non-scaling-stroke"
         />
       ))}
+      {piercingEdges?.map(pierce => {
+        const active = pendingPierceKey === pierce.key;
+        const r = 6 / pixelScale;
+        const arm = 9 / pixelScale;
+        const stroke = active ? '#1d4ed8' : 'rgb(47 128 237 / 0.85)';
+        return (
+          <g
+            key={pierce.key}
+            data-part-pierce-edge={pierce.key}
+            data-part-source={pierce.partId}
+            data-part-copy={pierce.copyId}
+            data-part-ambiguous={pierce.ambiguous ? '' : undefined}
+            style={{ pointerEvents: 'all', cursor: 'pointer' }}>
+            <circle cx={pierce.x} cy={-pierce.y} r={arm} fill="transparent" stroke="none" pointerEvents="all" />
+            <circle
+              cx={pierce.x}
+              cy={-pierce.y}
+              r={r}
+              fill={active ? 'rgb(47 128 237 / 0.24)' : 'rgb(47 128 237 / 0.1)'}
+              stroke={stroke}
+              strokeWidth={1.5}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="all"
+            />
+            <line
+              x1={pierce.x - arm}
+              y1={-pierce.y}
+              x2={pierce.x + arm}
+              y2={-pierce.y}
+              stroke={stroke}
+              strokeWidth={1.25}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+            <line
+              x1={pierce.x}
+              y1={-pierce.y - arm}
+              x2={pierce.x}
+              y2={-pierce.y + arm}
+              stroke={stroke}
+              strokeWidth={1.25}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          </g>
+        );
+      })}
     </g>
   );
 }

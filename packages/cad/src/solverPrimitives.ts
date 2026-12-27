@@ -349,6 +349,82 @@ export function solverConstraint(
       if (a.type === 'arc' && b.type === 'arc') return { id, type: 'tangent_aa', a1_id: a.id, a2_id: b.id };
       return { id, type: 'tangent_ca', c_id: a.id, a_id: b.id };
     }
+    case 'normal': {
+      let a = entities.get(c.entityAId)!,
+        b = entities.get(c.entityBId)!;
+      const rawPointId = c.pointId ?? coincident.match(curveEndpointIds(a), curveEndpointIds(b))?.[0];
+      if (!rawPointId) throw new Error('Normal constraint requires a shared endpoint or contact point.');
+      const canonicalPointId = coincident.canonical(rawPointId);
+      const points = new Map([...entities].filter((entry): entry is [string, CadPointEntity] => entry[1].type === 'point'));
+      const contactPoint = points.get(canonicalPointId) ?? points.get(rawPointId)!;
+      const curveContact = (curve: CadEntity): { param?: string | number; tangent: import('./types').CadPoint } => {
+        if (curve.type === 'line') return { tangent: evaluateCurveTangent(curve, points, 0) };
+        if (curve.type === 'circle' || curve.type === 'arc') {
+          const center = points.get(curve.centerId)!;
+          return { tangent: { x: -(contactPoint.y - center.y), y: contactPoint.x - center.x } };
+        }
+        if (isNurbsCurve(curve)) {
+          const ends = curveEndpointIds(curve);
+          if (ends[0] && coincident.equivalent(ends[0], rawPointId)) return { tangent: evaluateCurveTangent(curve, points, 0) };
+          if (ends[1] && coincident.equivalent(ends[1], rawPointId)) return { tangent: evaluateCurveTangent(curve, points, 1) };
+          const poc = constraints.find(
+            (rel): rel is Extract<CadConstraint, { type: 'pointOnCurve' }> =>
+              rel.type === 'pointOnCurve' && rel.entityId === curve.id && coincident.equivalent(rel.pointId, rawPointId)
+          );
+          if (curve.type === 'ellipse') {
+            const t = poc ? poc.parameter : closestCurvePoint(curve, points, contactPoint).parameter;
+            return { tangent: evaluateCurveTangent(curve, points, t) };
+          }
+          const data = rationalCurveData(curve, points),
+            lo = data.knots[data.degree]!,
+            hi = data.knots[data.poles.length]!;
+          if (poc) {
+            return {
+              param: poc.parameterFixed ? lo + poc.parameter * (hi - lo) : `${poc.id}:parameter`,
+              tangent: evaluateCurveTangent(curve, points, poc.parameter),
+            };
+          }
+          if (curve.type === 'spline') {
+            const fitIdx = curve.fitPointIds.findIndex(fid => coincident.equivalent(fid, rawPointId));
+            if (fitIdx >= 0) {
+              const t = curve.fitParameters[fitIdx]!;
+              return { param: lo + t * (hi - lo), tangent: evaluateCurveTangent(curve, points, t) };
+            }
+          }
+          throw new Error('Normal at an interior spline point requires a point-on-curve attachment.');
+        }
+        throw new Error('Normal requires two curves.');
+      };
+      let ca = curveContact(a),
+        cb = curveContact(b);
+      if (ca.param === undefined && cb.param !== undefined) {
+        [a, b] = [b, a];
+        [ca, cb] = [cb, ca];
+      }
+      const angle = ca.tangent.x * cb.tangent.y - ca.tangent.y * cb.tangent.x >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      if (ca.param !== undefined && cb.param !== undefined)
+        return {
+          id,
+          type: 'angle_via_point_and_two_params',
+          crv1_id: a.id,
+          crv2_id: b.id,
+          p_id: canonicalPointId,
+          cparam1: ca.param,
+          cparam2: cb.param,
+          angle,
+        };
+      if (ca.param !== undefined)
+        return {
+          id,
+          type: 'angle_via_point_and_param',
+          crv1_id: a.id,
+          crv2_id: b.id,
+          p_id: canonicalPointId,
+          cparam: ca.param,
+          angle,
+        };
+      return { id, type: 'angle_via_point', crv1_id: a.id, crv2_id: b.id, p_id: canonicalPointId, angle };
+    }
   }
 }
 

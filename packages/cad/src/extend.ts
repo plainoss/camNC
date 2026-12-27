@@ -223,11 +223,21 @@ function replaceEndpoint(
       return [];
     if (source.type === 'line' && constraint.type === 'midpoint' && constraint.entityId === source.id)
       return [{ ...constraint, type: 'pointOnLine' }];
-    if (constraint.type === 'tangent' && [constraint.entityAId, constraint.entityBId].includes(source.id)) {
+    if (
+      (constraint.type === 'tangent' || constraint.type === 'normal') &&
+      [constraint.entityAId, constraint.entityBId].includes(source.id)
+    ) {
       const other = sketch.entities.find(
         entity => entity.id === (constraint.entityAId === source.id ? constraint.entityBId : constraint.entityAId)
       );
-      if (
+      if (constraint.type === 'normal') {
+        if (
+          other &&
+          (!constraint.pointId || equivalent.equivalent(oldPointId, constraint.pointId)) &&
+          !equivalent.match(curveEndpointIds(replacement), curveEndpointIds(other))
+        )
+          return [];
+      } else if (
         other &&
         (isNurbsCurve(source) || isNurbsCurve(other)) &&
         !equivalent.match(curveEndpointIds(replacement), curveEndpointIds(other))

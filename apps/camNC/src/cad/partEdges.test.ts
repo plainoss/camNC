@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { BodyMesh } from '@/viewport/modelTypes';
 import { assemblyModel } from './assemblyModel';
 import { partCornerInference } from './partCornerInference';
-import { partEdgesOnPlane } from './partEdges';
+import { attachPiercingEdges, getPiercingEdges, partEdgesOnPlane, piercingEdgesOnPlane } from './partEdges';
 import { partVertices } from './partVertices';
 
 /** A 100 × 50 × 20 board with its lower corner at the origin. */
@@ -137,5 +137,39 @@ describe('the edges of the parts behind a sketch', () => {
     const model = assemblyModel(doc);
     const edges = partEdgesOnPlane(model.meshes, { ...top, origin: [0, 0, 18] }, model.instances, doc, model.placements);
     expect(edges.filter(e => e.partId === square.id && !e.curve)).toHaveLength(4);
+  });
+
+  it('detects upright and diagonal plane-piercing edges, marks overlapping sources ambiguous, and attaches via WeakMap', () => {
+    const mesh = board('a');
+    const midPlane = { ...top, origin: [0, 0, 10] as [number, number, number] };
+    // partEdgesOnPlane still leaves upright edges out and sees 4 off-plane edges
+    const planar = partEdgesOnPlane([mesh], midPlane);
+    expect(planar).toHaveLength(4);
+
+    // piercingEdgesOnPlane finds the 4 upright corner edges crossing z = 10
+    const piercing = piercingEdgesOnPlane([mesh], midPlane);
+    expect(piercing).toHaveLength(4);
+    expect(piercing.map(p => [p.x, p.y]).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!)).toEqual([
+      [0, 0],
+      [0, 50],
+      [100, 0],
+      [100, 50],
+    ]);
+    expect(piercing.every(p => p.a[2] !== p.b[2] && !p.ambiguous)).toBe(true);
+
+    // Non-crossing board (z = 25..45) yields 0 piercing edges
+    const above = board('above');
+    for (let i = 2; i < above.positions.length; i += 3) above.positions[i]! += 25;
+    expect(piercingEdgesOnPlane([above], midPlane)).toEqual([]);
+
+    // Overlapping parts mark shared piercing points ambiguous
+    const dup = piercingEdgesOnPlane([board('a'), board('b')], midPlane);
+    expect(dup).toHaveLength(4);
+    expect(dup.every(p => p.ambiguous)).toBe(true);
+
+    // WeakMap attachment preserves the exact array without mutating elements
+    attachPiercingEdges(planar, piercing);
+    expect(getPiercingEdges(planar)).toBe(piercing);
+    expect(getPiercingEdges([])).toEqual([]);
   });
 });

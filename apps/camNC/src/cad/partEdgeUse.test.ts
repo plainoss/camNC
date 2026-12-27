@@ -1,12 +1,16 @@
 import {
   addCircle,
   addFaceSketch,
+  addPoint,
   addRectangle,
+  applyCadDocumentIdRemap,
   cadSketchFrame,
   createCadDocument,
   createCadPart,
   createPlateDocument,
   evaluateCadDocument,
+  originId,
+  parseCadDocument,
   setCutDepth,
   sketchRegions,
   withUsedPoints,
@@ -18,8 +22,8 @@ import {
 import { describe, expect, it } from 'vitest';
 import { assemblyModel } from './assemblyModel';
 import { extrudedSketch } from './editorHelpers';
-import { partEdgesOnPlane } from './partEdges';
-import { addUsedPartEdges } from './partEdgeUse';
+import { partEdgesOnPlane, piercingEdgesOnPlane } from './partEdges';
+import { addPiercePointConstraint, addUsedPartEdges } from './partEdgeUse';
 import { partVertices } from './partVertices';
 
 function design() {
@@ -206,5 +210,72 @@ describe('the physical source of a used edge', () => {
     const deeper = setCutDepth(doc, source.id, face.sketchId, regId, 11);
     const updated = withUsedPoints(deeper, { ...target, sketch: used.sketch });
     expect(updated.entities.flatMap(e => (e.type === 'point' && e.used ? [e.y] : []))).toEqual([9, 9]);
+  });
+
+  it('pierces a 3D plane-crossing edge onto a sketch point, tracks dynamic edits, and protects origin/faceEdge/ambiguous picks', () => {
+    // Upright plate standing on top plane (z=0..18) pierced by a horizontal sketch at offset z=9
+    const source = createPlateDocument({ width: 80, height: 40, thickness: 18 }).parts[0]!;
+    source.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    const target = createCadPart('Target', 10);
+    target.drawnOn = { on: { plane: 'top' }, offset: 9 };
+    target.sketch = addPoint(target.sketch, { x: 10, y: 10 });
+    const ptId = target.sketch.entities.at(-1)!.id;
+    const doc: CadDocument = { ...createCadDocument(), parts: [source, target] };
+    const frame = cadSketchFrame(doc, target)!;
+    const model = assemblyModel({ ...doc, parts: [source] });
+    const piercing = piercingEdgesOnPlane(model.meshes, frame, model.instances);
+    const cornerPierce = piercing.find(p => p.x === 80 && p.y === 40)!;
+    expect(cornerPierce).toBeDefined();
+
+    // Refuses origin, faceEdge, and ambiguous piercing edge
+    expect(addPiercePointConstraint(target.sketch, originId(target.sketch), cornerPierce, doc, frame, target.id).problem).toMatch(
+      /origin/i
+    );
+    const withFace = {
+      ...target.sketch,
+      entities: [...target.sketch.entities, { id: 'face-pt', type: 'point' as const, x: 0, y: 0, faceEdge: true }],
+    };
+    expect(addPiercePointConstraint(withFace, 'face-pt', cornerPierce, doc, frame, target.id).problem).toMatch(/face/i);
+    expect(addPiercePointConstraint(target.sketch, ptId, { ...cornerPierce, ambiguous: true }, doc, frame, target.id).problem).toMatch(
+      /more than one|ambiguous/i
+    );
+
+    // Valid pierce binds distinct 3D endpoint references a and b
+    const pierced = addPiercePointConstraint(target.sketch, ptId, cornerPierce, doc, frame, target.id);
+    expect(pierced.problem).toBeUndefined();
+    const piercedPt = pierced.sketch.entities.find(e => e.id === ptId)!;
+    if (piercedPt.type !== 'point') throw Error();
+    expect(piercedPt.x).toBe(80);
+    expect(piercedPt.y).toBe(40);
+    expect(piercedPt.fixed).toBe(true);
+    expect(piercedPt.used?.pierce).toBeDefined();
+    expect(piercedPt.used?.pierce?.a.side).not.toBe(piercedPt.used?.pierce?.b.side);
+
+    // Parse & ID remap round-trip
+    const withPiercedTarget = { ...target, sketch: pierced.sketch };
+    const parsed = parseCadDocument({ ...doc, parts: [source, withPiercedTarget] });
+    const remapped = applyCadDocumentIdRemap(parsed, { remap: id => `m:${id}` });
+    const remappedPt = remapped.parts[1]!.sketch.entities.find(e => e.id === `m:${ptId}`)!;
+    if (remappedPt.type !== 'point') throw Error();
+    expect(remappedPt.used?.pierce?.a.partId).toBe(`m:${source.id}`);
+
+    // Moving the source part's corner (or rotating) dynamically updates the pierced point
+    const resizedSource = {
+      ...source,
+      sketch: {
+        ...source.sketch,
+        entities: source.sketch.entities.map(e => (e.type === 'point' && e.x === 80 ? { ...e, x: 110 } : e)),
+      },
+    };
+    const updated = withUsedPoints({ ...doc, parts: [resizedSource, withPiercedTarget] }, withPiercedTarget);
+    expect(updated.entities.find(e => e.id === ptId)).toMatchObject({ x: 110, y: 40 });
+
+    // Moving the source part completely off the sketch plane preserves last valid (x, y) fixed
+    const offPlaneSource = {
+      ...resizedSource,
+      placement: { position: [0, 0, 50] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] },
+    };
+    const preserved = withUsedPoints({ ...doc, parts: [offPlaneSource, { ...target, sketch: updated }] }, { ...target, sketch: updated });
+    expect(preserved.entities.find(e => e.id === ptId)).toMatchObject({ x: 110, y: 40, fixed: true });
   });
 });

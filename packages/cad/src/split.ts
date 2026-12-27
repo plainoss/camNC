@@ -2,6 +2,7 @@ import { sketchSlotOwner } from './slot';
 import { sketchPatternOwner } from './pattern';
 import { constraintEntityIds, entityPointIds, newCadId, originId } from './document';
 import {
+  closestCurvePoint,
   curveEndpointIds,
   evaluateCurvePoint,
   isNurbsCurve,
@@ -224,8 +225,63 @@ export function splitSketchCurve(sketch: CadSketch, entityId: string, parameters
       const t = closed && c.parameter < a ? c.parameter + 1 : c.parameter;
       return [{ ...c, entityId: pieces[index]!.id, parameter: Math.max(0, Math.min(1, (t - a) / (b - a))) }];
     }
-    if (c.type === 'tangent') {
+    if (!rational && (c.type === 'pointOnLine' || c.type === 'pointOnCircle') && c.entityId === curve.id) {
+      const pt = [...equivalent.expand([c.pointId])].map(id => points.get(id)).find(Boolean);
+      const index = pt ? ownerAt(closestCurvePoint(curve, points, pt).parameter) : -1;
+      if (index < 0) return release(c);
+      return [{ ...c, entityId: pieces[index]!.id }];
+    }
+    if (c.type === 'tangent' || c.type === 'normal') {
       const other = sketch.entities.find(e => e.id === (c.entityAId === curve.id ? c.entityBId : c.entityAId));
+      if (c.type === 'normal' && c.pointId) {
+        const endId = curveEndpointIds(curve).find(id => equivalent.equivalent(id, c.pointId!));
+        if (endId) {
+          const piece = pieces.find(e => curveEndpointIds(e).some(id => equivalent.equivalent(id, endId)));
+          if (rational && !piece) return release(c);
+          return piece
+            ? [
+                {
+                  ...c,
+                  entityAId: c.entityAId === curve.id ? piece.id : c.entityAId,
+                  entityBId: c.entityBId === curve.id ? piece.id : c.entityBId,
+                },
+              ]
+            : [c];
+        }
+        const endpointPiece = pieces.find(e => curveEndpointIds(e).some(id => equivalent.equivalent(id, c.pointId!)));
+        if (endpointPiece) {
+          return [
+            {
+              ...c,
+              entityAId: c.entityAId === curve.id ? endpointPiece.id : c.entityAId,
+              entityBId: c.entityBId === curve.id ? endpointPiece.id : c.entityBId,
+            },
+          ];
+        }
+        let index = -1;
+        if (rational) {
+          const poc = sketch.constraints.find(
+            rel => rel.type === 'pointOnCurve' && rel.entityId === curve.id && equivalent.equivalent(rel.pointId, c.pointId!)
+          );
+          if (poc && poc.type === 'pointOnCurve') {
+            index = ownerAt(poc.parameter);
+          } else if (curve.type === 'spline') {
+            const fitIdx = curve.fitPointIds.findIndex(id => equivalent.equivalent(id, c.pointId!));
+            if (fitIdx >= 0) index = ownerAt(curve.fitParameters[fitIdx]!);
+          }
+        } else {
+          const pt = [...equivalent.expand([c.pointId])].map(id => points.get(id)).find(Boolean);
+          if (pt) index = ownerAt(closestCurvePoint(curve, points, pt).parameter);
+        }
+        if (index < 0) return release(c);
+        return [
+          {
+            ...c,
+            entityAId: c.entityAId === curve.id ? pieces[index]!.id : c.entityAId,
+            entityBId: c.entityBId === curve.id ? pieces[index]!.id : c.entityBId,
+          },
+        ];
+      }
       const joint = other && equivalent.match(curveEndpointIds(curve), curveEndpointIds(other));
       const piece = joint && pieces.find(e => curveEndpointIds(e).some(id => equivalent.equivalent(id, joint[0])));
       if (rational && !piece) return release(c);

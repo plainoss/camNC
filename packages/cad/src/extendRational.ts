@@ -224,11 +224,30 @@ function applyRationalUpdate(
       if (mapped < -1e-8 || mapped > 1 + 1e-8) return [];
       return [{ ...constraint, parameter: Math.max(0, Math.min(1, remapParam(constraint.parameter))) }];
     }
-    if (constraint.type === 'tangent' && [constraint.entityAId, constraint.entityBId].includes(source.id)) {
+    if (
+      (constraint.type === 'tangent' || constraint.type === 'normal') &&
+      [constraint.entityAId, constraint.entityBId].includes(source.id)
+    ) {
       const other = sketch.entities.find(
         entity => entity.id === (constraint.entityAId === source.id ? constraint.entityBId : constraint.entityAId)
       );
-      if (other && !equivalent.match(curveEndpointIds(replacement), curveEndpointIds(other))) return [];
+      if (constraint.type === 'normal' && constraint.pointId) {
+        const poc = sketch.constraints.find(
+          rel => rel.type === 'pointOnCurve' && rel.entityId === source.id && equivalent.equivalent(rel.pointId, constraint.pointId!)
+        );
+        if (poc && poc.type === 'pointOnCurve') {
+          const mapped = (poc.parameter - from) / (to - from);
+          if (mapped < -1e-8 || mapped > 1 + 1e-8) return [];
+        } else if (equivalent.equivalent(constraint.pointId, fixedEndId)) {
+          // Untouched endpoint stays pinned to replacement and preserves its joint with `other`.
+        } else if (replacement.type === 'spline' && replacement.fitPointIds.some(id => equivalent.equivalent(id, constraint.pointId!))) {
+          // Surviving spline fit point remains attached to `replacement`.
+        } else if (other && !equivalent.match(curveEndpointIds(replacement), curveEndpointIds(other))) {
+          return [];
+        }
+      } else if (other && !equivalent.match(curveEndpointIds(replacement), curveEndpointIds(other))) {
+        return [];
+      }
     }
     return [constraint];
   });

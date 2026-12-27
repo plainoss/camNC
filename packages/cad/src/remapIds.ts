@@ -1,4 +1,4 @@
-import type { CadConstraint, CadDirection, CadDocument, CadDrawnOn, CadEntity, CadPart, CadSketch } from './types';
+import type { CadConstraint, CadDirection, CadDocument, CadDrawnOn, CadEntity, CadPart, CadSketch, CadUsedPointReference } from './types';
 
 export interface CadIdMapper {
   remap(id: string): string;
@@ -178,10 +178,16 @@ function remapFeatureRef(featureId: string, alloc: CadIdMapper): string {
   return featureId;
 }
 
-function remapUsedRef<T extends { partId: string; copyId?: string; pointId?: string; entityId?: string; featureId?: string }>(
-  used: T,
-  alloc: CadIdMapper
-): T {
+function remapUsedRef<
+  T extends {
+    partId: string;
+    copyId?: string;
+    pointId?: string;
+    entityId?: string;
+    featureId?: string;
+    pierce?: { a: CadUsedPointReference; b: CadUsedPointReference };
+  },
+>(used: T, alloc: CadIdMapper): T {
   const holeSuffix = ':hole';
   const remapEntityId = (id: string) =>
     id.endsWith(holeSuffix) ? `${alloc.remap(id.slice(0, -holeSuffix.length))}${holeSuffix}` : alloc.remap(id);
@@ -192,6 +198,12 @@ function remapUsedRef<T extends { partId: string; copyId?: string; pointId?: str
     ...(used.pointId !== undefined && { pointId: alloc.remap(used.pointId) }),
     ...(used.entityId !== undefined && { entityId: remapEntityId(used.entityId) }),
     ...(used.featureId !== undefined && { featureId: remapFeatureRef(used.featureId, alloc) }),
+    ...(used.pierce !== undefined && {
+      pierce: {
+        a: remapUsedRef(used.pierce.a, alloc),
+        b: remapUsedRef(used.pierce.b, alloc),
+      },
+    }),
   };
 }
 

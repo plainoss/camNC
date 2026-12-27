@@ -4,18 +4,84 @@ import {
   addLine,
   addPoint,
   arcKey,
+  cadEndpointSourceAtWorld,
   circleKey,
   cornerKey,
+  originId,
   type CadAnalyticCurve2D,
   type CadDocument,
   type CadPointEntity,
   type CadSketch,
   type cadSketchFrame,
 } from '@wbcnc/cad';
-import type { PartEdge } from './partEdges';
+import type { PartEdge, PiercingEdge } from './partEdges';
 import { partVertices } from './partVertices';
 import { partEdgeSourceKey, type PartEdgeSource } from './partWorldEdges';
+import { studioGeometry } from './studioGeometry';
 import { physicalCornerSources as cadCornerSources, physicalCurveSources } from './studioGeometryReaders';
+
+let pendingPierce: { sketchId: string; key: string } | null = null;
+
+export function getPendingPierceKey(sketchId: string | undefined): string | null {
+  return sketchId && pendingPierce?.sketchId === sketchId ? pendingPierce.key : null;
+}
+
+export function setPendingPierceKey(next: { sketchId: string; key: string } | null): void {
+  pendingPierce = next;
+}
+
+export interface PiercePointResult {
+  sketch: CadSketch;
+  problem?: string;
+}
+
+/** Bind an existing sketch point to the 3D intersection of a piercing part edge with the sketch plane. */
+export function addPiercePointConstraint(
+  sketch: CadSketch,
+  pointId: string,
+  pierceEdge: PiercingEdge,
+  source: CadDocument,
+  frame: ReturnType<typeof cadSketchFrame> | undefined,
+  partId?: string
+): PiercePointResult {
+  const refuse = (problem: string): PiercePointResult => ({ sketch, problem });
+  if (pointId === originId(sketch)) return refuse('Pierce: the sketch origin stays fixed at 0, 0.');
+  const point = sketch.entities.find((e): e is CadPointEntity => e.type === 'point' && e.id === pointId);
+  if (!point) return refuse('Pierce: select a sketch point.');
+  if (point.faceEdge) return refuse('Pierce: the edges of the face this part is drawn on stay as they are.');
+  if (pierceEdge.ambiguous)
+    return refuse('Pierce: this projection has more than one possible part or copy source. Hide an overlapping part, then pick again.');
+  if (!frame) return refuse('Pierce: the sketch plane is unavailable.');
+  if (partId && pierceEdge.partId === partId) return refuse('Pierce: select an edge from another part.');
+
+  const geometry = studioGeometry(source);
+  const owner: PartEdgeSource = { partId: pierceEdge.partId, ...(pierceEdge.copyId && { copyId: pierceEdge.copyId }) };
+  const aRef = cadEndpointSourceAtWorld(geometry.document, owner, pierceEdge.a, geometry.parts);
+  const bRef = cadEndpointSourceAtWorld(geometry.document, owner, pierceEdge.b, geometry.parts);
+  if (!aRef || !bRef) return refuse('Pierce: this edge cannot be linked to its 3D source endpoints yet.');
+
+  return {
+    sketch: {
+      ...sketch,
+      entities: sketch.entities.map(entity =>
+        entity.id === point.id && entity.type === 'point'
+          ? {
+              ...entity,
+              x: pierceEdge.x,
+              y: pierceEdge.y,
+              fixed: true,
+              used: {
+                partId: pierceEdge.partId,
+                ...(pierceEdge.copyId && { copyId: pierceEdge.copyId }),
+                side: aRef.side,
+                pierce: { a: aRef, b: bRef },
+              },
+            }
+          : entity
+      ),
+    },
+  };
+}
 
 interface UsedPartEdges {
   sketch: CadSketch;

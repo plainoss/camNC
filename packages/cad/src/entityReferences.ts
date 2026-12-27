@@ -42,6 +42,8 @@ export function constraintEntityIds(constraint: CadConstraint): string[] {
   if (constraint.type === 'symmetricCurves') return [constraint.entityAId, constraint.entityBId, constraint.lineId];
   if (constraint.type === 'regularPolygon') return [constraint.circleId, ...constraint.edgeIds];
   if (constraint.type === 'symmetricPoints') return [constraint.pointAId, constraint.pointBId, constraint.lineId];
+  if (constraint.type === 'normal')
+    return [constraint.entityAId, constraint.entityBId, ...(constraint.pointId ? [constraint.pointId] : [])];
   if ('sourceEntityId' in constraint && constraint.sourceEntityId !== undefined)
     return [constraint.pointAId, constraint.pointBId, constraint.sourceEntityId];
   if ('pointId' in constraint && 'entityId' in constraint) return [constraint.pointId, constraint.entityId];

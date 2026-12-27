@@ -26,6 +26,8 @@ export interface CadUsedPointReference {
   entityId?: string;
   /** Role on that curve or fillet arc. */
   role?: 'center' | 'start' | 'end';
+  /** Two 3D source endpoints of an edge piercing the sketch plane; tracks their intersection dynamically. */
+  pierce?: { a: CadUsedPointReference; b: CadUsedPointReference };
 }
 export interface CadUsedCurveReference {
   partId: string;
@@ -281,6 +283,7 @@ export type CadConstraint =
   | (DimensionBase & { type: 'positionX' | 'positionY'; pointId: string; value: number })
   | (DimensionBase & { type: 'offset'; value: number; members: CadOffsetMember[] })
   | (ConstraintBase & { type: 'parallel' | 'perpendicular' | 'equal' | 'tangent'; entityAId: string; entityBId: string })
+  | (ConstraintBase & { type: 'normal'; entityAId: string; entityBId: string; pointId?: string })
   /** Angle values use degrees in the document, unlike entity arc angles. */
   | (DimensionBase & {
       type: 'angle';

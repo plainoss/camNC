@@ -91,6 +91,90 @@ function documentWithPlacements(
   };
 }
 
+export interface PiercingEdge extends PartEdgeSource {
+  key: string;
+  x: number;
+  y: number;
+  a: Vec3;
+  b: Vec3;
+  ambiguous?: boolean;
+}
+
+const piercingEdgesMap = new WeakMap<readonly PartEdge[], PiercingEdge[]>();
+
+export function attachPiercingEdges(edges: PartEdge[], piercing: PiercingEdge[]): PartEdge[] {
+  piercingEdgesMap.set(edges, piercing);
+  return edges;
+}
+
+export function getPiercingEdges(edges: readonly PartEdge[]): PiercingEdge[] {
+  return piercingEdgesMap.get(edges) ?? [];
+}
+
+/** Edges of parts in 3D that cross (or touch end-on) the sketch plane, including upright perpendicular edges. */
+export function piercingEdgesOnPlane(
+  meshes: BodyMesh[],
+  frame: { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 },
+  instances?: readonly PartEdgeSource[]
+): PiercingEdge[] {
+  const origin = new THREE.Vector3(...frame.origin),
+    x = new THREE.Vector3(...frame.x),
+    y = new THREE.Vector3(...frame.y),
+    normal = new THREE.Vector3(...frame.normal);
+  const hits = new Map<string, Map<string, PiercingEdge>>();
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3();
+  const sameSegment = (p: PiercingEdge, q: readonly [Vec3, Vec3]) => {
+    const close = (u: Vec3, v: Vec3) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]) < 1e-2;
+    return (close(p.a, q[0]) && close(p.b, q[1])) || (close(p.a, q[1]) && close(p.b, q[0]));
+  };
+  for (const edge of partWorldEdges(meshes, instances)) {
+    a.fromArray(edge.a).sub(origin);
+    b.fromArray(edge.b).sub(origin);
+    const az = a.dot(normal),
+      bz = b.dot(normal);
+    if (
+      (Math.abs(az) < kOnPlane && Math.abs(bz) < kOnPlane) ||
+      Math.abs(az - bz) <= kOnPlane ||
+      !(az * bz <= kOnPlane * kOnPlane || Math.abs(az) <= kOnPlane || Math.abs(bz) <= kOnPlane)
+    )
+      continue;
+    const t = Math.max(0, Math.min(1, -az / (bz - az)));
+    const ax = a.dot(x),
+      ay = a.dot(y),
+      bx = b.dot(x),
+      by = b.dot(y);
+    const px = round(ax + t * (bx - ax)),
+      py = round(ay + t * (by - ay));
+    const posKey = `pierce:${px},${py}`;
+    let sources = hits.get(posKey);
+    if (!sources) hits.set(posKey, (sources = new Map()));
+    const sourceKey = partEdgeSourceKey(edge);
+    const existing = sources.get(sourceKey);
+    if (!existing) {
+      sources.set(sourceKey, {
+        key: posKey,
+        partId: edge.partId,
+        ...(edge.copyId && { copyId: edge.copyId }),
+        x: px,
+        y: py,
+        a: edge.a,
+        b: edge.b,
+      });
+    } else if (!sameSegment(existing, [edge.a, edge.b])) {
+      existing.ambiguous = true;
+    }
+  }
+  return [...hits.entries()].map(([posKey, sources]) => {
+    const first = sources.values().next().value!;
+    return {
+      ...first,
+      key: JSON.stringify([posKey, ...[...sources.keys()].sort()]),
+      ...((sources.size > 1 || first.ambiguous) && { ambiguous: true }),
+    };
+  });
+}
+
 /**
  * The parts' edges as a sketch on a plane sees them: each laid straight onto the plane, as the reference's Use takes
  * them. Edges seen end-on, which land on a point, are left out.

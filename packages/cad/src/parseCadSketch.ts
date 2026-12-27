@@ -26,7 +26,19 @@ function checkUsedPoint(used: unknown): asserts used is CadUsedPointReference {
     throw new Error('Invalid used reference vertex index');
   if (candidate.role !== undefined && candidate.role !== 'center' && candidate.role !== 'start' && candidate.role !== 'end')
     throw new Error('Invalid used reference role');
-  if (candidate.pointId === undefined && candidate.featureId === undefined && candidate.entityId === undefined)
+  if (candidate.pierce !== undefined) {
+    if (!candidate.pierce || typeof candidate.pierce !== 'object' || Array.isArray(candidate.pierce))
+      throw new Error('Invalid used pierce reference');
+    const pierce = candidate.pierce as Record<string, unknown>;
+    checkUsedPoint(pierce.a);
+    checkUsedPoint(pierce.b);
+  }
+  if (
+    candidate.pierce === undefined &&
+    candidate.pointId === undefined &&
+    candidate.featureId === undefined &&
+    candidate.entityId === undefined
+  )
     throw new Error('Invalid used point reference target');
 }
 
@@ -124,6 +136,7 @@ export function checkCadSketch(sketch: CadSketch, add: (id: unknown) => void): v
         'perpendicular',
         'equal',
         'tangent',
+        'normal',
         'angle',
         'offset',
       ].includes(c.type)

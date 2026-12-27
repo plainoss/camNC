@@ -1,6 +1,7 @@
 import {
   addConstraint,
   addPoint,
+  cadSketchFrame,
   curveEndpointIds,
   splitSketchCurve,
   sketchPatternOwner,
@@ -25,6 +26,8 @@ import { dragTargets } from '@wbcnc/cad-editor/drag';
 import { modificationSourceIds, transitionModification } from '@wbcnc/cad-editor/modificationWorkflow';
 import { edgeOn } from './sketchOrbit';
 import { pointsOf } from './fitSketchView';
+import { getPiercingEdges } from './partEdges';
+import { addPiercePointConstraint, getPendingPierceKey, setPendingPierceKey } from './partEdgeUse';
 import type { SketchEditorInput } from './sketchEditorInput';
 import { sketchPointerEnd } from './sketchPointerMove';
 import { isSketchMultiTouchActive } from './useSketchCanvasViewport';
@@ -70,6 +73,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     newCurveCommand,
     pan,
     part,
+    partEdges,
     patternEditId,
     pending,
     pendingSnaps,
@@ -157,7 +161,38 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     }
     return;
   }
-  if (edgeKey && tool === 'select') {
+  if (constraintMode !== 'pierce') setPendingPierceKey(null);
+  const pierceKey =
+    constraintMode === 'pierce'
+      ? (event.target as Element).closest('[data-part-pierce-edge]')?.getAttribute('data-part-pierce-edge')
+      : null;
+  if (pierceKey) {
+    const pierceEdge = getPiercingEdges(partEdges).find(edge => edge.key === pierceKey);
+    if (!pierceEdge) return;
+    if (pierceEdge.ambiguous) {
+      setMessage('Pierce: this projection has more than one possible part or copy source. Hide an overlapping part, then pick again.');
+      return;
+    }
+    const pendingPointId = selected.length === 1 ? selected[0] : undefined;
+    const pendingPoint = pendingPointId ? sketch.entities.find(e => e.id === pendingPointId && e.type === 'point') : undefined;
+    if (pendingPoint) {
+      const result = addPiercePointConstraint(sketch, pendingPoint.id, pierceEdge, doc, cadSketchFrame(doc, part) ?? undefined, part?.id);
+      setPendingPierceKey(null);
+      setSelected([]);
+      if (result.problem) {
+        setMessage(result.problem);
+      } else {
+        changeSketch(result.sketch);
+        setMessage(`Pierce constraint added. ${constraintPrompt('pierce')}`);
+      }
+      return;
+    }
+    setPendingPierceKey({ sketchId: sketch.id, key: pierceEdge.key });
+    setSelected([]);
+    setMessage('Select a sketch point to pierce with this edge.');
+    return;
+  }
+  if (edgeKey && tool === 'select' && !constraintMode) {
     setPickedEdges(picked =>
       picked.includes(edgeKey) ? picked.filter(key => key !== edgeKey) : event.shiftKey ? [...picked, edgeKey] : [edgeKey]
     );
@@ -324,6 +359,29 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
   }
   if (constraintMode) {
     if (!id) return;
+    if (constraintMode === 'pierce') {
+      const entity = sketch.entities.find(e => e.id === id);
+      if (entity?.type === 'point') {
+        const pendingKey = getPendingPierceKey(sketch.id);
+        if (pendingKey) {
+          const pierceEdge = getPiercingEdges(partEdges).find(edge => edge.key === pendingKey);
+          setPendingPierceKey(null);
+          setSelected([]);
+          if (pierceEdge) {
+            const result = addPiercePointConstraint(sketch, entity.id, pierceEdge, doc, cadSketchFrame(doc, part) ?? undefined, part?.id);
+            if (result.problem) setMessage(result.problem);
+            else {
+              changeSketch(result.sketch);
+              setMessage(`Pierce constraint added. ${constraintPrompt('pierce')}`);
+            }
+            return;
+          }
+        }
+        setSelected([entity.id]);
+        setMessage('Select an edge that crosses the sketch plane.');
+        return;
+      }
+    }
     const next = selected.includes(id) ? selected : [...selected, id];
     const axisIds =
       constraintMode === 'symmetric' && sketch.entities.some(e => e.id === next[0] && e.type === 'line') ? next.slice(0, 1) : [];

@@ -362,6 +362,29 @@ export function validateCadDocument(document: CadDocument): CadDiagnostic[] {
         if (!a || !b || !equivalent.match(curveEndpointIds(a), curveEndpointIds(b)))
           error('invalid-reference', 'Spline, Bézier, and conic tangency requires a shared endpoint.', undefined, [c.id]);
       }
+      if (c.type === 'normal') {
+        const a = entities.get(c.entityAId);
+        const b = entities.get(c.entityBId);
+        if (!a || !b || a.type === 'point' || b.type === 'point' || a.id === b.id) {
+          error('invalid-reference', 'Normal requires two distinct curves.', undefined, [c.id]);
+        } else if (c.pointId !== undefined) {
+          const pt = entities.get(c.pointId);
+          const attached = (curve: typeof a) =>
+            curveEndpointIds(curve).some(id => equivalent.equivalent(id, c.pointId!)) ||
+            (curve.type === 'spline' && curve.fitPointIds.some(id => equivalent.equivalent(id, c.pointId!))) ||
+            part.sketch.constraints.some(
+              rel =>
+                (rel.type === 'pointOnLine' || rel.type === 'pointOnCircle' || rel.type === 'pointOnCurve' || rel.type === 'midpoint') &&
+                rel.entityId === curve.id &&
+                equivalent.equivalent(rel.pointId, c.pointId!)
+            );
+          if (pt?.type !== 'point' || !attached(a) || !attached(b)) {
+            error('invalid-reference', 'Normal requires its contact point to be attached to both curves.', undefined, [c.id]);
+          }
+        } else if (!equivalent.match(curveEndpointIds(a), curveEndpointIds(b))) {
+          error('invalid-reference', 'Normal requires a shared endpoint or contact point.', undefined, [c.id]);
+        }
+      }
     }
   }
   return diagnostics;

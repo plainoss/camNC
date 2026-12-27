@@ -163,6 +163,16 @@ describe('inline constraint layout and references', () => {
     expect(associatedEntityIds(sketch, 'on')).toEqual(['p', 'ab']);
   });
 
+  it('anchors normal constraints at their contact point and associates curves and point', () => {
+    const sketch = source([{ id: 'norm', type: 'normal', entityAId: 'ab', entityBId: 'cd', pointId: 'p' }]);
+    sketch.entities.push(point('p', 50, 0));
+    const glyph = layoutInlineConstraints(sketch, 1).find(g => g.id === 'norm')!;
+    expect(glyph.kind).toBe('normal');
+    expect(glyph.label).toBe('Normal');
+    expect(glyph.anchor).toEqual({ x: 50, y: 0 });
+    expect(associatedEntityIds(sketch, 'norm')).toEqual(['ab', 'cd', 'p']);
+  });
+
   it('safely skips missing and nonfinite source references and tolerates an uninitialized zoom', () => {
     const sketch = source([
       { id: 'bad', type: 'horizontal', entityId: 'missing' },

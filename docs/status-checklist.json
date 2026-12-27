@@ -535,9 +535,15 @@
         },
         {
           "item": "Normal, Pierce and Equal curvature constraints",
-          "status": "gap",
-          "evidence": ["apps/camNC/src/cad/CadEditor.shortcuts.test.tsx"],
-          "note": "Their shortcuts say the constraint isn't available yet."
+          "status": "partial",
+          "evidence": [
+            "packages/cad/src/curves.test.ts",
+            "packages/cad-editor/src/constraintCommands.test.ts",
+            "apps/camNC/src/cad/partEdges.test.ts",
+            "apps/camNC/src/cad/partEdgeUse.test.ts",
+            "apps/camNC/src/cad/CadEditor.shortcuts.test.tsx"
+          ],
+          "note": "Normal supports lines, circles, arcs, ellipses, conics, Beziers and splines at shared endpoints or picked intersection points. Pierce binds sketch points dynamically to 3D edges crossing the sketch plane. Equal curvature (G2) between splines is not implemented yet."
         }
       ]
     },
