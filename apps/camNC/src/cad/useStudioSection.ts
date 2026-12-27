@@ -8,6 +8,9 @@ import { basePlaneViews, pickedPlaneFrame } from './basePlanes';
 import { studioGeometry } from './studioGeometry';
 import { useDesignUnits } from './designUnits';
 import type { SectionPlane } from './sectionGeometry';
+import type { SectionFilter, SectionFilterMode } from './sectionModel';
+
+const kEmptyItems: string[] = [];
 
 type Vec3 = [number, number, number];
 export interface SectionFrame {
@@ -21,8 +24,11 @@ interface State {
   source: Source | null;
   offset: string;
   flipped: boolean;
+  mode: SectionFilterMode;
+  items: string[];
   editing: boolean;
   picking: boolean;
+  pickingItems: boolean;
 }
 interface SelectionHistory {
   selection: string;
@@ -90,7 +96,10 @@ export function useStudioSection(
         : offsetProblem);
   const active = state !== null,
     flipped = state?.flipped ?? false,
-    editing = state?.editing ?? false;
+    editing = state?.editing ?? false,
+    mode: SectionFilterMode = state?.mode ?? 'exclude',
+    items = state?.items ?? kEmptyItems;
+  const filter = useMemo<SectionFilter | undefined>(() => (active ? { mode, items } : undefined), [active, mode, items]);
   const plane = useMemo<SectionPlane | null>(() => {
     if (!active || !sourceFrame || 'error' in offset) return null;
     return {
@@ -133,7 +142,7 @@ export function useStudioSection(
     if (remembered && ((!selectedPlane && !selectedFace) || remembered.generation === generation)) {
       const source = remembered.state.source;
       const available = source?.kind === 'plane' ? !!pickedPlaneFrame(document, source.id) : source?.document === document;
-      setState({ ...remembered.state, editing: true, picking: !available });
+      setState({ ...remembered.state, editing: true, picking: !available, pickingItems: false });
       setPickProblem(null);
       return;
     }
@@ -168,7 +177,7 @@ export function useStudioSection(
           document,
         };
     }
-    setState({ source, offset: '0', flipped: false, editing: true, picking: !source });
+    setState({ source, offset: '0', flipped: false, mode: 'exclude', items: [], editing: true, picking: !source, pickingItems: false });
     setPickProblem(null);
   };
   const toggle = () => (state ? turnOff() : start());
@@ -210,7 +219,9 @@ export function useStudioSection(
       dragInitial.current = null;
       dragScope.current = null;
       setDragging(false);
-      setState(previous => (previous ? { ...previous, offset: initial ?? previous.offset, editing: false, picking: false } : previous));
+      setState(previous =>
+        previous ? { ...previous, offset: initial ?? previous.offset, editing: false, picking: false, pickingItems: false } : previous
+      );
     }
   }, [enabled]);
   useEffect(() => {
@@ -306,8 +317,12 @@ export function useStudioSection(
     active: !!state,
     editing: !!state?.editing,
     picking: !!state?.editing && !!state?.picking,
+    pickingItems: !!state?.editing && !!state?.pickingItems,
     sourceFrame,
     plane,
+    filter,
+    mode,
+    items,
     reason,
     offsetProblem,
     offset: state?.offset ?? '0',
@@ -323,12 +338,36 @@ export function useStudioSection(
     control,
     dragging,
     edit: () => {
-      if (enabled) setState(previous => (previous ? { ...previous, editing: true } : previous));
+      if (enabled) setState(previous => (previous ? { ...previous, editing: true, pickingItems: false } : previous));
     },
     pick: () => {
-      setState(previous => (previous ? { ...previous, picking: true } : previous));
+      setState(previous => (previous ? { ...previous, picking: true, pickingItems: false } : previous));
       setPickProblem(null);
       focus();
+    },
+    setMode: (nextMode: SectionFilterMode) => setState(previous => (previous ? { ...previous, mode: nextMode } : previous)),
+    toggleItem: (key: string) =>
+      setState(previous =>
+        previous
+          ? {
+              ...previous,
+              items: previous.items.includes(key) ? previous.items.filter(item => item !== key) : [...previous.items, key],
+            }
+          : previous
+      ),
+    removeItem: (key: string) =>
+      setState(previous => (previous ? { ...previous, items: previous.items.filter(item => item !== key) } : previous)),
+    setPickingItems: (next: boolean) => {
+      setState(previous =>
+        previous
+          ? {
+              ...previous,
+              pickingItems: next,
+              ...(next ? { picking: false } : {}),
+            }
+          : previous
+      );
+      if (next) setPickProblem(null);
     },
     selectPlane: (id: string) => {
       if (id !== 'picked-face') pickPlane(id);
@@ -338,7 +377,7 @@ export function useStudioSection(
     flip: () => setState(previous => (previous ? { ...previous, flipped: !previous.flipped } : previous)),
     confirm: () => {
       if (!reason && plane && state) {
-        const kept = { ...state, editing: false, picking: false };
+        const kept = { ...state, editing: false, picking: false, pickingItems: false };
         accepted.current = { state: kept, generation: trackSelection(selectionHistory.current, selection) };
         setState(kept);
         focus();

@@ -227,15 +227,20 @@ export default function WorkspaceView({
   const section = useStudioSection(document, assembly, frame, sectionEnabled, onViewRequest, selectedPlane, selectedFace);
   const sectionEditing = sectionEnabled && section.editing;
   const sectionPicking = sectionEnabled && section.picking;
-  const model = useMemo(() => sectionModel(assembly, section.plane), [assembly, section.plane]);
+  const sectionPickingItems = sectionEnabled && section.pickingItems;
+  const model = useMemo(() => sectionModel(assembly, section.plane, section.filter), [assembly, section.plane, section.filter]);
+  const sectionAvailableItems = useMemo(
+    () => assembly.instances.map(instance => ({ key: instanceKey(instance), name: instance.name })),
+    [assembly.instances]
+  );
   const sectionProblem = model.sectionProblems.length
     ? `Section unavailable: ${model.sectionProblems.map(item => `${item.name}: ${item.message}`).join('; ')} Showing the full model.`
     : null;
   const sectionAvailable = model.sectionProblems.length === 0;
   // Hiding an unsupported body can change a full-model fallback into a valid section without editing the design.
   const inspectionTopology = useMemo(
-    () => ({ plane: section.plane, available: sectionAvailable, editing: section.editing }),
-    [section.plane, sectionAvailable, section.editing]
+    () => ({ plane: section.plane, filter: section.filter, available: sectionAvailable, editing: section.editing }),
+    [section.plane, section.filter, sectionAvailable, section.editing]
   );
   useEffect(() => {
     if (section.active) {
@@ -313,6 +318,7 @@ export default function WorkspaceView({
     sectionProblem ??
     (sectionEnabled && section.active && section.reason ? `Section view: ${section.reason}` : null) ??
     (sectionPicking ? 'Pick a planar model face, or choose a section plane.' : null) ??
+    (sectionPickingItems ? `Click a part in the view to ${section.mode === 'exclude' ? 'exclude' : 'include'} it.` : null) ??
     (notice
       ? notice
       : measure.expanded
@@ -515,6 +521,11 @@ export default function WorkspaceView({
         onSelect={(_, index, pick) => {
           const instance = model.instances[index]!,
             partId = instance.partId;
+          if (sectionEnabled && section.editing && section.pickingItems) {
+            section.toggleItem(instanceKey(instance));
+            frame.current?.focus({ preventScroll: true });
+            return;
+          }
           if (onPickPoint) {
             if (pick?.sectionCap) return setNotice('Pick a model corner or edge; the section surface is temporary.');
             if (!pick) return setNotice('Click a face of a part: its corners and middle snap.');
@@ -564,7 +575,7 @@ export default function WorkspaceView({
         onRemove={measure.remove}
         onSelectRow={measure.selectRow}
       />
-      {sectionEnabled && <StudioSectionInspector section={section} problem={sectionProblem} />}
+      {sectionEnabled && <StudioSectionInspector section={section} availableItems={sectionAvailableItems} problem={sectionProblem} />}
       {children}
     </div>
   );
