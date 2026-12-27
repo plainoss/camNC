@@ -120,8 +120,12 @@ export function StudioDialogHost({
             pickFace={setDirectionPicker}
           />
         );
-      // The Linear pattern command, and a pattern of a Remove's cuts, use the Linear pattern dialog.
-      if (dialog.initialPatternKind === 'linearPattern' || target.remove)
+      // The Linear pattern command, a pattern of a Remove's cuts, and 2D/skipped part patterns use the Linear pattern dialog.
+      if (
+        dialog.initialPatternKind === 'linearPattern' ||
+        target.remove ||
+        (!target.pattern?.circular && (target.pattern?.second || target.pattern?.skipped?.length))
+      )
         return (
           <LinearPatternDialog
             key={dialogKey(dialog)}

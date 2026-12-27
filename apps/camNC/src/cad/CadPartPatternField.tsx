@@ -127,12 +127,26 @@ function LinearPartPatternField({
       spacing: parsedSpacing.value,
       ...(parsedCount.expression && { countExpression: parsedCount.expression }),
       ...(parsedSpacing.expression && { spacingExpression: parsedSpacing.expression }),
+      ...(current.centered && { centered: current.centered }),
+      ...(current.second && { second: current.second }),
+      ...(current.skipped?.length && { skipped: current.skipped }),
     };
     const same =
       pattern &&
-      (['axis', 'direction', 'vector', 'count', 'spacing', 'countExpression', 'spacingExpression'] as const).every(
-        key => pattern[key] === next[key]
-      );
+      (
+        [
+          'axis',
+          'direction',
+          'vector',
+          'count',
+          'spacing',
+          'countExpression',
+          'spacingExpression',
+          'centered',
+          'second',
+          'skipped',
+        ] as const
+      ).every(key => pattern[key] === next[key]);
     if (!same) onChange(next);
   };
   // A pick lands after later renders, so it applies with the count and spacing as they are then, not as they were.
