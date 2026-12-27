@@ -8,20 +8,27 @@ export function ConfigView() {
   'use no memo';
   const api = getCncApi();
   const [config, setConfig] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const idle = api.isConnected.value && api.state.value === 'Idle';
   const v3 = api.variant.value === 'v3-81';
+
   async function load() {
+    if (!idle || loading) return;
+    setLoading(true);
     try {
       setConfig(await api.readConfigText());
     } catch (err) {
       toast.error('Could not read the configuration', { description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setLoading(false);
     }
   }
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-row gap-2 items-center">
-        <Button size="sm" variant="outline" disabled={!idle} onClick={load}>
-          {config ? 'Reload' : 'Read'} config ($CD)
+        <Button size="sm" variant="outline" disabled={!idle || loading} onClick={load}>
+          {loading ? 'Reading config…' : `${config ? 'Reload' : 'Read'} config ($CD)`}
         </Button>
         <span className="text-xs text-muted-foreground">Firmware settings, Wi-Fi and updates stay in the FluidNC WebUI.</span>
       </div>

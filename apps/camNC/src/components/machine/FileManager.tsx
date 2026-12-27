@@ -88,10 +88,20 @@ export function FileManager() {
           description: warns.map(w => w.message).join('; '),
         });
       }
-      const promise = api.uploadGcode(text, file.name);
-      toast.promise(promise, { loading: `Uploading ${file.name}…`, success: 'Uploaded', error: err => `Upload failed: ${errorText(err)}` });
-      await promise.catch(() => {});
-      void refresh();
+      if (!api.isConnected.value || api.state.value !== 'Idle') return;
+      setBusy(true);
+      try {
+        const promise = api.uploadGcode(text, file.name);
+        toast.promise(promise, {
+          loading: `Uploading ${file.name}…`,
+          success: 'Uploaded',
+          error: err => `Upload failed: ${errorText(err)}`,
+        });
+        await promise.catch(() => {});
+        await refresh();
+      } finally {
+        setBusy(false);
+      }
     };
     input.click();
   }
@@ -102,7 +112,12 @@ export function FileManager() {
         <Button size="sm" variant="outline" disabled={!connected || busy} onClick={refresh}>
           <RefreshCw /> Refresh
         </Button>
-        <Button size="sm" variant="outline" disabled={!connected} onClick={uploadLocalFile}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!connected || !idle || busy}
+          title={!connected ? 'Connect to machine first' : !idle ? 'Machine must be idle' : 'Upload G-code file to SD card'}
+          onClick={uploadLocalFile}>
           <FileUp /> Upload file…
         </Button>
       </div>
@@ -125,7 +140,7 @@ export function FileManager() {
                   onClick={() => setToRun(file.name)}>
                   <Play />
                 </Button>
-                <Button size="icon" variant="ghost" title="Delete" disabled={!idle} onClick={() => setToDelete(file.name)}>
+                <Button size="icon" variant="ghost" title="Delete" disabled={!idle || busy} onClick={() => setToDelete(file.name)}>
                   <Trash2 />
                 </Button>
               </>
@@ -163,12 +178,20 @@ export function FileManager() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() =>
-                api
-                  .deleteFile(toDelete!)
-                  .then(refresh)
-                  .catch(err => toast.error('Delete failed', { description: errorText(err) }))
-              }>
+              onClick={async () => {
+                const name = toDelete;
+                setToDelete(null);
+                if (!idle || api.state.value !== 'Idle' || !name) return;
+                setBusy(true);
+                try {
+                  await api.deleteFile(name);
+                  await refresh();
+                } catch (err) {
+                  toast.error('Delete failed', { description: errorText(err) });
+                } finally {
+                  setBusy(false);
+                }
+              }}>
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

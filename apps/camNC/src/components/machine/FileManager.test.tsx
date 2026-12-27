@@ -70,7 +70,10 @@ describe('FileManager', () => {
   it('blocks unsafe G-code uploads (G20 inches, rapid inside stock, missing feed, line > 127 bytes) without calling uploadGcode or refresh', async () => {
     const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
     render(<FileManager />);
-    await waitFor(() => expect(h.api.listFiles).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(h.api.listFiles).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: /Upload file/ }).disabled).toBe(false);
+    });
 
     const longLine = `(${'x'.repeat(130)})`;
     const cases: { name: string; gcode: string; match: RegExp }[] = [
@@ -98,7 +101,10 @@ describe('FileManager', () => {
   it('aborts cleanly inside try/catch if reading the selected file fails', async () => {
     const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
     render(<FileManager />);
-    await waitFor(() => expect(h.api.listFiles).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(h.api.listFiles).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: /Upload file/ }).disabled).toBe(false);
+    });
 
     const unreadable = new File(['G21'], 'broken.gcode', { type: 'text/plain' });
     vi.spyOn(unreadable, 'text').mockRejectedValue(new Error('disk read failure'));
@@ -116,7 +122,10 @@ describe('FileManager', () => {
     const infoSpy = vi.spyOn(toast, 'info').mockImplementation(() => '');
     const promiseSpy = vi.spyOn(toast, 'promise');
     render(<FileManager />);
-    await waitFor(() => expect(h.api.listFiles).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(h.api.listFiles).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: /Upload file/ }).disabled).toBe(false);
+    });
 
     const g91 = 'G21 G91\nG0 Z5\nG1 X10 F300';
     const spy1 = makeFileInputInterceptor(new File([g91], 'rel.gcode', { type: 'text/plain' }));
@@ -128,7 +137,10 @@ describe('FileManager', () => {
       description: expect.stringMatching(/G91/),
     });
     expect(promiseSpy).toHaveBeenCalled();
-    await waitFor(() => expect(h.api.listFiles).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      expect(h.api.listFiles).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: /Upload file/ }).disabled).toBe(false);
+    });
 
     // Verify toast.info fallback when toast.warning is missing.
     const originalWarning = toast.warning;
@@ -199,5 +211,91 @@ describe('FileManager', () => {
     expect(runBtn.title).toMatch(/idle/i);
     fireEvent.click(within(dialog2).getByRole('button', { name: 'Run' }));
     expect(h.api.runFile).not.toHaveBeenCalled();
+  });
+
+  it('disables Upload file… when disconnected, non-idle (Run/Jog), or busy with an explanatory title', async () => {
+    let resolveUpload!: () => void;
+    h.api.uploadGcode.mockImplementation(
+      () =>
+        new Promise<void>(resolve => {
+          resolveUpload = resolve;
+        })
+    );
+
+    const { rerender } = render(<FileManager />);
+    const uploadBtn = screen.getByRole<HTMLButtonElement>('button', { name: /Upload file/ });
+    const deleteBtn = await screen.findByRole<HTMLButtonElement>('button', { name: 'Delete' });
+    await waitFor(() => expect(uploadBtn.disabled).toBe(false));
+    expect(uploadBtn.title).toBe('Upload G-code file to SD card');
+
+    // Non-idle states disable Upload file… and Delete with explanatory title.
+    for (const state of ['Run', 'Jog']) {
+      h.api.state.value = state;
+      rerender(<FileManager />);
+      expect(uploadBtn.disabled).toBe(true);
+      expect(uploadBtn.title).toBe('Machine must be idle');
+      expect(deleteBtn.disabled).toBe(true);
+    }
+
+    // Disconnected disables Upload file… with connect prompt.
+    h.api.state.value = 'Idle';
+    h.api.isConnected.value = false;
+    rerender(<FileManager />);
+    expect(uploadBtn.disabled).toBe(true);
+    expect(uploadBtn.title).toBe('Connect to machine first');
+
+    // Back to connected + Idle: busy while uploadGcode is in flight disables Upload file…, Refresh, and Delete.
+    h.api.isConnected.value = true;
+    rerender(<FileManager />);
+    await waitFor(() => expect(uploadBtn.disabled).toBe(false));
+
+    const validGcode = 'G21 G90\nG0 Z5\nG1 X10 F300';
+    const spy = makeFileInputInterceptor(new File([validGcode], 'job.gcode', { type: 'text/plain' }));
+    fireEvent.click(uploadBtn);
+    await waitFor(() => expect(h.api.uploadGcode).toHaveBeenCalledWith(validGcode, 'job.gcode'));
+    spy.mockRestore();
+
+    expect(uploadBtn.disabled).toBe(true);
+    expect(deleteBtn.disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Refresh/ }).disabled).toBe(true);
+
+    resolveUpload();
+    await waitFor(() => expect(uploadBtn.disabled).toBe(false));
+    expect(deleteBtn.disabled).toBe(false);
+  });
+
+  it('closes Delete confirmation immediately, no-ops on non-idle state drift, and deletes + refreshes when idle', async () => {
+    const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    const { rerender } = render(<FileManager />);
+    const deleteBtn = await screen.findByRole<HTMLButtonElement>('button', { name: 'Delete' });
+    await waitFor(() => expect(deleteBtn.disabled).toBe(false));
+
+    // Open Delete dialog then drift controller state to Run before clicking confirm.
+    fireEvent.click(deleteBtn);
+    const dialog1 = await screen.findByRole('alertdialog');
+    expect(within(dialog1).getByText('Delete part.gcode?')).toBeTruthy();
+    h.api.state.value = 'Run';
+    rerender(<FileManager />);
+    fireEvent.click(within(dialog1).getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(h.api.deleteFile).not.toHaveBeenCalled();
+
+    // Return to Idle and confirm deletion; handles failure cleanly and recovers busy state.
+    h.api.state.value = 'Idle';
+    rerender(<FileManager />);
+    h.api.deleteFile.mockRejectedValueOnce(new Error('SD busy'));
+    fireEvent.click(deleteBtn);
+    const dialog2 = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Delete failed', { description: 'SD busy' }));
+    await waitFor(() => expect(deleteBtn.disabled).toBe(false));
+
+    // Confirm deletion succeeds and triggers refresh.
+    fireEvent.click(deleteBtn);
+    const dialog3 = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog3).getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(h.api.deleteFile).toHaveBeenCalledWith('part.gcode'));
+    await waitFor(() => expect(h.api.listFiles).toHaveBeenCalledTimes(2));
   });
 });
