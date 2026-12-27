@@ -5,6 +5,7 @@ import {
   centreX,
   centreY,
   centred,
+  clampCarvePosition,
   duplicateCarvingItem,
   itemOverhangsBoard,
   nudgeCarvingItem,
@@ -320,6 +321,15 @@ describe('carvingView axis centering, center snap, and overhang helpers', () => 
       expect(nudgeCarvingItem(item, 1, -0.5, board)).toEqual({ x: 11, y: 139 });
       expect(nudgeCarvingItem(item, -20, 5, board)).toEqual({ x: 0, y: 140 });
       expect(nudgeCarvingItem(makeItem({ x: 299.5, y: 0.2 }), 1, -1, board)).toEqual({ x: 300, y: 0 });
+    });
+  });
+
+  describe('clampCarvePosition', () => {
+    it('clamps finite coordinates to [0, board.w] x [0, board.h] and guards non-finite inputs', () => {
+      expect(clampCarvePosition(125.5, 42.25, board)).toEqual({ x: 125.5, y: 42.25 });
+      expect(clampCarvePosition(-10, 200, board)).toEqual({ x: 0, y: 140 });
+      expect(clampCarvePosition(350, -0.1, board)).toEqual({ x: 300, y: 0 });
+      expect(clampCarvePosition(Number.NaN, Number.POSITIVE_INFINITY, board)).toEqual({ x: 0, y: 0 });
     });
   });
 });

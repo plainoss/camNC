@@ -12,13 +12,25 @@ import {
   centred,
   centreX,
   centreY,
+  clampCarvePosition,
   duplicateCarvingItem,
   itemOverhangsBoard,
   nudgeCarvingItem,
   snapCarveMoveWithGuides,
 } from '@/cam/carvingView';
-import { AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, Copy, Crosshair, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
 import {
+  AlertTriangle,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  Copy,
+  Crosshair,
+  FlipHorizontal2,
+  FlipVertical2,
+  Minus,
+  Plus,
+} from 'lucide-react';
+import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -30,6 +42,7 @@ import {
 } from 'react';
 import { kBoardLeast, kBoardMost } from './CarveSettingsPanel';
 import { carveDepthAt, carveFlatBottoms, type CarveDepthReading } from './carveDepthPreview';
+import { kCarveZoomMax, useCarveViewport } from './carveViewport';
 
 type BoardGrip = 'w' | 'h' | 'wh';
 type DragState = {
@@ -41,6 +54,8 @@ type DragState = {
 };
 type ResizeState = { grip: BoardGrip; x: number; y: number; pxPerMm: number; from: { w: number; h: number } };
 const kBoardSnap = 10;
+const kZoomBtn =
+  'flex size-7 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 hover:text-on-surface disabled:pointer-events-none disabled:opacity-38';
 const rotationOf = (degrees: number) => ((degrees % 360) + 360) % 360;
 
 export interface CarveBoardCanvasProps {
@@ -104,6 +119,27 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   const drag = useRef<DragState | null>(null);
   const resize = useRef<ResizeState | null>(null);
   const saved = resized?.from ?? size;
+  const vp = useCarveViewport(svgRef, saved, () => setHover(null));
+  const stepZoomRef = useRef(vp.stepZoom);
+  stepZoomRef.current = vp.stepZoom;
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY === 0) return;
+      e.preventDefault();
+      const m = svg.getScreenCTM();
+      const pt = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : undefined;
+      stepZoomRef.current(e.deltaY < 0 ? 1 / 1.15 : 1.15, pt ? { x: pt.x, y: pt.y } : undefined);
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, [svgRef]);
+  // Re-measure SelectionBar / CutoutBar after <svg viewBox> commits so screen CTM stays synchronized.
+  useLayoutEffect(() => {
+    setViewSize(n => n + 1);
+  }, [vp.viewBoxStr]);
+
   const shown = dragged ?? carving.items.find(item => item.id === selectedId);
   const box = shown && bounds(flipOutlineLocal(shown.outline, shown.flipX, shown.flipY));
 
@@ -134,6 +170,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   };
 
   const move = (e: ReactPointerEvent) => {
+    if (vp.movePan(e)) return;
     const r = resize.current;
     if (r) {
       const step = e.shiftKey ? 1 : kBoardSnap;
@@ -188,6 +225,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   };
 
   const end = () => {
+    if (vp.endPan()) return;
     const r = resize.current;
     if (r) {
       resize.current = null;
@@ -205,6 +243,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   };
 
   const cancel = () => {
+    vp.cancelPan();
     resize.current = null;
     p.onResizedChange(null);
     drag.current = null;
@@ -291,8 +330,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     }
   };
 
-  const pad = Math.max(saved.w, saved.h) * 0.06,
-    grip = Math.max(saved.w, saved.h) * 0.025;
+  const grip = Math.max(saved.w, saved.h) * 0.025;
   const wG = Math.min(grip, size.w / 4),
     hG = Math.min(grip, size.h / 4);
   const [g35, g5, g6, g15, g3, gRx] = [0.35, 0.5, 0.6, 1.5, 3, 0.25].map(k => grip * k);
@@ -323,14 +361,17 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
   ];
 
   return (
-    <div ref={view} className="relative min-h-[320px] flex-1 bg-surface-container/50">
+    <div
+      ref={view}
+      className={`relative min-h-[320px] flex-1 bg-surface-container/50 ${vp.isZoomed ? 'overflow-hidden' : 'overflow-visible'}`}>
       <svg
         ref={svgRef}
         role="img"
         tabIndex={0}
         aria-label={`Board ${size.w} × ${size.h} mm with the carving`}
-        className="absolute inset-y-0 right-0 left-14 h-full w-[calc(100%-3.5rem)] touch-none overflow-visible select-none"
-        viewBox={`${-pad} ${-pad} ${saved.w + 2 * pad} ${saved.h + 2 * pad}`}
+        className={`absolute inset-y-0 right-0 left-14 h-full w-[calc(100%-3.5rem)] touch-none select-none ${vp.isZoomed ? 'overflow-hidden' : 'overflow-visible'}${vp.panning ? ' cursor-grabbing' : vp.spaceDown ? ' cursor-grab' : ''}`}
+        viewBox={vp.viewBoxStr}
+        onPointerDownCapture={vp.startPan}
         onPointerDown={() => {
           p.pressedRef.current = null;
           p.onSelect(null);
@@ -339,6 +380,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           const item = editing?.id === p.pressedRef.current ? editing : undefined;
           if (item?.art.kind === 'text') p.onInlineIdChange(item.id);
           else if (item) p.onChooseSvg(item.id);
+          else if (!p.pressedRef.current) vp.resetZoom();
         }}
         onPointerMove={move}
         onPointerLeave={() => setHover(prev => (prev ? null : prev))}
@@ -473,7 +515,7 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
                 onPointerDown={start('rotate', shown)}
               />
               <text x={box.x0} y={-box.y1 - 2} className="pointer-events-none fill-primary text-[4px]">
-                {(box.x1 - box.x0).toFixed(0)} × {(box.y1 - box.y0).toFixed(0)} mm
+                {+(box.x1 - box.x0).toFixed(1)} × {+(box.y1 - box.y0).toFixed(1)} mm
               </text>
             </g>
           )}
@@ -524,21 +566,24 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
         </text>
       </svg>
       {barAt && (
-        <SelectionBar<'height' | 'rotation'>
+        <SelectionBar<'x' | 'y' | 'height' | 'rotation'>
           key={barAt.item.id}
           id="carve"
           title={barAt.item.art.kind === 'text' ? 'Lettering' : barAt.item.art.fileName}
           at={barAt.at}
           avoid={barAt.avoid}
           fields={[
+            { key: 'x', label: 'X', name: 'X position (mm)', value: barAt.item.x, min: 0, max: size.w },
+            { key: 'y', label: 'Y', name: 'Y position (mm)', value: barAt.item.y, min: 0, max: size.h },
             { key: 'height', label: 'Height', name: 'Height (mm)', value: barAt.item.height, min: 5, max: size.h },
             { key: 'rotation', label: 'Angle', name: 'Rotation (°)', value: barAt.item.rotation, unit: '°', min: -360, max: 720 },
           ]}
-          onField={(key, value) =>
-            key === 'height'
-              ? void p.onRedraw(barAt.item, { height: value })
-              : p.onUpdateItem(barAt.item.id, { rotation: rotationOf(value) })
-          }
+          onField={(key, value) => {
+            if (key === 'x') p.onUpdateItem(barAt.item.id, { x: clampCarvePosition(value, barAt.item.y, size).x });
+            else if (key === 'y') p.onUpdateItem(barAt.item.id, { y: clampCarvePosition(barAt.item.x, value, size).y });
+            else if (key === 'height') void p.onRedraw(barAt.item, { height: value });
+            else p.onUpdateItem(barAt.item.id, { rotation: rotationOf(value) });
+          }}
           scopes={[]}
           onApply={() => {}}
           onDelete={() => p.onDeleteItem(barAt.item.id)}
@@ -609,6 +654,38 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           Artwork extends outside board
         </div>
       )}
+      <div
+        role="group"
+        aria-label="Canvas zoom"
+        className="absolute top-14 right-3 z-10 flex items-center gap-0.5 rounded-full border border-outline-variant/60 bg-surface-container-low/95 p-0.5 shadow-elevation-1">
+        <button
+          type="button"
+          aria-label="Zoom out"
+          title="Zoom out"
+          disabled={!vp.isZoomed}
+          onClick={() => vp.stepZoom(1.25)}
+          className={kZoomBtn}>
+          <Minus className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="Reset zoom"
+          title="Reset zoom (double-click background)"
+          disabled={!vp.isZoomed}
+          onClick={vp.resetZoom}
+          className="min-w-10 rounded-full px-2 py-1 text-xs font-medium text-on-surface-variant tabular-nums transition-colors hover:bg-on-surface/8 hover:text-on-surface disabled:pointer-events-none disabled:opacity-38">
+          {vp.isZoomed ? `${Math.round(vp.zoom * 100)}%` : 'Fit'}
+        </button>
+        <button
+          type="button"
+          aria-label="Zoom in"
+          title="Zoom in"
+          disabled={vp.zoom >= kCarveZoomMax - 1e-4}
+          onClick={() => vp.stepZoom(1 / 1.25)}
+          className={kZoomBtn}>
+          <Plus className="size-4" />
+        </button>
+      </div>
       {p.children}
     </div>
   );

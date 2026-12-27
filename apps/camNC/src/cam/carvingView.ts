@@ -170,3 +170,11 @@ export function nudgeCarvingItem(item: CarvingItemV1, dx: number, dy: number, bo
     y: clampBoardCoord(item.y + dy, board.h),
   };
 }
+
+/** Clamp an item center `(x, y)` in mm to `[0, board.w] x [0, board.h]`. */
+export function clampCarvePosition(x: number, y: number, board: { w: number; h: number }): { x: number; y: number } {
+  return {
+    x: clampBoardCoord(Number.isFinite(x) ? x : 0, board.w),
+    y: clampBoardCoord(Number.isFinite(y) ? y : 0, board.h),
+  };
+}

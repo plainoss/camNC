@@ -4,7 +4,7 @@ import { kDefaultVBit, placeItem, type CarvingItemV1, type CarvingV1 } from '@/c
 import type { useCarvingAssistant } from '@/cam/carvingAssistant/useCarvingAssistant';
 import { carvingBounds } from '@/cam/carvingView';
 import { settled } from '@/test/settled';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
 import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,6 +46,7 @@ function CanvasHarness({
   onSaveSpy,
   onSelectSpy,
   onFlushSpy,
+  onChooseSvgSpy,
   initialSelectedId,
   initialInlineId,
   editingOverride,
@@ -57,6 +58,7 @@ function CanvasHarness({
   onSaveSpy?: (next: CarvingV1) => void;
   onSelectSpy?: (id: string | null) => void;
   onFlushSpy?: () => void;
+  onChooseSvgSpy?: (replace: string | null) => void;
   initialSelectedId?: string | null;
   initialInlineId?: string | null;
   editingOverride?: CarvingItemV1;
@@ -98,7 +100,7 @@ function CanvasHarness({
           onSelectSpy?.(id);
           setSelectedId(id);
         }}
-        onChooseSvg={() => {}}
+        onChooseSvg={id => onChooseSvgSpy?.(id)}
         onRedraw={async () => {}}
         onUpdateItem={(id, change) => {
           onUpdateSpy?.(id, change);
@@ -616,5 +618,186 @@ describe('CarveBoardCanvas', () => {
     const svgInline = screen.getByRole('img');
     fireEvent.keyDown(svgInline, { key: 'Escape' });
     expect(inlineSelectSpy).not.toHaveBeenCalled();
+  });
+
+  it('edits numeric X and Y center placement in SelectionBar and formats selection box dimensions cleanly', async () => {
+    const onUpdateSpy = vi.fn();
+    const item: CarvingItemV1 = {
+      id: 'item-1',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'plate.svg' },
+      height: 20,
+      x: 80,
+      y: 40,
+      rotation: 0,
+      outline: rect(-20.25, -10, 20.25, 10),
+    };
+    render(<CanvasHarness initialItems={[item]} onUpdateSpy={onUpdateSpy} />);
+    await settled();
+
+    // Unique toolbar for SelectionBar; shows X, Y, Height, Angle inputs.
+    const bar = screen.getByRole('toolbar', { name: 'plate.svg' });
+    const xInput = within(bar).getByLabelText('X position (mm)') as HTMLInputElement;
+    const yInput = within(bar).getByLabelText('Y position (mm)') as HTMLInputElement;
+    expect(xInput.value).toBe('80');
+    expect(yInput.value).toBe('40');
+    expect(screen.getByText('40.5 × 20 mm')).toBeTruthy();
+
+    fireEvent.change(xInput, { target: { value: '123.4' } });
+    fireEvent.blur(xInput);
+    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledWith('item-1', { x: 123.4 }));
+
+    fireEvent.change(yInput, { target: { value: '0' } });
+    fireEvent.blur(yInput);
+    await waitFor(() => expect(onUpdateSpy).toHaveBeenCalledWith('item-1', { y: 0 }));
+
+    // Out-of-range X shows inline validation error without committing.
+    onUpdateSpy.mockClear();
+    fireEvent.change(xInput, { target: { value: '-5' } });
+    fireEvent.blur(xInput);
+    expect(within(bar).getByText(/out of range/)).toBeTruthy();
+    expect(onUpdateSpy).not.toHaveBeenCalled();
+  });
+
+  it('supports zoom controls, overflow toggle, wheel anchor zoom, pan, and zoomed hover depth readout', async () => {
+    const onUpdateSpy = vi.fn();
+    const onSelectSpy = vi.fn();
+    const onChooseSvgSpy = vi.fn();
+    const item: CarvingItemV1 = {
+      id: 'item-1',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'square.svg' },
+      height: 40,
+      x: 150,
+      y: 70,
+      rotation: 0,
+      outline: rect(-20, -20, 20, 20),
+    };
+    render(<CanvasHarness initialItems={[item]} onUpdateSpy={onUpdateSpy} onSelectSpy={onSelectSpy} onChooseSvgSpy={onChooseSvgSpy} />);
+    await settled();
+
+    const svg = screen.getByRole('img') as unknown as SVGSVGElement;
+    const container = svg.parentElement!;
+    const zoomGroup = screen.getByRole('group', { name: 'Canvas zoom' });
+    expect(zoomGroup.className).toContain('top-14');
+    expect(zoomGroup.className).toContain('right-3');
+    // Only SelectionBar has role="toolbar".
+    expect(screen.getAllByRole('toolbar')).toHaveLength(1);
+    expect(svg.querySelector('rect')?.getAttribute('width')).toBe('300');
+
+    const zoomOut = within(zoomGroup).getByRole('button', { name: 'Zoom out' }) as HTMLButtonElement;
+    const resetBtn = within(zoomGroup).getByRole('button', { name: 'Reset zoom' }) as HTMLButtonElement;
+    const zoomIn = within(zoomGroup).getByRole('button', { name: 'Zoom in' }) as HTMLButtonElement;
+    expect(zoomOut.disabled).toBe(true);
+    expect(resetBtn.disabled).toBe(true);
+    expect(resetBtn.textContent).toBe('Fit');
+    expect(container.className).toContain('overflow-visible');
+    expect(svg.getAttribute('class')).toContain('overflow-visible');
+
+    const parseBox = () => {
+      const [x, y, w, h] = (svg.getAttribute('viewBox') ?? '').split(' ').map(Number);
+      return { x: x!, y: y!, w: w!, h: h! };
+    };
+    const fit = parseBox();
+
+    // Click Zoom in -> enables Zoom out/Reset, shows percentage, toggles overflow-hidden.
+    await userEvent.click(zoomIn);
+    await settled();
+    expect(zoomOut.disabled).toBe(false);
+    expect(resetBtn.disabled).toBe(false);
+    expect(resetBtn.textContent).toBe('125%');
+    expect(container.className).toContain('overflow-hidden');
+    expect(svg.getAttribute('class')).toContain('overflow-hidden');
+    expect(parseBox().w).toBeLessThan(fit.w);
+
+    // Double-clicking item opens SVG chooser without resetting zoom.
+    fireEvent.pointerDown(screen.getByTestId('carving-item'), clientAt(svg, 150, 70));
+    fireEvent.pointerUp(svg, clientAt(svg, 150, 70));
+    fireEvent.doubleClick(svg);
+    expect(onChooseSvgSpy).toHaveBeenCalledWith('item-1');
+    expect(parseBox().w).toBeLessThan(fit.w);
+
+    // Hover depth readout works accurately while zoomed.
+    const zoomedPt = clientAt(svg, 150, 70);
+    fireEvent.pointerMove(svg, { clientX: zoomedPt.clientX, clientY: zoomedPt.clientY, pointerId: 1 });
+    expect((await screen.findByTestId('carve-hover-depth')).textContent).toBe('Depth 3.0 mm · Width 40.0 mm · Flat bottom');
+
+    // Horizontal wheel (deltaY === 0) does not zoom.
+    const beforeWheel = parseBox();
+    const wheelZero = new WheelEvent('wheel', {
+      deltaX: 40,
+      deltaY: 0,
+      clientX: zoomedPt.clientX,
+      clientY: zoomedPt.clientY,
+      cancelable: true,
+    });
+    svg.dispatchEvent(wheelZero);
+    expect(wheelZero.defaultPrevented).toBe(false);
+    expect(parseBox()).toEqual(beforeWheel);
+
+    // Wheel zoom in keeps the hovered SVG viewBox anchor stationary.
+    const targetPt = new DOMPoint(210, 35).matrixTransform(svg.getScreenCTM()!);
+    const wheelIn = new WheelEvent('wheel', { deltaY: -120, clientX: targetPt.x, clientY: targetPt.y, cancelable: true });
+    const anchorBefore = new DOMPoint(wheelIn.clientX, wheelIn.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+    svg.dispatchEvent(wheelIn);
+    await settled();
+    expect(wheelIn.defaultPrevented).toBe(true);
+    const afterWheel = parseBox();
+    expect(afterWheel.w).toBeLessThan(beforeWheel.w);
+    const anchorAfter = new DOMPoint(wheelIn.clientX, wheelIn.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+    expect(anchorAfter.x).toBeCloseTo(anchorBefore.x, 3);
+    expect(anchorAfter.y).toBeCloseTo(anchorBefore.y, 3);
+
+    // Middle-drag on top of item pans without moving or deselecting the item.
+    onUpdateSpy.mockClear();
+    onSelectSpy.mockClear();
+    const px = svg.getScreenCTM()!.a;
+    const itemPt = clientAt(svg, 150, 70);
+    fireEvent.pointerDown(screen.getByTestId('carving-item'), {
+      clientX: itemPt.clientX,
+      clientY: itemPt.clientY,
+      button: 1,
+      pointerId: 2,
+    });
+    fireEvent.pointerMove(svg, { clientX: itemPt.clientX - 20 * px, clientY: itemPt.clientY - 10 * px, pointerId: 2 });
+    fireEvent.pointerUp(svg, { clientX: itemPt.clientX - 20 * px, clientY: itemPt.clientY - 10 * px, button: 1, pointerId: 2 });
+    await settled();
+    expect(onUpdateSpy).not.toHaveBeenCalled();
+    expect(onSelectSpy).not.toHaveBeenCalled();
+    expect(parseBox().x).toBeCloseTo(afterWheel.x + 20, 1);
+
+    // Space inside an input must NOT activate Space panning.
+    const xInput = screen.getByLabelText('X position (mm)');
+    fireEvent.keyDown(xInput, { key: ' ', code: 'Space' });
+    expect(svg.getAttribute('class')).not.toContain('cursor-grab');
+    fireEvent.keyUp(xInput, { key: ' ', code: 'Space' });
+
+    // Space + left-drag on item pans without dragging item, and blur clears Space state.
+    const beforeSpacePan = parseBox();
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+    await settled();
+    expect(svg.getAttribute('class')).toContain('cursor-grab');
+    const itemPt2 = clientAt(svg, 150, 70);
+    fireEvent.pointerDown(screen.getByTestId('carving-item'), {
+      clientX: itemPt2.clientX,
+      clientY: itemPt2.clientY,
+      button: 0,
+      pointerId: 3,
+    });
+    fireEvent.pointerMove(svg, { clientX: itemPt2.clientX + 10 * px, clientY: itemPt2.clientY, pointerId: 3 });
+    fireEvent.pointerUp(svg, { clientX: itemPt2.clientX + 10 * px, clientY: itemPt2.clientY, button: 0, pointerId: 3 });
+    await settled();
+    expect(onUpdateSpy).not.toHaveBeenCalled();
+    expect(parseBox().x).toBeCloseTo(beforeSpacePan.x - 10, 1);
+    fireEvent(window, new Event('blur'));
+    await settled();
+    expect(svg.getAttribute('class')).not.toContain('cursor-grab');
+
+    // Background double-click resets zoom cleanly when pressedRef is cleared.
+    fireEvent.pointerDown(svg, { button: 0, pointerId: 4 });
+    fireEvent.pointerUp(svg, { button: 0, pointerId: 4 });
+    fireEvent.doubleClick(svg);
+    await settled();
+    expect(parseBox()).toEqual(fit);
+    expect(resetBtn.disabled).toBe(true);
+    expect(container.className).toContain('overflow-visible');
   });
 });
