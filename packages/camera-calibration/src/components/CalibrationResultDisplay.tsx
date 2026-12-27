@@ -1,8 +1,12 @@
+import { Button } from '@wbcnc/ui/components/button';
 import React from 'react';
 import { useCalibrationStore } from '../store/calibrationStore';
 
 export const CalibrationResultDisplay: React.FC = () => {
   const calibrationResult = useCalibrationStore(state => state.calibrationResult);
+  const calibrationStale = useCalibrationStore(state => state.calibrationStale);
+  const capturedFrames = useCalibrationStore(state => state.capturedFrames);
+  const dropHighErrorFrames = useCalibrationStore(state => state.dropHighErrorFrames);
 
   if (!calibrationResult) {
     return null;
@@ -16,14 +20,28 @@ export const CalibrationResultDisplay: React.FC = () => {
 
   const rms = calibrationResult.rms;
   const rmsColor = getRmsColor(rms);
+  const highErrorCount = capturedFrames.filter(f => f.perViewError !== undefined && f.perViewError > rms * 1.5).length;
+  const canDropHighError = highErrorCount > 0 && capturedFrames.length - highErrorCount >= 3;
 
   return (
     <div className="calibration-results mb-5 p-4 bg-white/10 rounded-lg flex-shrink-0">
       <h3 className="text-lg font-semibold mb-2">Calibration Results</h3>
       <div className={`mb-1 ${rmsColor}`}>Reprojection Error (RMS): {rms.toFixed(4)}</div>
+      {calibrationStale && (
+        <div role="status" className="mt-2 rounded border border-yellow-500/40 bg-yellow-500/15 px-3 py-2 text-sm text-yellow-200">
+          Frames changed since last calibration — recalibrate to update
+        </div>
+      )}
       {rms >= 1 && (
         <div className="text-red-500 text-sm mt-1">
           High reprojection error. Consider re-calibrating using 10-20 high-quality images (remove blurry frames, ensure good variety).
+        </div>
+      )}
+      {canDropHighError && (
+        <div className="mt-2">
+          <Button variant="secondary" size="sm" onClick={() => dropHighErrorFrames()}>
+            Drop {highErrorCount} high-error frame(s)
+          </Button>
         </div>
       )}
       <details className="mt-2.5">

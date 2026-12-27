@@ -3,7 +3,7 @@
    ------------------------------------------------------------------ */
 import { cv2 } from '@wbcnc/load-opencv';
 import { createObjectPoints } from '../lib/calibrationCore';
-import { PatternSize } from '../lib/calibrationTypes';
+import { Corner, PatternSize } from '../lib/calibrationTypes';
 
 interface Pose {
   rvec: cv2.Mat;
@@ -48,6 +48,53 @@ export class PoseUniquenessGate {
     this.K = null;
     this.frameW = 0;
     this.frameH = 0;
+  }
+
+  /** Rebuild remembered poses from the current set of accepted frames. */
+  syncPoses(frames: readonly Corner[][], frameW: number, frameH: number): void {
+    if (this.destroyed || frameW <= 0 || frameH <= 0) {
+      return;
+    }
+
+    this.reset();
+    const expectedCount = this.pattern.width * this.pattern.height;
+    const validFrames = frames.filter(corners => corners.length === expectedCount);
+    if (validFrames.length === 0) {
+      return;
+    }
+
+    this.updateCameraMatrix(frameW, frameH);
+
+    let cornersMat: cv2.Mat | null = null;
+    try {
+      cornersMat = new cv2.Mat(expectedCount, 1, cv2.CV_32FC2);
+      for (const corners of validFrames) {
+        for (let i = 0; i < expectedCount; i++) {
+          cornersMat.data32F[i * 2] = corners[i]!.x;
+          cornersMat.data32F[i * 2 + 1] = corners[i]!.y;
+        }
+
+        let rvec: cv2.Mat | null = null;
+        let tvec: cv2.Mat | null = null;
+        let keep = false;
+        try {
+          rvec = new cv2.Mat();
+          tvec = new cv2.Mat();
+          const ok = cv2.solvePnP(this.objPts, cornersMat, this.K!, this.emptyMat, rvec, tvec, false, (cv2 as any).SOLVEPNP_SQPNP);
+          if (ok) {
+            this.poses.push({ rvec, tvec });
+            keep = true;
+          }
+        } finally {
+          if (!keep) {
+            tvec?.delete();
+            rvec?.delete();
+          }
+        }
+      }
+    } finally {
+      cornersMat?.delete();
+    }
   }
 
   /** Clean up all OpenCV resources (idempotent) */

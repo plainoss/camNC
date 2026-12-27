@@ -88,8 +88,11 @@ interface SettingsSlice {
 interface CalibrationResultSlice {
   isCalibrating: boolean;
   calibrationResult: CalibrationResult | null;
-  runCalibration: () => void;
+  calibrationStale: boolean;
+  calibrationError: string | null;
+  runCalibration: () => Promise<void>;
   resetCalibration: () => void;
+  dropHighErrorFrames: () => number;
 }
 
 // -----------------------------------------------------------------------------
@@ -160,7 +163,14 @@ const createCameraSlice: StateCreator<CalibrationState, [], [], CameraSlice> = (
     el.autoplay = true;
     el.playsInline = true;
     el.muted = true;
-    set({ startPromise, stopRequested: false, startingElement: el });
+    set({
+      startPromise,
+      stopRequested: false,
+      startingElement: el,
+      calibrationResult: null,
+      calibrationStale: false,
+      calibrationError: null,
+    });
     let worker: Worker | null = null;
 
     // Everything below must be inside try so that startPromise always settles; otherwise every later
@@ -232,6 +242,9 @@ const createCameraSlice: StateCreator<CalibrationState, [], [], CameraSlice> = (
           currentFrameImageData: null,
           rejectedReason: null,
           detectionFps: 0,
+          calibrationResult: null,
+          calibrationStale: false,
+          calibrationError: null,
           cornerWorker: workerProxy,
           workerCleanup: cleanup,
         });
@@ -376,6 +389,7 @@ const createCaptureSlice: StateCreator<CalibrationState, [], [], CaptureSlice> =
       };
       set(s => ({
         capturedFrames: [...s.capturedFrames, frame],
+        calibrationStale: s.calibrationResult !== null ? true : s.calibrationStale,
       }));
       return id;
     } catch (err) {
@@ -383,7 +397,9 @@ const createCaptureSlice: StateCreator<CalibrationState, [], [], CaptureSlice> =
     }
   },
 
-  deleteFrame: id => set(state => ({ capturedFrames: state.capturedFrames.filter(f => f.id !== id) })),
+  deleteFrame: id => {
+    removeFramesFromStore(get, set, new Set([id]));
+  },
 
   setShowGallery: show => set({ showGallery: show }),
 });
@@ -403,32 +419,101 @@ const createSettingsSlice: StateCreator<CalibrationState, [], [], SettingsSlice>
     })),
 });
 
+function removeFramesFromStore(
+  get: () => CalibrationState,
+  set: (partial: Partial<CalibrationState> | ((state: CalibrationState) => Partial<CalibrationState>)) => void,
+  ids: ReadonlySet<string>
+): number {
+  const { capturedFrames, heatmapTracker, cornerWorker } = get();
+  const nextFrames = capturedFrames.filter(f => !ids.has(f.id));
+  const removed = capturedFrames.length - nextFrames.length;
+  if (removed === 0) {
+    return 0;
+  }
+
+  const remainingCorners = nextFrames.map(f => f.corners);
+  heatmapTracker?.rebuild(remainingCorners);
+  cornerWorker?.syncPoses(remainingCorners).catch(console.error);
+
+  set(state => {
+    if (nextFrames.length < 3) {
+      return {
+        capturedFrames: nextFrames.map(f => (f.perViewError !== undefined ? { ...f, perViewError: undefined } : f)),
+        calibrationResult: null,
+        calibrationStale: false,
+        heatmapTick: state.heatmapTick + 1,
+      };
+    }
+    return {
+      capturedFrames: nextFrames,
+      calibrationStale: state.calibrationResult !== null ? true : state.calibrationStale,
+      heatmapTick: state.heatmapTick + 1,
+    };
+  });
+
+  return removed;
+}
+
 // Calibration‑result slice
 const createCalibrationResultSlice: StateCreator<CalibrationState, [], [], CalibrationResultSlice> = (set, get) => ({
   calibrationResult: null,
   isCalibrating: false,
+  calibrationStale: false,
+  calibrationError: null,
   runCalibration: async () => {
+    if (get().isCalibrating) {
+      return;
+    }
+
     const { capturedFrames, patternSize, frameWidth, frameHeight, squareSize, zeroTangentDist } = get();
+    if (capturedFrames.length < 3) {
+      set({ calibrationError: 'At least 3 frames are required for calibration' });
+      return;
+    }
+    if (frameWidth <= 0 || frameHeight <= 0) {
+      set({ calibrationError: 'Camera frame dimensions must be positive for calibration' });
+      return;
+    }
+
     const frames = capturedFrames.map(f => ({
       ...f,
       // Blob not needed for calibration, don't sent to worker
       imageBlob: null,
     }));
-    if (frames.length < 3) {
-      throw new Error('At least 3 valid frames required for calibration');
-    }
-    set({ isCalibrating: true });
-    const worker = new CalibrateInWorker();
+    const calibratedIds = frames.map(f => f.id);
+
+    set({ isCalibrating: true, calibrationError: null });
+    let worker: CalibrateInWorker | null = null;
     try {
+      worker = new CalibrateInWorker();
       const result = await worker.calibrate(frames, patternSize, { width: frameWidth, height: frameHeight }, squareSize, zeroTangentDist);
-      const updatedFrames = capturedFrames.map((f, idx) => ({
-        ...f,
-        perViewError: result.perViewErrors[idx],
-      }));
-      set({ calibrationResult: result, capturedFrames: updatedFrames });
+      const errorById = new Map<string, number>();
+      calibratedIds.forEach((id, idx) => {
+        const err = result.perViewErrors[idx];
+        if (err !== undefined) {
+          errorById.set(id, err);
+        }
+      });
+
+      set(state => {
+        const changedDuringRun =
+          state.capturedFrames.length !== calibratedIds.length || state.capturedFrames.some((f, i) => f.id !== calibratedIds[i]);
+        const updatedFrames = state.capturedFrames.map(f => ({
+          ...f,
+          perViewError: errorById.get(f.id),
+        }));
+        return {
+          calibrationResult: result,
+          capturedFrames: updatedFrames,
+          calibrationStale: changedDuringRun,
+        };
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      set({ calibrationError: message || 'Calibration failed' });
     } finally {
       set({ isCalibrating: false });
-      await worker.terminate();
+      await worker?.terminate();
     }
   },
 
@@ -437,7 +522,26 @@ const createCalibrationResultSlice: StateCreator<CalibrationState, [], [], Calib
     // The worker only accepts poses that differ from all previously accepted ones; forget them as well.
     cornerWorker?.resetPoses().catch(console.error);
     heatmapTracker?.clear();
-    set(state => ({ capturedFrames: [], calibrationResult: null, heatmapTick: state.heatmapTick + 1 }));
+    set(state => ({
+      capturedFrames: [],
+      calibrationResult: null,
+      calibrationStale: false,
+      calibrationError: null,
+      heatmapTick: state.heatmapTick + 1,
+    }));
+  },
+
+  dropHighErrorFrames: () => {
+    const { calibrationResult, capturedFrames } = get();
+    if (!calibrationResult) {
+      return 0;
+    }
+    const threshold = calibrationResult.rms * 1.5;
+    const outlierIds = new Set(capturedFrames.filter(f => f.perViewError !== undefined && f.perViewError > threshold).map(f => f.id));
+    if (outlierIds.size === 0 || capturedFrames.length - outlierIds.size < 3) {
+      return 0;
+    }
+    return removeFramesFromStore(get, set, outlierIds);
   },
 });
 

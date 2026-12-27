@@ -21,7 +21,25 @@ export default defineConfig({
     },
   },
   // Pre-bundled up front: optimizing these on the fly reloads the test page mid-run (flaky CI timeouts).
-  optimizeDeps: { include: ['@wbcnc/video-worker-utils > three', '@wbcnc/video-worker-utils > react-device-detect'] },
+  optimizeDeps: {
+    include: [
+      '@wbcnc/video-worker-utils > three',
+      '@wbcnc/video-worker-utils > react-device-detect',
+      'react',
+      'react/jsx-dev-runtime',
+      'react-dom/client',
+      'lucide-react',
+      'uuid',
+      'zustand',
+      '@zip.js/zip.js',
+      '@wbcnc/ui > sonner',
+      '@wbcnc/ui > @radix-ui/react-slot',
+      '@wbcnc/ui > @radix-ui/react-dialog',
+      '@wbcnc/ui > class-variance-authority',
+      '@wbcnc/ui > clsx',
+      '@wbcnc/ui > tailwind-merge',
+    ],
+  },
   server: {
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',

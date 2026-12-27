@@ -1,6 +1,7 @@
 import { cv2, ensureOpenCvIsLoaded } from '@wbcnc/load-opencv';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { createObjectPoints } from '../lib/calibrationCore';
+import { convertCorners, createObjectPoints } from '../lib/calibrationCore';
+import { Corner } from '../lib/calibrationTypes';
 import { PoseUniquenessGate } from './poseUniquenessGate';
 
 const patternSize = { width: 9, height: 6 };
@@ -23,6 +24,15 @@ function makeProjectedCornersMat(rvecArr: number[], tvecArr: number[]): cv2.Mat 
     t.delete();
     r.delete();
     objp.delete();
+  }
+}
+
+function makeProjectedCorners(rvecArr: number[], tvecArr: number[]): Corner[] {
+  const mat = makeProjectedCornersMat(rvecArr, tvecArr);
+  try {
+    return convertCorners(mat);
+  } finally {
+    mat.delete();
   }
 }
 
@@ -169,6 +179,64 @@ describe('PoseUniquenessGate', () => {
       gate.destroy();
       corners1.delete();
       corners2.delete();
+    }
+  });
+
+  it('rebuilds poses in syncPoses so deleted poses become unique again while surviving poses stay blocked', () => {
+    const pose1Mat = makeProjectedCornersMat([0.1, 0.2, 0], [-4, -3, 12]);
+    const pose2Mat = makeProjectedCornersMat([0.8, -0.7, 0.5], [-1, 2, 16]);
+    const pose2Corners = makeProjectedCorners([0.8, -0.7, 0.5], [-1, 2, 16]);
+    const gate = new PoseUniquenessGate(patternSize, 1.0);
+
+    try {
+      expect(gate.isUnique(pose1Mat, frameW, frameH)).toBe(true);
+      expect(gate.isUnique(pose2Mat, frameW, frameH)).toBe(true);
+      expect(gate.isUnique(pose1Mat, frameW, frameH)).toBe(false);
+
+      // Keep only pose2 (plus an invalid corner count entry that must be skipped)
+      gate.syncPoses([pose2Corners, [{ x: 1, y: 1 }]], frameW, frameH);
+
+      expect(gate.isUnique(pose2Mat, frameW, frameH)).toBe(false);
+      expect(gate.isUnique(pose1Mat, frameW, frameH)).toBe(true);
+    } finally {
+      gate.destroy();
+      pose1Mat.delete();
+      pose2Mat.delete();
+    }
+  });
+
+  it('ignores invalid frame dimensions or destroyed gates in syncPoses and frees all Mats on solvePnP failures/throws', () => {
+    const pose1Corners = makeProjectedCorners([0.1, 0.2, 0], [-4, -3, 12]);
+    const pose2Corners = makeProjectedCorners([0.8, -0.7, 0.5], [-1, 2, 16]);
+    const cv = (globalThis as any).cv;
+    const tracker = trackMats();
+    const gate = new PoseUniquenessGate(patternSize, 1.0);
+
+    try {
+      gate.syncPoses([pose1Corners], 0, frameH);
+      gate.syncPoses([pose1Corners], frameW, 0);
+
+      let calls = 0;
+      const solveSpy = vi.spyOn(cv, 'solvePnP').mockImplementation(() => {
+        calls++;
+        if (calls === 1) return false;
+        throw new Error('simulated solvePnP failure');
+      });
+      try {
+        expect(() => gate.syncPoses([pose1Corners, pose2Corners], frameW, frameH)).toThrow('simulated solvePnP failure');
+      } finally {
+        solveSpy.mockRestore();
+      }
+
+      gate.destroy();
+      gate.syncPoses([pose1Corners], frameW, frameH);
+
+      for (const r of tracker.records) {
+        expect(r.deleteSpy).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      gate.destroy();
+      tracker.restore();
     }
   });
 });

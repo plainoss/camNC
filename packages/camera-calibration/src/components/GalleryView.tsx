@@ -24,7 +24,7 @@ interface GalleryItemProps {
 
 const GalleryItem: React.FC<GalleryItemProps> = ({ frame, onSelect, onDelete }) => {
   const calibrationRms = useCalibrationStore(s => s.calibrationResult?.rms);
-  const isFrameErrHigh = calibrationRms && frame.perViewError && frame.perViewError > calibrationRms * 1.5;
+  const isFrameErrHigh = calibrationRms !== undefined && frame.perViewError !== undefined && frame.perViewError > calibrationRms * 1.5;
   return (
     <div
       key={frame.id}
@@ -49,7 +49,7 @@ const GalleryItem: React.FC<GalleryItemProps> = ({ frame, onSelect, onDelete }) 
         <div>{new Date(frame.timestamp).toLocaleTimeString()}</div>
 
         <div className={isFrameErrHigh ? 'text-red-400' : 'text-white'}>
-          {frame.perViewError && 'err: ' + frame.perViewError.toFixed(2)}
+          {frame.perViewError !== undefined && `err: ${frame.perViewError.toFixed(2)}`}
         </div>
       </div>
     </div>
@@ -68,6 +68,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onClose, isOpen, onCal
   const runCalibration = useCalibrationStore(s => s.runCalibration);
   const isCalibrating = useCalibrationStore(s => s.isCalibrating);
   const calibrationResult = useCalibrationStore(s => s.calibrationResult);
+  const calibrationError = useCalibrationStore(s => s.calibrationError);
+  const coveragePercent = useCalibrationStore(s => {
+    void s.heatmapTick;
+    return s.heatmapTracker ? Math.round(s.heatmapTracker.coverage() * 100) : null;
+  });
 
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
 
@@ -127,13 +132,19 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onClose, isOpen, onCal
               <>
                 <DialogHeader className="p-5 mb-5 flex-shrink-0 mr-10">
                   <div className="flex justify-between items-center flex-wrap gap-2">
-                    <DialogTitle className="text-xl font-semibold">Captured Frames</DialogTitle>
+                    <div>
+                      <DialogTitle className="text-xl font-semibold">Captured Frames</DialogTitle>
+                      <div className="text-sm text-gray-300 mt-1">
+                        {capturedFrames.length} {capturedFrames.length === 1 ? 'frame' : 'frames'}
+                        {coveragePercent !== null ? ` · ${coveragePercent}% coverage` : ''}
+                      </div>
+                    </div>
                     <div className="flex gap-4 flex-wrap">
                       <SaveFramesButton />
                       <Button
                         onClick={runCalibration}
                         variant={calibrationResult ? 'secondary' : 'default'}
-                        disabled={capturedFrames.filter(f => f.imageBlob).length < 3 || isCalibrating}>
+                        disabled={capturedFrames.length < 3 || isCalibrating}>
                         {isCalibrating ? 'Calibrating...' : 'Calibrate'}
                       </Button>
                       <ConfirmCalibrationButton onCalibrationConfirmed={onCalibrationConfirmed} />
@@ -142,6 +153,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onClose, isOpen, onCal
                 </DialogHeader>
 
                 <div className="px-5 flex-grow overflow-y-auto">
+                  {calibrationError && (
+                    <div role="alert" className="mb-4 rounded-lg border border-red-500/50 bg-red-500/15 px-4 py-3 text-sm text-red-200">
+                      {calibrationError}
+                    </div>
+                  )}
                   {calibrationResult && <CalibrationResultDisplay />}
 
                   {capturedFrames.length < 10 && (

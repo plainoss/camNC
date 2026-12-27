@@ -228,6 +228,14 @@ export class StreamCornerFinderWorker {
     this.poseGate?.reset();
   }
 
+  /** Rebuild accepted poses from the surviving captured frames. */
+  async syncPoses(frames: readonly Corner[][]): Promise<void> {
+    if (!this.isInitialized || !this.poseGate || this.frameWidth <= 0 || this.frameHeight <= 0) {
+      return;
+    }
+    this.poseGate.syncPoses(frames, this.frameWidth, this.frameHeight);
+  }
+
   async pause(): Promise<void> {
     console.log('[StreamCornerFinderWorker] Pausing processing');
     this.isPaused = true;
