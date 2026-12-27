@@ -583,8 +583,13 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           at={barAt.at}
           avoid={barAt.avoid}
           fields={[
-            { key: 'x', label: 'X', name: 'X position (mm)', value: barAt.item.x, min: 0, max: size.w },
-            { key: 'y', label: 'Y', name: 'Y position (mm)', value: barAt.item.y, min: 0, max: size.h },
+            // Keep the bar compact (<=2 rows) on narrow viewports so SelectionBar's `avoid` placement clears the AI artwork box.
+            ...(assistant.open
+              ? []
+              : [
+                  { key: 'x' as const, label: 'X', name: 'X position (mm)', value: barAt.item.x, min: 0, max: size.w },
+                  { key: 'y' as const, label: 'Y', name: 'Y position (mm)', value: barAt.item.y, min: 0, max: size.h },
+                ]),
             { key: 'height', label: 'Height', name: 'Height (mm)', value: barAt.item.height, min: 5, max: size.h },
             { key: 'rotation', label: 'Angle', name: 'Rotation (°)', value: barAt.item.rotation, unit: '°', min: -360, max: 720 },
           ]}

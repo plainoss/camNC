@@ -4,7 +4,7 @@ import * as Comlink from 'comlink';
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import type { BoardRequest, ModelImport, PlanResult } from '../cam/camTypes';
-import type { CadDocument, CadSolveResult } from '@wbcnc/cad';
+import { solveCadDocument, type CadDocument, type CadSolveResult } from '@wbcnc/cad';
 import { nativeCadProjectModel } from '../cam/nativeCadModel';
 import { modelOfBodies, partSource, type ModelEntry } from '../cam/importedModel';
 
@@ -42,7 +42,8 @@ const api = {
     await loadSolidKernel(manifoldWasm);
     const docs = Array.isArray(documents) ? documents : [documents];
     const solvedList = preSolved === undefined ? undefined : Array.isArray(preSolved) ? preSolved : [preSolved];
-    const { model, entries } = await nativeCadProjectModel(docs, solvedList);
+    // cam.worker.ts owns the @wbcnc/cad solve binding so vi.mock('@wbcnc/cad') intercepts reliably in browser shard runs.
+    const { model, entries } = await nativeCadProjectModel(docs, solvedList, solveCadDocument);
     cacheModel(key, entries);
     return Comlink.transfer(
       model,

@@ -911,4 +911,41 @@ describe('CarveBoardCanvas', () => {
     expect(change.y).toBeCloseTo(kBoard.h / 2, 5);
     expect(screen.queryByTestId('carve-overhang-warning')).toBeNull();
   });
+
+  it('omits X and Y fields from SelectionBar while the AI artwork box is open and keeps them otherwise', async () => {
+    const item: CarvingItemV1 = {
+      id: 'item-1',
+      art: { kind: 'text', text: 'Welcome', font: 'serif' },
+      height: 20,
+      x: 150,
+      y: 70,
+      rotation: 0,
+      outline: rect(-20, -10, 20, 10),
+    };
+    const openAssistant = {
+      open: true,
+      replace: { on: false },
+      target: { x: 150, y: 70, w: 60, h: 60 },
+      setTarget: () => {},
+    } as unknown as ReturnType<typeof useCarvingAssistant>;
+
+    render(<CanvasHarness initialItems={[item]} assistantOverride={openAssistant} />);
+    await settled();
+
+    const compactBar = screen.getByRole('toolbar', { name: 'Lettering' });
+    expect(within(compactBar).queryByLabelText('X position (mm)')).toBeNull();
+    expect(within(compactBar).queryByLabelText('Y position (mm)')).toBeNull();
+    expect(within(compactBar).getByLabelText('Height (mm)')).toBeTruthy();
+    expect(within(compactBar).getByLabelText('Rotation (°)')).toBeTruthy();
+
+    cleanup();
+    render(<CanvasHarness initialItems={[item]} />);
+    await settled();
+
+    const fullBar = screen.getByRole('toolbar', { name: 'Lettering' });
+    expect(within(fullBar).getByLabelText('X position (mm)')).toBeTruthy();
+    expect(within(fullBar).getByLabelText('Y position (mm)')).toBeTruthy();
+    expect(within(fullBar).getByLabelText('Height (mm)')).toBeTruthy();
+    expect(within(fullBar).getByLabelText('Rotation (°)')).toBeTruthy();
+  });
 });
