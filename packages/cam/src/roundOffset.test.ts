@@ -382,4 +382,224 @@ describe('roundOffsetPaths', () => {
     expect(differenceD(multiIn, multiStock, FillRule.NonZero, 4)).toEqual([]);
     expect(differenceD(multiStock, multiIn, FillRule.NonZero, 4)).toEqual([]);
   });
+
+  it('matches Clipper64 across nested sharp <=90 deg corners, multi-hole pockets, 12-gons, and disjoint mixed-winding components', () => {
+    const loopCenter = (p: PathD) => ({
+      x: p.reduce((s, q) => s + q.x, 0) / p.length,
+      y: p.reduce((s, q) => s + q.y, 0) / p.length,
+    });
+    const assertClipperParity = (paths: PathsD, delta: number, tol: number, precision: number, label: string, exact = false) => {
+      const actual = roundOffsetPaths(paths, delta, tol, precision);
+      const expected = inflatePathsD(paths, delta, JoinType.Round, EndType.Polygon, 2, precision, tol);
+      expect(actual.length, `${label} count`).toBe(expected.length);
+      if (exact) {
+        expect(differenceD(actual, expected, FillRule.NonZero, precision), `${label} extra`).toEqual([]);
+        expect(differenceD(expected, actual, FillRule.NonZero, precision), `${label} missing`).toEqual([]);
+        return;
+      }
+      const maxDist = 10 ** -precision * 5;
+      const used = new Set<number>();
+      for (const a of actual) {
+        const ac = loopCenter(a);
+        const aSign = Math.sign(areaD(a));
+        let bestIdx = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < expected.length; i++) {
+          if (used.has(i) || Math.sign(areaD(expected[i]!)) !== aSign) continue;
+          const ec = loopCenter(expected[i]!);
+          const d = Math.hypot(ac.x - ec.x, ac.y - ec.y);
+          if (d < bestD) {
+            bestD = d;
+            bestIdx = i;
+          }
+        }
+        expect(bestIdx, `${label} unmatched loop`).toBeGreaterThanOrEqual(0);
+        used.add(bestIdx);
+        const e = expected[bestIdx]!;
+        expect(maxPointToLoopBoundaryDist(a, e), `${label} fwd`).toBeLessThanOrEqual(maxDist);
+        expect(maxPointToLoopBoundaryDist(e, a), `${label} rev`).toBeLessThanOrEqual(maxDist);
+      }
+    };
+
+    // 1. Sharp <= 90° outer corner miter near a nested hole: inward miter displaces the corner tip
+    // by absDelta / sin(theta/2) > 2 * absDelta, colliding with or grazing the hole even when far from vertex (0,0).
+    const sharpWedge: PathD = [
+      { x: 0, y: 0 },
+      { x: 120, y: 0 },
+      { x: 120, y: 44 },
+    ];
+    const holeBoxes: [number, number, number, number][] = [
+      // Collides with inward miter tip (tip moves to ~(16.9, 3.0) at delta=-3 while vertex is >13mm away)
+      [13, 3.1, 18, 4.3],
+      // Just grazes / near-misses shrunkOuter within 2 grid units
+      [35, 3.0001, 45, 7],
+      // Strictly inside shrunkOuter with >2 grid units clearance
+      [60, 5, 80, 12],
+    ];
+    for (const holeBox of holeBoxes) {
+      const hole = [...rect(...holeBox)].reverse();
+      for (const cwOuter of [false, true]) {
+        const group = cwOuter ? [[...sharpWedge].reverse(), [...hole].reverse()] : [sharpWedge, hole];
+        for (const delta of [-3, -1.5, 1.5, 3]) {
+          assertClipperParity(group, delta, 0.005, 4, `wedge cw=${cwOuter} hole=${holeBox.join(',')} d=${delta}`, true);
+        }
+      }
+    }
+
+    // 2. 90° corner miter near a square hole right at the 2-grid-unit post-offset boundary
+    const squareOuter = rect(0, 0, 50, 50);
+    for (const gap of [0, 0.0001, 0.0002, 0.0003, 0.001, -0.001]) {
+      const hole = [...rect(10 + gap, 10 + gap, 25, 25)].reverse();
+      assertClipperParity([squareOuter, hole], -5, 0.005, 4, `90deg boundary gap=${gap}`, true);
+    }
+
+    // 3. Multi-hole pockets: well-separated, colliding holes, diagonal overlapping bboxes, and collapsing hole
+    const bigOuter = rect(0, 0, 100, 80);
+    assertClipperParity(
+      [bigOuter, [...ngon(25, 40, 8, 12)].reverse(), [...ngon(65, 40, 10, 8)].reverse()],
+      -3,
+      0.0005,
+      6,
+      'multi-hole separated erode p=6',
+      true
+    );
+    assertClipperParity(
+      [bigOuter, [...ngon(25, 40, 8, 12)].reverse(), [...ngon(65, 40, 10, 8)].reverse()],
+      3,
+      0.0005,
+      6,
+      'multi-hole separated dilate p=6'
+    );
+    // Two holes close enough that growing them by 3 merges them
+    assertClipperParity(
+      [bigOuter, [...rect(20, 30, 35, 50)].reverse(), [...rect(40, 30, 55, 50)].reverse()],
+      -3,
+      0.005,
+      4,
+      'multi-hole colliding',
+      true
+    );
+    // Diagonal holes with overlapping AABBs
+    assertClipperParity(
+      [bigOuter, [...rect(20, 20, 45, 45)].reverse(), [...rect(40, 40, 65, 65)].reverse()],
+      -1,
+      0.005,
+      4,
+      'multi-hole overlapping diagonal bboxes',
+      true
+    );
+    // One hole collapses on dilate while outer + second hole survive
+    assertClipperParity(
+      [bigOuter, [...ngon(25, 40, 1.5, 12)].reverse(), [...ngon(70, 40, 12, 12)].reverse()],
+      3,
+      0.005,
+      4,
+      'multi-hole partial collapse'
+    );
+
+    // 4. Disjoint components preserving global pathsReversed & groupDelta (isolated CW/CCW holes!)
+    const farCcw = rect(0, 500, 40, 540);
+    const isolatedCw = [...rect(200, 0, 220, 20)].reverse();
+    assertClipperParity([farCcw, isolatedCw], -2, 0.005, 4, 'global CCW + isolated CW hole erode', true);
+    assertClipperParity([farCcw, isolatedCw], 2, 0.005, 4, 'global CCW + isolated CW hole dilate', true);
+
+    const farCw = [...rect(0, 500, 40, 540)].reverse();
+    const isolatedCcw = rect(200, 0, 220, 20);
+    assertClipperParity([farCw, isolatedCcw], -2, 0.005, 4, 'global CW + isolated CCW hole erode', true);
+    assertClipperParity([farCw, isolatedCcw], 2, 0.005, 4, 'global CW + isolated CCW hole dilate', true);
+
+    // Multiple disjoint nested outer+hole islands
+    const twoNested: PathsD = [
+      rect(0, 0, 30, 30),
+      [...ngon(15, 15, 4, 12)].reverse(),
+      rect(100, 0, 140, 40),
+      [...ngon(120, 20, 6, 8)].reverse(),
+    ];
+    assertClipperParity(twoNested, -2, 0.005, 4, 'disjoint two-nested erode', true);
+    const multiNested: PathsD = [...twoNested, ngon(200, 20, 15, 10)];
+    assertClipperParity(multiNested, -2, 0.005, 4, 'disjoint multi-nested erode');
+    assertClipperParity(multiNested, 2, 0.005, 4, 'disjoint multi-nested dilate');
+  });
+
+  it('matches Clipper64 across randomized convex outer + nested convex holes', () => {
+    const loopCenter = (p: PathD) => ({
+      x: p.reduce((s, q) => s + q.x, 0) / p.length,
+      y: p.reduce((s, q) => s + q.y, 0) / p.length,
+    });
+    let seed = 0x12345678;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    for (let trial = 0; trial < 30; trial++) {
+      const nOuter = 3 + Math.floor(rand() * 8);
+      const rx = 30 + rand() * 40;
+      const ry = 25 + rand() * 40;
+      const rot = rand() * Math.PI * 2;
+      const outer = Array.from({ length: nOuter }, (_, i) => {
+        const a = rot + (2 * Math.PI * i) / nOuter + (rand() - 0.5) * (Math.PI / nOuter) * 0.4;
+        return { x: rx * Math.cos(a), y: ry * Math.sin(a) };
+      });
+      const nHoles = 1 + Math.floor(rand() * 2);
+      const holes: PathsD = [];
+      for (let h = 0; h < nHoles; h++) {
+        const cx = (rand() - 0.5) * 20;
+        const cy = (rand() - 0.5) * 20;
+        const hr = 2 + rand() * 8;
+        const nh = 3 + Math.floor(rand() * 9);
+        holes.push([...ngon(cx, cy, hr, nh)].reverse());
+      }
+      const paths = rand() > 0.5 ? [outer, ...holes] : [[...outer].reverse(), ...holes.map(h => [...h].reverse())];
+      const delta = (rand() > 0.5 ? -1 : 1) * (0.5 + rand() * 5);
+      const precision = trial % 2 === 0 ? 4 : 6;
+      const tol = precision === 6 ? 0.0005 : 0.005;
+      const maxDist = 10 ** -precision * 5;
+      const actual = roundOffsetPaths(paths, delta, tol, precision);
+      const expected = inflatePathsD(paths, delta, JoinType.Round, EndType.Polygon, 2, precision, tol);
+      expect(actual.length, `trial ${trial}`).toBe(expected.length);
+      const used = new Set<number>();
+      for (const a of actual) {
+        const ac = loopCenter(a);
+        const aSign = Math.sign(areaD(a));
+        let bestIdx = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < expected.length; i++) {
+          if (used.has(i) || Math.sign(areaD(expected[i]!)) !== aSign) continue;
+          const ec = loopCenter(expected[i]!);
+          const d = Math.hypot(ac.x - ec.x, ac.y - ec.y);
+          if (d < bestD) {
+            bestD = d;
+            bestIdx = i;
+          }
+        }
+        expect(bestIdx, `trial ${trial} unmatched`).toBeGreaterThanOrEqual(0);
+        used.add(bestIdx);
+        const e = expected[bestIdx]!;
+        expect(maxPointToLoopBoundaryDist(a, e), `trial ${trial} fwd`).toBeLessThanOrEqual(maxDist);
+        expect(maxPointToLoopBoundaryDist(e, a), `trial ${trial} rev`).toBeLessThanOrEqual(maxDist);
+      }
+    }
+  });
+
+  it('falls back to Clipper64 when input holes cross outer or overlap before dilation even if post-offset holes are nested and disjoint', () => {
+    const assertExactClipperParity = (paths: PathsD, delta: number, label: string) => {
+      const actual = roundOffsetPaths(paths, delta, 0.005, 4);
+      const expected = inflatePathsD(paths, delta, JoinType.Round, EndType.Polygon, 2, 4, 0.005);
+      expect(differenceD(actual, expected, FillRule.NonZero, 4), `${label} extra`).toEqual([]);
+      expect(differenceD(expected, actual, FillRule.NonZero, 4), `${label} missing`).toEqual([]);
+    };
+
+    // 1. Pre-offset hole extends outside outer, then shrinks inside expanded offsetOuter after dilate.
+    assertExactClipperParity([rect(0, 0, 20, 20), [...rect(12, 5, 25, 15)].reverse()], 3, 'crossing input hole before dilate');
+
+    // 2. Two pre-offset holes overlap in the input, then shrink into disjoint bboxes after dilate.
+    assertExactClipperParity(
+      [rect(-50, -50, 50, 50), [...rect(0, 0, 12, 12)].reverse(), [...rect(8, 2, 20, 10)].reverse()],
+      3,
+      'overlapping input holes before dilate'
+    );
+  });
 });

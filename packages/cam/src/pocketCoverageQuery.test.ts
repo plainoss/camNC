@@ -403,3 +403,28 @@ it('maintains 100% coarse-vs-fine-vs-exact differential parity across boundary, 
     }
   }
 });
+
+it('maintains differential parity on multi-island convex-outer + holes pockets', () => {
+  const ngon = (cx: number, cy: number, r: number, n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (2 * Math.PI * i) / n;
+      return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+    });
+
+  const multiIslandRegion: PathsD = [rectangle(0, 0, 42, 26), ngon(13, 13, 3, 12).reverse(), ngon(29, 13, 2.5, 8).reverse()];
+  const material: PathsD = [rectangle(0.4, 0.4, 41.6, 25.6)];
+  for (const variant of [
+    { geometryTolerance: 0.01, diameter: 2, sourceTolerance: 0 },
+    { geometryTolerance: 0.05, diameter: 3.175, sourceTolerance: declaredNearMinimum(0.05) },
+  ]) {
+    const settings = { ...DEFAULT_SETTINGS, ...variant };
+    const rings = createPocketRings(multiIslandRegion, variant.diameter / 2, 0, settings, pocketRingSpacing(settings, variant.diameter));
+    const scope = pocketCoverageScope(multiIslandRegion, variant.diameter, settings, material);
+    for (const subset of [[], rings.slice(0, 1), rings]) {
+      expect(
+        pocketRingsCoverFloor(multiIslandRegion, subset, variant.diameter, settings, material, scope),
+        `multi-island D${variant.diameter} tol=${variant.geometryTolerance} rings=${subset.length}`
+      ).toBe(exactRingsCoverFloorReference(multiIslandRegion, subset, variant.diameter, settings, material));
+    }
+  }
+});

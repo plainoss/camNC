@@ -9,6 +9,7 @@ import {
   holdState,
   holdTimeline,
   layerAcross,
+  tabWhole,
   type BottomLayer,
   type HoldBoard,
   type HoldEvent,
@@ -489,4 +490,39 @@ describe('holdTimeline parity and scaling', () => {
     // Linear O(N) scales ~3x from 5 to 15 parts (O(N^2) scales ~6-9x); 4.8x leaves headroom for CI jitter.
     expect(median.ratio).toBeLessThan(4.8);
   }, 120_000);
+
+  it('re-exports public helpers and keeps exact parity on curved discs with holes and tabs', () => {
+    expect(tabWhole({ from: 0, to: 3 }, 2)).toBe(true);
+    expect(tabWhole({ from: 0.2, to: 3 }, 2)).toBe(false);
+
+    const disc: PartFeatures = {
+      thickness: 8,
+      footprint: [circle(80, 80, 120, 64)],
+      outlines: [circle(80, 80, 120, 64)],
+      throughHoles: [circle(80, 80, 40, 48).reverse()],
+      levels: [],
+      pockets: [],
+      bottomFaces: [],
+      slopedArea: 0,
+    };
+    const board = spec(
+      [
+        { id: 'disc#0', name: 'Disc', features: disc, size: [120, 120, 8], x: 20, y: 20, rotated: false },
+        { id: 'disc#1', name: 'Disc', features: disc, size: [120, 120, 8], x: 160, y: 20, rotated: false },
+      ],
+      300,
+      160
+    );
+    const cam = camBoard(board, {});
+    const points = [
+      { x: 5, y: 5 },
+      { x: 295, y: 5 },
+      { x: 295, y: 155 },
+      { x: 5, y: 155 },
+    ];
+    expectTimelineParity(cam, board, { points });
+    const holds = holdCheck(cam, board, { points });
+    expect(holds).toHaveLength(2);
+    expect(holds.every(h => h.ok)).toBe(true);
+  });
 });
