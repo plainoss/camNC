@@ -315,8 +315,8 @@
       "programs": [
         {
           "file": "pocket-island.nc",
-          "sha256": "5404399fd7687d202f6b2084caed193feadc1b59a0e33dbc2db3913debba6867",
-          "bytes": 8683,
+          "sha256": "bf8f546b5964a1f638c9c536edbab52a29df27934cf93915ef1cc5f2ed517787",
+          "bytes": 8612,
           "operations": 1,
           "passes": 16,
           "toolNumbers": [
@@ -324,7 +324,7 @@
           ],
           "setup": {
             "schemaVersion": 1,
-            "planFingerprint": "cam-plan-v1-1a743fad14bcde11",
+            "planFingerprint": "cam-plan-v1-1f979a6225c0a566",
             "programName": "pocket-island",
             "units": "mm",
             "origin": {
@@ -383,8 +383,10 @@
                 "feeds": [
                   360,
                   480,
+                  700,
                   703.842,
                   720,
+                  800,
                   1800
                 ],
                 "passes": 16,
@@ -401,11 +403,13 @@
                   ]
                 },
                 "roles": {
-                  "approach": 10,
-                  "ramp": 789,
-                  "cut": 813,
+                  "approach": 5,
+                  "ramp": 617,
+                  "cut": 949,
                   "corner": 725,
-                  "link": 12
+                  "link": 22,
+                  "lead-in": 68,
+                  "lead-out": 68
                 }
               }
             ],
@@ -425,17 +429,17 @@
               "pocket z=3: 2.2mm² left in corners/narrow spots with D=3.175"
             ],
             "statistics": {
-              "bytes": 8683,
-              "executableBlocks": 380,
-              "motionBlocks": 372,
-              "arcBlocks": 144,
-              "cuttingLineBlocks": 196,
-              "feedChanges": 122,
-              "tinyCuttingLines": 0,
+              "bytes": 8612,
+              "executableBlocks": 366,
+              "motionBlocks": 358,
+              "arcBlocks": 147,
+              "cuttingLineBlocks": 194,
+              "feedChanges": 126,
+              "tinyCuttingLines": 1,
               "tinySegmentThresholdMm": 0.1,
               "unresolvedCuttingLines": 0,
-              "minimumCuttingLineMm": 0.7070000000000007,
-              "averageCuttingLineMm": 4.840853525469659,
+              "minimumCuttingLineMm": 0.058137767414996225,
+              "averageCuttingLineMm": 4.73459497185384,
               "maximumLineBytes": 73
             }
           }

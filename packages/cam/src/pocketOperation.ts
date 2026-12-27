@@ -50,12 +50,8 @@ function closestPointOnLoop(loop: Loop, p: { x: number; y: number }): { x: numbe
 }
 
 function loopBounds(loop: Loop) {
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  for (let i = 0; i < loop.length; i++) {
-    const p = loop[i]!;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of loop) {
     if (p.x < x0) x0 = p.x;
     if (p.y < y0) y0 = p.y;
     if (p.x > x1) x1 = p.x;
@@ -185,24 +181,16 @@ function wallPassWithLeads(
         i === steps - 1 ? leadOutEnd : i === midStep ? leadOutMid : at(90 + (90 * (i + 1)) / steps)
       );
       let fits = true;
-      for (let i = 0; i < leadIn.length; i++) {
-        if (
-          (i !== 0 && i !== midStep && !insideRegionBoxes(leadIn[i]!, freeBoxes)) ||
-          (i > 0 && !segmentInsideBoxes(leadIn[i - 1]!, leadIn[i]!, freeBoxes, { includeStart: false, includeEnd: false }))
-        ) {
-          fits = false;
-          break;
-        }
-      }
-      if (fits) {
-        for (let i = 0; i < leadOut.length; i++) {
+      for (const [arc, endIdx] of [
+        [leadIn, 0],
+        [leadOut, steps - 1],
+      ] as const) {
+        for (let i = 0; i < arc.length && fits; i++) {
           if (
-            (i !== midStep && i !== steps - 1 && !insideRegionBoxes(leadOut[i]!, freeBoxes)) ||
-            (i > 0 && !segmentInsideBoxes(leadOut[i - 1]!, leadOut[i]!, freeBoxes, { includeStart: false, includeEnd: false }))
-          ) {
+            (i !== endIdx && i !== midStep && !insideRegionBoxes(arc[i]!, freeBoxes)) ||
+            (i > 0 && !segmentInsideBoxes(arc[i - 1]!, arc[i]!, freeBoxes, { includeStart: false, includeEnd: false }))
+          )
             fits = false;
-            break;
-          }
         }
       }
       if (!fits) continue;
@@ -439,39 +427,120 @@ export function pocketOperation(
     if (!open) order.reverse();
     // Where the rings split (lobes past a narrow neck), each lobe is cut through all its depths before the next.
     const groups = order.map(ri => rings[ri]!);
-    forEachRegion(groups, regionLinks(groups, tool.diameter + ringSpacing, true), true, pos, region => {
+    const links = regionLinks(groups, tool.diameter + ringSpacing, true);
+    forEachRegion(groups, links, true, pos, region => {
       const linkBoxes = allowance > 0 ? roughBoxes : freeBoxes;
+      const maxHop = s.stepoverFactor * tool.diameter;
+      const hopDev = 2 * pocketEndpointDeviation(s);
+      const orient = (raw: Loop) => (s.climb ? raw : [...raw].reverse());
+      const directLinkable = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }) => {
+        const d = Math.hypot(fromPt.x - toPt.x, fromPt.y - toPt.y);
+        if (d <= 1e-9) return true;
+        if (d + hopDev > maxHop || !segmentInsideBoxes(fromPt, toPt, linkBoxes)) return false;
+        return open ? true : capsuleInsideRegion(fromPt, toPt, r + pathTol + allowance, compBoxes);
+      };
+      const leadLinkClear = (fromPt: { x: number; y: number }, lead: Pass) =>
+        segmentInsideBoxes(fromPt, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes) &&
+        capsuleInsideRegion(fromPt, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, r + pathTol, compBoxes);
+      const wallLead = (loop: Loop, fromPt: { x: number; y: number }, zAt: number, fromLoop?: Loop) =>
+        wallPassWithLeads(loop, fromPt, zAt, s.feed, r, freeBoxes, leadTolerance, {
+          maxHop,
+          hopDev,
+          fromLoop,
+          linkBoxes: freeBoxes,
+          allowLongLink: false,
+          clearanceRadius: r + pathTol,
+          compBoxes,
+        });
+      const indexById = new Map(region.map((node, ni) => [links.id(node.group, node.index), ni]));
+      const predsOf = region.map((node, ni) => {
+        if (open || region.length <= 1) return ni > 0 ? [ni - 1] : [];
+        const rawPreds = (links.preds[links.id(node.group, node.index)] ?? [])
+          .map(pId => indexById.get(pId))
+          .filter((pi): pi is number => pi !== undefined && pi !== ni);
+        if (rawPreds.length <= 1) return rawPreds;
+        const uRi = order[node.group]!;
+        const uLoop = orient(rings[uRi]![node.index]!);
+        const tight = rawPreds.filter(pi => {
+          const pNode = region[pi]!;
+          const pRi = order[pNode.group]!;
+          if (pRi !== uRi + 1) return false;
+          const pLoop = orient(rings[pRi]![pNode.index]!);
+          return (
+            !!closestDirectLinkPair(pLoop, uLoop, pLoop[0]!, maxHop, directLinkable) ||
+            (uRi === 0 && allowance === 0 && !!wallLead(uLoop, pLoop[0]!, topZ, pLoop))
+          );
+        });
+        return tight.length ? tight : rawPreds;
+      });
       let prevZ = topZ;
       let last: Vec3 | undefined;
       for (const z of depthLevels(topZ, floorZ, stepdown)) {
+        const cut = new Uint8Array(region.length);
+        let cutCount = 0;
         let queuedLead: Pass | undefined;
-        for (let ni = 0; ni < region.length; ni++) {
+        let queuedNi = -1;
+        while (cutCount < region.length) {
+          const isReady = (ci: number) => !cut[ci] && predsOf[ci]!.every(pi => cut[pi]);
+          let ni = cutCount;
+          let precomputedLead: Pass | undefined;
+          if (!open && region.length > 1) {
+            let bestTier = 3;
+            let bestDist2 = Infinity;
+            const ref = last ? { x: last[0], y: last[1] } : pos;
+            for (let ci = 0; ci < region.length; ci++) {
+              if (!isReady(ci)) continue;
+              const cand = region[ci]!;
+              const cRi = order[cand.group]!;
+              const cOriented = orient(rings[cRi]![cand.index]!);
+              let tier = 2;
+              let candLead: Pass | undefined;
+              let d2 = Infinity;
+              const sameZ = !!last && last[2] === z;
+              const stepDownZ = !!last && last[2] === prevZ && prevZ > z && !(solid && rotateToWaste(cOriented, solid));
+              if (last && sameZ && cRi === 0 && allowance === 0) {
+                const lastXY = { x: last[0], y: last[1] };
+                const lead =
+                  (ci === queuedNi ? queuedLead : undefined) ??
+                  (closestPointOnLoop(cOriented, lastXY).d2 <= (maxHop + Math.SQRT2 * r + 1e-6) ** 2
+                    ? wallLead(cOriented, lastXY, z)
+                    : undefined);
+                if (lead && leadLinkClear(lastXY, lead)) {
+                  tier = 0;
+                  candLead = lead;
+                  d2 = dist2(lastXY, { x: lead.pts[0]![0], y: lead.pts[0]![1] });
+                }
+              }
+              if (last && tier > 1 && (sameZ || stepDownZ)) {
+                const lastXY = { x: last[0], y: last[1] };
+                const cNearest = rotateToNearest(cOriented, lastXY);
+                if (directLinkable(lastXY, cNearest[0]!)) {
+                  tier = 1;
+                  d2 = dist2(lastXY, cNearest[0]!);
+                }
+              }
+              if (d2 === Infinity) d2 = closestPointOnLoop(cOriented, ref).d2;
+              if (tier < bestTier || (tier === bestTier && d2 < bestDist2 - 1e-9)) {
+                bestTier = tier;
+                bestDist2 = d2;
+                ni = ci;
+                precomputedLead = candLead;
+              }
+            }
+          } else {
+            precomputedLead = order[region[ni]!.group]! === 0 ? queuedLead : undefined;
+          }
+          queuedLead = undefined;
+          queuedNi = -1;
+          cut[ni] = 1;
+          cutCount++;
           const { group, index } = region[ni]!;
           const ri = order[group]!;
-          const precomputedLead = ri === 0 ? queuedLead : undefined;
-          queuedLead = undefined;
-          const raw = rings[ri]![index]!;
-          // Clipper: outer loops CCW, holes CW -> material on the right = climb with an M3 spindle.
-          const oriented = s.climb ? raw : [...raw].reverse();
-          const maxHop = s.stepoverFactor * tool.diameter;
-          const hopDev = 2 * pocketEndpointDeviation(s);
+          const oriented = orient(rings[ri]![index]!);
           // The wall ring of a closed pocket, reached from an inner ring: join and leave it on tangent arcs.
           if (!open && ri === 0 && allowance === 0 && last && last[2] === z) {
-            const lead =
-              precomputedLead ??
-              wallPassWithLeads(oriented, { x: last[0], y: last[1] }, z, s.feed, r, freeBoxes, leadTolerance, {
-                maxHop,
-                hopDev,
-                linkBoxes: freeBoxes,
-                allowLongLink: false,
-                clearanceRadius: r + pathTol,
-                compBoxes,
-              });
-            if (
-              lead &&
-              segmentInsideBoxes({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, freeBoxes) &&
-              capsuleInsideRegion({ x: last[0], y: last[1] }, { x: lead.pts[0]![0], y: lead.pts[0]![1] }, r + pathTol, compBoxes)
-            ) {
+            const lead = precomputedLead ?? wallLead(oriented, { x: last[0], y: last[1] }, z);
+            if (lead && leadLinkClear({ x: last[0], y: last[1] }, lead)) {
               const snapped =
                 Math.hypot(last[0] - lead.pts[0]![0], last[1] - lead.pts[0]![1]) <= 1e-9
                   ? { ...lead, pts: [[...last] as Vec3, ...lead.pts.slice(1)] }
@@ -482,32 +551,41 @@ export function pocketOperation(
             }
           }
           let nearest = rotateToNearest(oriented, last ? { x: last[0], y: last[1] } : pos);
-          const directLinkable = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }) => {
-            const d = Math.hypot(fromPt.x - toPt.x, fromPt.y - toPt.y);
-            if (d <= 1e-9) return true;
-            if (d + hopDev > maxHop || !segmentInsideBoxes(fromPt, toPt, linkBoxes)) return false;
-            return open ? true : capsuleInsideRegion(fromPt, toPt, r + pathTol + allowance, compBoxes);
-          };
           const near = !!last && last[2] === z && directLinkable({ x: last[0], y: last[1] }, nearest[0]!);
           let extendTarget: { x: number; y: number } | undefined;
           let extendToTarget: { x: number; y: number } | undefined;
           let nextLead: Pass | undefined;
           let nextOrientedForExtend: Loop | undefined;
-          if (!open && ni + 1 < region.length) {
-            const nextNode = region[ni + 1]!;
+          let nextNi = -1;
+          if (!open && cutCount < region.length) {
+            let bestRank = 3;
+            let bestNextDist2 = Infinity;
+            for (let wi = 0; wi < region.length; wi++) {
+              if (!isReady(wi)) continue;
+              const wNode = region[wi]!;
+              const wRi = order[wNode.group]!;
+              const followsNi = predsOf[wi]!.includes(ni);
+              const rank = followsNi && wRi === ri - 1 ? 0 : followsNi ? 1 : 2;
+              const d2 = closestPointOnLoop(orient(rings[wRi]![wNode.index]!), nearest[0]!).d2;
+              if (rank < bestRank || (rank === bestRank && d2 < bestNextDist2 - 1e-9)) {
+                bestRank = rank;
+                bestNextDist2 = d2;
+                nextNi = wi;
+              }
+            }
+          }
+          const canRotateBack = (loop: Loop) =>
+            !last &&
+            s.pocketEntry !== 'plunge' &&
+            prevZ > z &&
+            pathLength(loop, true) >= tool.diameter &&
+            !(solid && rotateToWaste(oriented, solid));
+          if (nextNi >= 0) {
+            const nextNode = region[nextNi]!;
             const nextRi = order[nextNode.group]!;
-            const nextRaw = rings[nextRi]![nextNode.index]!;
-            const nextOriented = s.climb ? nextRaw : [...nextRaw].reverse();
+            const nextOriented = orient(rings[nextRi]![nextNode.index]!);
             if (allowance === 0 && nextRi === 0) {
-              const probeFrom = last ? { x: last[0], y: last[1] } : nearest[0]!;
-              nextLead = wallPassWithLeads(nextOriented, probeFrom, z, s.feed, r, freeBoxes, leadTolerance, {
-                maxHop,
-                hopDev,
-                fromLoop: nearest,
-                linkBoxes: freeBoxes,
-                clearanceRadius: r + pathTol,
-                compBoxes,
-              });
+              nextLead = wallLead(nextOriented, last ? { x: last[0], y: last[1] } : nearest[0]!, z, nearest);
               if (nextLead) {
                 const targetPt = { x: nextLead.pts[0]![0], y: nextLead.pts[0]![1] };
                 const aligned = rotateToNearest(nearest, targetPt);
@@ -515,16 +593,8 @@ export function pocketOperation(
                 if (directLinkable(q, targetPt)) {
                   extendTarget = q;
                   extendToTarget = targetPt;
-                  if (
-                    !last &&
-                    !directLinkable(nearest[0]!, targetPt) &&
-                    s.pocketEntry !== 'plunge' &&
-                    prevZ > z &&
-                    pathLength(aligned, true) >= tool.diameter &&
-                    !(solid && rotateToWaste(oriented, solid))
-                  ) {
-                    const rampLen = (prevZ - z) / Math.tan((s.rampAngleDeg * Math.PI) / 180);
-                    nearest = rotateLoopBack(aligned, rampLen);
+                  if (canRotateBack(aligned) && !directLinkable(nearest[0]!, targetPt)) {
+                    nearest = rotateLoopBack(aligned, (prevZ - z) / Math.tan((s.rampAngleDeg * Math.PI) / 180));
                   }
                 }
               }
@@ -559,6 +629,7 @@ export function pocketOperation(
               pass = extendPassAlongLoopTo(pass, nearest, z, extendTarget, s.feed);
             }
             queuedLead = nextLead;
+            queuedNi = nextNi;
           } else if (nextOrientedForExtend) {
             const end = pass.pts.at(-1)!;
             const endXY = { x: end[0], y: end[1] };
@@ -566,16 +637,9 @@ export function pocketOperation(
             if (!directLinkable(endXY, directTarget)) {
               const pair = closestDirectLinkPair(nearest, nextOrientedForExtend, endXY, maxHop, directLinkable);
               if (pair) {
-                if (
-                  !last &&
-                  s.pocketEntry !== 'plunge' &&
-                  prevZ > z &&
-                  pathLength(nearest, true) >= tool.diameter &&
-                  !(solid && rotateToWaste(oriented, solid))
-                ) {
+                if (canRotateBack(nearest)) {
                   const aligned = rotateToNearest(nearest, pair.q);
-                  const rampLen = (prevZ - z) / Math.tan((s.rampAngleDeg * Math.PI) / 180);
-                  nearest = rotateLoopBack(aligned, rampLen);
+                  nearest = rotateLoopBack(aligned, (prevZ - z) / Math.tan((s.rampAngleDeg * Math.PI) / 180));
                   pass = entry(oriented, nearest, prevZ, z);
                   const rotEnd = pass.pts.at(-1)!;
                   const rotEndXY = { x: rotEnd[0], y: rotEnd[1] };
@@ -612,36 +676,27 @@ export function pocketOperation(
           const canCertifyFloorLink =
             z >= floorZ + 2 * pathTol + 1e-6 && roughFloorBoxes.length > 0 && insideRegionBoxes(fromXY, roughFloorBoxes);
           const tryLeadFor = (oriented: Loop): { lead: Pass; direct: boolean } | undefined => {
-            if (sameZ) {
-              const stepLead =
-                finishLinkBoxes.length > 0
-                  ? wallPassWithLeads(oriented, fromXY, z, feed, r, freeBoxes, leadTolerance, {
-                      maxHop,
-                      hopDev,
-                      linkBoxes: finishLinkBoxes,
-                      allowLongLink: false,
-                      clearanceRadius: r + pathTol,
-                      compBoxes,
-                    })
-                  : undefined;
-              if (stepLead) return { lead: stepLead, direct: true };
-              if (canCertifyFloorLink) {
-                const floorLead = wallPassWithLeads(oriented, fromXY, z, feed, r, freeBoxes, leadTolerance, {
-                  maxHop: Infinity,
-                  hopDev: 0,
-                  linkBoxes: roughFloorBoxes,
-                  allowLongLink: true,
-                });
-                if (floorLead) return { lead: floorLead, direct: true };
-              }
-            } else if (steppingDown && canCertifyFloorLink) {
-              const floorLead = wallPassWithLeads(oriented, fromXY, z, feed, r, freeBoxes, leadTolerance, {
+            const floorLead = () =>
+              wallPassWithLeads(oriented, fromXY, z, feed, r, freeBoxes, leadTolerance, {
                 maxHop: Infinity,
                 hopDev: 0,
                 linkBoxes: roughFloorBoxes,
                 allowLongLink: true,
               });
-              if (floorLead) return { lead: floorLead, direct: true };
+            if (sameZ && finishLinkBoxes.length > 0) {
+              const stepLead = wallPassWithLeads(oriented, fromXY, z, feed, r, freeBoxes, leadTolerance, {
+                maxHop,
+                hopDev,
+                linkBoxes: finishLinkBoxes,
+                allowLongLink: false,
+                clearanceRadius: r + pathTol,
+                compBoxes,
+              });
+              if (stepLead) return { lead: stepLead, direct: true };
+            }
+            if ((sameZ || steppingDown) && canCertifyFloorLink) {
+              const lead = floorLead();
+              if (lead) return { lead, direct: true };
             }
             const plainLead = wallPassWithLeads(oriented, fromXY, z, feed, r, freeBoxes, leadTolerance);
             return plainLead ? { lead: plainLead, direct: false } : undefined;
