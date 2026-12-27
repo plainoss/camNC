@@ -1,6 +1,7 @@
-import type { PlanResult } from '../camTypes';
+import { formatDuration } from '@/visualize/stockSim/jobTimeline';
 import { DropdownMenuItem } from '@wbcnc/ui/components/dropdown-menu';
 import { Download } from 'lucide-react';
+import type { PlanResult } from '../camTypes';
 
 export function ProgramDownloads({
   programs,
@@ -12,8 +13,10 @@ export function ProgramDownloads({
   onDownload: (program: PlanResult['programs'][number], kind: 'gcode' | 'setup') => void;
 }) {
   const suffix = (program: PlanResult['programs'][number], index: number) => {
+    if (programs.length <= 1) return '';
     const repeated = programs.filter(item => item.tool === program.tool).length > 1;
-    return programs.length > 1 ? ` · ${repeated ? `P${index + 1} ` : ''}T${program.tool} ⌀${program.diameter}` : '';
+    const duration = Number.isFinite(program.timeMin) && program.timeMin > 0 ? ` · ${formatDuration(program.timeMin * 60)}` : '';
+    return ` · ${repeated ? `P${index + 1} ` : ''}T${program.tool} ⌀${program.diameter}${duration}`;
   };
   return (
     <>

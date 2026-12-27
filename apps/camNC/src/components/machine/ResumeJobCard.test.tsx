@@ -244,3 +244,53 @@ it('displays safetyIssues in the preview dialog, disables Resume job on safetyBl
   expect(within(dialog).getByText('move to Z-20 is below -12.5')).toBeTruthy();
   expect((within(dialog).getByRole('button', { name: 'Resume job' }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('never offers Restore XY and Z when zInvalidatedReason is active, and restores XY only when XY is off or WCS mismatches', async () => {
+  const g55Job = ['G21 G90 G17', 'G55', 'G0 X0 Y0 Z5', 'G1 Z-2 F300', 'G1 X20 F1200', 'Y10', 'X0', ''].join('\n');
+  state.job = jobFor(kCamJob);
+  const api = mockApi();
+  api.zInvalidatedReason.value = 'bit-swap';
+
+  // XY matches & WCS matches, Z invalidated: no Restore XY and Z, no Restore XY only, Z-probe guidance stays.
+  const { rerender } = render(<ResumeJobCard />);
+  expect(screen.getByText(/cleared after a bit change/i)).toBeTruthy();
+  expect(screen.getByText(/probe or zero Z below/i)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Restore XY and Z' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Restore XY only' })).toBeNull();
+
+  // XY is off & Z invalidated: only Restore XY only is offered and sends XY without Z.
+  api.status.value = { wco: { x: 0, y: 0, z: zero.z } };
+  rerender(<ResumeJobCard />);
+  expect(screen.queryByRole('button', { name: 'Restore XY and Z' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Restore XY only' }));
+  expect(api.send).toHaveBeenCalledWith('G21 G10 L2 P1 X100.000 Y50.000');
+  expect(api.send).not.toHaveBeenCalledWith(expect.stringContaining('Z-20.000'));
+  await waitFor(() => expect(api.getCurrentZero).toHaveBeenCalledOnce());
+
+  // WCS mismatch with matching XY & Z invalidated: Restore XY only switches WCS and writes XY without Z.
+  vi.clearAllMocks();
+  state.job = jobFor(g55Job);
+  api.status.value = { wco: zero };
+  api.currentOffsetModal.value = 'G54';
+  api.zInvalidatedReason.value = 'homed-after-z';
+  rerender(<ResumeJobCard />);
+  expect(screen.getByText(/cleared after homing/i)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Restore XY and Z' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Restore XY only' }));
+  expect(api.send).toHaveBeenCalledWith('G21 G10 L2 P2 X100.000 Y50.000');
+  expect(api.send).toHaveBeenCalledWith('G55');
+  expect(api.send).not.toHaveBeenCalledWith(expect.stringContaining('Z-20.000'));
+});
+
+it('never offers Restore XY and Z after Z was already re-zeroed when XY still needs restoring', () => {
+  state.job = jobFor(kCamJob);
+  const api = mockApi();
+  api.zZeroedAt.value = 10;
+  api.status.value = { wco: { x: 0, y: 0, z: -5 } };
+
+  render(<ResumeJobCard />);
+  expect(screen.getByText(/Z \(re-zeroed\)/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Restore XY and Z' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Restore XY only' }));
+  expect(api.send).toHaveBeenCalledWith('G21 G10 L2 P1 X100.000 Y50.000');
+});

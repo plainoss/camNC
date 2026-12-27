@@ -126,6 +126,7 @@ export function ResumeJobCard() {
   const xyOk = !!delta && Math.abs(delta.x) <= kZeroTolerance && Math.abs(delta.y) <= kZeroTolerance;
   const zReZeroed = api.zZeroedAt.value !== null && api.zZeroedAt.value > job.progress.at;
   const zInvalidatedReason = api.zInvalidatedReason?.value ?? null;
+  const canRestoreZ = !zInvalidatedReason && !zReZeroed;
   const zOk = !!delta && (zReZeroed || (!zInvalidatedReason && Math.abs(delta.z) <= kZeroTolerance));
   const restartLine = line !== null ? program.lines[line] : null;
   const activeWcs = api.currentOffsetModal.value ?? null;
@@ -135,6 +136,7 @@ export function ResumeJobCard() {
   const wcsMismatch = !!explicitTargetWcs && !!activeWcs && activeWcs !== explicitTargetWcs;
   const activeWcsOk = !wcsMismatch;
   const zeroOk = xyOk && zOk && activeWcsOk;
+  const showRestoreButtons = !zeroOk || wcsMismatch;
   const restore = (axes: ('x' | 'y' | 'z')[]) => {
     if (p === null) return Promise.resolve();
     const cmd = workOffsetCommand(Object.fromEntries(axes.map(a => [a, saved[a]])), p);
@@ -201,25 +203,29 @@ export function ResumeJobCard() {
           {!zOk && zInvalidatedReason && (
             <span className="text-xs font-medium text-amber-800 dark:text-amber-300">{zInvalidatedMessage(zInvalidatedReason)}</span>
           )}
-          {delta && !zeroOk && (
+          {delta && showRestoreButtons && (
             <>
               <span className="text-xs text-muted-foreground font-mono">
                 Now off by X {fmt(delta.x)} Y {fmt(delta.y)} Z {zReZeroed ? '(re-zeroed)' : fmt(delta.z)}
               </span>
-              <div className="flex flex-row flex-wrap gap-1">
-                <Button
-                  size="sm"
-                  disabled={!idle || !homedOk || p === null}
-                  onClick={() => restore(['x', 'y', 'z'])}
-                  title={p !== null ? `G10 L2 P${p} with the job's offset` : `${targetWcs} cannot be restored with G10 L2`}>
-                  Restore XY and Z
-                </Button>
-                {!xyOk && (
-                  <Button size="sm" variant="outline" disabled={!idle || !homedOk || p === null} onClick={() => restore(['x', 'y'])}>
-                    Restore XY only
-                  </Button>
-                )}
-              </div>
+              {(canRestoreZ || !xyOk || wcsMismatch) && (
+                <div className="flex flex-row flex-wrap gap-1">
+                  {canRestoreZ && (
+                    <Button
+                      size="sm"
+                      disabled={!idle || !homedOk || p === null}
+                      onClick={() => restore(['x', 'y', 'z'])}
+                      title={p !== null ? `G10 L2 P${p} with the job's offset` : `${targetWcs} cannot be restored with G10 L2`}>
+                      Restore XY and Z
+                    </Button>
+                  )}
+                  {(!xyOk || wcsMismatch) && (
+                    <Button size="sm" variant="outline" disabled={!idle || !homedOk || p === null} onClick={() => restore(['x', 'y'])}>
+                      Restore XY only
+                    </Button>
+                  )}
+                </div>
+              )}
               {p === null && (
                 <span className="text-xs text-amber-800 dark:text-amber-300">
                   Automatic offset restoration only supports G54–G59; restore {targetWcs} manually before resuming.
