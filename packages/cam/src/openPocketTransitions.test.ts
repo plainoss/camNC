@@ -4,8 +4,10 @@ import { difference, distPointSeg, polyArea, union, type PathD, type PathsD, typ
 import { readGcode } from './analyze';
 import { validateFluidNCOutput, toGcode } from './gcode';
 import { applyFeedPolicy, type MotionPath } from './motion';
+import { openPocketPasses } from './openPocket';
 import { checkGcodeSafety } from './safety';
 import { StockModel, type PocketTransitionPolicy } from './stock';
+import { certifyStockLinks } from './stockPlan';
 import { camPart, DEFAULT_SETTINGS } from './toolpaths';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): PathD => [
@@ -438,5 +440,127 @@ describe('open-pocket closed island finish leads and reduced finish retracts', (
     const code = toGcode(job, { stockSize: [160, 100, 18] });
     expect(() => validateFluidNCOutput(code)).not.toThrow();
     expect(checkGcodeSafety(code, { stockTop: 18, size: [160, 100], minZ: 10, toolRadius: 3 })).toEqual([]);
+  });
+
+  it('rampAlong returns directly along multi-segment and single-segment legs without backtracking to leg end', () => {
+    // 1) Multi-segment leg stopping mid-segment on reverse traversal (400x12x9 rabbet): never backtracks out to leg[leg.length - 1].
+    const multiSegJob = camPart(rabbet(12, 9), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+    const multiRampPasses = multiSegJob.operations[0]!.passes.filter(p => p.roles?.includes('ramp'));
+    expect(multiRampPasses).toHaveLength(3);
+    for (const pass of multiRampPasses) {
+      const rampEndIdx = pass.roles!.lastIndexOf('ramp');
+      const at = pass.pts[rampEndIdx]!;
+      // Return from `at` toward line[0] (around X=438.023) moves monotonically toward line[0] without backtracking to X=408.972.
+      let returnLen = 0;
+      let prev = at;
+      let reachedStart = false;
+      for (let i = rampEndIdx + 1; i < pass.pts.length; i++) {
+        const cur = pass.pts[i]!;
+        returnLen += Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+        expect(cur[0]).toBeGreaterThanOrEqual(at[0] - 1e-6);
+        prev = cur;
+        if (Math.hypot(cur[0] - pass.pts[0]![0], cur[1] - pass.pts[0]![1]) < 0.05) {
+          reachedStart = true;
+          break;
+        }
+      }
+      expect(reachedStart).toBe(true);
+      expect(returnLen).toBeLessThan(5);
+    }
+    const multiCode = toGcode(multiSegJob, { stockSize: [500, 100, 18] });
+    expect(() => validateFluidNCOutput(multiCode)).not.toThrow();
+    expect(checkGcodeSafety(multiCode, { stockTop: 18, size: [500, 100], minZ: 9, toolRadius: 3 })).toEqual([]);
+    expect(multiSegJob.stockSummary!.retractedLinks).toBe(0);
+
+    // 2) Single-segment (2-point) straight leg stopping mid-segment on a 2-point horizontal row (no backtrack to leg[1]).
+    const straightOutline = rect(0, 0, 100, 60);
+    const straightComp = [rect(-4, -4, 104, 8)];
+    const straightWalls = [rect(-20, 8, 120, 60)];
+    const straightPasses = openPocketPasses(
+      straightComp,
+      straightWalls,
+      [straightOutline],
+      18,
+      15,
+      { number: 1, diameter: 6 },
+      { ...DEFAULT_SETTINGS, maxStepdown: 1.5 },
+      { x: 0, y: 0 }
+    );
+    const straightRampPass = straightPasses.find(p => p.pts.some((pt, i) => i > 0 && pt[2] < p.pts[i - 1]![2] - 1e-6))!;
+    expect(straightRampPass).toBeDefined();
+    // On a 2-point leg, once z reaches targetZ mid-segment, the next vertex returns directly to line[0] (matching pts[0] XY).
+    const targetZ = straightRampPass.pts.at(-1)![2];
+    const firstAtFloorIdx = straightRampPass.pts.findIndex(pt => Math.abs(pt[2] - targetZ) < 1e-6);
+    expect(firstAtFloorIdx).toBeGreaterThan(0);
+    const sAt = straightRampPass.pts[firstAtFloorIdx]!;
+    const sStart = straightRampPass.pts[0]!;
+    const nextAfterRamp = straightRampPass.pts[firstAtFloorIdx + 1]!;
+    expect(Math.hypot(sAt[0] - sStart[0], sAt[1] - sStart[1])).toBeGreaterThan(1);
+    expect(Math.hypot(nextAfterRamp[0] - sStart[0], nextAfterRamp[1] - sStart[1])).toBeLessThan(1e-6);
+  });
+
+  it('uses <= 10 mm 1-waypoint local corner-detour stay-down around stepped corners while retracting > 10 mm links', () => {
+    // Stepped open pocket with a narrow 7 mm mouth (x=39..46, y=0..7.5) leading into an 8 mm upper bay (x=46..60, y=0.5..8.5):
+    // straight bridges from row 0 in the upper bay to row 1 in the mouth clip the (46, 0.5) wall corner,
+    // while <= 10 mm 1-waypoint corner detours stay certified with retractedLinks === 0, and > 10 mm links retract.
+    const outline = rect(0, 0, 100, 60);
+    const steppedPocket: PathsD = union([rect(37, 0, 42.5, 6)], [rect(42.5, 0.2, 58, 7.2)]);
+    const part = customOpenPart(outline, steppedPocket, 12, 18);
+    const job = camPart(part, {
+      cutThrough: false,
+      pocketWallAllowance: 0.2,
+    });
+    const op = job.operations[0]!;
+    const certified = certifyStockLinks(job, { plungeFeed: DEFAULT_SETTINGS.plungeFeed });
+    expect(certified.retractedLinks).toBe(0);
+    expect(job.stockSummary!.retractedLinks).toBe(0);
+    const linkOnlyPasses = op.passes.filter(p => p.roles?.every(role => role === 'link'));
+    expect(linkOnlyPasses.length).toBeGreaterThan(0);
+    for (const lp of linkOnlyPasses) {
+      expect(lp.link).toBe('direct');
+      expect(lp.clearLink).toBe(true);
+    }
+    // Verify a non-collinear 1-waypoint corner detour (bending around the (42.5, 0.2) corner) was taken.
+    const roughBridgeVectors = op.passes
+      .filter(p => p.phase === 'rough' && p.cuttingTransition && p.clearLink)
+      .map(p => ({
+        from: p.cuttingTransition!.from,
+        to: p.cuttingTransition!.to,
+      }));
+    const hasCornerDetourTurn = roughBridgeVectors.some((a, i) => {
+      const b = roughBridgeVectors[i + 1];
+      if (!b || Math.hypot(a.to[0] - b.from[0], a.to[1] - b.from[1]) > 1e-6) return false;
+      const ux = a.to[0] - a.from[0],
+        uy = a.to[1] - a.from[1];
+      const vx = b.to[0] - b.from[0],
+        vy = b.to[1] - b.from[1];
+      const cross = Math.abs(ux * vy - uy * vx);
+      const norm = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+      return norm > 1e-6 && cross / norm > 0.3;
+    });
+    expect(hasCornerDetourTurn).toBe(true);
+    // Roughing keeps only 1 retract per Z level (4 total), zero inter-row retracts.
+    expect(op.passes.filter(p => p.phase === 'rough' && p.link === 'retract')).toHaveLength(4);
+
+    // Every direct cuttingTransition respects the immersion and feed cap.
+    const budget = job.accuracy!.budget;
+    const deviation = budget.fitting + budget.outputRounding + budget.controllerRounding;
+    const endpointDeviation = budget.outputRounding + budget.controllerRounding;
+    for (const pass of op.passes) {
+      const tr = pass.cuttingTransition;
+      if (!tr || pass.link !== 'direct') continue;
+      expect(Math.hypot(tr.to[0] - tr.from[0], tr.to[1] - tr.from[1]) + 2 * endpointDeviation).toBeLessThanOrEqual(2.4);
+      expect(tr.to[2]).toBe(tr.from[2]);
+      expect(pass.feeds[1]! * (6 + 2 * deviation)).toBeLessThanOrEqual(DEFAULT_SETTINGS.feed * 2.4);
+    }
+
+    const code = toGcode(job, { stockSize: [100, 60, 18] });
+    expect(() => validateFluidNCOutput(code)).not.toThrow();
+    expect(checkGcodeSafety(code, { stockTop: 18, size: [100, 60], minZ: 12, toolRadius: 3 })).toEqual([]);
+
+    // Wide open rabbet (> 10 mm return across waste) still retracts between Z levels.
+    const wideJob = camPart(rabbet(12, 9), { tools: [{ number: 1, diameter: 6 }], cutThrough: false });
+    const wideRoughRetracts = wideJob.operations[0]!.passes.filter(p => p.phase === 'rough' && p.link === 'retract');
+    expect(wideRoughRetracts.length).toBe(3);
   });
 });

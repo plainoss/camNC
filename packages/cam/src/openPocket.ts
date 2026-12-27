@@ -184,7 +184,10 @@ function rampAlong(line: PathD, zFrom: number, zTo: number, s: CamSettings): Pas
   const pts: Vec3[] = [[leg[0]!.x, leg[0]!.y, zFrom]];
   const feeds = [s.plungeFeed];
   let z = zFrom,
-    forward = true;
+    forward = true,
+    lastForward = true,
+    lastSeg = 1,
+    lastT = 0;
   for (let n = 0; z > zTo + 1e-9 && n < 1000 && legLen > 0; n++, forward = !forward) {
     const way = forward ? leg : [...leg].reverse();
     for (let i = 1; i < way.length && z > zTo + 1e-9; i++) {
@@ -195,21 +198,60 @@ function rampAlong(line: PathD, zFrom: number, zTo: number, s: CamSettings): Pas
       z = Math.max(zTo, z - d * t * slope);
       pts.push([prev.x + t * (cur.x - prev.x), prev.y + t * (cur.y - prev.y), z]);
       feeds.push(s.feed);
+      lastForward = forward;
+      lastSeg = i;
+      lastT = t;
     }
   }
   // Down: back to the start of the line along it, then the whole line at depth.
   const at = pts[pts.length - 1]!;
-  const back = leg.filter((_, i) => i > 0 && !(forward === false && i === leg.length - 1));
-  const k = back.findIndex(q => Math.abs(q.x - at[0]) < 1e-9 && Math.abs(q.y - at[1]) < 1e-9);
-  for (const q of [...(k >= 0 ? back.slice(0, k) : back)].reverse()) {
-    pts.push([q.x, q.y, zTo]);
-    feeds.push(s.feed);
+  if (Math.abs(at[0] - leg[0]!.x) >= 1e-9 || Math.abs(at[1] - leg[0]!.y) >= 1e-9) {
+    const base = leg.length - 1 - lastSeg;
+    const startIdx = lastForward ? lastSeg - 1 : lastT >= 1 - 1e-12 ? base - 1 : base;
+    for (let k = startIdx; k >= 1; k--) {
+      const q = leg[k]!;
+      if (k === startIdx && Math.abs(q.x - at[0]) < 1e-9 && Math.abs(q.y - at[1]) < 1e-9) continue;
+      pts.push([q.x, q.y, zTo]);
+      feeds.push(s.feed);
+    }
   }
   for (const q of line) {
     pts.push([q.x, q.y, zTo]);
     feeds.push(s.feed);
   }
   return { pts, feeds, link: 'retract' };
+}
+
+function cornerDetourCandidates(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  toolDiameter: number
+): { x: number; y: number }[] {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-9) return [];
+  const r = toolDiameter / 2;
+  const raw: { x: number; y: number }[] = [
+    { x: to.x, y: from.y },
+    { x: from.x, y: to.y },
+  ];
+  const mx = (from.x + to.x) / 2;
+  const my = (from.y + to.y) / 2;
+  const ux = -dy / len;
+  const uy = dx / len;
+  for (const step of [r * 0.75, r, r * 1.25, toolDiameter * 0.9, toolDiameter * 1.25]) {
+    raw.push({ x: mx + ux * step, y: my + uy * step });
+    raw.push({ x: mx - ux * step, y: my - uy * step });
+  }
+  const scored: { pt: { x: number; y: number }; total: number }[] = [];
+  for (const pt of raw) {
+    const d1 = Math.hypot(pt.x - from.x, pt.y - from.y);
+    const d2 = Math.hypot(to.x - pt.x, to.y - pt.y);
+    if (d1 > 1e-6 && d2 > 1e-6 && d1 + d2 <= kMaxOpenBridgeMm) scored.push({ pt, total: d1 + d2 });
+  }
+  scored.sort((a, b) => a.total - b.total);
+  return scored.map(c => c.pt);
 }
 
 export function pocketTransitionDeviation(settings: CamSettings): number {
@@ -395,7 +437,82 @@ export function openPocketPasses(
     passes.push(pass);
     last = pass.pts[pass.pts.length - 1]!;
   };
-  const run = (line: PathD, z: number, feed: number, rampFrom?: number, isLastRow = false) => {
+  const transitionFeed = s.transitionFeed ?? s.feed;
+  const maxStepover = s.stepoverFactor * tool.diameter;
+  const endDev = pocketEndpointDeviation(s);
+  const trySameZBridge = (fromPt: Vec3, targetLine: PathD, z: number, feed: number, materialSide: Pass['materialSide']): boolean => {
+    const dest: Vec3 = [targetLine[0]!.x, targetLine[0]!.y, z];
+    const hop = Math.hypot(fromPt[0] - dest[0], fromPt[1] - dest[1]);
+    if (hop <= 1e-9) {
+      const pts: Vec3[] = [[...fromPt], ...targetLine.slice(1).map(q => [q.x, q.y, z] as Vec3)];
+      emit({ pts, feeds: pts.map(() => feed), link: 'direct', ...(materialSide && { materialSide }) });
+      return true;
+    }
+    if (hop > kMaxOpenBridgeMm) return false;
+    const stepCap = maxStepover - 2 * endTol - 1e-3;
+    const emitSteps = (steps: { pt: Vec3; feed: number }[]) => {
+      for (let k = 0; k < steps.length - 1; k++)
+        emit({ pts: [steps[k]!.pt], feeds: [steps[k]!.feed], roles: ['link'], link: 'direct', ...(materialSide && { materialSide }) });
+      emit({
+        pts: targetLine.map(q => [q.x, q.y, z]),
+        feeds: [steps[steps.length - 1]!.feed, ...targetLine.slice(1).map(() => feed)],
+        roles: ['link', ...targetLine.slice(1).map(() => 'cut' as const)],
+        link: 'direct',
+        ...(materialSide && { materialSide }),
+      });
+    };
+    const appendRough = (legFrom: Vec3, legTo: Vec3, steps: { pt: Vec3; feed: number }[], recordAll: boolean): boolean => {
+      const legLen = Math.hypot(legTo[0] - legFrom[0], legTo[1] - legFrom[1]);
+      const single = legLen + 2 * endDev <= maxStepover;
+      if (!single && stepCap <= 0) return false;
+      const m = single ? 1 : Math.ceil((legLen + 2 * endDev) / stepCap);
+      if (steps.length + m > kMaxBridgeSubsteps) return false;
+      let prev = legFrom;
+      for (let k = 1; k <= m; k++) {
+        const q: Vec3 =
+          k === m ? legTo : [legFrom[0] + (k / m) * (legTo[0] - legFrom[0]), legFrom[1] + (k / m) * (legTo[1] - legFrom[1]), z];
+        const cert = certifyRough(prev, q, r);
+        if (!cert.allowed || cert.feed <= 0) return false;
+        if (recordAll || m > 1) localStock.recordPath([prev, q], r);
+        steps.push({ pt: q, feed: cert.feed });
+        prev = q;
+      }
+      return true;
+    };
+    const straightSteps: { pt: Vec3; feed: number }[] = [];
+    const cpStraight = localStock.checkpoint();
+    const straightOk = appendRough(fromPt, dest, straightSteps, false);
+    localStock.rollback(cpStraight);
+    if (straightOk) {
+      emitSteps(straightSteps);
+      return true;
+    }
+    if (localStock.certifyLink(fromPt, dest, r).clear) {
+      emitSteps([{ pt: dest, feed: transitionFeed }]);
+      return true;
+    }
+    const appendLeg = (legFrom: Vec3, legTo: Vec3, steps: { pt: Vec3; feed: number }[]): boolean => {
+      if (localStock.certifyLink(legFrom, legTo, r).clear) {
+        if (steps.length + 1 > kMaxBridgeSubsteps) return false;
+        localStock.recordPath([legFrom, legTo], r);
+        steps.push({ pt: legTo, feed: transitionFeed });
+        return true;
+      }
+      return appendRough(legFrom, legTo, steps, true);
+    };
+    for (const mid of cornerDetourCandidates({ x: fromPt[0], y: fromPt[1] }, { x: dest[0], y: dest[1] }, tool.diameter)) {
+      const midPt: Vec3 = [mid.x, mid.y, z];
+      const steps: { pt: Vec3; feed: number }[] = [];
+      const cp = localStock.checkpoint();
+      const ok = appendLeg(fromPt, midPt, steps) && appendLeg(midPt, dest, steps);
+      localStock.rollback(cp);
+      if (!ok || !steps.length) continue;
+      emitSteps(steps);
+      return true;
+    }
+    return false;
+  };
+  const run = (line: PathD, z: number, feed: number, rampFrom?: number, isLastRow = false, nextLine?: PathD, nextIsLastRow = false) => {
     const materialSide: Pass['materialSide'] = allowance === 0 && isLastRow ? (reversedRows.has(line) ? 'left' : 'right') : undefined;
     if (rampFrom !== undefined) {
       const pass = rampAlong(line, rampFrom, z, s);
@@ -406,84 +523,53 @@ export function openPocketPasses(
         if (hop <= 1e-9) {
           pass.pts[0] = [...last];
           pass.link = 'direct';
-          pass.feeds[0] = s.transitionFeed ?? s.feed;
+          pass.feeds[0] = transitionFeed;
           pass.roles = ['link'];
-        } else if (hop <= kMaxOpenBridgeMm && localStock.certifyLink(last, p0, r).clear) {
-          pass.link = 'direct';
-          pass.feeds[0] = s.transitionFeed ?? s.feed;
-          pass.roles = ['link'];
+        } else if (hop <= kMaxOpenBridgeMm) {
+          if (localStock.certifyLink(last, p0, r).clear) {
+            pass.link = 'direct';
+            pass.feeds[0] = transitionFeed;
+            pass.roles = ['link'];
+          } else {
+            for (const mid of cornerDetourCandidates({ x: last[0], y: last[1] }, { x: p0[0], y: p0[1] }, tool.diameter)) {
+              const midPt: Vec3 = [mid.x, mid.y, rampFrom];
+              if (localStock.certifyLink(last, midPt, r).clear && localStock.certifyLink(midPt, p0, r).clear) {
+                emit({
+                  pts: [midPt],
+                  feeds: [transitionFeed],
+                  roles: ['link'],
+                  link: 'direct',
+                  ...(materialSide && { materialSide }),
+                });
+                pass.link = 'direct';
+                pass.feeds[0] = transitionFeed;
+                pass.roles = ['link'];
+                break;
+              }
+            }
+          }
         }
       }
       emit(pass);
       return;
     }
-    const dest: Vec3 = [line[0]!.x, line[0]!.y, z];
-    const hop = last ? Math.hypot(last[0] - dest[0], last[1] - dest[1]) : Infinity;
     if (last && last[2] === z) {
-      if (hop <= 1e-9) {
-        const pts: Vec3[] = [[...last], ...line.slice(1).map(q => [q.x, q.y, z] as Vec3)];
-        emit({ pts, feeds: pts.map(() => feed), link: 'direct', ...(materialSide && { materialSide }) });
-        return;
-      }
-      if (hop <= kMaxOpenBridgeMm) {
-        const maxStepover = s.stepoverFactor * tool.diameter;
-        if (hop + 2 * pocketEndpointDeviation(s) <= maxStepover) {
-          const cert = certifyRough(last, dest, r);
-          if (cert.allowed && cert.feed > 0) {
-            emit({
-              pts: line.map(q => [q.x, q.y, z]),
-              feeds: [cert.feed, ...line.slice(1).map(() => feed)],
-              roles: ['link', ...line.slice(1).map(() => 'cut' as const)],
-              link: 'direct',
-              ...(materialSide && { materialSide }),
-            });
-            return;
-          }
-        } else {
-          const stepCap = maxStepover - 2 * endTol - 1e-3;
-          if (stepCap > 0) {
-            const m = Math.ceil((hop + 2 * pocketEndpointDeviation(s)) / stepCap);
-            if (m <= kMaxBridgeSubsteps) {
-              const cp = localStock.checkpoint();
-              let prev: Vec3 = last;
-              const qPts: Vec3[] = [];
-              const certs: ReturnType<typeof certifyRough>[] = [];
-              let allOk = true;
-              for (let k = 1; k <= m; k++) {
-                const q: Vec3 = k === m ? dest : [last[0] + (k / m) * (dest[0] - last[0]), last[1] + (k / m) * (dest[1] - last[1]), z];
-                const cert = certifyRough(prev, q, r);
-                if (!cert.allowed || cert.feed <= 0) {
-                  allOk = false;
-                  break;
-                }
-                localStock.recordPath([prev, q], r);
-                qPts.push(q);
-                certs.push(cert);
-                prev = q;
-              }
-              localStock.rollback(cp);
-              if (allOk) {
-                for (let k = 0; k < m - 1; k++) {
-                  emit({
-                    pts: [qPts[k]!],
-                    feeds: [certs[k]!.feed],
-                    roles: ['link'],
-                    link: 'direct',
-                    ...(materialSide && { materialSide }),
-                  });
-                }
-                emit({
-                  pts: line.map(q => [q.x, q.y, z]),
-                  feeds: [certs[m - 1]!.feed, ...line.slice(1).map(() => feed)],
-                  roles: ['link', ...line.slice(1).map(() => 'cut' as const)],
-                  link: 'direct',
-                  ...(materialSide && { materialSide }),
-                });
-                return;
-              }
-            }
-          }
-        }
+      if (trySameZBridge(last, line, z, feed, materialSide)) return;
+      if (!(allowance === 0 && isLastRow) && line.length >= 2) {
+        const lineStart = line[0]!;
+        const lineEnd = line[line.length - 1]!;
+        const preservesContinuity = (() => {
+          if (!nextLine?.length) return true;
+          const nextStart = nextLine[0]!;
+          const nextEnd = nextLine[nextLine.length - 1]!;
+          const nextDirectFromEnd = Math.hypot(lineEnd.x - nextStart.x, lineEnd.y - nextStart.y) <= kMaxOpenBridgeMm;
+          if (!nextDirectFromEnd) return true;
+          const nextReachFromStart =
+            Math.hypot(lineStart.x - nextStart.x, lineStart.y - nextStart.y) <= kMaxOpenBridgeMm ||
+            (!(allowance === 0 && nextIsLastRow) && Math.hypot(lineStart.x - nextEnd.x, lineStart.y - nextEnd.y) <= kMaxOpenBridgeMm);
+          return nextReachFromStart;
+        })();
+        if (preservesContinuity && trySameZBridge(last, [...line].reverse(), z, feed, undefined)) return;
       }
     }
     emit({
@@ -496,7 +582,11 @@ export function openPocketPasses(
   forEachRegion(rows, links, false, from, region => {
     let prevZ = topZ;
     for (const z of levels) {
-      region.forEach(({ group, index }, i) => run(rows[group]![index]!, z, s.feed, i === 0 ? prevZ : undefined, group === n));
+      region.forEach(({ group, index }, i) => {
+        const nextNode = region[i + 1];
+        const nextLine = nextNode ? rows[nextNode.group]?.[nextNode.index] : undefined;
+        run(rows[group]![index]!, z, s.feed, i === 0 ? prevZ : undefined, group === n, nextLine, nextNode?.group === n);
+      });
       prevZ = z;
     }
     return last && { x: last[0], y: last[1] };
