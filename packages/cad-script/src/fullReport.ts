@@ -612,6 +612,8 @@ export async function fullCadReport(
           settings: pattern.circular
             ? {
                 count: typed(pattern.count, pattern.countExpression),
+                ...(pattern.centered && { centered: true }),
+                ...(pattern.excluded?.length && { excluded: pattern.excluded }),
                 circular: {
                   origin: vector(pattern.circular.origin),
                   axis: vector(pattern.circular.axis),

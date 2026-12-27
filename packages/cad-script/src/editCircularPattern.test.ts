@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseCadDocument, setPartPattern } from '@wbcnc/cad';
 import { editCad } from './edit';
+import { canonicalJson, fullCadReport } from './fullReport';
 
 const edit = (...[start, script]: [Parameters<typeof editCad>[0], Parameters<typeof editCad>[1]]) =>
   editCad(start, script, { toolpaths: false });
@@ -39,7 +40,7 @@ describe('editing existing circular part patterns', () => {
   it.each([{ spacing: 50 }, { axis: 'x' as const }])('refuses ignored linear settings %j without changing the design', async setting => {
     const source = await radialLegs();
     const changed = await edit(source, d => d.step(source.parts[0]!.pattern!.id).set(setting));
-    expect(changed.scriptError).toMatch(/Circular pattern.*Available settings: count, suppressed/);
+    expect(changed.scriptError).toMatch(/Circular pattern.*Available settings: count, centered, excluded, suppressed/);
     expect(changed.document).toEqual(source);
   });
 
@@ -81,6 +82,48 @@ describe('editing existing circular part patterns', () => {
       expect(current.document.parts[0]!.copies!.some(copy => copy.id === copyId)).toBe(false);
       expect(current.document.parts.find(part => part.id === own.id)!.placement).toEqual(own.placement);
       expect(current.parts.find(part => part.partId === own.id)!.cuts).toHaveLength(1);
+    }
+  });
+
+  it('edits centered and excluded on a circular pattern, reports them cleanly and validates inputs', async () => {
+    const source = await radialLegs();
+    const pattern = source.parts[0]!.pattern!;
+    // Toggle centered + excluded via d.step().set() and check fullCadReport roundtrip.
+    const updated = await edit(source, d => d.step(pattern.id).set({ centered: true, excluded: [3, 1] }));
+    expect(updated.ok, JSON.stringify(updated.report.errors)).toBe(true);
+    expect(updated.document.parts[0]!.pattern!.centered).toBe(true);
+    expect(updated.document.parts[0]!.pattern!.excluded).toEqual([1, 3]);
+    expect(updated.document.parts[0]!.copies!.map(copy => copy.id)).toEqual([`${pattern.id}:2`]);
+    // For count=4 centered, slot 2 has offset +1 -> +90°.
+    expect(updated.document.parts[0]!.copies![0]!.placement!.rotation[2]).toBeCloseTo(Math.SQRT1_2, 10);
+    const full = await fullCadReport(updated.document, undefined, { toolpaths: false, boards: false });
+    expect(canonicalJson(full.features.find(f => f.kind === 'pattern')!.settings)).toMatchObject({
+      count: { value: 4 },
+      centered: true,
+      excluded: [1, 3],
+    });
+    // Clear excluded with null and disable centered.
+    const cleared = await edit(updated.document, d => d.step(pattern.id).set({ centered: false, excluded: null }));
+    expect(cleared.ok).toBe(true);
+    expect(cleared.document.parts[0]!.pattern!.centered).toBeUndefined();
+    expect(cleared.document.parts[0]!.pattern!.excluded).toBeUndefined();
+    expect(cleared.document.parts[0]!.copies).toHaveLength(3);
+    const clearedReport = await fullCadReport(cleared.document, undefined, { toolpaths: false, boards: false });
+    const clearedSettings = canonicalJson(clearedReport.features.find(f => f.kind === 'pattern')!.settings) as Record<string, unknown>;
+    expect(clearedSettings).not.toHaveProperty('centered');
+    expect(clearedSettings).not.toHaveProperty('excluded');
+    // Refuse invalid centered / excluded values without mutating the document.
+    for (const bad of [
+      { centered: 'yes' as unknown as boolean },
+      { excluded: [0] },
+      { excluded: [200] },
+      { excluded: [1.5] },
+      { excluded: [1, 1] },
+      { excluded: '1' as unknown as number[] },
+    ]) {
+      const rejected = await edit(source, d => d.step(pattern.id).set(bad));
+      expect(rejected.scriptError).toBeTruthy();
+      expect(rejected.document).toEqual(source);
     }
   });
 });

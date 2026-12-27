@@ -334,6 +334,10 @@ export interface ScriptStepSettings {
   count?: Len | null;
   spacing?: Len;
   axis?: 'x' | 'y' | 'z';
+  /** On a circular pattern, spreads instances symmetrically to both sides of the seed. */
+  centered?: boolean;
+  /** On a circular pattern, 1-based copy slot indices to skip (1 <= i < 200), or null to clear. */
+  excluded?: readonly number[] | null;
   offset?: Len;
   radius?: Len;
   suppressed?: boolean;

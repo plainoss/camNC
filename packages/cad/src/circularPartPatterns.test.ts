@@ -7,8 +7,10 @@ import {
   cadPartReference,
   cadVariableProblems,
   cadVariableUses,
+  circularPartPatternStepOffset,
   createPlateDocument,
   designSteps,
+  detachPartCopy,
   evaluateCadDocument,
   parseCadDocument,
   placePoint,
@@ -278,5 +280,136 @@ describe('circular part patterns', () => {
     const legacy = source();
     const linear = setPartPattern(legacy, legacy.parts[0]!.id, { axis: 'y', count: 3, spacing: 40 });
     expect(parseCadDocument(JSON.parse(JSON.stringify(linear)))).toEqual(linear);
+  });
+
+  it('computes centered step offsets symmetrically around the seed', () => {
+    expect([1, 2, 3].map(slot => circularPartPatternStepOffset(4, slot, false))).toEqual([1, 2, 3]);
+    expect([1].map(slot => circularPartPatternStepOffset(2, slot, true))).toEqual([1]);
+    expect([1, 2].map(slot => circularPartPatternStepOffset(3, slot, true))).toEqual([-1, 1]);
+    expect([1, 2, 3].map(slot => circularPartPatternStepOffset(4, slot, true))).toEqual([-1, 1, 2]);
+    expect([1, 2, 3, 4].map(slot => circularPartPatternStepOffset(5, slot, true))).toEqual([-2, -1, 1, 2]);
+  });
+
+  it('lays out centered circular patterns across equalSpacing, per-instance angle, opposite direction and full rings', () => {
+    const base = source();
+    const partId = base.parts[0]!.id;
+    let document = setPartPattern(base, partId, {
+      axis: 'x',
+      spacing: 100,
+      count: 3,
+      centered: true,
+      circular: { ...ring, angle: 180 },
+    });
+    expect(positions(document)).toEqual([
+      [0, -100, 0],
+      [0, 100, 0],
+    ]);
+    // Equal spacing over 360° still spaces by 360° / count without overlapping the seed.
+    document = setPartPattern(document, partId, {
+      axis: 'x',
+      spacing: 100,
+      count: 4,
+      centered: true,
+      circular: { ...ring, angle: 360 },
+    });
+    expect(positions(document)).toEqual([
+      [0, -100, 0],
+      [0, 100, 0],
+      [-100, 0, 0],
+    ]);
+    // Per-instance angle (equalSpacing: false) centers [-1, +1, +2] * stepAngle.
+    document = setPartPattern(document, partId, {
+      axis: 'x',
+      spacing: 100,
+      count: 4,
+      centered: true,
+      circular: { ...ring, angle: 90, equalSpacing: false },
+    });
+    expect(positions(document)).toEqual([
+      [0, -100, 0],
+      [0, 100, 0],
+      [-100, 0, 0],
+    ]);
+    // Opposite direction flips the sign of every centered step.
+    document = setPartPattern(document, partId, {
+      axis: 'x',
+      spacing: 100,
+      count: 3,
+      centered: true,
+      circular: { ...ring, angle: 90, equalSpacing: false, opposite: true },
+    });
+    expect(positions(document)).toEqual([
+      [0, 100, 0],
+      [0, -100, 0],
+    ]);
+  });
+
+  it('normalizes and clears excluded slots, preserves centered copy identities across detachPartCopy and clears centered on Circular -> Linear', () => {
+    let document = source();
+    const partId = document.parts[0]!.id;
+    document = setPartPattern(document, partId, {
+      axis: 'x',
+      spacing: 100,
+      count: 5,
+      centered: true,
+      excluded: [3, 1, 3],
+      circular: { ...ring, angle: 90, equalSpacing: false },
+    });
+    expect(document.parts[0]!.pattern!.excluded).toEqual([1, 3]);
+    expect(document.parts[0]!.copies!.map(copy => copy.id)).toEqual([
+      `${document.parts[0]!.pattern!.id}:2`,
+      `${document.parts[0]!.pattern!.id}:4`,
+    ]);
+    // Slots 2 and 4 map to offsets -1 and +2 for count=5 centered.
+    expect(positions(document)).toEqual([
+      [0, -100, 0],
+      [-100, 0, 0],
+    ]);
+    // Omitting centered and excluded preserves them; explicit undefined or [] clears excluded.
+    document = setPartPattern(document, partId, {
+      axis: 'x',
+      spacing: 100,
+      count: 4,
+      circular: { ...ring, angle: 90, equalSpacing: false },
+    });
+    expect(document.parts[0]!.pattern!.centered).toBe(true);
+    expect(document.parts[0]!.pattern!.excluded).toEqual([1, 3]);
+    const copy2 = document.parts[0]!.copies![0]!.id;
+    const detached = detachPartCopy(document, partId, copy2, 'Detached centered');
+    if ('error' in detached) throw new Error(detached.error);
+    document = detached.document;
+    expect(document.parts[0]!.pattern!.excluded).toEqual([1, 2, 3]);
+    expect(document.parts.find(p => p.id === detached.partId)!.placement!.position).toEqual([0, 100, 0]);
+    expect(parseCadDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
+    // Clearing excluded explicitly removes the field.
+    document = setPartPattern(document, partId, {
+      axis: 'x',
+      spacing: 100,
+      count: 4,
+      excluded: [],
+      circular: { ...ring, angle: 90, equalSpacing: false },
+    });
+    expect(document.parts[0]!.pattern).not.toHaveProperty('excluded');
+    // Converting Circular (centered) -> Linear clears centered so linear copies do not mirror unexpectedly.
+    document = setPartPattern(document, partId, { axis: 'y', count: 3, spacing: 50 });
+    expect(document.parts[0]!.pattern!.circular).toBeUndefined();
+    expect(document.parts[0]!.pattern!.centered).toBeUndefined();
+    expect(positions(document)).toEqual([
+      [100, 50, 0],
+      [100, 100, 0],
+    ]);
+    // Linear centered behavior remains intact and preserved across linear-only edits.
+    document = setPartPattern(document, partId, { axis: 'y', count: 2, spacing: 50, centered: true });
+    expect(document.parts[0]!.pattern!.centered).toBe(true);
+    expect(positions(document)).toEqual([
+      [100, 50, 0],
+      [100, -50, 0],
+    ]);
+    document = setPartPattern(document, partId, { axis: 'y', count: 2, spacing: 75 });
+    expect(document.parts[0]!.pattern!.centered).toBe(true);
+    expect(positions(document)).toEqual([
+      [100, 75, 0],
+      [100, -75, 0],
+    ]);
   });
 });
