@@ -32,6 +32,7 @@ import {
   type OriTemplate,
 } from './nestPolyGeom';
 import { simplifyLoop } from './simplifyLoop';
+import { freeCandidateAngles, POLICY_ANGLES } from './nestPolyAngles';
 
 export interface PolyNestItem extends NestItem {
   /** Closed outer contours in part-local coordinates (mm), relative to [0..w, 0..h]. */
@@ -63,20 +64,14 @@ const CONCAVE_SEEDS: readonly [number, number][] = [
   [0.25, 0.75],
   [0.75, 0.75],
 ];
-const POLICY_ANGLES: Record<RotationPolicy, readonly number[]> = {
-  none: [0],
-  grain: [0, 180],
-  cardinal: [0, 90, 180, 270],
-  free: [0, 45, 90, 135, 180, 225, 270, 315],
-};
-
 function candidateAngles(item: PolyNestItem, opts: PolyNestOptions): number[] {
   if (item.anglesDeg?.length) return [...new Set(item.anglesDeg.map(a => normalizeAngleDeg(a)))];
   const policy = opts.rotation ?? 'grain';
   if (policy === 'none') return [0];
   if (item.grain === true) return [0, 180];
+  if (policy === 'free') return freeCandidateAngles(item.outlines);
   if (item.grain === false || (item.canRotate === true && opts.rotation === undefined)) {
-    return policy === 'free' ? [...POLICY_ANGLES.free] : [...POLICY_ANGLES.cardinal];
+    return [...POLICY_ANGLES.cardinal];
   }
   return [...POLICY_ANGLES[policy]];
 }

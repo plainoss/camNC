@@ -420,6 +420,96 @@ describe('true-shape polygon nesting & yield', () => {
     expect(rMixed.yield).toBeGreaterThan(0.595);
     expect(nestPolygons(mixedSet, optsCardinal)).toEqual(rMixed);
   });
+
+  it('extracts dominant non-45° straight-edge angles under rotation: "free" (including grain: false) and preserves grain: true / cardinal invariants', () => {
+    const splitCollinearEdge = (a: [number, number], b: [number, number], parts: number): [number, number][] =>
+      Array.from({ length: parts }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / parts, a[1] + ((b[1] - a[1]) * i) / parts]);
+
+    // 1) Open-notch 30° panel + 30°-mitered brace (with < 2 mm collinear chord subdivisions, allowInHole: false):
+    //    under rotation: 'free' (default and grain: false), dominant-edge extraction aligns the brace to 30° and
+    //    tucks it into the panel's 30° notch so both fit on a 300 x 170 board (with p.x >= margin, p.y >= margin),
+    //    whereas 45°-only steps leave the brace unplaced and require a larger auto-fit board.
+    const rad30 = (30 * Math.PI) / 180;
+    const notchPanel: [number, number][] = [
+      [0, 0],
+      [280, 0],
+      [280, 150],
+      [254, 150],
+      ...splitCollinearEdge([254, 150], [61.4, 38.8], 120),
+      [61.4, 38.8],
+      [30.4, 92.5],
+      [130, 150],
+      [0, 150],
+    ];
+    // 95 x 34 mm brace with 60° (30° off vertical) mitered ends (two 60° edges of ~78.5 mm total > 10% of ~229 mm perimeter).
+    const miterDx = 34 * Math.tan(rad30);
+    const miterBrace: [number, number][] = [
+      [0, 0],
+      [95, 0],
+      ...splitCollinearEdge([95, 0], [95 - miterDx, 34], 30),
+      [95 - miterDx, 34],
+      [miterDx, 34],
+    ];
+
+    const freeItems: PolyNestItem[] = [makePolyItem('panel', notchPanel), makePolyItem('brace', miterBrace)];
+    const grainFalseItems: PolyNestItem[] = [
+      makePolyItem('panel', notchPanel, { grain: false }),
+      makePolyItem('brace', miterBrace, { grain: false }),
+    ];
+    const angles45Only = [0, 45, 90, 135, 180, 225, 270, 315];
+    const items45Only = freeItems.map(it => ({ ...it, anglesDeg: angles45Only }));
+
+    const assertWithinRotBoxMargins = (items: PolyNestItem[], res: NestResult, margin: number) => {
+      const byId = new Map(items.map(i => [i.id, i]));
+      for (const p of res.placements) {
+        if (p.inHoleOf) continue;
+        const it = byId.get(p.id)!;
+        const rb = rotatedBox(it.w, it.h, normalizeAngleDeg(p.angleDeg, p.rotated));
+        expect(p.x, `${p.id} p.x >= margin`).toBeGreaterThanOrEqual(margin - 1e-6);
+        expect(p.y, `${p.id} p.y >= margin`).toBeGreaterThanOrEqual(margin - 1e-6);
+        expect(p.x + rb.w, `${p.id} p.x + rb.w <= board.w - margin`).toBeLessThanOrEqual(res.board.w - margin + 1e-6);
+        expect(p.y + rb.h, `${p.id} p.y + rb.h <= board.h - margin`).toBeLessThanOrEqual(res.board.h - margin + 1e-6);
+      }
+    };
+
+    const fixedBoard = { w: 300, h: 170 };
+    const optsFixedFree: PolyNestOptions = { gap: 5, margin: 10, board: fixedBoard, rotation: 'free', allowInHole: false };
+    const fixedFree = nestPolygons(freeItems, optsFixedFree);
+    const fixedGrainFalse = nestPolygons(grainFalseItems, optsFixedFree);
+    const fixed45 = nestPolygons(items45Only, optsFixedFree);
+
+    checkPolyNest(freeItems, optsFixedFree, fixedFree);
+    checkPolyNest(grainFalseItems, optsFixedFree, fixedGrainFalse);
+    assertWithinRotBoxMargins(freeItems, fixedFree, optsFixedFree.margin);
+    assertWithinRotBoxMargins(grainFalseItems, fixedGrainFalse, optsFixedFree.margin);
+    expect(fixedFree.unplaced).toEqual([]);
+    expect(fixedGrainFalse.unplaced).toEqual([]);
+    expect(fixed45.placements.length).toBeLessThan(fixedFree.placements.length);
+
+    const optsAutoFree: PolyNestOptions = { gap: 5, margin: 10, rotation: 'free', allowInHole: false };
+    const autoFree = nestPolygons(freeItems, optsAutoFree);
+    const autoGrainFalse = nestPolygons(grainFalseItems, optsAutoFree);
+    const auto45 = nestPolygons(items45Only, optsAutoFree);
+    checkPolyNest(freeItems, optsAutoFree, autoFree);
+    checkPolyNest(grainFalseItems, optsAutoFree, autoGrainFalse);
+    assertWithinRotBoxMargins(freeItems, autoFree, optsAutoFree.margin);
+    assertWithinRotBoxMargins(grainFalseItems, autoGrainFalse, optsAutoFree.margin);
+    expect(autoFree.board.w * autoFree.board.h).toBeLessThan(auto45.board.w * auto45.board.h);
+    expect(autoGrainFalse.board.w * autoGrainFalse.board.h).toBeLessThan(auto45.board.w * auto45.board.h);
+
+    // 2) grain: true and rotation: 'cardinal' remain strictly locked even when non-45° dominant edges exist.
+    const grainedRes = nestPolygons(
+      freeItems.map(it => ({ ...it, grain: true })),
+      optsAutoFree
+    );
+    for (const p of grainedRes.placements) {
+      expect([0, 180]).toContain(normalizeAngleDeg(p.angleDeg, p.rotated));
+    }
+    const cardinalRes = nestPolygons(freeItems, { gap: 5, margin: 10, rotation: 'cardinal', allowInHole: false });
+    for (const p of cardinalRes.placements) {
+      expect([0, 90, 180, 270]).toContain(normalizeAngleDeg(p.angleDeg, p.rotated));
+    }
+  });
 });
 
 describe('grain policy & Side-B multi-angle parity', () => {

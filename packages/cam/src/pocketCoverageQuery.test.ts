@@ -469,3 +469,44 @@ it('caches ringBand by exact value across fresh createPocketRings allocations an
     exactRingsCoverFloorReference(region, [distantRing, nearBoundaryRing], diameter, settings, material)
   );
 });
+
+it('caches open-row sweeps by exact (radius, tolerance, coords) and culls distant segments accurately', () => {
+  const region = [rectangle(0, 0, 50, 30)];
+  const material = [rectangle(0, 0, 16, 30)];
+  const settings = { ...DEFAULT_SETTINGS, geometryTolerance: 0.01 };
+  const diameter = 3.175;
+  const scope = pocketCoverageScope(region, diameter, settings, material);
+  const makeRows = (dx = 0): PathsD =>
+    Array.from({ length: 18 }, (_, index) => [
+      { x: -2 + dx, y: 1.5 + index * 1.6 },
+      { x: 52 + dx, y: 1.5 + index * 1.6 },
+    ]);
+  const rowsA = makeRows(0);
+  const rowsB = makeRows(0);
+  expect(rowsA[0]).not.toBe(rowsB[0]);
+  expect(pocketRowsCoverFloor(region, rowsA, diameter, settings, material, scope)).toBe(true);
+  expect(pocketRowsCoverFloor(region, rowsB, diameter, settings, material, scope)).toBe(true);
+
+  // Perturb by 1e-5 mm: value-keyed sweep cache must miss and agree with exact reference.
+  const shifted = rowsB.map(line => line.map(pt => ({ x: pt.x, y: pt.y + 1e-5 })));
+  expect(pocketRowsCoverFloor(region, shifted, diameter, settings, material, scope)).toBe(
+    exactRowsCoverFloorReference(region, shifted, diameter, settings, material)
+  );
+
+  // Distant off-target rows culled by padded bbox + near-boundary row must match exact reference.
+  const distantRow: PathsD = [
+    [
+      { x: 200, y: 200 },
+      { x: 220, y: 200 },
+    ],
+  ];
+  const nearBoundaryRow: PathsD = [
+    [
+      { x: 16 + scope.radius + 0.005, y: 2 },
+      { x: 16 + scope.radius + 0.005, y: 28 },
+    ],
+  ];
+  expect(pocketRowsCoverFloor(region, [...distantRow, ...nearBoundaryRow], diameter, settings, material, scope)).toBe(
+    exactRowsCoverFloorReference(region, [...distantRow, ...nearBoundaryRow], diameter, settings, material)
+  );
+});

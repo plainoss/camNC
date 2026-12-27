@@ -16,6 +16,7 @@ import {
   type Vec3,
 } from './geom';
 import { progressOver, type OnProgress } from './progress';
+import { simplifyLoop } from './simplifyLoop';
 import { DEFAULT_SETTINGS, pocketOperation, type CamSettings, type Operation, type Pass, type Tool } from './toolpaths';
 
 /** Artwork V-carved into the top of a board: lettering or filled SVG shapes, already outlined. */
@@ -170,6 +171,17 @@ const minDimOf = (region: PathsD) => {
   const b = pathsBounds(region);
   return Math.min(b.x1 - b.x0, b.y1 - b.y0);
 };
+
+function simplifyAnchorLoops(paths: PathsD, simpEps: number): PathsD {
+  return paths.map(loop => {
+    if (loop.length <= 16) return loop;
+    const s = simplifyLoop(loop, simpEps);
+    if (s.length >= loop.length || s.length < 3) return loop;
+    const a0 = areaD(loop);
+    const a1 = areaD(s);
+    return Math.abs(a1) > 1e-6 && Math.sign(a1) === Math.sign(a0) ? s : loop;
+  });
+}
 
 const closeLoops = (paths: PathsD): PathsD => paths.map(l => [...l, l[0]!]);
 const kCellOff = 0x2000000,
@@ -656,8 +668,10 @@ export function carvingOperations(
       const nextLevel = offsetRaw(anchor, -(next - anchorR), stepTol);
       const nextSagitta = sagitta + stepTol + 1e-4;
       if (nextLevel.length) {
-        if (reanchors < 2 && nextSagitta <= 0.009 && anchorPts > 400 && countPts(nextLevel) <= anchorPts * 0.55 && next < rCap) {
-          for (const sub of islands(nextLevel)) nextActive.push(mkAnchor(sub, next, reanchors + 1, nextSagitta, sub));
+        const simpEps = 0.001;
+        if (reanchors < 2 && nextSagitta + simpEps <= 0.009 && anchorPts > 400 && countPts(nextLevel) <= anchorPts * 0.55 && next < rCap) {
+          for (const sub of islands(nextLevel))
+            nextActive.push(mkAnchor(simplifyAnchorLoops(sub, simpEps), next, reanchors + 1, nextSagitta + simpEps, sub));
         } else {
           nextActive.push({ anchor, anchorR, anchorPts, reanchors, sagitta, level: nextLevel });
         }
@@ -669,26 +683,31 @@ export function carvingOperations(
         const extraCaps: PathsD = [];
         let nextOuterBoxes: LoopBox[] | undefined;
         if (nextLevel.length > 0 && lvlIslands.length > 1) nextOuterBoxes = nextLevel.map(makeLoopBox).filter(b => b.area > 0);
+        const stepDelta = next - r;
+        const minSpanLimit = 2 * stepDelta - 1e-3;
         for (const isl of lvlIslands) {
           if (nextLevel.length > 0) {
-            if (nextOuterBoxes?.length) {
-              const islOuter = boxOf(isl[0]!),
-                islInside = makeInsideRegion(isl);
-              const survived = nextOuterBoxes.some(
-                nb =>
-                  nb.x1 >= islOuter.x0 &&
-                  nb.x0 <= islOuter.x1 &&
-                  nb.y1 >= islOuter.y0 &&
-                  nb.y0 <= islOuter.y1 &&
-                  nb.loop.some(
-                    pt => pt.x >= islOuter.x0 && pt.x <= islOuter.x1 && pt.y >= islOuter.y0 && pt.y <= islOuter.y1 && islInside(pt.x, pt.y)
-                  )
-              );
-              if (survived) continue;
+            const islOuter = boxOf(isl[0]!);
+            if (Math.min(islOuter.x1 - islOuter.x0, islOuter.y1 - islOuter.y0) > minSpanLimit) {
+              if (nextOuterBoxes?.length) {
+                const islInside = makeInsideRegion(isl);
+                const survived = nextOuterBoxes.some(
+                  nb =>
+                    nb.x1 >= islOuter.x0 &&
+                    nb.x0 <= islOuter.x1 &&
+                    nb.y1 >= islOuter.y0 &&
+                    nb.y0 <= islOuter.y1 &&
+                    nb.loop.some(
+                      pt =>
+                        pt.x >= islOuter.x0 && pt.x <= islOuter.x1 && pt.y >= islOuter.y0 && pt.y <= islOuter.y1 && islInside(pt.x, pt.y)
+                    )
+                );
+                if (survived) continue;
+              }
+              if (offsetRaw(isl, -stepDelta).length) continue;
             }
-            if (offsetRaw(isl, -(next - r)).length) continue;
           }
-          const last = closesAt(isl, next - r);
+          const last = closesAt(isl, stepDelta);
           if (last <= 1e-3) continue;
           const centre = offsetRaw(isl, -last, anchorR > 0 ? 0.002 : 0.005);
           centres.push({ loops: centre, z: depthAt(r + last) });

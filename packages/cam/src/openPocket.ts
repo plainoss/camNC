@@ -3,7 +3,7 @@ import { planAccuracy } from './accuracy';
 import { bounds2, buildRegionBoxes, clipLines, insideRegionBoxes, intersect, offset, pathLength, type RegionBox, type Vec3 } from './geom';
 import { openPocketFinishPasses } from './openPocketFinish';
 import { depthLevels, dist2, offsetToleranceFor, stepdownFor, type Loop } from './passPlanning';
-import { pocketCoverageScope, pocketRowsCoverFloor, type PocketCoverageScope } from './pocketCoverage';
+import { pocketCoverageScope, pocketRowsCoverFloor, type PocketCoverageScope, type RowSweepCache } from './pocketCoverage';
 import { nextPocketFloorSpacing } from './pocketFloorRefinement';
 import { forEachRegion, regionLinks } from './pocketRegionOrder';
 import { conservativePocketRingSpacing, pocketEndpointDeviation, pocketRingSpacing } from './pocketSpacing';
@@ -296,8 +296,14 @@ export function openPocketPasses(
   };
   // Keep extended endpoints for safe entries, but exclude rows that only cross distant waste.
   // Very narrow edge cuts can require every center outside the part, so retain their existing bounded search.
-  const useful = (d: number) =>
-    physicalFree.length ? clipLines(along(d), entrySolid).some(line => pathLength(line, false) > 0.001) : along(d).length > 0;
+  const usefulCache = new Map<number, boolean>();
+  const useful = (d: number) => {
+    const hit = usefulCache.get(d);
+    if (hit !== undefined) return hit;
+    const ok = physicalFree.length ? clipLines(along(d), entrySolid).some(line => pathLength(line, false) > 0.001) : along(d).length > 0;
+    usefulCache.set(d, ok);
+    return ok;
+  };
   // Rough rows retain the requested wall allowance even after the centerline/offset uncertainty.
   // The separate wall-finishing row still runs at the nominal cutter radius.
   const roughReserve = allowance > 0 ? openingReserve : 0;
@@ -305,6 +311,7 @@ export function openPocketPasses(
   if (!along(near).length) return [];
   const conservative = conservativePocketRingSpacing(s, tool.diameter);
   const scope = coverageScope ?? pocketCoverageScope(comp, tool.diameter, s, solid);
+  const sweepCache: RowSweepCache = new Map();
   let finishLines = allowance > 0 ? along(r) : [];
   const baseFar = far;
   let curStepover = stepover;
@@ -322,6 +329,7 @@ export function openPocketPasses(
         far = lo;
         localWalls = reach(far + r + 2);
         for (const key of cache.keys()) if (key > prevFar) cache.delete(key);
+        for (const key of usefulCache.keys()) if (key > prevFar) usefulCache.delete(key);
         if (allowance > 0 && r > prevFar) finishLines = along(r);
       }
     }
@@ -333,7 +341,7 @@ export function openPocketPasses(
       throw new CamInputError([{ field: 'stepoverFactor', message: 'would require more than 10000 pocket coverage rows' }]);
     rows = Array.from({ length: n + 1 }, (_, k) => along(n ? lo - (k * (lo - near)) / n : near));
     const floorLines = [...rows.flat(), ...finishLines];
-    if (pocketRowsCoverFloor(comp, floorLines, tool.diameter, s, solid, scope)) break;
+    if (pocketRowsCoverFloor(comp, floorLines, tool.diameter, s, solid, scope, sweepCache)) break;
     curStepover = nextPocketFloorSpacing(curStepover, conservative, attempt);
     attempt++;
   }

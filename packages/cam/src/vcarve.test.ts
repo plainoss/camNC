@@ -754,4 +754,31 @@ describe('vcarve Wave 19 Milestone 1 regressions', () => {
     const gcode = toGcode({ stockTop: 18, operations: multi, warnings: [] });
     expect(checkGcodeSafety(gcode, { stockTop: 18, size: [70, 50], minZ: 14, toolRadius: V60.diameter / 2 })).toEqual([]);
   });
+
+  it('prunes closing narrow multi-islands around 2 * step - 1e-3 without losing center-line depth or exceeding 0.01 mm gouge', () => {
+    // Dense 600-pt circle triggers re-anchoring alongside thin islands bracketing 2 * kVCarveStep = 0.40 mm after first step.
+    const denseDisk = Array.from({ length: 600 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 600;
+      return { x: 40 + 4 * Math.cos(a), y: 40 + 4 * Math.sin(a) };
+    });
+    // Widths 0.78 mm (after first step 0.2 -> 0.38 mm < 0.399 mm) and 0.82 mm (0.42 mm > 0.399 mm).
+    const barClose = rect(10, 10, 30, 10.78);
+    const barSurvive = rect(10, 14, 30, 14.82);
+    const region: PathsD = [denseDisk, barClose, barSurvive];
+    const ops = carvingOperations(carving(region, { maxDepth: 4 }), 18);
+    expect(ops).toHaveLength(1);
+    const slope = vSlope(V90);
+    const pts = ops[0]!.passes.flatMap(p => p.pts);
+    for (const [x, y, z] of pts) {
+      expect(inNonzeroRegion(region, x, y)).toBe(true);
+      expect(toOutline(region, x, y)).toBeGreaterThanOrEqual((18 - z) / slope - 1e-2);
+    }
+    // barClose reaches ~0.39 mm deep (center-line), barSurvive reaches ~0.41 mm deep (center-line).
+    const closeMinZ = Math.min(...pts.filter(([, y]) => y >= 10 && y <= 11).map(([, , z]) => z));
+    const surviveMinZ = Math.min(...pts.filter(([, y]) => y >= 14 && y <= 15).map(([, , z]) => z));
+    expect(18 - closeMinZ).toBeCloseTo(0.39, 1);
+    expect(18 - surviveMinZ).toBeCloseTo(0.41, 1);
+    const gcode = toGcode({ stockTop: 18, operations: ops, warnings: [] });
+    expect(checkGcodeSafety(gcode, { stockTop: 18, size: [60, 60], minZ: 14, toolRadius: V90.diameter / 2 })).toEqual([]);
+  });
 });
