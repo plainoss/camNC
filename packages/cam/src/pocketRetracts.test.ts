@@ -559,6 +559,32 @@ describe('curved and dense-polygon pocket wall leads', () => {
     }
   );
 
+  it.each([true, false])(
+    'dense 256-gon pocket with wall allowance and small stepoverFactor (0.1) keeps tangent finish leads and zero retractedLinks (climb=%s)',
+    climb => {
+      const pocket = circle(60, 50, 22, 256);
+      const cam = camPart(pocketPart(outline, [pocket], 5, 8), {
+        tools: [{ number: 1, diameter: 6 }],
+        stepoverFactor: 0.1,
+        pocketWallAllowance: 0.2,
+        climb,
+        cutThrough: false,
+      });
+      const op = cam.operations[0]!;
+      const finishPasses = op.passes.filter(p => p.phase === 'finish');
+      expect(finishPasses.length).toBeGreaterThan(0);
+      for (const fp of finishPasses) {
+        expect(fp.roles?.includes('lead-in')).toBe(true);
+        expect(fp.roles?.includes('lead-out')).toBe(true);
+        expect(fp.materialSide).toBe(climb ? 'right' : 'left');
+      }
+      expect(cam.stockSummary!.retractedLinks).toBe(0);
+      const gcode = toGcode(cam);
+      expect(checkGcodeSafety(gcode, { stockTop: 8, size: [120, 100], minZ: 0, toolRadius: 3 })).toEqual([]);
+      expect(minPolygonClearance(gcode, pocket, cam.stockTop)).toBeGreaterThanOrEqual(3 - 0.05);
+    }
+  );
+
   it('concave peanut pocket validates lead arc chords and preserves wall clearance', () => {
     const segments = 160;
     const peanut: PathD = Array.from({ length: segments }, (_, i) => {

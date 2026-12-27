@@ -224,6 +224,36 @@ it('defers scope.target evaluation until exact fallback is actually needed', () 
   const settings = { ...DEFAULT_SETTINGS };
   const rings = createPocketRings(region, 3, 0, settings, pocketRingSpacing(settings, 6));
   const scope = pocketCoverageScope(region, 6, settings, region);
+  expect(Object.keys(scope)).not.toContain('targetOver');
+  expect(Object.keys(scope)).not.toContain('targetUnder');
+  expect(Object.keys(scope)).not.toContain('targetCoarseOver');
+  expect(Object.keys(scope)).not.toContain('targetCoarseUnder');
+  expect(Object.getOwnPropertyDescriptor(scope, 'targetCoarseOver')?.enumerable).toBe(false);
+  expect(Object.getOwnPropertyDescriptor(scope, 'targetCoarseUnder')?.enumerable).toBe(false);
+
+  const origCoarseOverGetter = Object.getOwnPropertyDescriptor(scope, 'targetCoarseOver')?.get;
+  const origCoarseUnderGetter = Object.getOwnPropertyDescriptor(scope, 'targetCoarseUnder')?.get;
+  expect(origCoarseOverGetter).toBeTypeOf('function');
+  expect(origCoarseUnderGetter).toBeTypeOf('function');
+  let coarseOverReads = 0;
+  let coarseUnderReads = 0;
+  Object.defineProperty(scope, 'targetCoarseOver', {
+    configurable: true,
+    enumerable: false,
+    get() {
+      coarseOverReads++;
+      return origCoarseOverGetter!.call(this);
+    },
+  });
+  Object.defineProperty(scope, 'targetCoarseUnder', {
+    configurable: true,
+    enumerable: false,
+    get() {
+      coarseUnderReads++;
+      return origCoarseUnderGetter!.call(this);
+    },
+  });
+
   const origGetter = Object.getOwnPropertyDescriptor(scope, 'target')?.get;
   expect(origGetter).toBeTypeOf('function');
   let exactTargetReads = 0;
@@ -236,15 +266,22 @@ it('defers scope.target evaluation until exact fallback is actually needed', () 
     },
   });
 
-  expect(pocketRingsCoverFloor(region, rings, 6, settings, region, scope)).toBe(true);
-  expect(pocketRingsCoverFloor(region, rings.slice(0, 1), 6, settings, region, scope)).toBe(false);
+  expect(coarseOverReads).toBe(0);
+  expect(coarseUnderReads).toBe(0);
+  expect(exactTargetReads).toBe(0);
 
   const lines = Array.from({ length: 18 }, (_, index) => [
     { x: -3, y: 3 + index * 2 },
     { x: 63, y: 3 + index * 2 },
   ]);
   expect(pocketRowsCoverFloor(region, lines, 6, settings, region, scope)).toBe(true);
+  expect(coarseOverReads).toBe(1);
+  expect(coarseUnderReads).toBe(0);
   expect(pocketRowsCoverFloor(region, lines.slice(0, 4), 6, settings, region, scope)).toBe(false);
+  expect(coarseUnderReads).toBe(1);
+
+  expect(pocketRingsCoverFloor(region, rings, 6, settings, region, scope)).toBe(true);
+  expect(pocketRingsCoverFloor(region, rings.slice(0, 1), 6, settings, region, scope)).toBe(false);
   expect(exactTargetReads).toBe(0);
 });
 
@@ -318,5 +355,51 @@ it('matches exact reference on narrow rings right around the 2 * r - 2e-6 inward
     expect(pocketRingsCoverFloor(tightRegion, [ring], diameter, settings, undefined, tightScope)).toBe(
       exactRingsCoverFloorReference(tightRegion, [ring], diameter, settings)
     );
+  }
+});
+
+it('maintains 100% coarse-vs-fine-vs-exact differential parity across boundary, cusp, 12-gon, and open-row regimes', () => {
+  const ngon = (cx: number, cy: number, r: number, n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (2 * Math.PI * i) / n;
+      return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+    });
+
+  // Cover regimes where coarseTol is active (0.007, 0.01, near-minimum) and where it is disabled (0.05 zero-source),
+  // plus open-row sweeps right at the boundary of coarse/fine tolerance brackets.
+  const variants = [
+    { geometryTolerance: 0.007, diameter: 3.175, sourceTolerance: 0 },
+    { geometryTolerance: 0.007, diameter: 3.175, sourceTolerance: declaredNearMinimum(0.007) },
+    { geometryTolerance: 0.05, diameter: 6, sourceTolerance: declaredNearMinimum(0.05) },
+    { geometryTolerance: 0.05, diameter: 6, sourceTolerance: 0 },
+  ];
+
+  for (const v of variants) {
+    const settings = { ...DEFAULT_SETTINGS, geometryTolerance: v.geometryTolerance, sourceTolerance: v.sourceTolerance };
+    const region = [rectangle(0, 0, 14, 11), ngon(7, 5.5, 1.8, 12).reverse()];
+    const material = [rectangle(0.4, 0.4, 13.6, 10.6)];
+    const rings = createPocketRings(region, v.diameter / 2, 0, settings, pocketRingSpacing(settings, v.diameter));
+    const scope = pocketCoverageScope(region, v.diameter, settings, material);
+    for (const subset of [[], rings.slice(0, 1), rings]) {
+      expect(
+        pocketRingsCoverFloor(region, subset, v.diameter, settings, material, scope),
+        `12-gon D${v.diameter} tol=${v.geometryTolerance} src=${v.sourceTolerance} rings=${subset.length}`
+      ).toBe(exactRingsCoverFloorReference(region, subset, v.diameter, settings, material));
+    }
+
+    // Open-row sweeps bracketing coarse/fine coverage around full coverage
+    const rowRegion = [rectangle(0, 0, 30, 20)];
+    const rowScope = pocketCoverageScope(rowRegion, v.diameter, settings, rowRegion);
+    const step = v.diameter * 0.45;
+    const rows = Array.from({ length: Math.ceil(20 / step) + 1 }, (_, i) => [
+      { x: -v.diameter / 2, y: Math.min(20, i * step) },
+      { x: 30 + v.diameter / 2, y: Math.min(20, i * step) },
+    ]);
+    for (const subset of [rows, rows.slice(0, -1), rows.filter((_, i) => i !== Math.floor(rows.length / 2)), []]) {
+      expect(
+        pocketRowsCoverFloor(rowRegion, subset, v.diameter, settings, rowRegion, rowScope),
+        `rows D${v.diameter} tol=${v.geometryTolerance} src=${v.sourceTolerance} count=${subset.length}`
+      ).toBe(exactRowsCoverFloorReference(rowRegion, subset, v.diameter, settings, rowRegion));
+    }
   }
 });

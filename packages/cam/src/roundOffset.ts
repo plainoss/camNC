@@ -77,6 +77,134 @@ function convexOutwardCandidate(path: Pt[], pathsReversed: boolean): Pt[] | null
 }
 
 /**
+ * Exact inward miter bypass for a single strictly convex integer-grid polygon (`sDelta < 0`).
+ * Validates strict convexity, non-hairpin angles (`cosA > -0.999`), pre-rounding floating-point
+ * edge forward-alignment and winding, AND post-rounding `cleanOut` length, edge collapse/flip,
+ * strict convexity (`totalTurn === expectedTurn`), and non-zero same-sign area. Returns `null` on
+ * any failure so the caller falls through cleanly to `Clipper64`.
+ */
+function convexInwardCandidate(path: Pt[], pathsReversed: boolean, groupDelta: number): Pt[] | null {
+  const origArea = areaD(path);
+  if (origArea === 0) return null;
+  const stripped = stripForwardCollinear(path);
+  const n = stripped.length;
+  if (n < 3) return null;
+
+  const ex = new Float64Array(n);
+  const ey = new Float64Array(n);
+  const nx = new Float64Array(n);
+  const ny = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const p1 = stripped[i]!;
+    const p2 = stripped[(i + 1) % n]!;
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const l = Math.hypot(dx, dy);
+    if (!(l > 0)) return null;
+    ex[i] = dx;
+    ey[i] = dy;
+    nx[i] = dy / l;
+    ny[i] = -dx / l;
+  }
+
+  const wantPositive = !pathsReversed;
+  const expectedTurn = wantPositive ? 2 * Math.PI : -2 * Math.PI;
+  let turnAngle = 0;
+  const floatVerts: Pt[] = new Array(n);
+  let prev = n - 1;
+  for (let j = 0; j < n; j++) {
+    const { cross, angle } = crossAndDotSigns(ex[prev]!, ey[prev]!, ex[j]!, ey[j]!);
+    if (wantPositive ? cross <= 0 : cross >= 0) return null;
+    turnAngle += angle;
+    const nkx = nx[prev]!;
+    const nky = ny[prev]!;
+    const njx = nx[j]!;
+    const njy = ny[j]!;
+    const cosA = njx * nkx + njy * nky;
+    if (!(cosA > -0.999)) return null;
+    const q = groupDelta / (cosA + 1);
+    const pt = stripped[j]!;
+    const vx = pt.x + (nkx + njx) * q;
+    const vy = pt.y + (nky + njy) * q;
+    if (!Number.isFinite(vx) || !Number.isFinite(vy)) return null;
+    floatVerts[j] = { x: vx, y: vy };
+    prev = j;
+  }
+  if (Math.abs(turnAngle - expectedTurn) > 1e-6) return null;
+
+  // Pre-rounding collapse & inversion check on exact miter vertices.
+  for (let j = 0; j < n; j++) {
+    const v0 = floatVerts[j]!;
+    const v1 = floatVerts[(j + 1) % n]!;
+    const edx = v1.x - v0.x;
+    const edy = v1.y - v0.y;
+    if (!(edx * edx + edy * edy > 0)) return null;
+    if (!(edx * ex[j]! + edy * ey[j]! > 0)) return null;
+  }
+  const floatArea = areaD(floatVerts);
+  if (floatArea === 0 || Math.sign(floatArea) !== Math.sign(origArea)) return null;
+
+  // Round to integer grid and check uncollapsed raw edges against original edge direction.
+  type IndexedPt = Pt & { idx: number };
+  const rounded: IndexedPt[] = new Array(n);
+  for (let j = 0; j < n; j++) {
+    const v = floatVerts[j]!;
+    rounded[j] = { x: Math.round(v.x), y: Math.round(v.y), idx: j };
+  }
+  for (let j = 0; j < n; j++) {
+    const r0 = rounded[j]!;
+    const r1 = rounded[(j + 1) % n]!;
+    const rdx = r1.x - r0.x;
+    const rdy = r1.y - r0.y;
+    if ((rdx !== 0 || rdy !== 0) && !(rdx * ex[j]! + rdy * ey[j]! > 0)) {
+      return null;
+    }
+  }
+
+  // Deduplicate adjacent coincident rounded vertices, then strip forward-collinear vertices.
+  const deduped: IndexedPt[] = [];
+  for (let j = 0; j < n; j++) {
+    const pt = rounded[j]!;
+    const last = deduped[deduped.length - 1];
+    if (!last || last.x !== pt.x || last.y !== pt.y) deduped.push(pt);
+  }
+  while (deduped.length > 1 && deduped[0]!.x === deduped[deduped.length - 1]!.x && deduped[0]!.y === deduped[deduped.length - 1]!.y) {
+    deduped.pop();
+  }
+  if (deduped.length < 3) return null;
+
+  const cleanOut = stripForwardCollinear(deduped) as IndexedPt[];
+  const m = cleanOut.length;
+  if (m < 3) return null;
+
+  // Post-rounding validation on cleanOut: positive edge length, forward alignment, strict convexity, winding/area.
+  let outTurn = 0;
+  for (let k = 0; k < m; k++) {
+    const prevPt = cleanOut[(k + m - 1) % m]!;
+    const curr = cleanOut[k]!;
+    const nextPt = cleanOut[(k + 1) % m]!;
+    const edx = nextPt.x - curr.x;
+    const edy = nextPt.y - curr.y;
+    if (!(edx * edx + edy * edy > 0)) return null;
+    const orig0 = stripped[curr.idx]!;
+    const orig1 = stripped[nextPt.idx]!;
+    const odx = orig1.x - orig0.x;
+    const ody = orig1.y - orig0.y;
+    const { dot: alignDot } = crossAndDotSigns(edx, edy, odx, ody);
+    if (!(alignDot > 0)) return null;
+
+    const { cross, angle } = crossAndDotSigns(curr.x - prevPt.x, curr.y - prevPt.y, edx, edy);
+    if (wantPositive ? cross <= 0 : cross >= 0) return null;
+    outTurn += angle;
+  }
+  if (Math.abs(outTurn - expectedTurn) > 1e-6) return null;
+  const outArea = areaD(cleanOut);
+  if (outArea === 0 || Math.sign(outArea) !== Math.sign(origArea)) return null;
+
+  return cleanOut.map(pt => ({ x: pt.x, y: pt.y }));
+}
+
+/**
  * Round polygon offset at a given decimal precision.
  *
  * Clipper2's stock `ClipperOffset` emits a 3-point spike back to the input perimeter at every concave vertex.
@@ -140,6 +268,13 @@ export function roundOffsetPaths(paths: PathsD, delta: number, tolerance: number
   // Tight collapse guard: only genuine matching-radius arcs collapse within discretization error;
   // coarse screening tolerances must not collapse tighter fillets into positive self-intersection slivers.
   const collapseTol = Math.max(2, Math.min(10, tolerance * scale));
+
+  if (sDelta < 0 && intPaths.length === 1) {
+    const convexInward = convexInwardCandidate(intPaths[0]!, pathsReversed, groupDelta);
+    if (convexInward) {
+      return [convexInward.map(pt => ({ x: pt.x / scale, y: pt.y / scale }))];
+    }
+  }
 
   const convexPath = sDelta > 0 && intPaths.length === 1 ? convexOutwardCandidate(intPaths[0]!, pathsReversed) : null;
   const activePaths = convexPath ? [convexPath] : intPaths;

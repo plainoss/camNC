@@ -16,6 +16,8 @@ export interface PocketCoverageScope {
   tolerance: number;
   readonly targetOver?: PathsD;
   readonly targetUnder?: PathsD;
+  readonly targetCoarseOver?: PathsD;
+  readonly targetCoarseUnder?: PathsD;
 }
 
 function fastToleranceFor(radius: number, diameter: number, tolerance: number): number | undefined {
@@ -23,6 +25,15 @@ function fastToleranceFor(radius: number, diameter: number, tolerance: number): 
   const fastTol = Math.min(0.001, Math.max(tolerance, 0.0005), radius / 16, diameter / 32);
   if (fastTol > Math.max(tolerance * 2, 2 * pocketQueryGuard) && radius > 2 * fastTol && diameter / 2 > 2 * fastTol) {
     return fastTol;
+  }
+  return undefined;
+}
+
+function coarseToleranceFor(radius: number, diameter: number, fastTol: number | undefined): number | undefined {
+  if (fastTol === undefined || radius <= 0) return undefined;
+  const coarseTol = Math.min(0.015, Math.max(fastTol * 4, 0.005), radius / 16, diameter / 32);
+  if (coarseTol > Math.max(fastTol * 2, 2 * pocketQueryGuard) && radius > 2 * coarseTol && diameter / 2 > 2 * coarseTol) {
+    return coarseTol;
   }
   return undefined;
 }
@@ -53,9 +64,12 @@ export function pocketCoverageScope(region: PathsD, diameter: number, settings: 
   // bound; eroding the target is not equivalent at cusps between retained islands.
   const radius = guaranteedRadius > 0 ? guaranteedRadius + budget.total : guaranteedRadius;
   const fastTol = fastToleranceFor(radius, diameter, tolerance);
+  const coarseTol = coarseToleranceFor(radius, diameter, fastTol);
   let targetCache: PathsD | undefined;
   let targetOverCache: PathsD | undefined;
   let targetUnderCache: PathsD | undefined;
+  let targetCoarseOverCache: PathsD | undefined;
+  let targetCoarseUnderCache: PathsD | undefined;
   const scope: PocketCoverageScope = {
     radius,
     tolerance,
@@ -66,15 +80,47 @@ export function pocketCoverageScope(region: PathsD, diameter: number, settings: 
   if (fastTol !== undefined) {
     Object.defineProperties(scope, {
       targetOver: {
+        configurable: true,
         enumerable: false,
         get() {
           return (targetOverCache ??= reachableTarget(region, diameter / 2 - 2 * fastTol, diameter / 2 + 2 * fastTol, fastTol, material));
         },
       },
       targetUnder: {
+        configurable: true,
         enumerable: false,
         get() {
           return (targetUnderCache ??= reachableTarget(region, diameter / 2 + 2 * fastTol, diameter / 2 - 2 * fastTol, fastTol, material));
+        },
+      },
+    });
+  }
+  if (coarseTol !== undefined) {
+    Object.defineProperties(scope, {
+      targetCoarseOver: {
+        configurable: true,
+        enumerable: false,
+        get() {
+          return (targetCoarseOverCache ??= reachableTarget(
+            region,
+            diameter / 2 - 2 * coarseTol,
+            diameter / 2 + 2 * coarseTol,
+            coarseTol,
+            material
+          ));
+        },
+      },
+      targetCoarseUnder: {
+        configurable: true,
+        enumerable: false,
+        get() {
+          return (targetCoarseUnderCache ??= reachableTarget(
+            region,
+            diameter / 2 + 2 * coarseTol,
+            diameter / 2 - 2 * coarseTol,
+            coarseTol,
+            material
+          ));
         },
       },
     });
@@ -121,6 +167,26 @@ export function pocketRingsCoverFloor(
   if (radius <= 0) return false;
   const ringExtents = rings.map(ringMinExtent);
   const fastTol = fastToleranceFor(radius, diameter, tolerance);
+  const coarseTol = coarseToleranceFor(radius, diameter, fastTol);
+  if (coarseTol !== undefined) {
+    const targetCoarseOver = activeScope.targetCoarseOver;
+    if (targetCoarseOver !== undefined) {
+      if (!targetCoarseOver.length) return true;
+      const rUnder = radius - 2 * coarseTol;
+      const bandsUnder = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rUnder, coarseTol));
+      const unionUnder = unionMany(bandsUnder);
+      if (difference(targetCoarseOver, unionUnder).length === 0) return true;
+
+      const targetCoarseUnder = activeScope.targetCoarseUnder;
+      if (targetCoarseUnder !== undefined && targetCoarseUnder.length) {
+        const rOver = radius + 2 * coarseTol;
+        const bandsOver = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rOver, coarseTol));
+        const unionOver = unionMany(bandsOver);
+        const uncovered = difference(targetCoarseUnder, unionOver);
+        if (uncovered.length > 0 && polyArea(uncovered) > 1e-3) return false;
+      }
+    }
+  }
   if (fastTol !== undefined) {
     const targetOver = activeScope.targetOver;
     if (targetOver !== undefined) {
@@ -166,6 +232,22 @@ export function pocketRowsCoverFloor(
   const { radius, tolerance } = activeScope;
   if (radius <= 0) return false;
   const fastTol = fastToleranceFor(radius, diameter, tolerance);
+  const coarseTol = coarseToleranceFor(radius, diameter, fastTol);
+  if (coarseTol !== undefined) {
+    const targetCoarseOver = activeScope.targetCoarseOver;
+    if (targetCoarseOver !== undefined) {
+      if (!targetCoarseOver.length) return true;
+      const sweptUnder = coveragePolylineSweep(lines, radius - 2 * coarseTol, coarseTol);
+      if (difference(targetCoarseOver, sweptUnder).length === 0) return true;
+
+      const targetCoarseUnder = activeScope.targetCoarseUnder;
+      if (targetCoarseUnder !== undefined && targetCoarseUnder.length) {
+        const sweptOver = coveragePolylineSweep(lines, radius + 2 * coarseTol, coarseTol);
+        const uncovered = difference(targetCoarseUnder, sweptOver);
+        if (uncovered.length > 0 && polyArea(uncovered) > 1e-3) return false;
+      }
+    }
+  }
   if (fastTol !== undefined) {
     const targetOver = activeScope.targetOver;
     if (targetOver !== undefined) {

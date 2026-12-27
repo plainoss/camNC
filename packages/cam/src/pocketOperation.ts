@@ -147,6 +147,21 @@ function wallPassWithLeads(
     for (const rho of radii) {
       if (enforceSegLen && rho > seg.len / 2) continue;
       const C = { x: P.x + nrm.x * rho, y: P.y + nrm.y * rho };
+      if (reach) {
+        const leadStart = { x: C.x - t.x * rho, y: C.y - t.y * rho };
+        const anchor = reach.fromLoop ? rotateToNearest(reach.fromLoop, leadStart)[0]! : from;
+        const d = Math.hypot(anchor.x - leadStart.x, anchor.y - leadStart.y);
+        if (d > 1e-9) {
+          if (enforceMaxHop && d + reach.hopDev > reach.maxHop) continue;
+          if (!segmentInsideBoxes(anchor, leadStart, reach.linkBoxes ?? freeBoxes)) continue;
+          if (
+            reach.compBoxes &&
+            reach.clearanceRadius !== undefined &&
+            !capsuleInsideRegion(anchor, leadStart, reach.clearanceRadius, reach.compBoxes)
+          )
+            continue;
+        }
+      }
       // Points on the circle: C + rho * rotate(-t, angle).
       const at = (deg: number) => {
         const a = (sense * deg * Math.PI) / 180;
@@ -179,21 +194,6 @@ function wallPassWithLeads(
         }
       }
       if (!fits) continue;
-      if (reach) {
-        const leadStart = leadIn[0]!;
-        const anchor = reach.fromLoop ? rotateToNearest(reach.fromLoop, leadStart)[0]! : from;
-        const d = Math.hypot(anchor.x - leadStart.x, anchor.y - leadStart.y);
-        if (d > 1e-9) {
-          if (enforceMaxHop && d + reach.hopDev > reach.maxHop) continue;
-          if (!segmentInsideBoxes(anchor, leadStart, reach.linkBoxes ?? freeBoxes)) continue;
-          if (
-            reach.compBoxes &&
-            reach.clearanceRadius !== undefined &&
-            !capsuleInsideRegion(anchor, leadStart, reach.clearanceRadius, reach.compBoxes)
-          )
-            continue;
-        }
-      }
       const lap = [P, ...loop.slice(seg.i + 1), ...loop.slice(0, seg.i + 1), P];
       const pts: Vec3[] = [...leadIn, ...lap, ...leadOut].map(q => [q.x, q.y, z]);
       const roles: MotionRole[] = pts.map((_, i) =>

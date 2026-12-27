@@ -248,4 +248,138 @@ describe('roundOffsetPaths', () => {
     expect(ccwShrunk).toHaveLength(1);
     expect(areaD(ccwShrunk[0]!)).toBeCloseTo(14 * 14, 1);
   });
+
+  it('matches forced Clipper64 union across inward convex polygons, rotated/narrow strips, near-inradius collapses, rounded-collapse cases, and multi-loop/concave inputs', () => {
+    const rotate = (path: PathD, deg: number): PathD => {
+      const a = (deg * Math.PI) / 180;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      return path.map(p => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c }));
+    };
+
+    const cases: { name: string; path: PathD; deltas: number[]; precisions?: number[] }[] = [
+      {
+        name: 'axis-aligned rectangle',
+        path: rect(5, 10, 65, 34),
+        deltas: [-0.5, -3.175, -11.9, -11.999, -12, -12.001, -15],
+      },
+      {
+        name: 'rotated rectangle (23 deg)',
+        path: rotate(rect(0, 0, 50, 18), 23),
+        deltas: [-1, -4.5, -8.9, -8.995, -9.05],
+      },
+      {
+        name: 'rotated narrow strip (37 deg, 60x2)',
+        path: rotate(rect(0, 0, 60, 2), 37),
+        deltas: [-0.2, -0.9, -0.99, -0.999, -1.0, -1.001, -1.5],
+      },
+      {
+        name: 'regular triangle / pentagon / heptagon / 12-gon / 24-gon',
+        path: ngon(30, 30, 15, 3),
+        deltas: [-1, -5, -7.4, -7.49, -7.51],
+      },
+      {
+        name: 'pentagon',
+        path: ngon(30, 30, 15, 5),
+        deltas: [-1, -6, -12.0, -12.13, -12.2],
+      },
+      {
+        name: 'heptagon',
+        path: ngon(30, 30, 15, 7),
+        deltas: [-1, -8, -13.4, -13.52],
+      },
+      {
+        name: '12-gon',
+        path: ngon(30, 30, 12, 12),
+        deltas: [-0.5, -4, -11.5, -11.58, -11.6],
+      },
+      {
+        name: '24-gon near-inradius',
+        path: ngon(30, 30, 10, 24),
+        deltas: [-2, -9.85, -9.9, -9.92],
+      },
+      {
+        name: 'rounded-rect corner collapse (cornerR=4)',
+        path: roundedRectApprox(40, 24, 4, 10),
+        deltas: [-1, -3.9, -3.999, -4, -4.001, -6, -11.9, -12.1],
+      },
+      {
+        name: 'sharp thin wedge (near-collapse post-rounding)',
+        path: [
+          { x: 0, y: 0 },
+          { x: 50, y: 0 },
+          { x: 50, y: 0.4 },
+        ],
+        deltas: [-0.05, -0.19, -0.199, -0.1998, -0.19999, -0.201],
+        precisions: [4, 2],
+      },
+      {
+        name: 'near-180 hairpin triangle (cosA <= -0.999 falls through to Clipper64)',
+        path: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 50, y: 0.5 },
+        ],
+        deltas: [-0.05, -0.15, -0.3],
+        precisions: [4],
+      },
+      {
+        name: 'collinear midpoints convex rect',
+        path: [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 },
+          { x: 30, y: 0 },
+          { x: 30, y: 10 },
+          { x: 30, y: 20 },
+          { x: 0, y: 20 },
+        ],
+        deltas: [-2, -9.9, -10.1],
+      },
+      {
+        name: 'concave L-shape (falls through to Clipper64)',
+        path: [
+          { x: 0, y: 0 },
+          { x: 40, y: 0 },
+          { x: 40, y: 10 },
+          { x: 10, y: 10 },
+          { x: 10, y: 40 },
+          { x: 0, y: 40 },
+        ],
+        deltas: [-2, -4.9, -5.1],
+      },
+    ];
+
+    for (const tc of cases) {
+      for (const cw of [false, true]) {
+        const poly = cw ? [...tc.path].reverse() : tc.path;
+        for (const precision of tc.precisions ?? [4, 6]) {
+          const tol = precision >= 6 ? 0.0005 : 0.005;
+          // Clipper64 intersects pre-rounded (p1, p3) spike endpoints whereas convexInwardCandidate rounds exact miter V_j once;
+          // on shallow polygon corners (e.g. 10-segment arcs) two-step rounding can differ by a few grid units.
+          const qEps = 10 ** -precision * 5;
+          for (const delta of tc.deltas) {
+            const label = `${tc.name} cw=${cw} p=${precision} d=${delta}`;
+            const actual = roundOffsetPaths([poly], delta, tol, precision);
+            const expected = clipperUnionForSingleLoop(poly, delta, tol, precision);
+            expect(actual.length, label).toBe(expected.length);
+            if (actual.length > 0) {
+              expect(Math.sign(areaD(actual[0]!)), label).toBe(Math.sign(areaD(expected[0]!)));
+              expect(maxPointToLoopBoundaryDist(actual[0]!, expected[0]!), label).toBeLessThanOrEqual(qEps);
+              expect(maxPointToLoopBoundaryDist(expected[0]!, actual[0]!), label).toBeLessThanOrEqual(qEps);
+            }
+          }
+        }
+      }
+    }
+
+    // Multi-loop outer + hole must fall through cleanly and match Clipper64 behavior
+    const multiLoop: PathsD = [rect(0, 0, 50, 50), [...rect(15, 15, 35, 35)].reverse()];
+    const multiIn = roundOffsetPaths(multiLoop, -3, 0.005, 4);
+    const multiStock = inflatePathsD(multiLoop, -3, JoinType.Round, EndType.Polygon, 2, 4, 0.005);
+    expect(multiIn).toHaveLength(2);
+    expect(areaD(multiIn[0]!)).toBeCloseTo(44 * 44, 1);
+    expect(areaD(multiIn[1]!)).toBeCloseTo(-(26 * 26 - (4 - Math.PI) * 9), 0);
+    expect(differenceD(multiIn, multiStock, FillRule.NonZero, 4)).toEqual([]);
+    expect(differenceD(multiStock, multiIn, FillRule.NonZero, 4)).toEqual([]);
+  });
 });
