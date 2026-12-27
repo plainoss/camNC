@@ -104,7 +104,7 @@ export function PlanChecks({
         'group rounded-lg border text-[13px]',
         problemCount > 0 ? 'border-destructive/35 bg-destructive/[0.04]' : 'border-amber-500/30 bg-amber-500/[0.04]'
       )}>
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-xs font-medium select-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex max-sm:min-h-10 cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-xs font-medium select-none [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
         <AlertTriangle
           aria-hidden

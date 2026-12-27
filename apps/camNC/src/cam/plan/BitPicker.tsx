@@ -335,7 +335,7 @@ export function BitChip({
     <Button
       size="sm"
       variant="outline"
-      className="border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container"
+      className="border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container max-sm:h-10"
       aria-label={`Bit: ⌀${value.bit.diameter} ${value.bit.name}. Change the bit`}
       onClick={onOpen}>
       <span className="text-on-surface-variant">Bit:</span> ⌀{value.bit.diameter} · {value.bit.name}

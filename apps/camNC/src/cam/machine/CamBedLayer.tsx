@@ -1,9 +1,9 @@
 import { Html, Line } from '@react-three/drei';
 import { CanvasLabel } from '@/scene/CanvasLabel';
-import { useThree, type ThreeEvent } from '@react-three/fiber';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { Move, Pencil, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plane, Raycaster, Vector2, Vector3, type Camera } from 'three';
 import { holdBox } from '@wbcnc/cam/holdPoints';
 import { normalizeAngleDeg, toPlacementFields } from '@wbcnc/cam/nest';
@@ -46,6 +46,23 @@ const rectLine = (r: { x: number; y: number; w: number; h: number }, z = kZ): [n
 ];
 
 const kBed = new Plane(new Vector3(0, 0, 1), 0);
+const kCornerScratch = new Vector3();
+
+function pickLowestCornerIndex(corners: readonly P2[], offset: P2, deg: number, camera: Camera): number {
+  let best = 0;
+  let bestX = 0;
+  let bestY = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const t = turn(corners[i]!, deg);
+    kCornerScratch.set(offset.x + t.x, offset.y + t.y, 0).project(camera);
+    if (i === 0 || kCornerScratch.y < bestY - 1e-4 || (Math.abs(kCornerScratch.y - bestY) <= 1e-4 && kCornerScratch.x < bestX)) {
+      best = i;
+      bestX = kCornerScratch.x;
+      bestY = kCornerScratch.y;
+    }
+  }
+  return best;
+}
 
 /** The bed point (scene z = 0) under a screen point of the canvas. */
 function bedAt(clientX: number, clientY: number, camera: Camera, el: HTMLElement): P2 | null {
@@ -164,6 +181,29 @@ export function CamBedLayer({ overlay, offset, running }: { overlay: BoardOverla
     return () => clearTimeout(t);
   }, [note]);
 
+  const corners = useMemo<readonly P2[]>(
+    () => [
+      { x: 0, y: 0 },
+      { x: overlay.w, y: 0 },
+      { x: overlay.w, y: overlay.h },
+      { x: 0, y: overlay.h },
+    ],
+    [overlay.w, overlay.h]
+  );
+  const [lowIdx, setLowIdx] = useState(() => pickLowestCornerIndex(corners, offset, overlay.rotationDeg, camera));
+  const lowIdxRef = useRef(lowIdx);
+  lowIdxRef.current = lowIdx;
+  useFrame(() => {
+    if (!bed || bed.boardId !== overlay.boardId || running) return;
+    camera.updateMatrixWorld();
+    const next = pickLowestCornerIndex(corners, offset, overlay.rotationDeg, camera);
+    if (next !== lowIdxRef.current) {
+      lowIdxRef.current = next;
+      setLowIdx(next);
+    }
+  });
+  const low = corners[lowIdx] ?? corners[0]!;
+
   if (!bed || bed.boardId !== overlay.boardId || running) return null;
   const deg = overlay.rotationDeg;
   const sideA = overlay.side !== 'b';
@@ -218,23 +258,6 @@ export function CamBedLayer({ overlay, offset, running }: { overlay: BoardOverla
   const holdHits = movedHold ? hitsPath(movedHold, deg, overlay.path, overlay.bit ?? 6, overlay.stockTop ?? 0) : false;
   const canMove = editable && (!!hold || !!part?.movable);
   const itemBar = !!selected && !!box && !!name && !item;
-  // The board's corner lowest on screen (leftmost of a tie), in the board frame: through the camera, as the view can be
-  // turned on screen too.
-  const onScreen = (c: P2) => {
-    const t = turn(c, deg);
-    return new Vector3(offset.x + t.x, offset.y + t.y, 0).project(camera);
-  };
-  const low = (
-    [
-      { x: 0, y: 0 },
-      { x: overlay.w, y: 0 },
-      { x: overlay.w, y: overlay.h },
-      { x: 0, y: overlay.h },
-    ] as P2[]
-  ).reduce((a, b) => {
-    const [sa, sb] = [onScreen(a), onScreen(b)];
-    return sb.y < sa.y - 1e-4 || (Math.abs(sb.y - sa.y) <= 1e-4 && sb.x < sa.x) ? b : a;
-  });
   const handleAt = box && { x: box.x + box.w + (hold ? 10 : -box.w / 2), y: box.y + box.h + (hold ? 10 : -box.h / 2) };
 
   const onHandleDown = (e: ThreeEvent<PointerEvent>) => {

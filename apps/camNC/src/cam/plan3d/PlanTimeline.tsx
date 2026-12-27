@@ -53,7 +53,7 @@ export function PlanTimeline({
         <Button
           size="icon"
           variant="secondary"
-          className="size-8 shrink-0"
+          className="size-8 max-sm:size-10 shrink-0"
           onClick={() => onPlaying(!playing)}
           aria-label={playing ? 'Pause' : 'Play'}>
           {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
@@ -145,7 +145,7 @@ export function PlanTimeline({
       </div>
       <Hint text="Simulation speed: 20× plays 20 seconds of cutting each second.">
         <select
-          className="h-8 rounded-full border border-outline/60 bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface dark:bg-surface-container-highest"
+          className="h-8 max-sm:h-10 rounded-full border border-outline/60 bg-surface-container-lowest px-2.5 max-sm:px-2 text-xs font-medium text-on-surface dark:bg-surface-container-highest"
           value={speed}
           onChange={e => onSpeed(Number(e.target.value))}
           aria-label="Speed">
