@@ -14,8 +14,9 @@ export const pocketQueryGuard = 128 * pocketQueryUnit;
 export const coverageOffset = (paths: PathsD, delta: number, tolerance: number): PathsD =>
   roundOffsetPaths(paths, delta, tolerance, kQueryPrecision);
 
-export const coverageDifference = (a: PathsD, b: PathsD): PathsD => differenceD(a, b, FillRule.NonZero, kQueryPrecision);
-export const coverageIntersection = (a: PathsD, b: PathsD): PathsD => intersectD(a, b, FillRule.NonZero, kQueryPrecision);
+export const coverageDifference = (a: PathsD, b: PathsD): PathsD => (a.length ? differenceD(a, b, FillRule.NonZero, kQueryPrecision) : []);
+export const coverageIntersection = (a: PathsD, b: PathsD): PathsD =>
+  a.length && b.length ? intersectD(a, b, FillRule.NonZero, kQueryPrecision) : [];
 
 /** Each group is a complete filled polygon set, including its negatively oriented holes. */
 export function coverageUnionMany(groups: PathsD[]): PathsD {

@@ -147,6 +147,24 @@ function wallPassWithLeads(
     for (const rho of radii) {
       if (enforceSegLen && rho > seg.len / 2) continue;
       const C = { x: P.x + nrm.x * rho, y: P.y + nrm.y * rho };
+      // Points on the circle: C + rho * rotate(-t, angle).
+      const at = (deg: number) => {
+        const a = (sense * deg * Math.PI) / 180;
+        const vx = -t.x,
+          vy = -t.y;
+        return { x: C.x + rho * (vx * Math.cos(a) - vy * Math.sin(a)), y: C.y + rho * (vx * Math.sin(a) + vy * Math.cos(a)) };
+      };
+      const steps = Math.max(6, Math.ceil(Math.PI / 2 / (2 * Math.acos(Math.max(-1, 1 - Math.min(tolerance, rho) / rho)))));
+      const midStep = steps >> 1;
+      // Pre-check only discrete lead endpoints/midpoints (never at(90), which lies on the boundary loop).
+      const leadInStart = at(0);
+      if (!insideRegionBoxes(leadInStart, freeBoxes)) continue;
+      const leadOutEnd = at(90 + (90 * steps) / steps);
+      if (!insideRegionBoxes(leadOutEnd, freeBoxes)) continue;
+      const leadInMid = at((90 * midStep) / steps);
+      if (!insideRegionBoxes(leadInMid, freeBoxes)) continue;
+      const leadOutMid = at(90 + (90 * (midStep + 1)) / steps);
+      if (!insideRegionBoxes(leadOutMid, freeBoxes)) continue;
       if (reach) {
         const leadStart = { x: C.x - t.x * rho, y: C.y - t.y * rho };
         const anchor = reach.fromLoop ? rotateToNearest(reach.fromLoop, leadStart)[0]! : from;
@@ -162,20 +180,14 @@ function wallPassWithLeads(
             continue;
         }
       }
-      // Points on the circle: C + rho * rotate(-t, angle).
-      const at = (deg: number) => {
-        const a = (sense * deg * Math.PI) / 180;
-        const vx = -t.x,
-          vy = -t.y;
-        return { x: C.x + rho * (vx * Math.cos(a) - vy * Math.sin(a)), y: C.y + rho * (vx * Math.sin(a) + vy * Math.cos(a)) };
-      };
-      const steps = Math.max(6, Math.ceil(Math.PI / 2 / (2 * Math.acos(Math.max(-1, 1 - Math.min(tolerance, rho) / rho)))));
-      const leadIn = Array.from({ length: steps }, (_, i) => at((90 * i) / steps));
-      const leadOut = Array.from({ length: steps }, (_, i) => at(90 + (90 * (i + 1)) / steps));
+      const leadIn = Array.from({ length: steps }, (_, i) => (i === 0 ? leadInStart : i === midStep ? leadInMid : at((90 * i) / steps)));
+      const leadOut = Array.from({ length: steps }, (_, i) =>
+        i === steps - 1 ? leadOutEnd : i === midStep ? leadOutMid : at(90 + (90 * (i + 1)) / steps)
+      );
       let fits = true;
       for (let i = 0; i < leadIn.length; i++) {
         if (
-          !insideRegionBoxes(leadIn[i]!, freeBoxes) ||
+          (i !== 0 && i !== midStep && !insideRegionBoxes(leadIn[i]!, freeBoxes)) ||
           (i > 0 && !segmentInsideBoxes(leadIn[i - 1]!, leadIn[i]!, freeBoxes, { includeStart: false, includeEnd: false }))
         ) {
           fits = false;
@@ -185,7 +197,7 @@ function wallPassWithLeads(
       if (fits) {
         for (let i = 0; i < leadOut.length; i++) {
           if (
-            !insideRegionBoxes(leadOut[i]!, freeBoxes) ||
+            (i !== midStep && i !== steps - 1 && !insideRegionBoxes(leadOut[i]!, freeBoxes)) ||
             (i > 0 && !segmentInsideBoxes(leadOut[i - 1]!, leadOut[i]!, freeBoxes, { includeStart: false, includeEnd: false }))
           ) {
             fits = false;

@@ -602,4 +602,41 @@ describe('roundOffsetPaths', () => {
       'overlapping input holes before dilate'
     );
   });
+
+  it('matches Clipper64 bit-for-bit on nested concave/rounded holes and mixed-component pockets', () => {
+    const assertExactClipperParity = (paths: PathsD, delta: number, tol: number, precision: number, label: string) => {
+      const actual = roundOffsetPaths(paths, delta, tol, precision);
+      const expected = inflatePathsD(paths, delta, JoinType.Round, EndType.Polygon, 2, precision, tol);
+      expect(actual.length, `${label} count`).toBe(expected.length);
+      expect(differenceD(actual, expected, FillRule.NonZero, precision), `${label} extra`).toEqual([]);
+      expect(differenceD(expected, actual, FillRule.NonZero, precision), `${label} missing`).toEqual([]);
+    };
+
+    const lHole: PathD = [
+      { x: 10, y: 10 },
+      { x: 10, y: 30 },
+      { x: 20, y: 30 },
+      { x: 20, y: 20 },
+      { x: 30, y: 20 },
+      { x: 30, y: 10 },
+    ];
+    const outer = rect(0, 0, 80, 60);
+    const secondHole = [...rect(45, 15, 65, 45)].reverse();
+    assertExactClipperParity([outer, lHole, secondHole], 2, 0.005, 4, 'convex outer + concave L-hole + rect hole dilate');
+    assertExactClipperParity([outer, lHole, secondHole], -2, 0.005, 4, 'convex outer + concave L-hole + rect hole erode');
+    // Collapsing hole on dilate alongside surviving concave hole
+    assertExactClipperParity([outer, lHole, [...rect(50, 25, 53, 28)].reverse()], 2, 0.005, 4, 'partial hole collapse');
+    // Disjoint concave + convex components in one call
+    const farC: PathD = [
+      { x: 200, y: 0 },
+      { x: 230, y: 0 },
+      { x: 230, y: 8 },
+      { x: 208, y: 8 },
+      { x: 208, y: 22 },
+      { x: 230, y: 22 },
+      { x: 230, y: 30 },
+      { x: 200, y: 30 },
+    ];
+    assertExactClipperParity([outer, lHole, farC], 3, 0.005, 4, 'mixed nested + disjoint concave dilate');
+  });
 });

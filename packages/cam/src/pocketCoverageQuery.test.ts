@@ -428,3 +428,44 @@ it('maintains differential parity on multi-island convex-outer + holes pockets',
     }
   }
 });
+
+it('returns false for radius <= 0 even on empty rings/lines and handles empty rings on empty target without reading coarse getters', () => {
+  const settings = { ...DEFAULT_SETTINGS, geometryTolerance: 0.05 };
+  // Tiny diameter where pocketCoverageRadius <= 0
+  expect(pocketRingsCoverFloor([rectangle(0, 0, 10, 10)], [], 0.001, settings)).toBe(false);
+  expect(pocketRowsCoverFloor([rectangle(0, 0, 10, 10)], [], 0.001, settings, [rectangle(0, 0, 10, 10)])).toBe(false);
+  expect(exactRingsCoverFloorReference([rectangle(0, 0, 10, 10)], [], 0.001, settings)).toBe(false);
+
+  // Unreachable tiny region (target = []) with empty rings and positive radius
+  const tinyRegion = [rectangle(0, 0, 1, 1)];
+  const scope = pocketCoverageScope(tinyRegion, 6, settings);
+  expect(scope.radius).toBeGreaterThan(0);
+  expect(pocketRingsCoverFloor(tinyRegion, [], 6, settings, undefined, scope)).toBe(true);
+  expect(exactRingsCoverFloorReference(tinyRegion, [], 6, settings)).toBe(true);
+});
+
+it('caches ringBand by exact value across fresh createPocketRings allocations and handles AABB disjointness accurately', () => {
+  const region = [rectangle(0, 0, 40, 20)];
+  const material = [rectangle(0, 0, 12, 20)];
+  const settings = { ...DEFAULT_SETTINGS, geometryTolerance: 0.01 };
+  const diameter = 3.175;
+  const scope = pocketCoverageScope(region, diameter, settings, material);
+  const ringsA = createPocketRings(region, diameter / 2, 0, settings, pocketRingSpacing(settings, diameter));
+  const ringsB = createPocketRings(region, diameter / 2, 0, settings, pocketRingSpacing(settings, diameter));
+  expect(ringsA[0]).not.toBe(ringsB[0]);
+  expect(pocketRingsCoverFloor(region, ringsA, diameter, settings, material, scope)).toBe(true);
+  expect(pocketRingsCoverFloor(region, ringsB, diameter, settings, material, scope)).toBe(true);
+
+  // Perturb by 1e-5 mm: value-keyed cache must not return stale band from ringsA.
+  const shifted = ringsB.map(ring => ring.map(path => path.map(pt => ({ x: pt.x + 1e-5, y: pt.y }))));
+  expect(pocketRingsCoverFloor(region, shifted, diameter, settings, material, scope)).toBe(
+    exactRingsCoverFloorReference(region, shifted, diameter, settings, material)
+  );
+
+  // Disjoint distant ring + near-boundary ring must match exact reference.
+  const distantRing: PathsD = [rectangle(100, 100, 110, 110)];
+  const nearBoundaryRing: PathsD = [rectangle(12 + scope.radius + 0.005, 4, 18, 16)];
+  expect(pocketRingsCoverFloor(region, [distantRing, nearBoundaryRing], diameter, settings, material, scope)).toBe(
+    exactRingsCoverFloorReference(region, [distantRing, nearBoundaryRing], diameter, settings, material)
+  );
+});

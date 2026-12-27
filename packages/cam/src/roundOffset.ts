@@ -20,6 +20,21 @@ function pathBounds(path: readonly Pt[]): Box {
   return { x0, y0, x1, y1 };
 }
 
+function crossVal(dx1: number, dy1: number, dx2: number, dy2: number): number {
+  if (Math.max(Math.abs(dx1), Math.abs(dy1), Math.abs(dx2), Math.abs(dy2)) <= kMaxSafeCrossCoord) {
+    return dx1 * dy2 - dy1 * dx2;
+  }
+  const c = BigInt(Math.trunc(dx1)) * BigInt(Math.trunc(dy2)) - BigInt(Math.trunc(dy1)) * BigInt(Math.trunc(dx2));
+  return c > 0n ? 1 : c < 0n ? -1 : 0;
+}
+
+function dotPositive(dx1: number, dy1: number, dx2: number, dy2: number): boolean {
+  if (Math.max(Math.abs(dx1), Math.abs(dy1), Math.abs(dx2), Math.abs(dy2)) <= kMaxSafeCrossCoord) {
+    return dx1 * dx2 + dy1 * dy2 > 0;
+  }
+  return BigInt(Math.trunc(dx1)) * BigInt(Math.trunc(dx2)) + BigInt(Math.trunc(dy1)) * BigInt(Math.trunc(dy2)) > 0n;
+}
+
 function crossAndDotSigns(dx1: number, dy1: number, dx2: number, dy2: number): { cross: number; dot: number; angle: number } {
   if (Math.max(Math.abs(dx1), Math.abs(dy1), Math.abs(dx2), Math.abs(dy2)) <= kMaxSafeCrossCoord) {
     const cross = dx1 * dy2 - dy1 * dx2,
@@ -36,8 +51,11 @@ function crossAndDotSigns(dx1: number, dy1: number, dx2: number, dy2: number): {
 }
 
 function isForwardCollinear(a: Pt, b: Pt, c: Pt): boolean {
-  const { cross, dot } = crossAndDotSigns(b.x - a.x, b.y - a.y, c.x - b.x, c.y - b.y);
-  return cross === 0 && dot > 0;
+  const dx1 = b.x - a.x,
+    dy1 = b.y - a.y,
+    dx2 = c.x - b.x,
+    dy2 = c.y - b.y;
+  return crossVal(dx1, dy1, dx2, dy2) === 0 && dotPositive(dx1, dy1, dx2, dy2);
 }
 
 function dedupClosed<T extends Pt>(pts: readonly T[]): T[] {
@@ -69,11 +87,15 @@ function stripForwardCollinear(path: readonly Pt[]): Pt[] {
 function segmentsIntersect(a0: Pt, a1: Pt, b0: Pt, b1: Pt): boolean {
   if (Math.max(a0.x, a1.x) < Math.min(b0.x, b1.x) || Math.max(b0.x, b1.x) < Math.min(a0.x, a1.x)) return false;
   if (Math.max(a0.y, a1.y) < Math.min(b0.y, b1.y) || Math.max(b0.y, b1.y) < Math.min(a0.y, a1.y)) return false;
-  const c1 = crossAndDotSigns(a1.x - a0.x, a1.y - a0.y, b0.x - a0.x, b0.y - a0.y).cross;
-  const c2 = crossAndDotSigns(a1.x - a0.x, a1.y - a0.y, b1.x - a0.x, b1.y - a0.y).cross;
+  const dax = a1.x - a0.x,
+    day = a1.y - a0.y;
+  const c1 = crossVal(dax, day, b0.x - a0.x, b0.y - a0.y);
+  const c2 = crossVal(dax, day, b1.x - a0.x, b1.y - a0.y);
   if ((c1 > 0 && c2 > 0) || (c1 < 0 && c2 < 0)) return false;
-  const c3 = crossAndDotSigns(b1.x - b0.x, b1.y - b0.y, a0.x - b0.x, a0.y - b0.y).cross;
-  const c4 = crossAndDotSigns(b1.x - b0.x, b1.y - b0.y, a1.x - b0.x, a1.y - b0.y).cross;
+  const dbx = b1.x - b0.x,
+    dby = b1.y - b0.y;
+  const c3 = crossVal(dbx, dby, a0.x - b0.x, a0.y - b0.y);
+  const c4 = crossVal(dbx, dby, a1.x - b0.x, a1.y - b0.y);
   return !((c3 > 0 && c4 > 0) || (c3 < 0 && c4 < 0));
 }
 
@@ -105,8 +127,8 @@ function minSegDistSqGreaterThan(polyA: readonly Pt[], polyB: readonly Pt[], box
 }
 
 /** Verify a single non-degenerate loop is strictly convex with total turning angle ±2π matching `!pathsReversed`. */
-function convexOutwardCandidate(path: Pt[], pathsReversed: boolean): Pt[] | null {
-  if (areaD(path) === 0) return null;
+function convexOutwardCandidate(path: Pt[], pathsReversed: boolean, knownArea = areaD(path)): Pt[] | null {
+  if (knownArea === 0) return null;
   const stripped = stripForwardCollinear(path);
   const n = stripped.length;
   if (n < 3) return null;
@@ -129,8 +151,7 @@ function convexOutwardCandidate(path: Pt[], pathsReversed: boolean): Pt[] | null
  * edge forward-alignment and winding, AND post-rounding `cleanOut` length, edge collapse/flip,
  * strict convexity, and non-zero same-sign area. Returns `null` on any failure to fall through to `Clipper64`.
  */
-function convexInwardCandidate(path: Pt[], pathsReversed: boolean, groupDelta: number): Pt[] | null {
-  const origArea = areaD(path);
+function convexInwardCandidate(path: Pt[], pathsReversed: boolean, groupDelta: number, origArea = areaD(path)): Pt[] | null {
   if (origArea === 0) return null;
   const stripped = stripForwardCollinear(path);
   const n = stripped.length;
@@ -209,7 +230,7 @@ function convexInwardCandidate(path: Pt[], pathsReversed: boolean, groupDelta: n
     if (!(edx * edx + edy * edy > 0)) return null;
     const orig0 = stripped[curr.idx]!,
       orig1 = stripped[nextPt.idx]!;
-    if (!(crossAndDotSigns(edx, edy, orig1.x - orig0.x, orig1.y - orig0.y).dot > 0)) return null;
+    if (!dotPositive(edx, edy, orig1.x - orig0.x, orig1.y - orig0.y)) return null;
     const { cross, angle } = crossAndDotSigns(curr.x - prevPt.x, curr.y - prevPt.y, edx, edy);
     if (wantPositive ? cross <= 0 : cross >= 0) return null;
     outTurn += angle;
@@ -329,10 +350,15 @@ function offsetSinglePath(path: readonly Pt[], cfg: OffsetCfg): Pt[] {
   return out;
 }
 
-function buildConvexOutwardLoop(path: Pt[], expectedReversed: boolean, cfg: OffsetCfg): Pt[] | null {
-  const stripped = convexOutwardCandidate(path, expectedReversed);
+function buildConvexOutwardLoop(path: Pt[], expectedReversed: boolean, cfg: OffsetCfg, knownArea?: number): Pt[] | null {
+  const stripped = convexOutwardCandidate(path, expectedReversed, knownArea);
   if (!stripped) return null;
-  const cleanOut = stripForwardCollinear(dedupClosed(offsetSinglePath(stripped, cfg)));
+  const rawOut = offsetSinglePath(stripped, cfg);
+  // offsetSinglePath already skips consecutive identical points; only wrap-around seam points can duplicate.
+  while (rawOut.length > 1 && rawOut[0]!.x === rawOut[rawOut.length - 1]!.x && rawOut[0]!.y === rawOut[rawOut.length - 1]!.y) {
+    rawOut.pop();
+  }
+  const cleanOut = stripForwardCollinear(rawOut);
   if (cleanOut.length < 3) return null;
   const a = areaD(cleanOut);
   return a === 0 || a < 0 !== expectedReversed ? null : cleanOut;
@@ -373,15 +399,21 @@ function partitionComponents(intPaths: Pt[][], pad: number): Pt[][][] {
   return [...groups.values()];
 }
 
-function validateNested(outer: Pt[], holes: Pt[][], minDistSq: number, requireDisjointBoxes: boolean): boolean {
-  const outerBox = pathBounds(outer);
+function validateNested(
+  outer: Pt[],
+  holes: Pt[][],
+  minDistSq: number,
+  requireDisjointBoxes: boolean,
+  outerBox = pathBounds(outer),
+  precomputedHoleBoxes?: Box[]
+): boolean {
   const pad = Math.sqrt(minDistSq);
-  const holeBoxes: Box[] = [];
+  const holeBoxes: Box[] = precomputedHoleBoxes ?? new Array(holes.length);
   for (let i = 0; i < holes.length; i++) {
-    const hole = holes[i]!,
-      hb = pathBounds(hole);
+    const hole = holes[i]!;
+    const hb = precomputedHoleBoxes ? precomputedHoleBoxes[i]! : (holeBoxes[i] = pathBounds(hole));
     if (hb.x0 <= outerBox.x0 + pad || hb.x1 >= outerBox.x1 - pad || hb.y0 <= outerBox.y0 + pad || hb.y1 >= outerBox.y1 - pad) return false;
-    for (const v of hole) if (pointInPolygon(v, outer) !== PointInPolygonResult.IsInside) return false;
+    if (pointInPolygon(hole[0]!, outer) !== PointInPolygonResult.IsInside) return false;
     if (!minSegDistSqGreaterThan(outer, hole, hb, minDistSq)) return false;
     for (let k = 0; k < i; k++) {
       const prev = holes[k]!,
@@ -394,11 +426,28 @@ function validateNested(outer: Pt[], holes: Pt[][], minDistSq: number, requireDi
           pointInPolygon(prev[0]!, hole) !== PointInPolygonResult.IsOutside)
       )
         return false;
-      if (!minSegDistSqGreaterThan(prev, hole, hb, minDistSq)) return false;
+      if (
+        hb.x0 <= pb.x1 + pad &&
+        hb.x1 >= pb.x0 - pad &&
+        hb.y0 <= pb.y1 + pad &&
+        hb.y1 >= pb.y0 - pad &&
+        !minSegDistSqGreaterThan(prev, hole, hb, minDistSq)
+      )
+        return false;
     }
-    holeBoxes.push(hb);
   }
   return true;
+}
+
+function clipperOffsetSingleLoop(loop: Pt[], isOuter: boolean, pathsReversed: boolean, cfg: OffsetCfg): Pt[][] {
+  const clipper = new Clipper64();
+  clipper.preserveCollinear = false;
+  const reverse = isOuter ? pathsReversed : !pathsReversed;
+  clipper.reverseSolution = reverse;
+  clipper.addSubject([offsetSinglePath(loop, cfg)]);
+  const sol: Pt[][] = [];
+  clipper.execute(ClipType.Union, reverse ? FillRule.Negative : FillRule.Positive, sol);
+  return sol;
 }
 
 function tryFastComponent(comp: Pt[][], pathsReversed: boolean, sDelta: number, cfg: OffsetCfg): Pt[][] | null {
@@ -406,35 +455,82 @@ function tryFastComponent(comp: Pt[][], pathsReversed: boolean, sDelta: number, 
     const loop = comp[0]!;
     const a = areaD(loop);
     if (a === 0 || a < 0 !== pathsReversed) return null;
-    const res = sDelta < 0 ? convexInwardCandidate(loop, pathsReversed, cfg.groupDelta) : buildConvexOutwardLoop(loop, pathsReversed, cfg);
+    const res =
+      sDelta < 0 ? convexInwardCandidate(loop, pathsReversed, cfg.groupDelta, a) : buildConvexOutwardLoop(loop, pathsReversed, cfg, a);
     return res ? [res] : null;
   }
 
   let outer: Pt[] | null = null;
+  let outerArea = 0;
   const holes: Pt[][] = [];
+  const holeAreas: number[] = [];
   for (const loop of comp) {
     const a = areaD(loop);
     if (a === 0) return null;
     if (a < 0 === pathsReversed) {
       if (outer !== null) return null;
       outer = loop;
-    } else holes.push(loop);
+      outerArea = a;
+    } else {
+      holes.push(loop);
+      holeAreas.push(a);
+    }
   }
   if (!outer || holes.length === 0) return null;
+  if (sDelta > 0 && !validateNested(outer, holes, 0, false)) return null;
 
-  const offsetOuter =
-    sDelta < 0 ? convexInwardCandidate(outer, pathsReversed, cfg.groupDelta) : buildConvexOutwardLoop(outer, pathsReversed, cfg);
-  if (!offsetOuter) return null;
+  let offsetOuter =
+    sDelta < 0
+      ? convexInwardCandidate(outer, pathsReversed, cfg.groupDelta, outerArea)
+      : buildConvexOutwardLoop(outer, pathsReversed, cfg, outerArea);
+  if (!offsetOuter) {
+    const sol = clipperOffsetSingleLoop(outer, true, pathsReversed, cfg);
+    if (sol.length !== 1) return null;
+    const oa = areaD(sol[0]!);
+    if (oa === 0 || oa < 0 !== pathsReversed) return null;
+    offsetOuter = sol[0]!;
+  }
+  const offsetOuterBox = pathBounds(offsetOuter);
 
   const offsetHoles: Pt[][] = [];
-  for (const hole of holes) {
-    const offsetHole =
-      sDelta < 0 ? buildConvexOutwardLoop(hole, !pathsReversed, cfg) : convexInwardCandidate(hole, !pathsReversed, cfg.groupDelta);
-    if (!offsetHole) return null;
-    offsetHoles.push(offsetHole);
+  const offsetHoleBoxes: Box[] = [];
+  for (let i = 0; i < holes.length; i++) {
+    const hole = holes[i]!;
+    const ha = holeAreas[i]!;
+    const fastHole =
+      sDelta < 0 ? buildConvexOutwardLoop(hole, !pathsReversed, cfg, ha) : convexInwardCandidate(hole, !pathsReversed, cfg.groupDelta, ha);
+    if (fastHole) {
+      const hb = pathBounds(fastHole);
+      if (
+        hb.x0 <= offsetOuterBox.x0 + 2 ||
+        hb.x1 >= offsetOuterBox.x1 - 2 ||
+        hb.y0 <= offsetOuterBox.y0 + 2 ||
+        hb.y1 >= offsetOuterBox.y1 - 2
+      )
+        return null;
+      offsetHoles.push(fastHole);
+      offsetHoleBoxes.push(hb);
+      continue;
+    }
+    const sol = clipperOffsetSingleLoop(hole, false, pathsReversed, cfg);
+    if (sDelta < 0 && sol.length === 0) return null;
+    for (let k = 0; k < sol.length; k++) {
+      const sub = sol[k]!;
+      const sa = areaD(sub);
+      if (sa === 0 || sa < 0 === pathsReversed) return null;
+      const hb = pathBounds(sub);
+      if (
+        hb.x0 <= offsetOuterBox.x0 + 2 ||
+        hb.x1 >= offsetOuterBox.x1 - 2 ||
+        hb.y0 <= offsetOuterBox.y0 + 2 ||
+        hb.y1 >= offsetOuterBox.y1 - 2
+      )
+        return null;
+      offsetHoles.push(sub);
+      offsetHoleBoxes.push(hb);
+    }
   }
-  if (sDelta > 0 && !validateNested(outer, holes, 0, false)) return null;
-  return validateNested(offsetOuter, offsetHoles, 4, true) ? [offsetOuter, ...offsetHoles] : null;
+  return validateNested(offsetOuter, offsetHoles, 4, true, offsetOuterBox, offsetHoleBoxes) ? [offsetOuter, ...offsetHoles] : null;
 }
 
 /**
@@ -460,7 +556,22 @@ export function roundOffsetPaths(paths: PathsD, delta: number, tolerance: number
 
   const intPaths: Pt[][] = [];
   for (const path of paths) {
-    const cleaned = dedupClosed(path.map(pt => ({ x: Math.round(pt.x * scale), y: Math.round(pt.y * scale) })));
+    const cleaned: Pt[] = [];
+    let prevX = NaN,
+      prevY = NaN;
+    for (let i = 0; i < path.length; i++) {
+      const pt = path[i]!;
+      const x = Math.round(pt.x * scale);
+      const y = Math.round(pt.y * scale);
+      if (x !== prevX || y !== prevY) {
+        cleaned.push({ x, y });
+        prevX = x;
+        prevY = y;
+      }
+    }
+    while (cleaned.length > 1 && cleaned[0]!.x === cleaned[cleaned.length - 1]!.x && cleaned[0]!.y === cleaned[cleaned.length - 1]!.y) {
+      cleaned.pop();
+    }
     if (cleaned.length >= 3) intPaths.push(cleaned);
   }
   if (!intPaths.length) return [];
@@ -496,19 +607,20 @@ export function roundOffsetPaths(paths: PathsD, delta: number, tolerance: number
   };
 
   const fastOut: Pt[][] = [],
-    clipperIn: Pt[][] = [];
+    clipperComps: Pt[][][] = [];
   const comps = intPaths.length === 1 ? [intPaths] : partitionComponents(intPaths, absDelta + 2);
   for (const comp of comps) {
     const fast = tryFastComponent(comp, pathsReversed, sDelta, cfg);
     if (fast) fastOut.push(...fast);
-    else clipperIn.push(...comp);
+    else clipperComps.push(comp);
   }
 
-  if (clipperIn.length > 0) {
+  for (let i = 0; i < clipperComps.length; i++) {
+    const comp = clipperComps[i]!;
     const clipper = new Clipper64();
     clipper.preserveCollinear = false;
     clipper.reverseSolution = pathsReversed;
-    clipper.addSubject(clipperIn.map(p => offsetSinglePath(p, cfg)));
+    clipper.addSubject(comp.map(p => offsetSinglePath(p, cfg)));
     const sol: Pt[][] = [];
     clipper.execute(ClipType.Union, pathsReversed ? FillRule.Negative : FillRule.Positive, sol);
     fastOut.push(...sol);

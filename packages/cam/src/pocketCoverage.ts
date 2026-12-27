@@ -128,20 +128,74 @@ export function pocketCoverageScope(region: PathsD, diameter: number, settings: 
   return scope;
 }
 
-function ringMinExtent(ring: PathsD): number {
+type Box2 = { minX: number; minY: number; maxX: number; maxY: number };
+type RingMetrics = Box2 & { minExtent: number };
+type RingBandCacheEntry = { input: Float64Array; band: PathsD };
+
+const kMaxRingBandCacheEntries = 512;
+const scopeRingBandCache = new WeakMap<PocketCoverageScope, Map<string, RingBandCacheEntry>>();
+
+function pathsBounds2(paths: PathsD): Box2 {
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
     maxY = -Infinity;
-  for (const path of ring) {
-    for (const pt of path) {
+  for (let i = 0; i < paths.length; i++) {
+    const path = paths[i]!;
+    for (let j = 0; j < path.length; j++) {
+      const pt = path[j]!;
       if (pt.x < minX) minX = pt.x;
       if (pt.y < minY) minY = pt.y;
       if (pt.x > maxX) maxX = pt.x;
       if (pt.y > maxY) maxY = pt.y;
     }
   }
-  return minX <= maxX && minY <= maxY ? Math.min(maxX - minX, maxY - minY) : 0;
+  return { minX, minY, maxX, maxY };
+}
+
+function ringMetrics(ring: PathsD): RingMetrics {
+  const b = pathsBounds2(ring);
+  return { ...b, minExtent: b.minX <= b.maxX && b.minY <= b.maxY ? Math.min(b.maxX - b.minX, b.maxY - b.minY) : 0 };
+}
+
+function boxesOverlapPadded(a: Box2, b: Box2, pad: number): boolean {
+  return a.maxX + pad >= b.minX && a.minX - pad <= b.maxX && a.maxY + pad >= b.minY && a.minY - pad <= b.maxY;
+}
+
+function encodeRingBandKey(ring: PathsD, radius: number, tolerance: number): { key: string; input: Float64Array } | undefined {
+  if (!Number.isFinite(radius) || !Number.isFinite(tolerance)) return undefined;
+  let totalPts = 0;
+  for (let i = 0; i < ring.length; i++) totalPts += ring[i]!.length;
+  const input = new Float64Array(3 + ring.length + totalPts * 2);
+  let k = 0;
+  input[k++] = radius;
+  input[k++] = tolerance;
+  input[k++] = ring.length;
+  for (let i = 0; i < ring.length; i++) {
+    const path = ring[i]!;
+    input[k++] = path.length;
+    for (let j = 0; j < path.length; j++) {
+      const pt = path[j]!;
+      if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return undefined;
+      input[k++] = pt.x;
+      input[k++] = pt.y;
+    }
+  }
+  const words = new Uint32Array(input.buffer, input.byteOffset, input.length * 2);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    h1 = Math.imul(h1 ^ word, 0x01000193);
+    h2 = Math.imul(h2 ^ word, 0x5bd1e995) ^ (h2 >>> 15);
+  }
+  return { key: `${input.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`, input };
+}
+
+function sameFloats(a: Float64Array, b: Float64Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 function ringBand(ring: PathsD, minExtent: number, radius: number, tolerance: number): PathsD {
@@ -151,6 +205,49 @@ function ringBand(ring: PathsD, minExtent: number, radius: number, tolerance: nu
   if (minExtent <= 2 * radius - 2e-6) return outer;
   const inner = offset(ring, -radius, tolerance);
   return inner.length ? difference(outer, inner) : outer;
+}
+
+function cachedRingBand(ring: PathsD, minExtent: number, radius: number, tolerance: number, scope: PocketCoverageScope): PathsD {
+  const encoded = encodeRingBandKey(ring, radius, tolerance);
+  if (!encoded) return ringBand(ring, minExtent, radius, tolerance);
+  let cache = scopeRingBandCache.get(scope);
+  if (!cache) {
+    cache = new Map();
+    scopeRingBandCache.set(scope, cache);
+  }
+  const hit = cache.get(encoded.key);
+  if (hit && sameFloats(hit.input, encoded.input)) {
+    cache.delete(encoded.key);
+    cache.set(encoded.key, hit);
+    return hit.band;
+  }
+  const band = ringBand(ring, minExtent, radius, tolerance);
+  if (!cache.has(encoded.key) && cache.size >= kMaxRingBandCacheEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(encoded.key, { input: encoded.input, band });
+  return band;
+}
+
+function unionRingBands(
+  rings: PathsD[],
+  metrics: RingMetrics[],
+  targetBox: Box2,
+  radius: number,
+  tolerance: number,
+  scope: PocketCoverageScope,
+  pad = Math.max(0, radius) + 2 * tolerance + 0.01
+): PathsD {
+  const bands: PathsD[] = [];
+  for (let i = 0; i < rings.length; i++) {
+    const m = metrics[i]!;
+    if (!boxesOverlapPadded(m, targetBox, pad)) continue;
+    const band = cachedRingBand(rings[i]!, m.minExtent, radius, tolerance, scope);
+    if (band.length) bands.push(band);
+  }
+  if (!bands.length) return [];
+  return bands.length === 1 ? bands[0]! : unionMany(bands);
 }
 
 /** Check actual rounded ring geometry, not only nominal spacing between parallel offsets. */
@@ -165,43 +262,56 @@ export function pocketRingsCoverFloor(
   const activeScope = scope ?? pocketCoverageScope(region, diameter, settings, material);
   const { radius, tolerance } = activeScope;
   if (radius <= 0) return false;
-  const ringExtents = rings.map(ringMinExtent);
+  if (rings.length === 0) return activeScope.target.length === 0;
+  const metrics = rings.map(ringMetrics);
   const fastTol = fastToleranceFor(radius, diameter, tolerance);
   const coarseTol = coarseToleranceFor(radius, diameter, fastTol);
   if (coarseTol !== undefined) {
-    const targetCoarseOver = activeScope.targetCoarseOver;
-    if (targetCoarseOver !== undefined) {
-      if (!targetCoarseOver.length) return true;
-      const rUnder = radius - 2 * coarseTol;
-      const bandsUnder = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rUnder, coarseTol));
-      const unionUnder = unionMany(bandsUnder);
-      if (difference(targetCoarseOver, unionUnder).length === 0) return true;
-
-      const targetCoarseUnder = activeScope.targetCoarseUnder;
-      if (targetCoarseUnder !== undefined && targetCoarseUnder.length) {
+    const rUnder = radius - 2 * coarseTol;
+    if (rUnder > diameter / 2) {
+      const targetCoarseOver = activeScope.targetCoarseOver;
+      if (targetCoarseOver !== undefined) {
+        if (!targetCoarseOver.length) return true;
+        const unionUnder = unionRingBands(rings, metrics, pathsBounds2(targetCoarseOver), rUnder, coarseTol, activeScope);
+        if (difference(targetCoarseOver, unionUnder).length === 0) return true;
+      }
+    }
+    const targetCoarseUnder = activeScope.targetCoarseUnder;
+    if (targetCoarseUnder !== undefined) {
+      if (targetCoarseUnder.length) {
         const rOver = radius + 2 * coarseTol;
-        const bandsOver = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rOver, coarseTol));
-        const unionOver = unionMany(bandsOver);
+        const unionOver = unionRingBands(rings, metrics, pathsBounds2(targetCoarseUnder), rOver, coarseTol, activeScope);
         const uncovered = difference(targetCoarseUnder, unionOver);
         if (uncovered.length > 0 && polyArea(uncovered) > 1e-3) return false;
+      } else if (rUnder <= diameter / 2 && activeScope.targetCoarseOver !== undefined && !activeScope.targetCoarseOver.length) {
+        return true;
       }
     }
   }
-  if (fastTol !== undefined) {
+  // Skip the intermediate fastTol bracket when coarseTol already screened large gaps and r - 2 * fastTol cannot
+  // clear a nominal diameter / 2 wall offset (falling straight to exact instead of paying both fastTol and exact).
+  if (fastTol !== undefined && (coarseTol === undefined || radius - 2 * fastTol > diameter / 2)) {
     const targetOver = activeScope.targetOver;
     if (targetOver !== undefined) {
       if (!targetOver.length) return true;
+      const targetOverBox = pathsBounds2(targetOver);
       const rUnder = radius - 2 * fastTol;
-      const bandsUnder = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rUnder, fastTol));
-      const unionUnder = unionMany(bandsUnder);
+      const unionUnder = unionRingBands(
+        rings,
+        metrics,
+        targetOverBox,
+        rUnder,
+        fastTol,
+        activeScope,
+        Math.max(0, rUnder) + 4 * fastTol + 0.02
+      );
       if (difference(targetOver, unionUnder).length === 0) return true;
 
       const targetUnder = activeScope.targetUnder;
       let unionOver: PathsD | undefined;
       if (targetUnder !== undefined && targetUnder.length) {
         const rOver = radius + 2 * fastTol;
-        const bandsOver = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, rOver, fastTol));
-        unionOver = unionMany(bandsOver);
+        unionOver = unionRingBands(rings, metrics, targetOverBox, rOver, fastTol, activeScope, Math.max(0, rOver) + 4 * fastTol + 0.02);
         const uncovered = difference(targetUnder, unionOver);
         if (uncovered.length > 0 && polyArea(uncovered) > 1e-3) return false;
       }
@@ -216,8 +326,10 @@ export function pocketRingsCoverFloor(
       }
     }
   }
-  const bands = rings.map((ring, i) => ringBand(ring, ringExtents[i]!, radius, tolerance));
-  return difference(activeScope.target, unionMany(bands)).length === 0;
+  const exactTarget = activeScope.target;
+  if (!exactTarget.length) return true;
+  const bands = unionRingBands(rings, metrics, pathsBounds2(exactTarget), radius, tolerance, activeScope);
+  return difference(exactTarget, bands).length === 0;
 }
 
 export function pocketRowsCoverFloor(
@@ -231,6 +343,7 @@ export function pocketRowsCoverFloor(
   const activeScope = scope ?? pocketCoverageScope(region, diameter, settings, material);
   const { radius, tolerance } = activeScope;
   if (radius <= 0) return false;
+  if (!lines.some(line => line.length >= 2)) return activeScope.target.length === 0;
   const fastTol = fastToleranceFor(radius, diameter, tolerance);
   const coarseTol = coarseToleranceFor(radius, diameter, fastTol);
   if (coarseTol !== undefined) {
