@@ -216,9 +216,13 @@
         },
         {
           "item": "Split a part by a plane",
-          "status": "gap",
-          "evidence": [],
-          "note": "Sketch-edge splitting and split joints exist; splitting a solid part into separate boards is not implemented."
+          "status": "partial",
+          "evidence": [
+            "packages/cad/src/partPieces.test.ts",
+            "apps/camNC/src/cad/splitPart.test.ts",
+            "studio/split/board-with-front-plane"
+          ],
+          "note": "Splits flat and patterned-copy boards across base planes, datums or part faces standing across the sketch plane, preserving concave multi-piece halves, through-holes, straddling-hole notches, blind cuts and keep-both/near/far choices across chained splits. Angled or revolved 3D B-rep solid splits and surface/curve splitting remain unsupported."
         },
         {
           "item": "Circular pattern of parts",

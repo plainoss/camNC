@@ -47,6 +47,7 @@ export function SplitDialog({
   const [plane, setPlane] = useState<SplitPlane | null>(
     existing ? { across: existing.across, ...(existing.datum && { datum: existing.datum }) } : null
   );
+  const [keep, setKeep] = useState<'both' | 'near' | 'far'>(() => existing?.keep ?? 'both');
   // Which box the next click fills: a new Split starts on its parts, then goes on to its splitter.
   const [active, setActive] = useState<'parts' | 'tool' | null>(existing ? null : 'parts');
   const [id] = useState(() => existing?.id ?? newCadId());
@@ -72,13 +73,16 @@ export function SplitDialog({
   const latestPickPlane = useRef(pickPlane);
   latestPickPlane.current = pickPlane;
   useEffect(() => () => latestPickPlane.current?.(null), []);
-  const made = useMemo(() => (target && plane ? splitPartWith(document, target, plane, id) : null), [document, target, plane, id]);
+  const made = useMemo(
+    () => (target && plane ? splitPartWith(document, target, plane, id, keep) : null),
+    [document, target, plane, id, keep]
+  );
   const problem = made && 'error' in made ? made.error : null;
   // A plane that misses the part is taken, and the Split changes nothing: it says so, as it's set.
   const misses = (() => {
     if (!made || 'error' in made) return false;
     const split = made.document.parts.find(part => part.id === made.partId);
-    return !!split && !splitSides(split)?.pieces.some(piece => piece.split.id === id);
+    return !!split && !splitSides(split)?.appliedIds.includes(id);
   })();
   useDialogPreview(made && 'document' in made ? made.document : null, onPreview);
   const title =
@@ -143,10 +147,15 @@ export function SplitDialog({
         <input type="checkbox" disabled />
         Trim to face boundaries
       </label>
-      <label title="Not available yet">
-        <input type="checkbox" checked disabled readOnly />
+      <label>
+        <input type="checkbox" checked={keep === 'both'} onChange={event => setKeep(event.target.checked ? 'both' : 'near')} />
         Keep both sides
       </label>
+      {keep !== 'both' && (
+        <button type="button" onClick={() => setKeep(current => (current === 'far' ? 'near' : 'far'))}>
+          Flip kept side
+        </button>
+      )}
       {misses && (
         <p role="status" className="cad-feature-banner">
           Selected entity does not split selected parts.

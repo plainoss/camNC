@@ -8,6 +8,7 @@ import {
   resolveExtrudeSteps,
   setPartPattern,
   sketchRegions,
+  splitSides,
   type CadDocument,
 } from '@wbcnc/cad';
 import { expect, it } from 'vitest';
@@ -70,4 +71,24 @@ it('refuses a plane lying along the board, and a part whose copies would all fol
     error: expect.stringMatching(/stands across/),
   });
   expect(splitPartWith(document, 'p', { across: { plane: 'front' } }, 'split')).toMatchObject({ error: expect.stringMatching(/copies/) });
+});
+
+it('keeps only the near or far side without creating a piece part when keep is near or far', () => {
+  const document = boards();
+  const crossed = document.parts[0]!.copies![0]!;
+  const near = splitPartWith(document, `p:${crossed.id}`, { across: { plane: 'front' } }, 'split', 'near');
+  if ('error' in near) throw new Error(near.error);
+  expect(near.document.parts.map(p => p.name)).toEqual(['Part 1', 'Part 2']);
+  const nearPart = near.document.parts.find(p => p.id === near.partId)!;
+  expect(nearPart.split?.keep).toBe('near');
+  expect(splitSides(nearPart)?.appliedIds).toEqual(['split']);
+
+  const far = splitPartWith(document, `p:${crossed.id}`, { across: { plane: 'front' } }, 'split', 'far');
+  if ('error' in far) throw new Error(far.error);
+  expect(far.document.parts.map(p => p.name)).toEqual(['Part 1', 'Part 2']);
+  const farPart = far.document.parts.find(p => p.id === far.partId)!;
+  expect(farPart.split?.keep).toBe('far');
+  expect(splitSides(farPart)?.appliedIds).toEqual(['split']);
+
+  expect(face(near.document, 'Part 2') + face(far.document, 'Part 2')).toBeCloseTo(6000, 3);
 });
