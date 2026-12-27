@@ -389,7 +389,10 @@ export class CncApi {
         }
         if (status.state !== 'Alarm' && this.alarm.value) this.alarm.value = null;
         const lastAlarm = this.lastAlarm.value;
-        if (status.state !== 'Alarm' && lastAlarm && !lastAlarm.cleared) this.updateLastAlarm(host, { ...lastAlarm, cleared: true });
+        if (status.state !== 'Alarm' && lastAlarm && !lastAlarm.cleared) {
+          this.recentMessages = [];
+          this.updateLastAlarm(host, { ...lastAlarm, cleared: true });
+        }
       });
     });
     protocol.on('alarm', alarm => {
@@ -400,17 +403,20 @@ export class CncApi {
     protocol.on('reset', () => {
       this.homed.value = false;
       if (this.protocol === protocol) this.modalsRead = null;
+      this.recentMessages = [];
     });
     protocol.on('message', message => {
       // Until 'connected', messages answer camNC's connect-time queries (see lastMessage).
       if (this.connection.value === 'connected') this.lastMessage.value = message;
       const now = Date.now();
-      this.recentMessages = [...this.recentMessages.filter(m => now - m.at < kAlarmContextBeforeMs), { text: message, at: now }];
-      // Messages right after the alarm belong to it too, except the program's own (MSG, …) texts: FluidNC still prints
-      // those of the lines it parses before the job stops ("Spindle starts …"), which reads as if the job went on.
+      // Messages right after the alarm belong to it (not the pre-alarm buffer of a future alarm), except the
+      // program's own (MSG, …) texts: FluidNC still prints those of the lines it parses before the job stops.
       const alarm = this.lastAlarm.value;
-      if (alarm && now - alarm.at < kAlarmContextAfterMs && !/^INFO:\s*MSG,/i.test(message))
+      if (alarm && !alarm.cleared && now - alarm.at < kAlarmContextAfterMs && !/^INFO:\s*MSG,/i.test(message)) {
         this.updateLastAlarm(host, { ...alarm, messages: [...alarm.messages, message] });
+        return;
+      }
+      this.recentMessages = [...this.recentMessages.filter(m => now - m.at < kAlarmContextBeforeMs), { text: message, at: now }];
     });
     protocol.on('modals', modals => {
       this.modals.value = new Set(modals.words);
@@ -814,10 +820,12 @@ export class CncApi {
   private recordAlarm(host: string, code: number) {
     const now = Date.now();
     const status = this.status.value;
+    const messages = this.recentMessages.filter(m => now - m.at < kAlarmContextBeforeMs).map(m => m.text);
+    this.recentMessages = [];
     this.updateLastAlarm(host, {
       code,
       at: now,
-      messages: this.recentMessages.filter(m => now - m.at < kAlarmContextBeforeMs).map(m => m.text),
+      messages,
       mpos: status?.mpos ?? null,
       job: status?.job ?? null,
     });

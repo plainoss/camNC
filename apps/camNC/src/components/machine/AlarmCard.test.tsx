@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   api: null as unknown as {
     isConnected: ReturnType<typeof signal<boolean>>;
     state: ReturnType<typeof signal<string | null>>;
+    homed: ReturnType<typeof signal<boolean>>;
     lastAlarm: ReturnType<typeof signal<AlarmRecord | null>>;
     travel: ReturnType<typeof signal<MachineTravel | null>>;
     consoleLines: ReturnType<typeof signal<ConsoleLine[]>>;
@@ -29,6 +30,7 @@ beforeEach(() => {
   h.api = {
     isConnected: signal(true),
     state: signal<string | null>('Alarm'),
+    homed: signal(true),
     lastAlarm: signal<AlarmRecord | null>({
       code: 2,
       at: 1_700_000_000_000,
@@ -82,5 +84,40 @@ describe('AlarmCard travel bounds', () => {
     const card = screen.getByTestId('alarm-card');
     expect(card.textContent).toContain('moved X to 1.5');
     expect(card.textContent).not.toContain('outside the X travel');
+  });
+});
+
+describe('AlarmCard recovery plan', () => {
+  it('ranks Reset first and shows Position kept badge for a homed soft-limit alarm', () => {
+    h.api.lastAlarm.value = {
+      code: 2,
+      at: Date.now(),
+      messages: ['INFO: Soft limit on X target:1230'],
+      mpos: { x: 1200, y: 100, z: -5 },
+      job: null,
+    };
+
+    render(<AlarmCard />);
+    expect(screen.getByText('Position kept')).toBeTruthy();
+    const buttons = screen.getAllByRole('button').map(b => b.textContent?.trim());
+    expect(buttons.slice(0, 3)).toEqual(['Reset', 'Home all', 'Unlock']);
+    expect(screen.getByRole('button', { name: 'Reset' }).className).toContain('bg-white');
+    expect(screen.getByRole('list', { name: 'Recovery steps' }).textContent).toContain('Click Reset');
+  });
+
+  it('ranks Home all first and omits Position kept for a hard-limit alarm', () => {
+    h.api.lastAlarm.value = {
+      code: 1,
+      at: Date.now(),
+      messages: ['Limit switch tripped for X'],
+      mpos: { x: 0, y: 100, z: -5 },
+      job: null,
+    };
+
+    render(<AlarmCard />);
+    expect(screen.queryByText('Position kept')).toBeNull();
+    const buttons = screen.getAllByRole('button').map(b => b.textContent?.trim());
+    expect(buttons.slice(0, 3)).toEqual(['Home all', 'Reset', 'Unlock']);
+    expect(screen.getByRole('button', { name: 'Home all' }).className).toContain('bg-white');
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AlarmRecord, explainAlarm } from './alarms';
+import { AlarmRecord, alarmRecoveryPlan, explainAlarm } from './alarms';
 
 const alarm = (code: number, messages: string[], extra: Partial<AlarmRecord> = {}): AlarmRecord => ({
   code,
@@ -54,5 +54,41 @@ describe('explainAlarm', () => {
     expect(explainAlarm(alarm(3, [])).cause).toContain('position is no longer trusted');
     expect(explainAlarm(alarm(5, [])).fix).toContain('increase the probe travel');
     expect(explainAlarm(alarm(9, ['INFO: Homing fail on Y'])).cause).toBe('Homing on Y did not find the limit switch.');
+  });
+
+  it('ignores soft-limit messages when attributing hard-limit switch axis', () => {
+    const help = explainAlarm(alarm(1, ['ERR: Soft limit on X target:705.000', 'ERR: Limit switch tripped for Y'], { job: null }));
+    expect(help.cause).toContain('(Y axis)');
+    expect(help.cause).not.toContain('(X axis)');
+  });
+});
+
+describe('alarmRecoveryPlan', () => {
+  it('keeps position and prioritizes Reset for soft limits regardless of UI homed flag', () => {
+    for (const homed of [true, false]) {
+      const plan = alarmRecoveryPlan(alarm(2, []), homed);
+      expect(plan.primary).toBe('reset');
+      expect(plan.positionLost).toBe(false);
+      expect(plan.steps[0]).toContain('Reset');
+    }
+  });
+
+  it('keeps position and prioritizes Unlock for probe alarms', () => {
+    for (const code of [4, 5]) {
+      const plan = alarmRecoveryPlan(alarm(code, []), true);
+      expect(plan.primary).toBe('unlock');
+      expect(plan.positionLost).toBe(false);
+    }
+  });
+
+  it('marks position lost for hard limits, aborted motion, homing failures, and unknown alarms', () => {
+    for (const candidate of [alarm(1, []), alarm(3, []), alarm(8, []), alarm(9, []), alarm(14, []), null]) {
+      const plan = alarmRecoveryPlan(candidate, true);
+      expect(plan.primary).toBe('home');
+      expect(plan.positionLost).toBe(true);
+    }
+    const startLimit = alarmRecoveryPlan(alarm(11, []), true);
+    expect(startLimit.primary).toBe('reset');
+    expect(startLimit.positionLost).toBe(true);
   });
 });
