@@ -1,7 +1,8 @@
-import { Realtime } from '@wbcnc/fluidnc';
+import { FluidncProtocol, Realtime } from '@wbcnc/fluidnc';
 import { FakeFluidnc } from '@wbcnc/fluidnc/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CncApi, overrideSteps } from './cnc-api';
+import { workOffsetCommand } from './work-offset';
 
 const until = async (predicate: () => boolean, timeoutMs = 3000) => {
   const deadline = Date.now() + timeoutMs;
@@ -914,5 +915,60 @@ describe('overrideSteps', () => {
     expect(() => overrideSteps(Number.NaN, bytes)).toThrow(RangeError);
     expect(() => overrideSteps(Number.POSITIVE_INFINITY, bytes)).toThrow(RangeError);
     expect(() => overrideSteps(Number.NEGATIVE_INFINITY, bytes)).toThrow(RangeError);
+  });
+});
+
+describe('workOffsetCommand, probeZ, and stale protocol guards', () => {
+  it('rejects non-finite coordinates and invalid probe parameters with RangeError before sending G-code', async () => {
+    expect(() => workOffsetCommand({ x: Number.NaN, y: 0 })).toThrow(RangeError);
+    expect(() => workOffsetCommand({ x: 0, y: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+    expect(() => workOffsetCommand({ x: 0, y: 0 }, -1)).toThrow(RangeError);
+
+    const fake = new FakeFluidnc('v4');
+    const api = await connected(fake);
+    fake.pushStatus();
+    await until(() => api.status.value?.workKnown === true);
+    const before = fake.received.length;
+    await expect(api.setWorkspaceXYZero(Number.NaN, 10)).rejects.toThrow(RangeError);
+    await expect(api.setWorkspaceXYZero(10, Number.NEGATIVE_INFINITY)).rejects.toThrow(RangeError);
+    await expect(api.probeZ({ plateThickness: -0.5, maxTravel: 50, feed: 100 })).rejects.toThrow(RangeError);
+    await expect(api.probeZ({ plateThickness: Number.NaN, maxTravel: 50, feed: 100 })).rejects.toThrow(RangeError);
+    await expect(api.probeZ({ plateThickness: 0.5, maxTravel: 0, feed: 100 })).rejects.toThrow(RangeError);
+    await expect(api.probeZ({ plateThickness: 0.5, maxTravel: 50, feed: -10 })).rejects.toThrow(RangeError);
+    expect(fake.received.slice(before)).toEqual([]);
+    fake.wco.z = -12;
+    fake.pushStatus();
+    await until(() => api.zZeroedAt.value !== null);
+  });
+
+  it('ignores stale protocol events and skips post-await home mutations after reconnect', async () => {
+    const fake1 = new FakeFluidnc('v4');
+    const fake2 = new FakeFluidnc('v4');
+    (fake2 as { host: string }).host = '192.168.1.21';
+    const api = new CncApi(function (url: string) {
+      return new (url.includes(fake2.host) ? fake2 : fake1).WebSocket(url);
+    } as unknown as typeof WebSocket);
+    apis.push(api);
+    api.connect(fake1.host);
+    await until(() => api.connection.value === 'connected');
+
+    const stale = (api as unknown as { protocol: FluidncProtocol }).protocol;
+    let resolveHome!: (lines: string[]) => void;
+    const origSend = stale.send.bind(stale);
+    vi.spyOn(stale, 'send').mockImplementation((l, o) => (l === '$H' ? new Promise(r => (resolveHome = r)) : origSend(l, o)));
+    const homing = api.home();
+    await until(() => typeof resolveHome === 'function');
+
+    api.connect(fake2.host);
+    await until(() => api.connection.value === 'connected' && api.host.value === fake2.host);
+    const consoleBefore = api.consoleLines.value.length;
+    ['<Alarm|MPos:99,99,99|FS:0,0>', 'ALARM:1', '[MSG:stale msg]', '[GC:G0 G59 G21 G90]', '[G59:77,88,0]', 'Grbl 4.1 [FluidNC]'].forEach(
+      l => (stale as unknown as { onLine: (line: string) => void }).onLine(l)
+    );
+    resolveHome(['ok']);
+    await homing;
+    expect([api.homed.value, api.alarm.value, api.lastMessage.value, api.modals.value.has('G59')]).toEqual([false, null, null, false]);
+    expect(api.coordinateOffsets.value.get('G59')?.x).not.toBe(77);
+    expect(api.consoleLines.value.slice(consoleBefore).some(l => l.text.includes('stale'))).toBe(false);
   });
 });

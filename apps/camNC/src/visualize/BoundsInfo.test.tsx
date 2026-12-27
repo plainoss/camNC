@@ -141,6 +141,10 @@ describe('BoundsInfo travel bounds and quick placement', () => {
     };
 
     const { container } = render(<BoundsInfo />);
+    expect(container.textContent).toContain('X: [10.00, 110.00]');
+    expect(container.textContent).toContain('Y: [20.00, 70.00]');
+    expect(container.textContent).toContain('Z: [-2.00, 5.00]');
+    expect(container.textContent).toContain('Size: 100 × 50 mm · ΔZ 7 mm');
     expect(container.textContent).toContain('Bed X: [15.00, 115.00]');
     expect(container.textContent).toContain('Bed Y: [30.00, 80.00]');
     expect(screen.queryByRole('alert')).toBeNull();
@@ -270,6 +274,7 @@ describe('BoundsInfo program audit and indicator', () => {
     expect(container.textContent).toContain('Est. time:');
     expect(container.textContent).toContain('Cut:');
     expect(container.textContent).toContain('Rapid:');
+    expect(container.textContent).toContain('Plunges: 1 · Z levels: 1');
     expect(container.textContent).toContain('T1 ⌀6mm');
     expect(container.textContent).toContain('Checks');
     expect(container.textContent).toContain('No M3/M4 spindle command');
@@ -305,6 +310,32 @@ describe('BoundsInfo program audit and indicator', () => {
 
     const { container } = render(<BoundsInfo />);
     expect(container.textContent).toContain('T1 ⌀6mm, T2 ⌀6mm 90° V, T3 ⌀6mm ball, T4 ⌀6mm R1 roundover');
+    expect(container.textContent).toContain('Plunges: 1 · Z levels: 1');
+  });
+
+  it('displays fractional toolpath footprint and multi-pass plunge/Z-level counts', () => {
+    storeState.current = {
+      toolpath: parseGCode(
+        [
+          'G21 G90',
+          'M3 S12000',
+          'G0 X0 Y0 Z4.5',
+          'G1 Z-2 F300',
+          'G1 X40.5 Y0 F1000',
+          'G0 Z4.5',
+          'G0 X0 Y20.25',
+          'G1 Z-4 F300',
+          'G1 X40.5 Y20.25 F1000',
+          'G0 Z4.5',
+          'M5',
+        ].join('\n')
+      ),
+      stockHeight: 12,
+    };
+
+    const { container } = render(<BoundsInfo />);
+    expect(container.textContent).toContain('Size: 40.5 × 20.25 mm · ΔZ 8.5 mm');
+    expect(container.textContent).toContain('Plunges: 2 · Z levels: 2');
   });
 
   it('uses role="alert" for error checks and shows badge on BoundsInfoButton', () => {

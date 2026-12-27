@@ -43,6 +43,11 @@ function formatLengthMm(mm: number): string {
   return `${Math.round(mm)} mm`;
 }
 
+function formatFootprintMm(mm: number): string {
+  if (!Number.isFinite(mm) || mm <= 0) return '0';
+  return mm.toFixed(2).replace(/\.?0+$/, '');
+}
+
 /** Human-readable tool summary preserving `T<n> ⌀<D>mm` and adding V-bit, ball, or roundover geometry. */
 // oxlint-disable-next-line react/only-export-components -- pure formatting helper exported for reuse and unit testing alongside BoundsInfo
 export function formatToolSummary(info: ToolInfo): string {
@@ -241,6 +246,14 @@ export function BoundsInfo() {
             <div>
               Z: [{finiteBounds.min.z.toFixed(2)}, {finiteBounds.max.z.toFixed(2)}]
             </div>
+            <div>
+              Size: {formatFootprintMm(finiteBounds.max.x - finiteBounds.min.x)} ×{' '}
+              {formatFootprintMm(finiteBounds.max.y - finiteBounds.min.y)} mm · ΔZ{' '}
+              {formatFootprintMm(
+                Number.isFinite(finiteBounds.min.z) && Number.isFinite(finiteBounds.max.z) ? finiteBounds.max.z - finiteBounds.min.z : 0
+              )}{' '}
+              mm
+            </div>
             {fit && (
               <>
                 <div>
@@ -323,6 +336,9 @@ export function BoundsInfo() {
             </div>
             <div className="font-mono">
               Cut: {formatLengthMm(audit.cutLengthMm)} · Rapid: {formatLengthMm(audit.rapidLengthMm)}
+            </div>
+            <div className="font-mono">
+              Plunges: {audit.plunges} · Z levels: {audit.zLevelsCount}
             </div>
             {audit.tools.length > 0 && (
               <div>

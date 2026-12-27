@@ -218,7 +218,7 @@ describe('CarveBoardCanvas', () => {
     fireEvent.pointerDown(path, clientAt(svg, 150, 70));
     fireEvent.pointerMove(svg, clientAt(svg, 20, 70));
     const pill = screen.getByTestId('carve-overhang-warning');
-    expect(pill.textContent).toBe('Artwork extends outside board');
+    expect(pill.textContent).toContain('Artwork extends outside board');
     expect(pill.getAttribute('role')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(pill.className).toContain('left-16');
@@ -799,5 +799,116 @@ describe('CarveBoardCanvas', () => {
     expect(parseBox()).toEqual(fit);
     expect(resetBtn.disabled).toBe(true);
     expect(container.className).toContain('overflow-visible');
+  });
+
+  it('shows resting board size readout outside SVG and hides it during resize drag', async () => {
+    const item: CarvingItemV1 = {
+      id: 'item-1',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'box.svg' },
+      height: 20,
+      x: 150,
+      y: 70,
+      rotation: 0,
+      outline: rect(-10, -10, 10, 10),
+    };
+    const svgRef = { current: null as SVGSVGElement | null };
+    const noopRef = { current: null };
+    const { rerender } = render(
+      <div className="flex h-[500px] w-[800px]">
+        <CarveBoardCanvas
+          carving={makeCarving([item])}
+          board={{ id: 'b1', w: kBoard.w, h: kBoard.h, thickness: 18, color: 'oak', parts: [] } as never}
+          size={kBoard}
+          resized={null}
+          onResizedChange={() => {}}
+          selectedId={null}
+          inlineId={null}
+          onInlineIdChange={() => {}}
+          dragged={null}
+          onDraggedChange={() => {}}
+          editing={undefined}
+          artResets={{}}
+          svgRef={svgRef}
+          pressedRef={noopRef}
+          flushDraft={noopRef}
+          cancelRef={noopRef}
+          assistant={stubAssistant}
+          onSelect={() => {}}
+          onChooseSvg={() => {}}
+          onRedraw={async () => {}}
+          onUpdateItem={() => {}}
+          onDeleteItem={() => {}}
+          onSaveCarving={() => {}}
+          onSetBoard={() => {}}
+        />
+      </div>
+    );
+    await settled();
+
+    const sizeBadge = screen.getByTestId('carve-board-size');
+    expect(sizeBadge.textContent).toBe(`${kBoard.w} × ${kBoard.h} mm`);
+    expect(screen.getByRole('img', { name: /^Board / }).contains(sizeBadge)).toBe(false);
+
+    rerender(
+      <div className="flex h-[500px] w-[800px]">
+        <CarveBoardCanvas
+          carving={makeCarving([item])}
+          board={{ id: 'b1', w: kBoard.w, h: kBoard.h, thickness: 18, color: 'oak', parts: [] } as never}
+          size={{ w: 320, h: 160 }}
+          resized={{ w: 320, h: 160, from: kBoard }}
+          onResizedChange={() => {}}
+          selectedId={null}
+          inlineId={null}
+          onInlineIdChange={() => {}}
+          dragged={null}
+          onDraggedChange={() => {}}
+          editing={undefined}
+          artResets={{}}
+          svgRef={svgRef}
+          pressedRef={noopRef}
+          flushDraft={noopRef}
+          cancelRef={noopRef}
+          assistant={stubAssistant}
+          onSelect={() => {}}
+          onChooseSvg={() => {}}
+          onRedraw={async () => {}}
+          onUpdateItem={() => {}}
+          onDeleteItem={() => {}}
+          onSaveCarving={() => {}}
+          onSetBoard={() => {}}
+        />
+      </div>
+    );
+    await settled();
+    expect(screen.queryByTestId('carve-board-size')).toBeNull();
+    expect(screen.getByText('320 × 160 mm')).toBeTruthy();
+  });
+
+  it('centers an overhanging item inside board bounds via the Center button on carve-overhang-warning', async () => {
+    const onUpdateSpy = vi.fn();
+    const overhanging: CarvingItemV1 = {
+      id: 'item-over',
+      art: { kind: 'svg', svg: '<svg/>', fileName: 'over.svg' },
+      height: 20,
+      x: 10,
+      y: 70,
+      rotation: 0,
+      outline: rect(-30, -10, 30, 10),
+    };
+    render(<CanvasHarness initialItems={[overhanging]} initialSelectedId={null} onUpdateSpy={onUpdateSpy} />);
+    await settled();
+
+    const pill = screen.getByTestId('carve-overhang-warning');
+    const centerBtn = within(pill).getByRole('button', { name: 'Center' });
+    expect(centerBtn.className).toContain('pointer-events-auto');
+    await userEvent.click(centerBtn);
+    await settled();
+
+    expect(onUpdateSpy).toHaveBeenCalledTimes(1);
+    const [updatedId, change] = onUpdateSpy.mock.calls[0] as [string, { x: number; y: number }];
+    expect(updatedId).toBe('item-over');
+    expect(change.x).toBeCloseTo(kBoard.w / 2, 5);
+    expect(change.y).toBeCloseTo(kBoard.h / 2, 5);
+    expect(screen.queryByTestId('carve-overhang-warning')).toBeNull();
   });
 });

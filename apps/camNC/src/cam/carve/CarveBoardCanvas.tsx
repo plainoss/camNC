@@ -265,6 +265,16 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
     }
     return ids;
   }, [carving.items, dragged, size]);
+  const centerOverhangTarget = useMemo(() => {
+    if (overhangingIds.size === 0) return null;
+    if (editing && overhangingIds.has(editing.id)) return dragged?.id === editing.id ? dragged : editing;
+    if (overhangingIds.size === 1) {
+      const [onlyId] = overhangingIds;
+      const item = carving.items.find(i => i.id === onlyId) ?? null;
+      return item && dragged?.id === item.id ? dragged : item;
+    }
+    return null;
+  }, [carving.items, dragged, editing, overhangingIds]);
 
   const duplicateSelected = () => {
     if (!editing) return;
@@ -639,6 +649,13 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           }}
         />
       )}
+      {!resized && !hover && (
+        <div
+          data-testid="carve-board-size"
+          className="pointer-events-none absolute right-3 bottom-3 z-10 rounded-full border border-outline-variant/60 bg-surface-container-low/95 px-2.5 py-1 font-mono text-[11px] text-on-surface-variant tabular-nums">
+          {size.w} × {size.h} mm
+        </div>
+      )}
       {hover && !dragged && !resized && !inlineId && carving.region.length > 0 && (
         <div
           data-testid="carve-hover-depth"
@@ -651,7 +668,19 @@ export function CarveBoardCanvas(p: CarveBoardCanvasProps) {
           data-testid="carve-overhang-warning"
           className="pointer-events-none absolute bottom-3 left-16 z-10 flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-50/95 px-3 py-1 text-xs font-medium text-red-700 shadow-elevation-1 dark:border-red-400/40 dark:bg-red-950/90 dark:text-red-200">
           <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-          Artwork extends outside board
+          <span>Artwork extends outside board</span>
+          {centerOverhangTarget && (
+            <button
+              type="button"
+              onPointerDown={e => e.stopPropagation()}
+              onClick={() => {
+                p.flushDraft.current?.();
+                p.onUpdateItem(centerOverhangTarget.id, centred(centerOverhangTarget, size));
+              }}
+              className="pointer-events-auto ml-1 rounded-full bg-red-600/15 px-2 py-0.5 text-[11px] font-semibold text-red-800 transition-colors hover:bg-red-600/25 dark:bg-red-400/20 dark:text-red-100 dark:hover:bg-red-400/30">
+              Center
+            </button>
+          )}
         </div>
       )}
       <div
