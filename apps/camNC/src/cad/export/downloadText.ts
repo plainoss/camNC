@@ -9,8 +9,17 @@ export function exportFileName(name: string, extension: string) {
 
 /** Hand text to the browser as a download. */
 export function downloadText(text: string, fileName: string, type: string) {
+  downloadBlob(new Blob([text], { type }), fileName);
+}
+
+/** Hand binary bytes to the browser as a download. */
+export function downloadBinary(bytes: Uint8Array, fileName: string, type: string) {
+  downloadBlob(new Blob([new Uint8Array(bytes)], { type }), fileName);
+}
+
+function downloadBlob(blob: Blob, fileName: string) {
   const a = window.document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.href = URL.createObjectURL(blob);
   a.download = fileName;
   a.click();
   // Revoke after the download has been triggered.
