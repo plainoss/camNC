@@ -52,7 +52,7 @@ export function ModelMeasurement({ selection, witness }: { selection: readonly M
         ) : entity.kind === 'edge' ? (
           <Line
             key={i}
-            points={[entity.a, entity.b]}
+            points={entity.points ?? [entity.a, entity.b]}
             color={selected}
             lineWidth={3}
             depthTest={false}

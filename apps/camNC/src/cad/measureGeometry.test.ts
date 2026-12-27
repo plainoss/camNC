@@ -231,10 +231,105 @@ describe('finite assembled geometry measurements', () => {
         ],
         [0, 0, 0]
       ),
+      {
+        kind: 'edge',
+        a: [1, 0, 0],
+        b: [-1, 0, 0],
+        arc: { center: [0, 0, 0], axis: [0, 0, 1], radius: NaN, closed: true, length: 6 },
+      } satisfies MeasureEntity,
     ]) {
       const result = measureEntities([entity]);
       expect(result.rows).toEqual([]);
       expect(result.problem).toBeTruthy();
     }
+  });
+
+  it('measures single closed circular and open arc edges analytically without a redundant Length row', () => {
+    const circlePts: MeasureVec3[] = Array.from({ length: 17 }, (_, i) => {
+      const a = ((i % 16) / 16) * Math.PI * 2;
+      return [10 + 5 * Math.cos(a), 20 + 5 * Math.sin(a), 18];
+    });
+    const circle: MeasureEntity = {
+      kind: 'edge',
+      a: circlePts[0]!,
+      b: circlePts[8]!,
+      points: circlePts,
+      arc: { center: [10, 20, 18], axis: [0, 0, 1], radius: 5, closed: true, length: 10 * Math.PI },
+    };
+    const circleRes = measureEntities([circle]);
+    expect(circleRes.problem).toBeUndefined();
+    expect(circleRes.rows.map(r => r.label)).toEqual(['Diameter', 'Radius', 'Circumference', 'Center X', 'Center Y', 'Center Z']);
+    expect(row([circle], 'diameter').value).toBe(10);
+    expect(row([circle], 'radius').value).toBe(5);
+    expect(row([circle], 'circumference').value).toBeCloseTo(10 * Math.PI, 12);
+    expect(row([circle], 'position-x').value).toBe(10);
+    expect(row([circle], 'position-y').value).toBe(20);
+    expect(row([circle], 'position-z').value).toBe(18);
+
+    const openPts: MeasureVec3[] = Array.from({ length: 9 }, (_, i) => {
+      const a = (i / 8) * (Math.PI / 2);
+      return [4 * Math.cos(a), 4 * Math.sin(a), 0];
+    });
+    const openArc: MeasureEntity = {
+      kind: 'edge',
+      a: openPts[0]!,
+      b: openPts[8]!,
+      points: openPts,
+      arc: { center: [0, 0, 0], axis: [0, 0, 1], radius: 4, closed: false, length: 2 * Math.PI, sweepDeg: 90 },
+    };
+    const openRes = measureEntities([openArc]);
+    expect(openRes.rows.map(r => r.label)).toEqual(['Diameter', 'Radius', 'Arc length', 'Sweep angle', 'Center X', 'Center Y', 'Center Z']);
+    expect(row([openArc], 'arc-length').value).toBeCloseTo(2 * Math.PI, 12);
+    expect(row([openArc], 'sweep-angle').value).toBe(90);
+  });
+
+  it('computes polyline min/max distances, center distances, total length, and axis/plane angles for arc edges', () => {
+    const mkCircle = (cx: number, cy: number, z: number, r: number, axis: MeasureVec3 = [0, 0, 1]): MeasureEntity => {
+      const pts: MeasureVec3[] = Array.from({ length: 33 }, (_, i) => {
+        const a = ((i % 32) / 32) * Math.PI * 2;
+        return [cx + r * Math.cos(a), cy + r * Math.sin(a), z];
+      });
+      return {
+        kind: 'edge',
+        a: pts[0]!,
+        b: pts[16]!,
+        points: pts,
+        arc: { center: [cx, cy, z], axis, radius: r, closed: true, length: 2 * Math.PI * r },
+      };
+    };
+    const holeA = mkCircle(0, 0, 0, 5);
+    const holeB = mkCircle(30, 0, 0, 5);
+    const pair = measureEntities([holeA, holeB]);
+    expect(pair.parallel).toBeUndefined();
+    expect(row([holeA, holeB], 'min-distance').value).toBeCloseTo(20, 6);
+    expect(row([holeA, holeB], 'max-distance').value).toBeCloseTo(40, 6);
+    expect(row([holeA, holeB], 'center-distance').value).toBe(30);
+    expect(row([holeA, holeB], 'angle')).toMatchObject({ label: 'Axes angle', value: 0 });
+    expect(row([holeA, holeB], 'length')).toMatchObject({ label: 'Total length', value: 20 * Math.PI });
+
+    // Vertex to arc rim uses polyline segments (closest point on rim at [5, 0, 0], not a-b chord).
+    expect(row([vertex([8, 0, 0]), holeA], 'min-distance').value).toBeCloseTo(3, 6);
+    // Straight edge + arc edge suppresses straight-edge angle & parallel.
+    const straight = edge([10, -10, 0], [10, 10, 0]);
+    const mixedEdge = measureEntities([holeA, straight]);
+    expect(mixedEdge.parallel).toBeUndefined();
+    expect(mixedEdge.rows.some(r => r.id === 'angle')).toBe(false);
+    expect(row([holeA, straight], 'min-distance').value).toBeCloseTo(5, 6);
+
+    // Arc edge + cylinder face => Axes angle; arc edge + planar face => Perp axes angle.
+    const cylFace: MeasureEntity = {
+      kind: 'face',
+      triangles: [
+        [
+          [0, 0, 0],
+          [1, 0, 0],
+          [0, 0, 1],
+        ],
+      ],
+      normal: [0, 1, 0],
+      cylinder: { axis: [0, 1, 0], center: [0, 0, 0], radius: 5 },
+    };
+    expect(row([holeA, cylFace], 'angle')).toMatchObject({ label: 'Axes angle', value: 90 });
+    expect(row([holeA, rectangle(0, 0, 20, 20, 10)], 'angle')).toMatchObject({ label: 'Perp axes angle', value: 90 });
   });
 });

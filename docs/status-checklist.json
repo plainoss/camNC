@@ -260,11 +260,12 @@
             "apps/camNC/src/cad/measureGeometry.test.ts",
             "apps/camNC/src/cad/studioMeasurements.test.ts",
             "apps/camNC/src/cad/CadEditor.measure.test.tsx",
+            "apps/camNC/src/viewport/curvedMeasurementEdge.test.ts",
             "apps/camNC/src/viewport/measurementPick.test.ts",
             "apps/camNC/src/viewport/ModelMeasurement.test.tsx",
             "studio/measure/stock-faces-readonly"
           ],
-          "note": "Quick readouts and the [ inspector show finite min/max/center distances, XYZ components, length, planar area and angles, with unit conversion and selectable witnesses. Exact physical copies remain distinct. Measurements clear when geometry changes or the view leaves Assembled. Curved outlines use the displayed faceted approximation; analytic radius/diameter, curvature, custom coordinate systems and measured variables are not supported."
+          "note": "Quick readouts and the [ inspector show finite min/max/center distances, XYZ components, length, planar area, angles, and analytic circular/arc edge diameter, radius, circumference/arc length, sweep angle, and center/axis measurements, with unit conversion and selectable witnesses. Exact physical copies remain distinct. Measurements clear when geometry changes or the view leaves Assembled. Non-circular spline curvature, custom coordinate systems and measured variables are not supported."
         },
         {
           "item": "Section view in the Part Studio",

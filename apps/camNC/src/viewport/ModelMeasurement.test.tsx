@@ -86,3 +86,44 @@ it('shows a touching-point witness without constructing an undefined zero-length
   });
   expect(renderables).toBe(0);
 });
+
+it('renders multi-point polyline highlights for circular and arc edges without intercepting raycasts', async () => {
+  const ring: [number, number, number][] = Array.from({ length: 17 }, (_, i) => {
+    const a = ((i % 16) / 16) * Math.PI * 2;
+    return [Math.cos(a), Math.sin(a), 0.2];
+  });
+  const selection: MeasureEntity[] = [
+    {
+      kind: 'edge',
+      a: ring[0]!,
+      b: ring[8]!,
+      points: ring,
+      arc: { center: [0, 0, 0.2], axis: [0, 0, 1], radius: 1, closed: true, length: 2 * Math.PI },
+    },
+  ];
+  render(
+    <div style={{ width: 400, height: 300 }}>
+      <Canvas {...settledCanvas} camera={{ position: [0, 0, 5] }}>
+        <mesh userData={{ body: true }}>
+          <planeGeometry args={[4, 4]} />
+          <meshBasicMaterial />
+        </mesh>
+        <ModelMeasurement selection={selection} />
+        <Probe />
+      </Canvas>
+    </div>
+  );
+  await settled();
+  expect(scene).not.toBeNull();
+  const hits = new Raycaster(new Vector3(0, 0, 5), new Vector3(0, 0, -1)).intersectObjects(scene!.children, true);
+  expect(hits.length).toBeGreaterThan(0);
+  expect(hits.every(hit => hit.object.userData.body)).toBe(true);
+  const lineStarts: number[] = [];
+  scene!.traverse(object => {
+    if ('isLine2' in object && object.isLine2 && 'geometry' in object) {
+      const attr = (object.geometry as { getAttribute: (name: string) => { count: number } }).getAttribute('instanceStart');
+      if (attr) lineStarts.push(attr.count);
+    }
+  });
+  expect(lineStarts).toContain(16);
+});

@@ -116,6 +116,7 @@
   "src/cam/machine/camMachine.partialMock.test.ts",
   "src/cam/machine/nativeRunHistory.context.test.ts",
   "src/cam/machine/partGhost.test.ts",
+  "src/viewport/curvedMeasurementEdge.test.ts",
   "src/viewport/curvedMeasurementFace.test.ts",
   "src/viewport/edgePick.test.ts",
   "src/viewport/explosion.test.ts",
