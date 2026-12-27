@@ -41,6 +41,7 @@ vi.mock('@/lib/fluidnc/machine', () => {
     host: v('cnc.local'),
     homed: v(true),
     zZeroedAt: v(null),
+    zInvalidatedReason: v(null as string | null),
     currentOffsetModal: v('G54'),
     ensureTravel: vi.fn(),
     ensureModals: vi.fn(),
@@ -69,6 +70,8 @@ interface MockApi {
   state: { value: string };
   host: { value: string };
   status: { value: { wco: { x: number; y: number; z: number } } | null };
+  zZeroedAt: { value: number | null };
+  zInvalidatedReason: { value: string | null };
   currentOffsetModal: { value: string | undefined };
   ensureTravel: ReturnType<typeof vi.fn>;
   ensureModals: ReturnType<typeof vi.fn>;
@@ -83,6 +86,8 @@ afterEach(() => {
   const api = mockApi();
   api.host.value = 'cnc.local';
   api.state.value = 'Idle';
+  api.zZeroedAt.value = null;
+  api.zInvalidatedReason.value = null;
   api.currentOffsetModal.value = 'G54';
   api.status.value = { wco: zero };
 });
@@ -196,7 +201,7 @@ it('P1/P9 shows a refused resume and describes its unique execution file', async
     start: { x: 0, y: 0, z: 0 },
     warnings: [],
     travel: null,
-  } as ReturnType<typeof prepareResume>);
+  } as unknown as ReturnType<typeof prepareResume>);
   vi.mocked(runResume).mockRejectedValue(new Error('The interrupted execution receipt was replaced.'));
   render(<ResumeJobCard />);
   fireEvent.click(screen.getByRole('button', { name: /Preview and resume/ }));
@@ -204,4 +209,38 @@ it('P1/P9 shows a refused resume and describes its unique execution file', async
   expect(dialog.textContent).not.toContain('camnc-resume.gcode');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Resume job' }));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('receipt was replaced'));
+});
+
+it('displays safetyIssues in the preview dialog, disables Resume job on safetyBlocking, and surfaces zInvalidatedReason', () => {
+  state.job = jobFor(kCamJob);
+  const api = mockApi();
+  api.zInvalidatedReason.value = 'bit-swap';
+  const { rerender } = render(<ResumeJobCard />);
+
+  expect(screen.getByText(/cleared after a bit change/i)).toBeTruthy();
+  expect((screen.getByRole('button', { name: /Preview and resume/ }) as HTMLButtonElement).disabled).toBe(true);
+
+  api.zInvalidatedReason.value = null;
+  rerender(<ResumeJobCard />);
+  expect((screen.getByRole('button', { name: /Preview and resume/ }) as HTMLButtonElement).disabled).toBe(false);
+
+  vi.mocked(prepareResume).mockReturnValue({
+    gcode: kCamJob,
+    preambleLines: 1,
+    start: { x: 0, y: 0, z: 0 },
+    warnings: [],
+    travel: null,
+    safetyIssues: [
+      { id: 'too-deep', severity: 'warn', message: 'move to Z-20 is below -12.5' },
+      { id: 'rapid-in-stock', severity: 'error', message: 'rapid move at Z-1 is inside the stock' },
+    ],
+    safetyBlocking: true,
+    zeroAt: 'top',
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: /Preview and resume/ }));
+  const dialog = screen.getByRole('alertdialog');
+  expect(within(dialog).getByRole('alert').textContent).toContain('rapid move at Z-1 is inside the stock');
+  expect(within(dialog).getByText('move to Z-20 is below -12.5')).toBeTruthy();
+  expect((within(dialog).getByRole('button', { name: 'Resume job' }) as HTMLButtonElement).disabled).toBe(true);
 });

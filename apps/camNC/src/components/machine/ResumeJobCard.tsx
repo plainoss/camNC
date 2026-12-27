@@ -29,6 +29,13 @@ function report(promise: Promise<unknown>, what: string) {
 
 const passLabel = (p: PassStart) => `${p.opName}, pass ${p.pass} of ${p.passCount} (Z${p.z})`;
 
+function zInvalidatedMessage(reason: string): string {
+  if (reason === 'bit-swap') return 'Z zero was cleared after a bit change and must be re-probed or re-zeroed.';
+  if (reason === 'homed-after-z') return 'Z zero was cleared after homing the machine and must be re-probed or re-zeroed.';
+  if (reason === 'manual') return 'Z zero was marked as not done and must be re-probed or re-zeroed.';
+  return 'Z zero was cleared and must be re-probed or re-zeroed.';
+}
+
 function Step({ ok, title, children }: { ok: boolean; title: string; children?: React.ReactNode }) {
   return (
     <li className="flex flex-row gap-2">
@@ -118,7 +125,8 @@ export function ResumeJobCard() {
   const delta = wco && { x: wco.x - saved.x, y: wco.y - saved.y, z: wco.z - saved.z };
   const xyOk = !!delta && Math.abs(delta.x) <= kZeroTolerance && Math.abs(delta.y) <= kZeroTolerance;
   const zReZeroed = api.zZeroedAt.value !== null && api.zZeroedAt.value > job.progress.at;
-  const zOk = !!delta && (Math.abs(delta.z) <= kZeroTolerance || zReZeroed);
+  const zInvalidatedReason = api.zInvalidatedReason?.value ?? null;
+  const zOk = !!delta && (zReZeroed || (!zInvalidatedReason && Math.abs(delta.z) <= kZeroTolerance));
   const restartLine = line !== null ? program.lines[line] : null;
   const activeWcs = api.currentOffsetModal.value ?? null;
   const explicitTargetWcs = restartLine?.before.wcsExplicit ? restartLine.before.wcs : null;
@@ -189,6 +197,9 @@ export function ResumeJobCard() {
             <span role="alert" className="text-xs text-amber-800 dark:text-amber-300">
               Controller is using {activeWcs}, but the job uses {targetWcs}. Restore the zero to switch to {targetWcs} before resuming.
             </span>
+          )}
+          {!zOk && zInvalidatedReason && (
+            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">{zInvalidatedMessage(zInvalidatedReason)}</span>
           )}
           {delta && !zeroOk && (
             <>
@@ -313,6 +324,20 @@ export function ResumeJobCard() {
                         .join('\n')}
                       {'\n…'}
                     </pre>
+                    {(preview.safetyIssues ?? []).map((issue, i) => (
+                      <p
+                        key={`safety-${issue.id}-${i}`}
+                        role={issue.severity === 'error' ? 'alert' : undefined}
+                        className={
+                          issue.severity === 'error'
+                            ? 'text-red-700 dark:text-red-400 font-medium'
+                            : issue.severity === 'warn'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-muted-foreground'
+                        }>
+                        {issue.message}
+                      </p>
+                    ))}
                     {[
                       ...preview.warnings,
                       ...(preview.travel && !preview.travel.ok ? [preview.travel.label, ...(preview.travel.details ?? [])] : []),
@@ -329,7 +354,7 @@ export function ResumeJobCard() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              disabled={!preview?.ok || !!preview.travel?.blocking || submitting}
+              disabled={!preview?.ok || !!preview.travel?.blocking || !!preview.safetyBlocking || submitting}
               onClick={() => {
                 if (line === null) return;
                 setResumeError(null);

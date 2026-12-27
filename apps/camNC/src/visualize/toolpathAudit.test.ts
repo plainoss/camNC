@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ParsedToolpath, parseGCode } from './gcodeParsing';
-import { auditGcodeSafety, auditToolpath, formatAuditDuration } from './toolpathAudit';
+import { auditGcodeSafety, auditToolpath, formatAuditDuration, inferZeroAtFromGcode } from './toolpathAudit';
 
 describe('formatAuditDuration', () => {
   it('formats seconds, minutes, and hours cleanly', () => {
@@ -216,5 +216,43 @@ describe('auditGcodeSafety', () => {
       stockHeight: 18,
     });
     expect(manualRouter.some(w => w.id === 'spindle-off')).toBe(false);
+  });
+
+  it('handles empty/whitespace G-code, NaN/Infinity stockHeight, and 127-byte UTF-8 line boundaries cleanly', () => {
+    const encoder = new TextEncoder();
+    expect(auditGcodeSafety({ gcode: '', stockHeight: 12 })).toEqual([]);
+    expect(auditGcodeSafety({ gcode: '   \n\t  ', stockHeight: 12 })).toEqual([]);
+    expect(auditToolpath({ gcode: '   \n\t  ', getBounds: () => new ParsedToolpath().getBounds() } as ParsedToolpath, 12)).toBeNull();
+
+    // NaN / Infinity stockHeight skips rapid-in-stock and too-deep while still catching bad-feed and line-too-long.
+    const nanStock = auditGcodeSafety({
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG0 X5 Z-1\nG1 Z-50 F25000',
+      stockHeight: Number.NaN,
+    });
+    expect(nanStock.some(w => w.id === 'rapid-in-stock')).toBe(false);
+    expect(nanStock.some(w => w.id === 'too-deep')).toBe(false);
+    expect(nanStock.some(w => w.id === 'bad-feed' && w.severity === 'error')).toBe(true);
+
+    const infStock = auditGcodeSafety({
+      gcode: 'G21 G90\nG0 X0 Y0 Z5\nG0 X5 Z-1\nG1 X10 F25000',
+      stockHeight: Number.POSITIVE_INFINITY,
+    });
+    expect(infStock.some(w => w.id === 'rapid-in-stock')).toBe(false);
+    expect(infStock.some(w => w.id === 'bad-feed' && w.severity === 'error')).toBe(true);
+
+    // Exact 127-byte UTF-8 comment (62 * 2-byte 'ä' + 1 'a' + 2 parens = 127 bytes) passes; 128 bytes fails.
+    const line127 = `(${'ä'.repeat(62)}a)`;
+    const line128 = `(${'ä'.repeat(63)})`;
+    expect(encoder.encode(line127).length).toBe(127);
+    expect(encoder.encode(line128).length).toBe(128);
+    expect(auditGcodeSafety({ gcode: `G21 G90\n${line127}`, checkMotionSafety: false })).toEqual([]);
+    expect(auditGcodeSafety({ gcode: `G21 G90\n${line128}`, checkMotionSafety: false })).toEqual([
+      expect.objectContaining({ id: 'line-too-long', severity: 'error' }),
+    ]);
+
+    expect(inferZeroAtFromGcode('', 12)).toBe('top');
+    expect(inferZeroAtFromGcode('G0 Z15\nG1 Z2 F400', Number.NaN)).toBe('top');
+    expect(inferZeroAtFromGcode('G0 Z15\nG1 Z2 F400', 12)).toBe('bottom');
+    expect(inferZeroAtFromGcode('G0 Z5\nG1 Z-2 F400', 12)).toBe('top');
   });
 });

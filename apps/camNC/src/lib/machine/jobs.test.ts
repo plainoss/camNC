@@ -5,7 +5,7 @@ import type { StateCreator } from 'zustand';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { rememberExecutionProgram } from './executionProgram';
 import type { InterruptedJob } from './jobRecovery';
-import { prepareResume, runningJobTitle, uploadAndRun, useJobChecklist } from './jobs';
+import { prepareResume, runResume, runningJobTitle, uploadAndRun, useJobChecklist } from './jobs';
 
 const apiState = vi.hoisted(() => {
   const travel = {
@@ -226,6 +226,80 @@ describe('prepareResume', () => {
     const preamble = resume.gcode.split('\n').slice(0, resume.preambleLines);
     expect(preamble.some(l => l.startsWith('G0 Z'))).toBe(false);
     expect(preamble).toContain('G1 Z42 F300');
+  });
+
+  it('does not trigger false unknown-position or deep-pass approachZ rapid-in-stock warnings on safe resumes', () => {
+    const deepJob = makeJob(
+      ['G21 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z5', 'G1 Z-1 F300', 'G1 X20 F1200', 'G1 Z-8 F300', 'G1 X40 F1200', 'G0 Z5', 'M5'].join('\n')
+    );
+    deepJob.record.stockHeight = 12;
+    const resume = prepareResume(deepJob, 6);
+    const preamble = resume.gcode.split('\n').slice(0, resume.preambleLines);
+    // Deep pass approachZ = -8 + 2 = -6 <= 0 is an intentional in-pocket plunge approach, not a rapid-in-stock hazard.
+    expect(preamble).toContain('G0 Z-6');
+    expect(resume.safetyIssues).toEqual([]);
+    expect(resume.safetyBlocking).toBe(false);
+  });
+
+  it('infers zeroAt=bottom from the original full gcode even when the resumed tail stays below stockHeight', () => {
+    const bottomJob = makeJob(
+      [
+        'G21 G90 G17',
+        'M3 S15000',
+        'G0 X0 Y0 Z25', // above 20mm stock -> Z0 = bottom
+        'G1 Z10 F300',
+        'G1 X20 F1200',
+        'G1 Z2 F300',
+        'G0 X40 Z10', // rapid at Z10 inside 20mm stock!
+        'G1 X60 F1200',
+        'M5',
+      ].join('\n')
+    );
+    bottomJob.record.stockHeight = 20;
+    // Tail from line 6 onward never exceeds Z10 <= 20, yet full-program inference gives zeroAt='bottom' and catches Z10 rapid.
+    const unsafeResume = prepareResume(bottomJob, 5);
+    expect(unsafeResume.zeroAt).toBe('bottom');
+    expect(unsafeResume.safetyBlocking).toBe(true);
+    expect(unsafeResume.safetyIssues).toContainEqual(expect.objectContaining({ id: 'rapid-in-stock', severity: 'error' }));
+
+    // Safe Z0=bottom tail (all cuts, no low rapid) passes cleanly with zeroAt='bottom'.
+    const safeBottom = makeJob(
+      ['G21 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z25', 'G1 Z10 F300', 'G1 X20 F1200', 'G1 Z2 F300', 'G1 X40 F1200', 'M5'].join('\n')
+    );
+    safeBottom.record.stockHeight = 20;
+    const safeResume = prepareResume(safeBottom, 6);
+    expect(safeResume.zeroAt).toBe('bottom');
+    expect(safeResume.safetyIssues).toEqual([]);
+    expect(safeResume.safetyBlocking).toBe(false);
+  });
+
+  it.each([
+    ['inch units (G20)', ['G20 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z1', 'G1 Z-0.1 F10', 'G1 X1 F20', 'M5'].join('\n'), 4],
+    [
+      'rapid inside stock',
+      ['G21 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z5', 'G1 Z-2 F300', 'G1 X20 F1200', 'G0 X40 Z-1', 'G1 X50 F1200', 'M5'].join('\n'),
+      4,
+    ],
+    ['excessive feed in continuation', ['G21 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z5', 'G1 Z-2 F300', 'G1 X20 F25000', 'M5'].join('\n'), 4],
+    ['excessive plunge feed in preamble', ['G21 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z5', 'G1 Z-2 F25000', 'G1 X20 F1200', 'M5'].join('\n'), 4],
+    ['spindle stopped mid-cut', ['G21 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z5', 'G1 Z-2 F300', 'M5', 'G1 X20 F1200'].join('\n'), 5],
+    [
+      '>127-byte UTF-8 continuation line',
+      ['G21 G90 G17', 'M3 S15000', 'G0 X0 Y0 Z5', 'G1 Z-2 F300', `G1 X20 F1200 (${'ä'.repeat(65)})`, 'M5'].join('\n'),
+      4,
+    ],
+  ])('runResume rejects %s before receipt, upload, or setup mutation', async (_label, gcode, line) => {
+    const job = makeJob(gcode);
+    job.record.host = apiState.host.value;
+    job.record.stockHeight = 20;
+    const beforeToolpath = storeState.toolpath;
+
+    await expect(runResume(job, line)).rejects.toThrow(/Cannot run program/);
+    expect(apiState.uploadGcode).not.toHaveBeenCalled();
+    expect(apiState.runFile).not.toHaveBeenCalled();
+    expect(jobRecordState.stored).toBeNull();
+    expect(storeState.toolpath).toBe(beforeToolpath);
+    expect(useCamMachine.getState().preparingRun).toBe(false);
   });
 });
 

@@ -385,6 +385,25 @@ describe('buildResumeProgram', () => {
     expect(() => buildResumeProgram(program, { line: 2, safeZMachine: -1 })).toThrow(/known.*feed rate/);
   });
 
+  it('caps long and multibyte UTF-8 job-name header comments at <= 127 UTF-8 bytes', () => {
+    const encoder = new TextEncoder();
+    const longAscii = 'a'.repeat(160);
+    const resumeAscii = buildResumeProgram(program, { line: 16, safeZMachine: -1, name: longAscii });
+    for (const l of resumeAscii.gcode.split('\n')) {
+      expect(encoder.encode(l).length).toBeLessThanOrEqual(127);
+    }
+
+    const multibyte = `${'ä'.repeat(50)}${'🔥'.repeat(30)}(bad);comment\nnext`;
+    const resumeUtf8 = buildResumeProgram(program, { line: 16, safeZMachine: -1, name: multibyte });
+    const header = resumeUtf8.gcode.split('\n')[0]!;
+    expect(encoder.encode(header).length).toBeLessThanOrEqual(127);
+    expect(header.startsWith('(camNC resume of ')).toBe(true);
+    expect(header.endsWith(' from line 17)')).toBe(true);
+    // No inner parentheses, semicolons, or unpaired surrogates.
+    expect(header.slice(1, -1)).not.toMatch(/[();]/);
+    expect(() => decodeURIComponent(encodeURIComponent(header))).not.toThrow();
+  });
+
   it('uses the most recent helical or ramped descent feed instead of horizontal cutting feed', () => {
     const helical = parseProgram(
       [

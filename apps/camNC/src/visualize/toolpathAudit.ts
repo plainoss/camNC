@@ -52,10 +52,20 @@ function inferZeroAtFromMoves(moves: Move[], stockHeight: number, tolerance = kO
   let zMax = -Infinity;
   for (const move of moves) {
     if (move.positionKnown === false) continue;
+    if (!Number.isFinite(move.from[2]) || !Number.isFinite(move.to[2])) continue;
     zMin = Math.min(zMin, move.from[2], move.to[2]);
     zMax = Math.max(zMax, move.from[2], move.to[2]);
   }
-  return stockHeight > 0 && zMin >= -tolerance && zMax > stockHeight + 1e-3 ? 'bottom' : 'top';
+  return stockHeight > 0 && Number.isFinite(zMin) && Number.isFinite(zMax) && zMin >= -tolerance && zMax > stockHeight + 1e-3
+    ? 'bottom'
+    : 'top';
+}
+
+/** Infer Z0 reference (`'top'` or `'bottom'`) directly from raw G-code and stock thickness. */
+export function inferZeroAtFromGcode(gcode: string, stockHeight: number): ZeroAt {
+  const safeStockHeight = coerceStockHeight(stockHeight);
+  if (safeStockHeight <= 0 || typeof gcode !== 'string' || !gcode.trim()) return 'top';
+  return inferZeroAtFromMoves(readGcode(gcode), safeStockHeight);
 }
 
 function appendGroupedIssues(

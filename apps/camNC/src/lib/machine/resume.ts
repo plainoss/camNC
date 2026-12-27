@@ -1,3 +1,7 @@
+import { FLUIDNC_POST_PROFILE } from '@wbcnc/cam';
+
+const kMaxGcodeLine = FLUIDNC_POST_PROFILE.maxLineBytes;
+
 /**
  * Resume a job that was interrupted (power cycle, reset, alarm, Stop) from close to where it stopped.
  *
@@ -409,6 +413,31 @@ function plungeFeedMm(program: ParsedProgram, line: number): number | null {
   return program.lines[line] ? lineFeedMm(program.lines[line]!) : null;
 }
 
+const kEncoder = new TextEncoder();
+
+function buildResumeComment(name: string | undefined, line: number): string {
+  const prefix = '(camNC resume';
+  const suffix = ` from line ${line + 1})`;
+  const cleanName = name
+    ? name
+        .replace(/[();]/g, '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+    : '';
+  const maxNameBytes = kMaxGcodeLine - kEncoder.encode(`${prefix} of ${suffix}`).length;
+  if (cleanName && maxNameBytes > 0) {
+    const chars = [...cleanName];
+    while (chars.length > 0 && kEncoder.encode(chars.join('')).length > maxNameBytes) chars.pop();
+    const trimmed = chars.join('').trimEnd();
+    if (trimmed) return `${prefix} of ${trimmed}${suffix}`;
+  }
+  const fallback = `${prefix}${suffix}`;
+  if (kEncoder.encode(fallback).length <= kMaxGcodeLine) return fallback;
+  const chars = [...fallback.slice(0, -1)];
+  while (chars.length > 0 && kEncoder.encode(`${chars.join('')})`).length > kMaxGcodeLine) chars.pop();
+  return `${chars.join('')})`;
+}
+
 /**
  * The program that continues `program` at `options.line`:
  * modal state → retract (G53) → over the restart point → confirm (M0) → spindle → plunge → the rest.
@@ -426,7 +455,7 @@ export function buildResumeProgram(program: ParsedProgram, options: ResumeOption
   if (plungeMm === null) throw new Error('Cannot resume without a known positive feed rate in units per minute (G94)');
 
   const out: string[] = [];
-  out.push(`(camNC resume${options.name ? ` of ${options.name.replace(/[()]/g, '')}` : ''} from line ${line + 1})`);
+  out.push(buildResumeComment(options.name, line));
   out.push(`G21 G90 G17 G94 ${state.wcs}`);
   out.push(`G53 G0 Z${fmt(safeZMachine)}`);
   out.push(`G0 X${fmt(start.x)} Y${fmt(start.y)}`);

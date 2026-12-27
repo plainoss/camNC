@@ -319,4 +319,42 @@ describe('checkPosition', () => {
     expect(getJobChecklist({ ...base, machinePosition: { x: 3, y: 3, z: 0 } }).some(i => i.id === 'position')).toBe(false);
     expect(getJobChecklist({ ...base, machinePosition: { x: 2.99, y: 3, z: 0 } }).find(i => i.id === 'position')?.blocking).toBe(true);
   });
+
+  it('guards against non-finite machinePosition, workOffset, and toolpathOffset without passing NaN checks', () => {
+    const posCheck = checkPosition({ x: Number.NaN, y: 120, z: -10 }, travel);
+    expect(posCheck.ok).toBe(false);
+    expect(posCheck.blocking).toBe(true);
+    expect(outsideTravel({ x: Number.NaN, y: 120, z: -10 }, travel)).toEqual([]);
+
+    const softOffPos = checkPosition({ x: 100, y: 120, z: Number.POSITIVE_INFINITY }, travel);
+    expect(softOffPos.ok).toBe(false);
+    expect(softOffPos.blocking).toBe(false);
+
+    const travelCheck = checkTravel({
+      toolpathBounds: { min: { x: 0, y: 0, z: -5 }, max: { x: 10, y: 10, z: 5 } },
+      workOffset: { x: Number.NaN, y: 0, z: 0 },
+      travel,
+      gcode: 'G1 X10 F500',
+    });
+    expect(travelCheck.ok).toBe(false);
+    expect(travelCheck.blocking).toBe(true);
+
+    const checklist = getJobChecklist({
+      gcode: 'G1 X10 F500',
+      homed: true,
+      zZeroed: true,
+      toolpathBounds: { min: { x: 0, y: 0 }, max: { x: 10, y: 10 } },
+      machineBounds: { min: { x: 3, y: 3 }, max: { x: 1223, y: 2443 } },
+      toolpathOffset: { x: Number.NaN, y: 10 },
+      machineZero: { x: 0, y: 10 },
+      toolpathBounds3: { min: { x: 0, y: 0, z: -5 }, max: { x: 10, y: 10, z: 5 } },
+      workOffset: { x: 0, y: 0, z: -40 },
+      travel,
+      machinePosition: { x: Number.NaN, y: 10, z: 0 },
+    });
+    expect(checklist.find(i => i.id === 'xy-zero')).toMatchObject({ ok: false, blocking: true });
+    expect(checklist.find(i => i.id === 'bounds')).toMatchObject({ ok: false, blocking: true });
+    expect(checklist.find(i => i.id === 'travel')).toMatchObject({ ok: false, blocking: true });
+    expect(checklist.find(i => i.id === 'position')).toMatchObject({ ok: false, blocking: true });
+  });
 });
