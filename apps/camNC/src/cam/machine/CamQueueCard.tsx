@@ -235,6 +235,12 @@ export function CamQueueCard() {
   const onCamera = current?.flip?.registration === 'camera';
   const at = current ? queue.indexOf(current) : -1;
   const blockedCount = queue.filter(e => e.kind !== 'pending' && e.blocked).length;
+  const doneCount = queue.filter(e => done.includes(e.doneId)).length;
+  const remainingMin = queue.reduce((sum, e) => {
+    if (done.includes(e.doneId) || !e.plan || e.kind === 'flip') return sum;
+    const t = e.release ? e.release.timeMin : e.plan.programs[e.program]?.timeMin;
+    return Number.isFinite(t) ? sum + t! : sum;
+  }, 0);
   const stripTitle = current ? entryTitle(current) : (job?.name ?? 'CAM job');
   const isStale = !!current && !current.blocked && snapshot?.active !== current.key && !!stale?.has(current.board.board.id);
 
@@ -264,26 +270,48 @@ export function CamQueueCard() {
             </Button>
           </PopoverTrigger>
           {/* Not onto Leave, the first button: Enter would close the job. */}
-          <PopoverContent align="start" className="flex w-80 flex-col gap-1 p-2" onOpenAutoFocus={e => e.preventDefault()}>
-            <div className="flex items-center gap-2 px-1">
-              <h3 className="truncate text-sm font-semibold">{job ? job.name : 'CAM job'}</h3>
-              <span className="grow" />
-              <Hint text="Closes the queue here. Which boards are done is forgotten; the job itself stays.">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-6"
-                  aria-label="Leave the CAM job"
-                  disabled={setupLocked || reviewing}
-                  onClick={leave}>
-                  <X className="size-3.5" />
-                </Button>
-              </Hint>
+          <PopoverContent
+            align="start"
+            className="flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-1 p-2"
+            onOpenAutoFocus={e => e.preventDefault()}>
+            <div className="flex flex-col gap-0.5 px-1">
+              <div className="flex items-center gap-2">
+                <h3 className="truncate text-sm font-semibold">{job ? job.name : 'CAM job'}</h3>
+                <span className="grow" />
+                <Hint text="Closes the queue here. Which boards are done is forgotten; the job itself stays.">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-6"
+                    aria-label="Leave the CAM job"
+                    disabled={setupLocked || reviewing}
+                    onClick={leave}>
+                    <X className="size-3.5" />
+                  </Button>
+                </Hint>
+              </div>
+              {queue.length > 0 && (
+                <p className="font-mono text-[11px] text-muted-foreground">
+                  {doneCount}/{queue.length} done
+                  {remainingMin > 0 ? ` · Remaining ≈${Math.ceil(remainingMin)} min` : ''}
+                </p>
+              )}
             </div>
             <ol className="flex flex-col gap-0.5 rounded-lg border p-1 text-[13px]" aria-label="Board queue">
               {queue.map(e => {
                 const isDone = done.includes(e.doneId);
                 const isNow = e === current;
+                const entryProg = entryProgram(e);
+                const needsSwap =
+                  e.bitBefore !== undefined &&
+                  entryProg !== undefined &&
+                  !sameProgramTool(
+                    { diameter: e.bitBefore, tool: e.toolBefore, shape: e.toolShapeBefore, toolKey: e.toolKeyBefore },
+                    entryProg
+                  );
+                const entryTime =
+                  !e.plan || e.kind === 'flip' ? undefined : e.release ? e.release.timeMin : e.plan.programs[e.program]?.timeMin;
+                const timeSummary = Number.isFinite(entryTime) ? `≈${Math.ceil(entryTime!)} min auto` : '';
                 return (
                   <li key={e.key}>
                     <button
@@ -297,7 +325,7 @@ export function CamQueueCard() {
                         isNow && 'bg-primary/10 font-medium',
                         isDone && !isNow && 'text-muted-foreground'
                       )}>
-                      <span className="w-4">
+                      <span className="w-4 shrink-0">
                         {e.kind !== 'pending' && e.blocked ? (
                           <AlertTriangle aria-label="Blocked" className="size-3.5 text-destructive" />
                         ) : isDone ? (
@@ -308,14 +336,26 @@ export function CamQueueCard() {
                           ''
                         )}
                       </span>
-                      <span className="grow">{entryTitle(e)}</span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {!e.plan || e.kind === 'flip'
-                          ? ''
-                          : e.release
-                            ? `${e.release.parts ? `${e.release.parts.length} parts` : `${e.release.tabs?.length ?? 0} tabs`} · ≈${Math.ceil(e.release.timeMin)} min auto`
-                            : `≈${Math.ceil(e.plan.programs[e.program].timeMin)} min auto`}
-                      </span>
+                      <span className="min-w-0 grow">{entryTitle(e)}</span>
+                      {needsSwap && (
+                        <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          Swap bit
+                        </span>
+                      )}
+                      {e.plan && e.kind !== 'flip' && (
+                        <>
+                          {e.release && entryProg?.diameter !== undefined && (
+                            <span className="shrink-0 font-mono text-xs text-muted-foreground">⌀{entryProg.diameter} mm</span>
+                          )}
+                          <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                            {e.release
+                              ? [e.release.parts ? `${e.release.parts.length} parts` : `${e.release.tabs?.length ?? 0} tabs`, timeSummary]
+                                  .filter(Boolean)
+                                  .join(' · ')
+                              : timeSummary}
+                          </span>
+                        </>
+                      )}
                     </button>
                   </li>
                 );

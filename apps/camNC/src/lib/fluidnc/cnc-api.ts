@@ -18,11 +18,13 @@ import {
   readAxisTravel,
   readMachineBounds,
   readMaxRateXY,
-  Realtime,
   runSdFile,
   uploadSdFile,
   UploadOptions,
 } from '@wbcnc/fluidnc';
+import { acquireMachineLock, computeSafeProbeLift } from './cncLocks';
+import { buildOverrideBytes } from './cncOverrides';
+export { overrideSteps } from './cncOverrides';
 import { AlarmRecord, loadLastAlarm, saveLastAlarm } from '../machine/alarms';
 import { Macro, macroCommands } from '../machine/macros';
 import { kIntoTravel, OutsideTravel, outsideTravel } from '../machine/workflow';
@@ -47,9 +49,6 @@ export type ConnectionState =
   /** Another camNC tab took the machine over from this one */
   | 'taken-over';
 
-const kLockName = 'camnc-machine';
-/** Only report 'other-tab' if the lock is still held after this long. */
-const kOtherTabDelayMs = 300;
 const kMaxConsoleLines = 500;
 /** Controller messages this long before an alarm are kept with it (FluidNC logs the cause just before `ALARM:N`). */
 const kAlarmContextBeforeMs = 3000;
@@ -243,50 +242,26 @@ export class CncApi {
     this.protocol?.socket.retryNow();
   }
 
-  /**
-   * Hold the Web Lock for as long as we are connected. Waits (as 'other-tab') while another tab has it.
-   *
-   * Lock callbacks run asynchronously, so a reconnect (disconnect + connect in one go) can get the lock granted to the
-   * attempt it just cancelled. Each attempt therefore has a token: a stale attempt releases the lock at once and never
-   * opens a connection.
-   */
+  /** Hold the Web Lock for as long as we are connected; see {@link acquireMachineLock}. */
   private acquireLockThen(open: () => void, { steal = false } = {}) {
-    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
-    if (!locks || this.simulated) {
-      open();
-      return;
-    }
-    const attempt = this.attempt;
-    const abort = new AbortController();
-    this.lockAbort = abort;
-    const stale = () => abort.signal.aborted || attempt !== this.attempt;
-    const hold = () => {
-      if (stale()) return null;
-      return new Promise<void>(release => {
+    acquireMachineLock({
+      steal,
+      simulated: this.simulated,
+      attempt: this.attempt,
+      getAttempt: () => this.attempt,
+      setAbort: abort => {
+        this.lockAbort = abort;
+      },
+      setRelease: release => {
         this.releaseLock = release;
-        open();
-      });
-    };
-    // The holder's request rejects with an AbortError when another tab steals the lock ("Take over").
-    const onLost = (err: unknown) => {
-      if (stale() || !this.releaseLock || (err as Error)?.name !== 'AbortError') return;
-      this.lockStolen();
-    };
-    if (steal) {
-      void locks.request(kLockName, { steal: true }, () => hold()).catch(onLost);
-      return;
-    }
-    void locks
-      .request(kLockName, { ifAvailable: true }, lock => (lock ? hold() : null))
-      .then(result => {
-        if (result !== null || stale() || this.releaseLock) return;
-        // Usually the lock is only still held by our own cancelled attempt, which releases it right away.
-        const otherTab = setTimeout(() => {
-          if (!stale() && !this.releaseLock) this.connection.value = 'other-tab';
-        }, kOtherTabDelayMs);
-        return locks.request(kLockName, { signal: abort.signal }, () => hold()).finally(() => clearTimeout(otherTab));
-      })
-      .catch(onLost);
+      },
+      hasRelease: () => this.releaseLock !== null,
+      onGranted: open,
+      onOtherTab: () => {
+        this.connection.value = 'other-tab';
+      },
+      onStolen: () => this.lockStolen(),
+    });
   }
 
   /** Another tab took the lock: stop using the machine at once, but keep the host so it can be taken back. */
@@ -479,8 +454,17 @@ export class CncApi {
    * the speed a `G0` rapid would use.
    */
   async jogToMachineCoordinates(x: number, y: number, feed?: number) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new RangeError('Jog coordinates must be finite numbers.');
+    }
+    if (feed !== undefined && (!Number.isFinite(feed) || feed <= 0)) {
+      throw new RangeError('Jog feed must be a positive number');
+    }
     const api = this.api;
     feed ??= await this.getMaxRateXY(api);
+    if (!Number.isFinite(feed) || feed <= 0) {
+      throw new RangeError('Jog feed must be a positive number');
+    }
     return api.send(`$J=G53 G21 X${x.toFixed(3)} Y${y.toFixed(3)} F${feed}`);
   }
 
@@ -522,6 +506,15 @@ export class CncApi {
   }
 
   async jogRelative(delta: { x?: number; y?: number; z?: number }, feed: number) {
+    if (!Number.isFinite(feed) || feed <= 0) {
+      throw new RangeError('Jog feed must be a positive number');
+    }
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const value = delta[axis];
+      if (value !== undefined && !Number.isFinite(value)) {
+        throw new RangeError(`Jog ${axis.toUpperCase()} distance must be a finite number.`);
+      }
+    }
     const words = (['x', 'y', 'z'] as const)
       .filter(axis => delta[axis])
       .map(axis => `${axis.toUpperCase()}${delta[axis]!.toFixed(3)}`)
@@ -620,28 +613,9 @@ export class CncApi {
 
   /** Set feed/rapid/spindle override to `target` percent with the realtime override bytes. */
   setOverride(kind: 'feed' | 'spindle' | 'rapid', target: number) {
+    if (!Number.isFinite(target)) return;
     const api = this.api;
-    if (kind === 'rapid') {
-      api.realtime(target >= 100 ? Realtime.rapidOvr100 : target >= 50 ? Realtime.rapidOvr50 : Realtime.rapidOvr25);
-      return;
-    }
-    const bytes =
-      kind === 'feed'
-        ? {
-            reset: Realtime.feedOvrReset,
-            p10: Realtime.feedOvrPlus10,
-            m10: Realtime.feedOvrMinus10,
-            p1: Realtime.feedOvrPlus1,
-            m1: Realtime.feedOvrMinus1,
-          }
-        : {
-            reset: Realtime.spindleOvrReset,
-            p10: Realtime.spindleOvrPlus10,
-            m10: Realtime.spindleOvrMinus10,
-            p1: Realtime.spindleOvrPlus1,
-            m1: Realtime.spindleOvrMinus1,
-          };
-    for (const byte of overrideSteps(target, bytes)) api.realtime(byte);
+    for (const byte of buildOverrideBytes(kind, target)) api.realtime(byte);
   }
 
   async getCurrentZero() {
@@ -761,21 +735,9 @@ export class CncApi {
       await api.send(`G10 L20 P0 Z${plateThickness}`);
       this.markZZeroed('probe');
       const mposZ = probedZ !== undefined && Number.isFinite(probedZ) ? probedZ : this.status.value?.mpos?.z;
-      const zTravel = this.travel.value?.z;
-      if (zTravel && Number.isFinite(zTravel.max) && mposZ !== undefined && Number.isFinite(mposZ)) {
-        const safeLift = Math.min(5, Math.max(0, zTravel.max - mposZ - 0.1));
-        if (safeLift <= 0.05) {
-          console.warn(
-            `[probeZ] Skipping post-probe retract: contact Z=${mposZ.toFixed(3)} mm leaves ${safeLift.toFixed(3)} mm below Z max=${zTravel.max.toFixed(3)} mm.`
-          );
-        } else if (safeLift < 5) {
-          await api.send(`G0 Z${Number(safeLift.toFixed(3))}`);
-        } else {
-          await api.send('G0 Z5');
-        }
-      } else {
-        await api.send('G0 Z5');
-      }
+      const retract = computeSafeProbeLift(mposZ, this.travel.value?.z);
+      if (retract.warning) console.warn(retract.warning);
+      if (retract.command) await api.send(retract.command);
     } finally {
       api.off('probe', onProbe);
       this.ownZOpDepth--;
@@ -871,21 +833,4 @@ export class CncApi {
     const code = this.currentOffsetModal.value;
     this.currentZero.value = code ? (this.coordinateOffsets.value.get(code) ?? null) : null;
   }
-}
-
-/** Realtime bytes that move an override from 100 % (after reset) to `target`, in steps of 10 and 1. */
-export function overrideSteps(target: number, bytes: { reset: number; p10: number; m10: number; p1: number; m1: number }) {
-  // FluidNC clamps feed to 10–200 % and spindle to 10–200 %.
-  const clamped = Math.round(Math.min(200, Math.max(10, target)));
-  const out = [bytes.reset];
-  let delta = clamped - 100;
-  while (Math.abs(delta) >= 10) {
-    out.push(delta > 0 ? bytes.p10 : bytes.m10);
-    delta += delta > 0 ? -10 : 10;
-  }
-  while (delta !== 0) {
-    out.push(delta > 0 ? bytes.p1 : bytes.m1);
-    delta += delta > 0 ? -1 : 1;
-  }
-  return out;
 }

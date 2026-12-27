@@ -860,6 +860,36 @@ describe('CncApi', () => {
       expect(fake.received.filter(l => l === '$G').length).toBe(before + 2);
     });
   });
+  describe('jog and override input guards', () => {
+    it('rejects non-finite or non-positive jog inputs without sending commands', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      const before = fake.received.length;
+
+      for (const badFeed of [0, -500, Number.NaN, Number.POSITIVE_INFINITY]) {
+        await expect(api.jogRelative({ x: 10 }, badFeed)).rejects.toThrow(RangeError);
+        await expect(api.jogToMachineCoordinates(10, 20, badFeed)).rejects.toThrow(RangeError);
+      }
+      for (const badDelta of [{ x: Number.NaN }, { y: Number.POSITIVE_INFINITY }, { z: Number.NEGATIVE_INFINITY }]) {
+        await expect(api.jogRelative(badDelta, 1000)).rejects.toThrow(RangeError);
+      }
+      await expect(api.jogToMachineCoordinates(Number.NaN, 10)).rejects.toThrow(RangeError);
+      await expect(api.jogToMachineCoordinates(10, Number.POSITIVE_INFINITY)).rejects.toThrow(RangeError);
+      expect(fake.received.slice(before).filter(l => l.startsWith('$J='))).toEqual([]);
+    });
+
+    it('ignores non-finite targets in setOverride without hanging or sending realtime bytes', async () => {
+      const fake = new FakeFluidnc('v4');
+      const api = await connected(fake);
+      const before = fake.realtime.length;
+      for (const kind of ['feed', 'spindle', 'rapid'] as const) {
+        api.setOverride(kind, Number.NaN);
+        api.setOverride(kind, Number.POSITIVE_INFINITY);
+        api.setOverride(kind, Number.NEGATIVE_INFINITY);
+      }
+      expect(fake.realtime.slice(before)).toEqual([]);
+    });
+  });
 });
 
 describe('overrideSteps', () => {
@@ -868,5 +898,11 @@ describe('overrideSteps', () => {
     expect(overrideSteps(123, bytes)).toEqual([Realtime.feedOvrReset, 1, 1, 3, 3, 3]);
     expect(overrideSteps(85, bytes)).toEqual([Realtime.feedOvrReset, 2, 4, 4, 4, 4, 4]);
     expect(overrideSteps(5, bytes).filter(b => b === 2)).toHaveLength(9);
+  });
+
+  it('throws RangeError on non-finite override targets instead of looping forever', () => {
+    expect(() => overrideSteps(Number.NaN, bytes)).toThrow(RangeError);
+    expect(() => overrideSteps(Number.POSITIVE_INFINITY, bytes)).toThrow(RangeError);
+    expect(() => overrideSteps(Number.NEGATIVE_INFINITY, bytes)).toThrow(RangeError);
   });
 });

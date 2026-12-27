@@ -583,4 +583,42 @@ describe('the machine queue card', () => {
     expect(api.zZeroedAt.value).toBeNull();
     expect(api.zInvalidatedReason.value).toBe('bit-swap');
   });
+
+  it('shows done/remaining summary, release tool diameters, and Swap bit badges in the queue popover', () => {
+    const a = {
+      ...plan([3.175, 6], 'a'),
+      programs: [
+        { tool: 1, diameter: 3.175, gcode: gcodeOf('a T1'), timeMin: 2.2 },
+        { tool: 2, diameter: 6, gcode: gcodeOf('a T2'), timeMin: Number.NaN },
+      ],
+      release: [
+        release('free', 3.175, { parts: [{ name: 'P1', at: { x: 1, y: 1 } }], timeMin: 1.4 }),
+        release('tabs', 3.175, { tabs: [{ x: 2, y: 2 }] as never, timeMin: 0.6 }),
+      ],
+    } as PlanResult;
+    const queue = setQueue([board('A')], [a]);
+    // Include one stale doneId alongside one matching doneId.
+    useCamMachine.setState({ done: ['stale:old#0', queue[0].doneId] });
+    render(view());
+
+    fireEvent.click(card().getByRole('button', { name: /^Board queue/ }));
+    const dialog = screen.getByRole('dialog');
+    // Done: queue[0] (2.2 min), remaining: 0 (NaN ignored) + 1.4 + 0.6 = 2.0 -> Remaining ≈2 min; 1/4 done.
+    expect(within(dialog).getByText(/1\/4 done · Remaining ≈2 min/)).toBeTruthy();
+
+    const list = within(dialog).getByRole('list', { name: 'Board queue' });
+    const firstRow = within(list).getByRole('button', { name: /Board A · T1 ⌀3\.175/ });
+    const secondRow = within(list).getByRole('button', { name: /Board A · T2 ⌀6/ });
+    const freeRow = within(list).getByRole('button', { name: /Board A · free parts/ });
+    const tabsRow = within(list).getByRole('button', { name: /Board A · remove tabs/ });
+
+    expect(within(firstRow).queryByText('Swap bit')).toBeNull();
+    expect(within(secondRow).getByText('Swap bit')).toBeTruthy();
+    expect(within(freeRow).getByText('Swap bit')).toBeTruthy();
+    expect(within(freeRow).getByText('⌀3.175 mm')).toBeTruthy();
+    expect(within(freeRow).getByText(/1 parts · ≈2 min auto/)).toBeTruthy();
+    expect(within(tabsRow).queryByText('Swap bit')).toBeNull();
+    expect(within(tabsRow).getByText('⌀3.175 mm')).toBeTruthy();
+    expect(within(tabsRow).getByText(/1 tabs · ≈1 min auto/)).toBeTruthy();
+  });
 });
