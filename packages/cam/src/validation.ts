@@ -151,6 +151,10 @@ export function validateCamSettings(settings: CamSettings): void {
   if (settings.tabs) {
     for (const key of ['height', 'width', 'spacing', 'minCount'] as const) positiveValue(`tabs.${key}`, settings.tabs[key]);
     if (!Number.isInteger(settings.tabs.minCount)) fail('tabs.minCount', 'must be an integer');
+    if (settings.tabs.rampAngleDeg !== undefined) {
+      positiveValue('tabs.rampAngleDeg', settings.tabs.rampAngleDeg);
+      if (settings.tabs.rampAngleDeg > 90) fail('tabs.rampAngleDeg', 'must be at most 90 degrees');
+    }
     settings.tabs.centers?.forEach((point, i) => {
       finiteValue(`tabs.centers[${i}].x`, point.x);
       finiteValue(`tabs.centers[${i}].y`, point.y);

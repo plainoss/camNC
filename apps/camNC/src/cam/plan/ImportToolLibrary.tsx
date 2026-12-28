@@ -36,7 +36,7 @@ export function ImportToolLibrary({
   return (
     <Dialog onOpenChange={open => !open && setResult(null)}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="self-start">
+        <Button variant="outline" size="sm" className="self-start max-sm:h-10">
           Import Fusion tool library…
         </Button>
       </DialogTrigger>

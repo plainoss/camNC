@@ -127,11 +127,16 @@ export function wholeSketch(extrude: CadPart): CadPart {
   return solid.length ? { ...whole, regions: solid } : whole;
 }
 
-/** Whether every curve of a region is a line projected with Use: both its ends tied to a model corner. */
+/** Whether every curve of a region is projected with Use (lines, circles, or arcs tied to model geometry). */
 function projectedOnly(sketch: CadPart['sketch'], curveIds: readonly string[]): boolean {
   const points = new Map(sketch.entities.flatMap(e => (e.type === 'point' ? [[e.id, e] as const] : [])));
   return curveIds.every(id => {
     const curve = sketch.entities.find(entity => entity.id === id);
-    return curve?.type === 'line' && !!points.get(curve.startId)?.used && !!points.get(curve.endId)?.used;
+    if (!curve) return false;
+    if (curve.type === 'line') return !!curve.used || (!!points.get(curve.startId)?.used && !!points.get(curve.endId)?.used);
+    if (curve.type === 'circle') return !!curve.used || !!points.get(curve.centerId)?.used;
+    if (curve.type === 'arc')
+      return !!curve.used || (!!points.get(curve.centerId)?.used && !!points.get(curve.startId)?.used && !!points.get(curve.endId)?.used);
+    return false;
   });
 }

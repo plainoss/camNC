@@ -240,4 +240,60 @@ describe('assembled geometry measurement picking', () => {
     expect([diagonal.a, diagonal.b].map(p => p.join(',')).sort()).toEqual(['0,0,0', '20,20,0']);
     expect(nearestEdge(p, full, [10, 10, 0], 1)).toBeNull();
   });
+
+  it('picks a circular hole rim canonically without promoting internal circle vertices', () => {
+    // 100 x 80 plate top at z=18 with a circular hole at (50, 40) of radius 10 (32 segments).
+    const verts: number[] = [0, 0, 18, 100, 0, 18, 100, 80, 18, 0, 80, 18];
+    const tris: number[] = [];
+    const n = 32;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      verts.push(50 + 10 * Math.cos(a), 40 + 10 * Math.sin(a), 18);
+    }
+    const quadrant = (i: number) => Math.floor(((i + 0.5) / n) * 4);
+    for (let i = 0; i < n; i++) tris.push((quadrant(i) + 2) % 4, 4 + ((i + 1) % n), 4 + i);
+    for (let q = 0; q < 4; q++) tris.push((q + 1) % 4, (q + 2) % 4, 4 + (q * n) / 4);
+    const p = new Float32Array(verts);
+    const ind = new Uint32Array(tris);
+
+    // Clicking on any rim point (even right on a tessellation vertex, e.g. 60,40,18 or 50,50,18) selects the circle edge, NOT a vertex!
+    const pickRight = measurementEntityAt(p, ind, 0, topProjection(60, 40), 4);
+    const pickTop = measurementEntityAt(p, ind, 8, topProjection(50, 50), 4);
+    expect(pickRight?.kind).toBe('edge');
+    if (pickRight?.kind !== 'edge') throw new Error('Expected circle edge');
+    expect(pickRight.arc?.closed).toBe(true);
+    expect(pickRight.arc?.radius).toBeCloseTo(10, 5);
+    expect(pickRight.points![0]).toEqual(pickRight.points![pickRight.points!.length - 1]);
+    // Off-chord hit-testing: (50, 50) is 10mm away from the horizontal a-b chord, yet clicking it hits the ring!
+    expect(JSON.stringify(pickTop)).toBe(JSON.stringify(pickRight));
+  });
+
+  it('picks rounded corner open arcs while keeping true corner endpoints and straight sides pickable', () => {
+    // 60 x 40 plate at z=40 with an R=10 fillet at (50, 30) corner (16 segments), fan-triangulated from (0, 0, 40).
+    const verts: number[] = [0, 0, 40, 60, 0, 40, 0, 40, 40];
+    const tris: number[] = [];
+    const n = 16;
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * (Math.PI / 2);
+      verts.push(50 + 10 * Math.cos(a), 30 + 10 * Math.sin(a), 40);
+    }
+    tris.push(0, 1, 3);
+    for (let i = 0; i < n; i++) tris.push(0, 3 + i, 3 + i + 1);
+    tris.push(0, 3 + n, 2);
+    const p = new Float32Array(verts);
+    const ind = new Uint32Array(tris);
+
+    const arcPick = measurementEntityAt(p, ind, 2, topProjection(50 + 10 * Math.cos(Math.PI / 4), 30 + 10 * Math.sin(Math.PI / 4)), 4);
+    expect(arcPick?.kind).toBe('edge');
+    if (arcPick?.kind !== 'edge') throw new Error('Expected arc edge');
+    expect(arcPick.arc?.closed).toBe(false);
+    expect(arcPick.arc?.radius).toBeCloseTo(10, 5);
+    expect(arcPick.arc!.sweepDeg).toBeCloseTo(90, 4);
+
+    // Real corner endpoint (60, 30, 40) where straight side meets fillet remains pickable as a vertex, while mid-arc vertex is an edge.
+    expect(measurementEntityAt(p, ind, 1, topProjection(60, 30), 4)).toEqual({ kind: 'vertex', point: [60, 30, 40] });
+    // Straight side remains a plain straight edge without arc metadata.
+    const bottomEdge = measurementEntityAt(p, ind, 0, topProjection(30, 0), 4);
+    expect(bottomEdge).toEqual({ kind: 'edge', a: [0, 0, 40], b: [60, 0, 40] });
+  });
 });

@@ -1,24 +1,22 @@
 import { createPlateDocument, type CadDocument } from '@wbcnc/cad';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
-import { afterEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
-import { endCadSession } from '@wbcnc/cad-editor/session';
 import { settled } from '@/test/settled';
 import { ModelViewport } from '@/viewport/ModelViewport';
+import { registerStudioTestHarness, trackStudioSession } from './studioTestHarness';
 import { closeStudioMenu, studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
-
-const sessions: string[] = [];
-afterEach(() => {
-  cleanup();
-  sessions.splice(0).forEach(endCadSession);
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+registerStudioTestHarness();
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
 });
 
 async function studio() {
   const source = createPlateDocument({ width: 200, height: 100 });
-  sessions.push(source.id);
+  trackStudioSession(source.id);
   const change = vi.fn<(document: CadDocument) => void>();
   render(
     <div style={{ height: 700, display: 'flex' }}>

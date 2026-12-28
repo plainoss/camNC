@@ -9,6 +9,8 @@ import {
   updateUserAppSettings,
   type SuperjsonEnvelope,
 } from '../src/appSettings';
+import { parseStoredEnvelope as parseStoredEnvelopeFromEnvelope } from '../src/appSettingsEnvelope';
+import { applyAppSettingsPatch as applyAppSettingsPatchFromPatch } from '../src/appSettingsPatch';
 import { BRIDGE_KEEPALIVE_PONG, BRIDGE_STALE_AFTER_MS, type BridgeTabAttachment } from '../src/bridge';
 import { createHandler } from '../src/index';
 
@@ -106,6 +108,11 @@ async function connectBridgeWs(userId: string) {
 }
 
 describe('appSettings pure envelope helpers', () => {
+  it('re-exports envelope and patch helpers from appSettings barrel cleanly', () => {
+    expect(applyAppSettingsPatch).toBe(applyAppSettingsPatchFromPatch);
+    expect(parseStoredEnvelope).toBe(parseStoredEnvelopeFromEnvelope);
+  });
+
   it('preserves untouched camera calibration matrices & meta while updating settings and clearing stale undefined markers', () => {
     const existing: SuperjsonEnvelope = {
       json: {

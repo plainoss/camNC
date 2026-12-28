@@ -8,6 +8,8 @@ import saved from '../../../../packages/cad-script/fixtures/designs/plate.json';
 import { settled } from '@/test/settled';
 import { studioCommand } from './studioToolbarTesting';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

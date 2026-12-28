@@ -1,8 +1,15 @@
 import { addCircle, addFaceSketch, addLine, addRectangle, createCadPart, createPlateDocument, type CadDocument } from '@wbcnc/cad';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
+
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
+beforeAll(async () => {
+  // Preload lazy PartView3D so its mocked ModelViewport import resolves before the file ends and clears routes.
+  await import('./PartView3D');
+});
 
 const ids: string[] = [];
 afterEach(() => {

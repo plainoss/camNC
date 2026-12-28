@@ -2,13 +2,16 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { userEvent } from '@vitest/browser/context';
 import { createPlateDocument, resolvePartPatterns, type CadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { CadEditor } from './CadEditor';
 import { settled } from '@/test/settled';
 import { studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

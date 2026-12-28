@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { camKeys, camWorker, disposeCamWorker, modelKey, useSaveCamJob } from './camQueries';
+import type { BoardRequest, PlanResult } from './camTypes';
+import { camKeys, camWorker, disposeCamWorker, modelKey, useBoardPlans, useSaveCamJob, wrapCamWorker } from './camQueries';
 import { createJob, replaceModel, type CamJobV1 } from './jobDb';
+import { kDefaultPlan } from './planSettings';
 
 // Saves that finish in the order the test says, like IndexedDB writes on a slow machine.
 const pending = vi.hoisted(() => [] as { job: CamJobV1; resolve: (j: CamJobV1) => void }[]);
@@ -116,5 +118,87 @@ describe('CAM worker lifecycle and crash recovery', () => {
     disposeCamWorker();
     await expect(thirdCall).rejects.toThrow('closed');
     expect(spawned[2]!.terminate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useBoardPlans', () => {
+  afterEach(() => {
+    disposeCamWorker();
+    vi.unstubAllGlobals();
+  });
+
+  it('clears stale placeholder plan data when a board becomes empty and after re-populating it', async () => {
+    class FakeWorker extends EventTarget {
+      postMessage = vi.fn();
+      terminate = vi.fn();
+      start = vi.fn();
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+
+    const makeRequest = (parts: BoardRequest['parts']): BoardRequest => ({
+      id: 'board-a',
+      name: 'A',
+      w: 300,
+      h: 200,
+      thickness: 12,
+      stockTop: 12,
+      holdDown: 'tabs',
+      tabs: { width: 5, height: 2, minCount: 3 },
+      parts,
+    });
+    const makePlan = (gcode: string): PlanResult => ({
+      gcode,
+      timeMin: 1,
+      warnings: [],
+      safety: [],
+      ops: [],
+      bits: [6],
+      programs: [],
+      size: [300, 200, 12],
+      path: [],
+    });
+
+    let resolveSecond!: (plan: PlanResult) => void;
+    const generateBoard = vi
+      .fn()
+      .mockResolvedValueOnce(makePlan('G1 X10'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<PlanResult>(resolve => {
+            resolveSecond = resolve;
+          })
+      );
+    wrapCamWorker(
+      real =>
+        new Proxy(real, {
+          get: (target, prop, receiver) => (prop === 'generateBoard' ? generateBoard : Reflect.get(target, prop, receiver)),
+        })
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const testJob = job(['A']);
+    const partA = [{ id: 'i1', partId: 'p1', name: 'Side', x: 10, y: 10, rotated: false }];
+    const partB = [{ id: 'i2', partId: 'p2', name: 'Top', x: 20, y: 20, rotated: false }];
+
+    const { result, rerender } = renderHook(({ boards }) => useBoardPlans(testJob, boards, true, { keepShown: true }), {
+      wrapper,
+      initialProps: { boards: [{ request: makeRequest(partA), material: kDefaultPlan.material }] },
+    });
+
+    await vi.waitFor(() => expect(result.current[0]?.data?.gcode).toBe('G1 X10'));
+    expect(result.current[0]?.isPlaceholderData).toBe(false);
+
+    // Emptying the board clears the cached placeholder instead of showing the previous program.
+    rerender({ boards: [{ request: makeRequest([]), material: kDefaultPlan.material }] });
+    expect(result.current[0]?.data).toBeUndefined();
+    expect(result.current[0]?.isPlaceholderData).toBe(false);
+
+    // Adding new work while planning must not revive the cleared pre-empty plan.
+    rerender({ boards: [{ request: makeRequest(partB), material: kDefaultPlan.material }] });
+    expect(result.current[0]?.data).toBeUndefined();
+
+    await act(async () => resolveSecond(makePlan('G1 X20')));
+    await vi.waitFor(() => expect(result.current[0]?.data?.gcode).toBe('G1 X20'));
   });
 });

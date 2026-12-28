@@ -1,4 +1,4 @@
-import type { CadSketch } from '@wbcnc/cad';
+import { isOwnedSplineHandle, type CadSketch } from '@wbcnc/cad';
 
 export type ModificationTool = 'offset' | 'mirror' | 'extend';
 export type ModificationWorkflow =
@@ -11,11 +11,19 @@ export const idleModificationWorkflow = (): ModificationWorkflow => ({ phase: 'i
 export function modificationSourceIds(sketch: CadSketch, ids: readonly string[], tool: ModificationTool): string[] {
   const allowed =
     tool === 'offset'
-      ? ['line', 'circle', 'arc']
+      ? ['line', 'circle', 'arc', 'ellipse', 'conic', 'bezier', 'spline']
       : tool === 'extend'
-        ? ['line', 'arc']
-        : ['point', 'line', 'circle', 'arc', 'conic', 'spline', 'bezier'];
-  return [...new Set(ids)].filter(id => sketch.entities.some(entity => entity.id === id && allowed.includes(entity.type)));
+        ? ['line', 'arc', 'conic', 'bezier', 'spline']
+        : ['point', 'line', 'circle', 'arc', 'ellipse', 'conic', 'spline', 'bezier'];
+  return [...new Set(ids)].filter(id =>
+    sketch.entities.some(
+      entity =>
+        entity.id === id &&
+        allowed.includes(entity.type) &&
+        (tool !== 'offset' || !isOwnedSplineHandle(entity)) &&
+        (tool !== 'extend' || (!(entity.type === 'spline' && entity.closed) && !isOwnedSplineHandle(entity)))
+    )
+  );
 }
 
 export function beginModification(sketch: CadSketch, tool: ModificationTool, selected: readonly string[]): ModificationWorkflow {

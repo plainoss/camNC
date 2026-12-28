@@ -54,6 +54,13 @@ function remapConstraint(constraint: CadConstraint, mapId: (id: string) => strin
       const entityBId = req(constraint.entityBId);
       return entityAId && entityBId ? { ...constraint, id, entityAId, entityBId } : null;
     }
+    case 'normal': {
+      const entityAId = req(constraint.entityAId);
+      const entityBId = req(constraint.entityBId);
+      const pointId = constraint.pointId ? req(constraint.pointId) : undefined;
+      if (!entityAId || !entityBId || (constraint.pointId && !pointId)) return null;
+      return { ...constraint, id, entityAId, entityBId, ...(pointId && { pointId }) };
+    }
     case 'pointOnLine':
     case 'pointOnCircle':
     case 'midpoint':

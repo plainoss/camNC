@@ -102,15 +102,17 @@ describe('CAM boards layout', () => {
     expect(drawing('Board B')!.querySelector('[data-resize]')).toBeTruthy();
     expect(drawing('Board A')).toBeTruthy();
 
-    // All boards: the sidebar is about the job's layout. The tools stay on the board selected.
+    // All boards: honest overview heading; rail only zooms — both Board X and Stock list stay visible.
     fireEvent.click(screen.getByRole('button', { name: 'All boards' }));
     expect(screen.getByRole('button', { name: 'All boards' }).getAttribute('aria-current')).toBe('page');
+    expect(document.querySelector('[data-board-head]')?.textContent).toContain('All boards (2)');
     expect((screen.getByRole('button', { name: 'Clamp' }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(screen.getByRole('region', { name: 'Stock list' })).getByRole('button', { name: 'Add stock board' })).toBeTruthy();
 
     fireEvent.click(drawing('Board A')!);
     expect(screen.getByRole('button', { name: 'Board A' }).getAttribute('aria-current')).toBe('true');
-    expect(screen.queryByRole('region', { name: 'Stock list' })).toBeNull();
+    // Unified sidebar keeps Stock list visible even when zoomed to a single board.
+    expect(within(screen.getByRole('region', { name: 'Stock list' })).getByRole('button', { name: 'Add stock board' })).toBeTruthy();
   }, 90_000);
 
   it('zooms to a board and back to all of them, always at one scale', async () => {

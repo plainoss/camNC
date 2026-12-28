@@ -1,3 +1,4 @@
+import { getCncApi } from '@/lib/fluidnc/machine';
 import { Canvas } from '@react-three/fiber';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Box2, Vector2 } from 'three';
@@ -29,12 +30,18 @@ vi.mock('@/store/store', () => ({
   useToolDiameter: () => 6,
 }));
 
-// No machine connected: the tool marker and the job progress stay hidden.
+// No machine connected by default: tests can populate machinePos/workPos when exercising MachineToolMarker.
 vi.mock('@/lib/fluidnc/machine', async () => {
   const { signal } = await import('@preact/signals-react');
-  const status = signal(null);
+  const api = {
+    status: signal(null),
+    machinePos: signal<{ x: number; y: number; z: number } | null>(null),
+    workPos: signal<{ x: number; y: number; z: number } | null>(null),
+    jobProgress: signal(null),
+    jobStartedAt: signal(null),
+  };
   return {
-    getCncApi: () => ({ status, machinePos: signal(null), workPos: signal(null), jobProgress: signal(null), jobStartedAt: signal(null) }),
+    getCncApi: () => api,
   };
 });
 vi.mock('@/lib/machine/jobs', () => ({ isJobOfToolpath: (file: string) => file.endsWith('/camnc.gcode') }));
@@ -59,7 +66,19 @@ afterEach(() => {
   store.stockHeight = 0;
   store.stockHeightCheck = null;
   store.hasCamera = false;
-  useDepthView.setState({ selected: null, hover: null, videoEnabled: true, zeroAt: null });
+  const api = getCncApi() as unknown as {
+    status: { value: unknown };
+    machinePos: { value: unknown };
+    workPos: { value: unknown };
+    jobProgress: { value: unknown };
+    jobStartedAt: { value: unknown };
+  };
+  api.status.value = null;
+  api.machinePos.value = null;
+  api.workPos.value = null;
+  api.jobProgress.value = null;
+  api.jobStartedAt.value = null;
+  useDepthView.setState({ selected: null, hover: null, videoEnabled: true, zeroAt: null, simEnabled: false, toolShape: 'auto' });
 });
 
 describe('DepthPanel', () => {
@@ -188,6 +207,18 @@ describe('DepthPanel', () => {
     expect(screen.getByText('0.30mm overcut below Z0')).toBeTruthy();
     expect(screen.queryByText(/mm below Z0/)).toBeNull();
   });
+
+  it('shows acceleration-aware Est. time and surfaces audit errors in a compact banner', () => {
+    store.stockHeight = 10;
+    renderPanel('G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 Z-2 F1200\nG1 X120\nM5');
+    const estTime = screen.getByText('Est. time').nextElementSibling?.textContent;
+    expect(estTime).toMatch(/^\d+(s|m)/);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    cleanup();
+    renderPanel('G20 G90\nG0 X0 Y0 Z1\nG1 X2 F20');
+    expect(screen.getByRole('alert').textContent).toContain('Program uses inches (G20)');
+  });
 });
 
 describe('DepthScene', () => {
@@ -239,5 +270,55 @@ describe('DepthScene', () => {
     act(() => useDepthView.getState().setHover(previous, { point: previous.getBounds().min }));
     renderScene(gcode, '3d');
     expect(screen.getByText('Hover the path to read exact positions')).toBeTruthy();
+  });
+
+  it('renders DepthPanel and DepthScene cleanly with V-bit, roundover, and (Stock: ...) programs and active tool markers', async () => {
+    const api = getCncApi() as unknown as {
+      machinePos: { value: { x: number; y: number; z: number } | null };
+      workPos: { value: { x: number; y: number; z: number } | null };
+    };
+    api.machinePos.value = { x: 15, y: 10, z: 12 };
+    api.workPos.value = { x: 15, y: 10, z: 12 };
+    store.stockHeight = 18;
+    store.stockHeightCheck = 'guessed';
+
+    const vbitGcode = [
+      '(camNC CAM)',
+      '(Stock: 100 x 80 x 18 mm)',
+      '(Tools Table:)',
+      '(T1 D=6.35 CR=0 TAPER=45deg - ZMIN=14 - 90 deg V-bit)',
+      'G21 G90',
+      'T1 M6',
+      'G0 X0 Y0 Z23',
+      'G1 Z16 F400',
+      'G1 X30 Y20 F1000',
+      'G0 Z23',
+    ].join('\n');
+    const roundoverGcode = [
+      '(camNC CAM)',
+      '(Stock: 100 x 80 x 18 mm)',
+      '(Tools Table:)',
+      '(T2 D=10 CR=0 ROUNDOVER R=3 TIP=4 - ZMIN=15 - roundover bit)',
+      'G21 G90',
+      'T2 M6',
+      'G0 X0 Y0 Z23',
+      'G1 Z15 F400',
+      'G1 X40 F1000',
+      'G0 Z23',
+    ].join('\n');
+
+    const vbitToolpath = renderScene(vbitGcode, '3d');
+    render(<DepthPanel toolpath={vbitToolpath} />);
+    expect(screen.getByRole('button', { name: 'Bottom', pressed: true })).toBeTruthy();
+    expect(screen.getByText('Guessed from the deepest cut, check it')).toBeTruthy();
+
+    act(() => useDepthView.getState().setSimEnabled(true));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Tool shape' })).toBeTruthy());
+
+    cleanup();
+    const roundoverToolpath = renderScene(roundoverGcode, '3d');
+    render(<DepthPanel toolpath={roundoverToolpath} />);
+    expect(screen.getByRole('button', { name: 'Bottom', pressed: true })).toBeTruthy();
+    expect(screen.getByTestId('scene').querySelector('canvas')).toBeTruthy();
   });
 });

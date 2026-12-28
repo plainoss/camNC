@@ -218,9 +218,24 @@ export function detachPartCopy(
       copies: candidate.copies!.filter(copy => copy.id !== copyId),
       features: candidate.features?.filter(feature => feature.copyId !== copyId),
     };
-    if (copy.pattern && next.pattern) {
-      const logical = Number(copyId.slice(copy.pattern.length + 1));
-      next.pattern = { ...next.pattern, excluded: [...new Set([...(next.pattern.excluded ?? []), logical])].sort((a, b) => a - b) };
+    if (copy.pattern && next.pattern && copyId.startsWith(`${copy.pattern}:`)) {
+      const suffix = copyId.slice(copy.pattern.length + 1);
+      const grid = /^(\d+)\.(\d+)$/.exec(suffix);
+      if (grid) {
+        const k = Number(grid[1]),
+          row = Number(grid[2]);
+        if (Number.isInteger(k) && k >= 0 && Number.isInteger(row) && row >= 1) {
+          const merged = [...(next.pattern.skipped ?? []), [k, row] as [number, number]].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+          next.pattern = {
+            ...next.pattern,
+            skipped: merged.filter((at, index) => index === 0 || at[0] !== merged[index - 1]![0] || at[1] !== merged[index - 1]![1]),
+          };
+        }
+      } else {
+        const logical = Number(suffix);
+        if (Number.isInteger(logical) && logical >= 1)
+          next.pattern = { ...next.pattern, excluded: [...new Set([...(next.pattern.excluded ?? []), logical])].sort((a, b) => a - b) };
+      }
     }
     return next;
   });

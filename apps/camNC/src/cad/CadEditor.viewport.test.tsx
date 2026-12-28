@@ -2,10 +2,12 @@ import '@/style.css';
 import { createPlateDocument } from '@wbcnc/cad';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { page, userEvent } from '@vitest/browser/context';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { kStudioCommands } from './studioCommands';
 import { endCadSession } from '@wbcnc/cad-editor/session';
+
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 
 const initialViewport = { width: window.innerWidth, height: window.innerHeight };
 const sessions: string[] = [];

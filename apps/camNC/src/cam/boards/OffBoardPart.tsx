@@ -12,6 +12,7 @@ export function OffBoardPart({
   inst,
   part,
   rotated,
+  angleDeg,
   left,
   top,
   pxPerMm,
@@ -25,6 +26,7 @@ export function OffBoardPart({
   inst: PartInstance;
   part: CamPartInfo;
   rotated: boolean;
+  angleDeg?: number;
   left: number;
   top: number;
   pxPerMm: number;
@@ -35,8 +37,8 @@ export function OffBoardPart({
   pinned: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
 }) {
-  const r = placedRect({ x: 0, y: 0, rotated }, inst);
-  const f = place({ x: 0, y: 0, rotated }, inst.size);
+  const r = placedRect({ x: 0, y: 0, rotated, angleDeg }, inst);
+  const f = place({ x: 0, y: 0, rotated, angleDeg }, inst.size);
   const [hover, setHover] = useState(false);
   return (
     <div
@@ -67,12 +69,12 @@ export function OffBoardPart({
         }}>
         <g transform="scale(1,-1)">
           <path
-            d={toD(part.shape.outlines, f)}
+            d={toD([...part.shape.outlines, ...part.shape.holes], f)}
+            fillRule="evenodd"
             className="fill-amber-500/10 stroke-amber-500"
             strokeWidth={1.5 / pxPerMm}
             strokeDasharray={`${6 / pxPerMm} ${4 / pxPerMm}`}
           />
-          <path d={toD(part.shape.holes, f)} className="fill-background/70" />
         </g>
         <text
           x={r.w / 2}

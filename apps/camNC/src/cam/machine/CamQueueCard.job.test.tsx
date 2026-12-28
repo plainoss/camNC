@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@wbcnc/ui/components/tooltip';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { instancesOf, reconcileBoards } from '../boards';
+import { instancesOf, newBoard, reconcileBoards } from '../boards';
 import { acceptDesign, saveDesignDraft } from '../cadDesign';
 import { camKeys, camWorker, modelKey, wrapCamWorker } from '../camQueries';
 import { activeStudioOf, createDesignJob, getJob, saveJob, type CamJobV1 } from '../jobDb';
@@ -29,7 +29,7 @@ afterEach(() => {
     s.toolpath = null;
     s.toolpathName = null;
   });
-  useBedEdit.setState({ mode: 'move' });
+  useBedEdit.setState(useBedEdit.getInitialState(), true);
 });
 
 /** A real 2-part job taken to the machine: the worker plans it, the card works on what comes back. */
@@ -190,5 +190,51 @@ describe('the machine queue with a real plan', () => {
       },
       { timeout: 10_000 }
     );
+  }, 120_000);
+
+  it('exact place hook saves sub-0.1mm placement with optional deg, survives board switching, leaves Undo empty, and clears on unmount', async () => {
+    const { job, client, boards } = await takeJob(all => {
+      const [first, ...rest] = all;
+      const [i0, i1] = first.items;
+      const boardA = { ...first, items: [i0], bed: { a: { x: 10, y: 20, deg: 15 } } };
+      const boardB = i1 && !rest.length ? [{ ...newBoard([], 12, 'oak', [i1]), name: 'B' }] : rest;
+      return [boardA, ...boardB];
+    });
+    const boardA = boards.find(b => b.name === 'A')!.id;
+    fireEvent.click(await entry(/Board A/));
+    await waitFor(() => expect(useBedEdit.getState().bed?.boardId).toBe(boardA), { timeout: 60_000 });
+    await waitFor(() => expect(useStore.getState().toolpath?.gcode).toBeTruthy(), { timeout: 60_000 });
+    expect(useBedEdit.getState().place).toEqual(expect.any(Function));
+
+    expect(useBedEdit.getState().place!({ x: 12.345, y: 45.678 })).toBe(true);
+    expect(client.getQueryData<CamJobV1>(camKeys.job(job.id))?.boards?.find(b => b.id === boardA)?.bed?.a).toEqual({
+      x: 12.345,
+      y: 45.678,
+      deg: 15,
+    });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo' }).disabled).toBe(true);
+    await waitFor(
+      async () => {
+        expect((await getJob(job.id))?.boards?.find(b => b.id === boardA)?.bed?.a).toEqual({
+          x: 12.345,
+          y: 45.678,
+          deg: 15,
+        });
+      },
+      { timeout: 10_000 }
+    );
+
+    // Switch to Board B and back to Board A: exact placement is restored into toolpathOffset.
+    fireEvent.click(card().getByRole('button', { name: 'Next board' }));
+    await waitFor(() => expect(useBedEdit.getState().bed?.boardId).not.toBe(boardA), { timeout: 60_000 });
+    useStore.getState().setToolpathOffset(useStore.getState().toolpathOffset.clone().set(0, 0, 0));
+
+    fireEvent.click(card().getByRole('button', { name: 'Previous board' }));
+    await waitFor(() => expect(useBedEdit.getState().bed?.boardId).toBe(boardA), { timeout: 60_000 });
+    expect(useStore.getState().toolpathOffset.x).toBe(12.345);
+    expect(useStore.getState().toolpathOffset.y).toBe(45.678);
+
+    cleanup();
+    expect(useBedEdit.getState().place).toBeNull();
   }, 120_000);
 });

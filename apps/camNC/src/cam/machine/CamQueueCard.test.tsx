@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanResult, ReleaseProgram } from '../camTypes';
 import type { JobBoard } from '../useJobBoards';
 import { currentEntry, machineQueue, useCamMachine, type QueueContext, type QueueEntry } from './camMachine';
+import { loadedToolKey } from '../showOnMachine';
 import { CamQueueCard } from './CamQueueCard';
 
 const hook = vi.hoisted(() => ({ value: {} as Record<string, unknown>, use: (): unknown => undefined }));
@@ -410,5 +411,214 @@ describe('the machine queue card', () => {
     setQueue([board('A')], [plan([3.175, 6])]);
     rerender(view());
     expect(card().queryByText(/Measure its/)).toBeNull();
+  });
+
+  it('invalidates Z zero and shows Swap the bit for equal-diameter swaps (flat <-> V-bit, T1 <-> T2, custom-named V-bit)', () => {
+    const api = getCncApi();
+    const flatKey = '[null,1,6,null,null,null]';
+    const vbitKey = '[null,3,6,null,null,null,"v",90,0]';
+    const altFlatKey = '[null,2,6,null,null,null]';
+    const p = {
+      ...plan([6, 6, 6]),
+      programs: [
+        { tool: 1, diameter: 6, toolKey: flatKey, gcode: gcodeOf('flat 6 T1'), timeMin: 1 },
+        { tool: 3, diameter: 6, shape: 'v' as const, name: 'Chamfer 90', toolKey: vbitKey, gcode: gcodeOf('vbit 6 T3'), timeMin: 1 },
+        { tool: 2, diameter: 6, toolKey: altFlatKey, gcode: gcodeOf('flat 6 T2'), timeMin: 1 },
+      ],
+    };
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+    expect(loadedToolKey()).toBe(flatKey);
+
+    // 1. 6 mm flat -> 6 mm custom-named V-bit: invalidates Z0 and shows V-bit swap label.
+    api.zZeroedAt.value = 111;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    expect(loadedToolKey()).toBe(vbitKey);
+    expect(card().getByText(/Swap the bit to the Chamfer 90/)).toBeTruthy();
+
+    // 2. 6 mm V-bit -> 6 mm flat (T2): invalidates Z0 and shows Swap the bit to ⌀6 mm.
+    api.zZeroedAt.value = 222;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:2');
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    expect(loadedToolKey()).toBe(altFlatKey);
+    expect(card().getByText(/Swap the bit to ⌀6 mm/)).toBeTruthy();
+
+    // 3. T2 6 mm -> T1 6 mm via Prev button (load()): invalidates Z0 even when jumping back to flat.
+    // First test unnamed shape:'v' fallback label when switching back to A:bit:1.
+    const unnamedV = {
+      ...p,
+      programs: [
+        p.programs[0],
+        { tool: 3, diameter: 6, shape: 'v' as const, toolKey: vbitKey, gcode: gcodeOf('vbit 6 T3'), timeMin: 1 },
+        p.programs[2],
+      ],
+    };
+    setQueue([board('A')], [unnamedV]);
+    rerender(view());
+    api.zZeroedAt.value = 333;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Previous board' }));
+    setQueue([board('A')], [unnamedV]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+    expect(card().getByText(/Swap the bit to the ⌀6 mm V-bit/)).toBeTruthy();
+
+    // External toolpath mutation clears loadedToolKey() cleanly.
+    useStore.getState().updateToolpath(gcodeOf('external'), 'external.gcode');
+    expect(loadedToolKey()).toBeNull();
+  });
+
+  it('does not show Swap the bit or clear Z0 when two programs share the same tool identity', () => {
+    const api = getCncApi();
+    const sharedKey = '[null,1,3.175,null,null,null]';
+    const p = {
+      ...plan([3.175, 3.175]),
+      programs: [
+        { tool: 1, diameter: 3.175, toolKey: sharedKey, gcode: gcodeOf('p1'), timeMin: 1 },
+        { tool: 1, diameter: 3.175, toolKey: sharedKey, gcode: gcodeOf('p2'), timeMin: 1 },
+      ],
+    };
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+    api.zZeroedAt.value = 444;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(api.zZeroedAt.value).toBe(444);
+    expect(api.zInvalidatedReason.value).toBeNull();
+    expect(card().queryByText(/Swap the bit/)).toBeNull();
+  });
+
+  it('allows reviewing the last board after all boards are cut via Previous board or Review last board without falsely invalidating Z0', () => {
+    const api = getCncApi();
+    const p = plan([3.175, 6], 'a');
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+
+    // Complete 1/2 -> 2/2 -> done.
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(useStore.getState().toolDiameter).toBe(6);
+
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBeNull();
+    expect(loadedGcode()).toBeUndefined();
+    expect(card().getByText('All boards are cut.')).toBeTruthy();
+    expect(card().getByText('2 programs complete.')).toBeTruthy();
+
+    const prevBtn = card().getByRole<HTMLButtonElement>('button', { name: 'Previous board' });
+    const reviewBtn = card().getByRole<HTMLButtonElement>('button', { name: 'Review last board' });
+    expect(prevBtn.disabled).toBe(false);
+    expect(reviewBtn.disabled).toBe(false);
+
+    // Setup lock disables both review controls.
+    useCamMachine.setState({ preparingRun: true });
+    rerender(view());
+    expect(prevBtn.disabled).toBe(true);
+    expect(reviewBtn.disabled).toBe(true);
+    useCamMachine.setState({ preparingRun: false });
+    rerender(view());
+
+    // Reviewing last board from completed state preserves Z0 (does not falsely compare against e.bitBefore = 3.175).
+    api.zZeroedAt.value = 789;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(reviewBtn);
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:1');
+    expect(loadedGcode()).toBe(p.programs[1].gcode);
+    expect(api.zZeroedAt.value).toBe(789);
+    expect(api.zInvalidatedReason.value).toBeNull();
+
+    // Navigating backward from A:bit:1 (6 mm) to A:bit:0 (3.175 mm) DOES invalidate Z0.
+    fireEvent.click(card().getByRole('button', { name: 'Previous board' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(loadedGcode()).toBe(p.programs[0].gcode);
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+  });
+
+  it('Previous board from completed single-program queue loads the last program, and incompatible machine toolDiameter still invalidates Z0', () => {
+    const api = getCncApi();
+    const p = plan([6], 'single');
+    setQueue([board('A')], [p]);
+    const { rerender } = render(view());
+    fireEvent.click(card().getByRole('button', { name: 'Done, next' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+
+    expect(card().getByText('All boards are cut.')).toBeTruthy();
+    expect(card().getByText('1 program complete.')).toBeTruthy();
+
+    // Simulate a different bit loaded in the machine before clicking Previous board.
+    useStore.getState().setToolDiameter(3.175);
+    api.zZeroedAt.value = 654;
+    api.zInvalidatedReason.value = null;
+    fireEvent.click(card().getByRole('button', { name: 'Previous board' }));
+    setQueue([board('A')], [p]);
+    rerender(view());
+    expect(useCamMachine.getState().active).toBe('A:bit:0');
+    expect(loadedGcode()).toBe(p.programs[0].gcode);
+    expect(api.zZeroedAt.value).toBeNull();
+    expect(api.zInvalidatedReason.value).toBe('bit-swap');
+  });
+
+  it('shows done/remaining summary, release tool diameters, and Swap bit badges in the queue popover', () => {
+    const a = {
+      ...plan([3.175, 6], 'a'),
+      programs: [
+        { tool: 1, diameter: 3.175, gcode: gcodeOf('a T1'), timeMin: 2.2 },
+        { tool: 2, diameter: 6, gcode: gcodeOf('a T2'), timeMin: Number.NaN },
+      ],
+      release: [
+        release('free', 3.175, { parts: [{ name: 'P1', at: { x: 1, y: 1 } }], timeMin: 1.4 }),
+        release('tabs', 3.175, { tabs: [{ x: 2, y: 2 }] as never, timeMin: 0.6 }),
+      ],
+    } as PlanResult;
+    const queue = setQueue([board('A')], [a]);
+    // Include one stale doneId alongside one matching doneId.
+    useCamMachine.setState({ done: ['stale:old#0', queue[0].doneId] });
+    render(view());
+
+    fireEvent.click(card().getByRole('button', { name: /^Board queue/ }));
+    const dialog = screen.getByRole('dialog');
+    // Done: queue[0] (2.2 min), remaining: 0 (NaN ignored) + 1.4 + 0.6 = 2.0 -> Remaining ≈2 min; 1/4 done.
+    expect(within(dialog).getByText(/1\/4 done · Remaining ≈2 min/)).toBeTruthy();
+
+    const list = within(dialog).getByRole('list', { name: 'Board queue' });
+    const firstRow = within(list).getByRole('button', { name: /Board A · T1 ⌀3\.175/ });
+    const secondRow = within(list).getByRole('button', { name: /Board A · T2 ⌀6/ });
+    const freeRow = within(list).getByRole('button', { name: /Board A · free parts/ });
+    const tabsRow = within(list).getByRole('button', { name: /Board A · remove tabs/ });
+
+    expect(within(firstRow).queryByText('Swap bit')).toBeNull();
+    expect(within(secondRow).getByText('Swap bit')).toBeTruthy();
+    expect(within(freeRow).getByText('Swap bit')).toBeTruthy();
+    expect(within(freeRow).getByText('⌀3.175 mm')).toBeTruthy();
+    expect(within(freeRow).getByText(/1 parts · ≈2 min auto/)).toBeTruthy();
+    expect(within(tabsRow).queryByText('Swap bit')).toBeNull();
+    expect(within(tabsRow).getByText('⌀3.175 mm')).toBeTruthy();
+    expect(within(tabsRow).getByText(/1 tabs · ≈1 min auto/)).toBeTruthy();
   });
 });

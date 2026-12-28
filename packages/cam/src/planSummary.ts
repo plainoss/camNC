@@ -6,6 +6,7 @@ import { checkProgramSafety, type SafetyFilter } from './safety';
 import { progressOver, type OnProgress } from './progress';
 import { setupSheet } from './setupSummary';
 import { estimateProgramTime } from './timing';
+import { toolIdentityKey } from './toolIdentity';
 import type { CamSettings, Operation, PartCam } from './toolpaths';
 import type { OpSummary, PlanResult } from './plan';
 
@@ -69,6 +70,7 @@ export function summarize(
     return {
       tool: tool.number,
       diameter: tool.diameter,
+      toolKey: toolIdentityKey(tool),
       ...(tool.name && { name: tool.name }),
       ...(tool.shape && tool.shape !== 'flat' && { shape: tool.shape }),
       gcode,

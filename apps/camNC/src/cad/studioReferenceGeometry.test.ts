@@ -1,4 +1,13 @@
-import { addLine, addRectangle, createCadPart, parseCadDocument, solveCadDocument, withUsedPoints } from '@wbcnc/cad';
+import {
+  addCircle,
+  addLine,
+  addRectangle,
+  createCadPart,
+  parseCadDocument,
+  solveCadDocument,
+  withUsedPoints,
+  type CadCircleEntity,
+} from '@wbcnc/cad';
 import { expect, it } from 'vitest';
 import { inheritedCopyFixture, orderedCopyFixture } from '@/test/orderedCopyFixture';
 import { assemblyModel } from './assemblyModel';
@@ -117,4 +126,35 @@ it('refuses a virtual Add-body corner association that raw generation cannot per
   expect(used.sketch).toBe(target.sketch);
   expect(model.instances.some(instance => instance.partId === f.childId && instance.copyId === f.copyId)).toBe(true);
   expect(JSON.stringify(f.document)).toBe(bytes);
+});
+
+it.each([false, true])('refuses a final-pose analytic circle link when generation and physical poses disagree, mirrored=%s', mirrored => {
+  const f = orderedCopyFixture(mirrored);
+  f.document.parts[0]!.sketch = addCircle(f.document.parts[0]!.sketch, { x: 40, y: 30, radius: 10 });
+  const before = JSON.stringify(f.document);
+  const model = assemblyModel(f.document);
+  const edges = partEdgesOnPlane(model.meshes, frame, model.instances, f.document, model.placements);
+  const circleEdge = edges.find(edge => edge.copyId === f.copyId && edge.curve?.kind === 'circle' && edge.onPlane)!;
+  expect(circleEdge).toBeDefined();
+  const target = createCadPart('Reference circle');
+  target.extrude = false;
+  target.drawnOn = { on: { plane: 'top' }, offset: 18 };
+  const used = addUsedPartEdges(target.sketch, edges, [circleEdge.key], f.document, frame, target.id);
+  expect(used.problem).toBe('Use: this geometry cannot be linked to its source corners yet.');
+  expect(used.sketch).toBe(target.sketch);
+  expect(JSON.stringify(f.document)).toBe(before);
+});
+
+it('strips used metadata from circles and arcs in physicalCadView', () => {
+  const f = orderedCopyFixture();
+  f.document.parts[0]!.sketch = addCircle(f.document.parts[0]!.sketch, { x: 40, y: 30, radius: 10 });
+  const circle = f.document.parts[0]!.sketch.entities.find((e): e is CadCircleEntity => e.type === 'circle')!;
+  const dependent = createCadPart('Generated circle body', 3);
+  dependent.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+  dependent.sketch = addCircle(dependent.sketch, { x: 340, y: 30, radius: 10 });
+  const depCircle = dependent.sketch.entities.find((e): e is CadCircleEntity => e.type === 'circle')!;
+  depCircle.used = { partId: f.partId, copyId: f.copyId, side: 'top', entityId: circle.id };
+  const source = { ...f.document, parts: [...f.document.parts, dependent] };
+  const frozen = studioGeometry(source).document.parts.find(part => part.id === dependent.id)!;
+  expect(frozen.sketch.entities.find(entity => entity.id === depCircle.id)).not.toHaveProperty('used');
 });

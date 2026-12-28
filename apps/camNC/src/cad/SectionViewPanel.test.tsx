@@ -216,3 +216,56 @@ it('inherits the design length suffix while leaving explicitly typed units uncha
   expect(offset).toHaveValue('9mm');
   expect(field.querySelector('[aria-hidden="true"]')).toBeNull();
 });
+
+it('switches Exclude/Include tabs, activates item picking on box click, and adds/removes item chips without toggling box picking', async () => {
+  const onModeChange = vi.fn(),
+    onTogglePickingItems = vi.fn(),
+    onAddItem = vi.fn(),
+    onRemoveItem = vi.fn();
+  const availableItems = [
+    { key: 'p1', name: 'Panel 1' },
+    { key: 'p2', name: 'Panel 2' },
+  ];
+  const { rerenderPanel } = setup({
+    mode: 'exclude',
+    items: ['p1'],
+    availableItems,
+    pickingItems: false,
+    onModeChange,
+    onTogglePickingItems,
+    onAddItem,
+    onRemoveItem,
+  });
+
+  const excludeTab = screen.getByRole('tab', { name: 'Exclude' });
+  const includeTab = screen.getByRole('tab', { name: 'Include' });
+  expect(excludeTab).toHaveAttribute('aria-selected', 'true');
+  expect(includeTab).toHaveAttribute('aria-selected', 'false');
+
+  const group = screen.getByRole('group', { name: 'Items to exclude' });
+  expect(group).not.toHaveAttribute('data-active');
+
+  await userEvent.click(within(group).getByText('Items to exclude'));
+  expect(onTogglePickingItems).toHaveBeenCalledTimes(1);
+
+  rerenderPanel({ pickingItems: true });
+  expect(group).toHaveAttribute('data-active');
+  expect(screen.getByRole('status')).toHaveTextContent('Click a part in the view to exclude it.');
+
+  await userEvent.click(within(group).getByRole('button', { name: 'Remove Panel 1' }));
+  expect(onRemoveItem).toHaveBeenCalledWith('p1');
+  expect(onTogglePickingItems).toHaveBeenCalledTimes(1);
+
+  await userEvent.selectOptions(within(group).getByRole('combobox', { name: 'Add item to exclude' }), 'p2');
+  expect(onAddItem).toHaveBeenCalledWith('p2');
+  expect(onTogglePickingItems).toHaveBeenCalledTimes(1);
+
+  await userEvent.click(includeTab);
+  expect(onModeChange).toHaveBeenCalledWith('include');
+
+  rerenderPanel({ mode: 'include', items: ['p2'], pickingItems: false });
+  expect(includeTab).toHaveAttribute('aria-selected', 'true');
+  const includeGroup = screen.getByRole('group', { name: 'Items to include' });
+  expect(within(includeGroup).getByRole('button', { name: 'Remove Panel 2' })).toBeVisible();
+  expect(within(includeGroup).getByRole('combobox', { name: 'Add item to include' })).toBeVisible();
+});

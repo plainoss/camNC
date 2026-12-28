@@ -175,4 +175,30 @@ describe('Plan settings', () => {
     expect(ramp.value).toBe('480');
     expect(useCuttingData.getState().saved[cuttingKey(bit, 'oak')]).toBeUndefined();
   });
+
+  it('reflects live entry and finish lap settings in the summary alongside Z0, climb cut, and Operations hint', () => {
+    const { rerender } = render(
+      <TooltipProvider>
+        <PlanSettingsPanel value={kDefaultPlan} material="oak" onChange={() => {}} />
+      </TooltipProvider>
+    );
+    expect(screen.getByText(/Z0 at the bottom of the board/)).toBeTruthy();
+    expect(screen.getByText(/plunge entry/)).toBeTruthy();
+    expect(screen.getByText(/no finish lap \(one lap per stepdown, straight to size\)/)).toBeTruthy();
+    expect(screen.getByText(/climb cut/)).toBeTruthy();
+    expect(screen.getByText(/on the Operations tab/)).toBeTruthy();
+
+    rerender(
+      <TooltipProvider>
+        <PlanSettingsPanel value={{ ...kDefaultPlan, entry: 'ramp', finishLap: true }} material="oak" onChange={() => {}} />
+      </TooltipProvider>
+    );
+    expect(screen.getByText(/Z0 at the bottom of the board/)).toBeTruthy();
+    expect(screen.getByText(/ramp entry/)).toBeTruthy();
+    expect(screen.getByText(/finish lap on/)).toBeTruthy();
+    expect(screen.queryByText(/plunge entry/)).toBeNull();
+    expect(screen.queryByText(/no finish lap/)).toBeNull();
+    expect(screen.getByText(/climb cut/)).toBeTruthy();
+    expect(screen.getByText(/on the Operations tab/)).toBeTruthy();
+  });
 });

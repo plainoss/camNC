@@ -1,6 +1,7 @@
 import {
   addCircle,
   addConstraint,
+  addEllipse,
   addLine,
   createCadDocument,
   createCadPart,
@@ -236,5 +237,59 @@ describe('modification tools through real pointer and keyboard input', () => {
     await checked();
     expect(lineEnds(latest(), line.id)).toEqual(expect.arrayContaining([expect.objectContaining({ x: 80, y: 40 })]));
     expect(latest().constraints.find(c => c.label === 'Length')).toMatchObject({ value: 60 });
+  });
+
+  it('offsets a selected ellipse via pointer and keyboard, edits its signed value, and supports Undo', async () => {
+    const source = createCadDocument(),
+      part = createCadPart();
+    part.sketch = addEllipse(part.sketch, {
+      center: { x: 60, y: 40 },
+      axis: { x: 100, y: 40 },
+      through: { x: 60, y: 60 },
+    });
+    const ellipse = part.sketch.entities.find(e => e.type === 'ellipse')!;
+    if (ellipse.type !== 'ellipse') throw new Error('Expected ellipse');
+    part.sketch.entities = part.sketch.entities.map(e => (e.type === 'point' && e.id === ellipse.centerId ? { ...e, fixed: true } : e));
+    part.sketch = addConstraint(part.sketch, {
+      type: 'horizontalPoints',
+      pointAId: ellipse.majorStartId,
+      pointBId: ellipse.majorEndId,
+    });
+    part.sketch = addConstraint(part.sketch, {
+      type: 'distance',
+      pointAId: ellipse.majorStartId,
+      pointBId: ellipse.majorEndId,
+      value: 80,
+      label: 'Major',
+    });
+    part.sketch = addConstraint(part.sketch, {
+      type: 'distance',
+      pointAId: ellipse.minorStartId,
+      pointBId: ellipse.minorEndId,
+      value: 40,
+      label: 'Minor',
+    });
+    source.parts.push(part);
+
+    const { canvas, click, latest } = await setup(source);
+    await click(60 + 40 * Math.SQRT1_2, 40 + 20 * Math.SQRT1_2);
+    await userEvent.keyboard('o');
+    expect(canvas.querySelectorAll('[data-modification-preview] [data-visible-curve]')).toHaveLength(1);
+    await userEvent.keyboard('5{Enter}');
+    await checked();
+
+    const group = latest().constraints.find(c => c.type === 'offset');
+    expect(group).toMatchObject({ type: 'offset', value: 5 });
+    expect(latest().entities.filter(e => e.type === 'spline' && e.closed)).toHaveLength(1);
+
+    await userEvent.keyboard('{Escape}{Escape}');
+    await userEvent.dblClick(screen.getByRole('button', { name: /^Edit Offset: 5 mm$/i }));
+    await userEvent.keyboard('-4{Enter}');
+    await checked();
+    expect(latest().constraints.find(c => c.type === 'offset')).toMatchObject({ value: -4 });
+
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await checked();
+    expect(latest().constraints.find(c => c.type === 'offset')).toMatchObject({ value: 5 });
   });
 });

@@ -340,7 +340,7 @@ describe('circular part pattern controls', () => {
         />
       </div>
     );
-    for (const name of ['Equal spacing', 'Opposite direction']) {
+    for (const name of ['Equal spacing', 'Opposite direction', 'Centered', 'Skip instances']) {
       const checkbox = screen.getByRole('checkbox', { name });
       const rowStyle = getComputedStyle(checkbox.closest('label')!);
       expect(rowStyle.display).toBe('flex');
@@ -355,5 +355,70 @@ describe('circular part pattern controls', () => {
     expect(selectionStyle.borderTopWidth).toBe('1px');
     expect(selectionStyle.borderTopColor).toBe('rgb(119, 118, 128)');
     expect(selectionStyle.backgroundColor).toBe('rgb(238, 236, 245)');
+  });
+
+  it('toggles centered layout and clears centered when switching from circular to linear', () => {
+    const { latest } = setup(circular);
+    const centeredBox = screen.getByRole('checkbox', { name: 'Centered' });
+    expect(centeredBox).toBeEnabled();
+    expect(centeredBox).not.toBeChecked();
+    fireEvent.click(centeredBox);
+    expect(centeredBox).toBeChecked();
+    expect(latest().parts[0]!.pattern!.centered).toBe(true);
+    // Changing count keeps centered enabled.
+    fireEvent.change(screen.getByLabelText('Instance count'), { target: { value: '5' } });
+    fireEvent.blur(screen.getByLabelText('Instance count'));
+    expect(latest().parts[0]!.pattern!.centered).toBe(true);
+    expect(latest().parts[0]!.copies).toHaveLength(4);
+    // Converting Circular -> Linear clears centered.
+    fireEvent.change(screen.getByLabelText('Pattern type'), { target: { value: 'linear' } });
+    expect(latest().parts[0]!.pattern!.circular).toBeUndefined();
+    expect(latest().parts[0]!.pattern!.centered).toBeUndefined();
+    expect(latest().parts[0]!.copies).toHaveLength(4);
+    // Unchecking Centered on circular clears it cleanly.
+    fireEvent.change(screen.getByLabelText('Pattern type'), { target: { value: 'circular' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Centered' }));
+    expect(latest().parts[0]!.pattern!.centered).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Centered' }));
+    expect(latest().parts[0]!.pattern!.centered).toBeUndefined();
+  });
+
+  it('toggles skipped instance slots, keeps skip strip open until unchecked and preserves out-of-range slots across shrink', () => {
+    const { latest } = setup(circular);
+    const skipBox = screen.getByRole('checkbox', { name: 'Skip instances' });
+    expect(skipBox).toBeEnabled();
+    expect(skipBox).not.toBeChecked();
+    expect(screen.queryByRole('group', { name: 'Skipped instances' })).toBeNull();
+    fireEvent.click(skipBox);
+    expect(skipBox).toBeChecked();
+    const instance2 = screen.getByRole('button', { name: 'Instance 2' });
+    const instance3 = screen.getByRole('button', { name: 'Instance 3' });
+    const instance4 = screen.getByRole('button', { name: 'Instance 4' });
+    expect(instance2).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(instance4);
+    expect(latest().parts[0]!.pattern!.excluded).toEqual([3]);
+    expect(screen.getByRole('button', { name: 'Instance 4' })).toHaveAttribute('aria-pressed', 'true');
+    // Un-skipping the last slot keeps Skip instances checked and the strip open until explicitly unchecked.
+    fireEvent.click(screen.getByRole('button', { name: 'Instance 4' }));
+    expect(latest().parts[0]!.pattern!.excluded).toBeUndefined();
+    expect(skipBox).toBeChecked();
+    expect(screen.getByRole('group', { name: 'Skipped instances' })).toBeVisible();
+    // Re-skip slot 3 (Instance 4), shrink count to 3 (not stripping slot 3), then regrow to 4.
+    fireEvent.click(instance4);
+    expect(latest().parts[0]!.pattern!.excluded).toEqual([3]);
+    fireEvent.change(screen.getByLabelText('Instance count'), { target: { value: '3' } });
+    fireEvent.blur(screen.getByLabelText('Instance count'));
+    expect(latest().parts[0]!.pattern!.excluded).toEqual([3]);
+    expect(screen.queryByRole('button', { name: 'Instance 4' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Instance count'), { target: { value: '4' } });
+    fireEvent.blur(screen.getByLabelText('Instance count'));
+    expect(latest().parts[0]!.pattern!.excluded).toEqual([3]);
+    expect(screen.getByRole('button', { name: 'Instance 4' })).toHaveAttribute('aria-pressed', 'true');
+    expect(instance3).toHaveAttribute('aria-pressed', 'false');
+    // Explicitly unchecking Skip instances clears excluded and hides the strip.
+    fireEvent.click(skipBox);
+    expect(skipBox).not.toBeChecked();
+    expect(latest().parts[0]!.pattern!.excluded).toBeUndefined();
+    expect(screen.queryByRole('group', { name: 'Skipped instances' })).toBeNull();
   });
 });

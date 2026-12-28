@@ -1,19 +1,31 @@
-import { saveMachinePlacement } from '@/cam/machine/saveMachinePlacement';
+import { isManufacturingLocked, pinManufacturingRun, useCamMachine } from '@/cam/machine/camMachine';
+import { matchesResumableSetup, type ManufacturingSnapshot } from '@/cam/machine/manufacturingSnapshot';
+import { recordNativeRun } from '@/cam/machine/nativeRunHistory';
+import {
+  NativePreparationFailure,
+  prepareNativeRun,
+  rollbackNativePreparation,
+  type NativePreparationReceipt,
+} from '@/cam/machine/nativeRunPreparation';
 import { getCncApi } from '@/lib/fluidnc/machine';
-import { useStore, getMachineBounds } from '@/store/store';
-import { Vector3 } from 'three';
-import { signal } from '@preact/signals-react';
+import { getMachineBounds, useStore } from '@/store/store';
+import { guessZeroAt } from '@/visualize/depthInspection';
+import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
+import type { ParsedToolpath } from '@/visualize/gcodeParsing';
 import { toast } from '@wbcnc/ui/components/sonner';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { isDemoMode } from '../demo/demo-mode';
+import { cleanupRetiredExecutionFiles, retireExecutionFiles } from './executionFiles';
+import { executionReference, sameExecutionReference, type ExecutionReference } from './executionOwnership';
+import { isKnownExecutionFile, isKnownExecutionProgram, rememberExecutionProgram } from './executionProgram';
 import {
   invalidateJobRecovery,
   JobRecord,
   readJobRecordHead,
-  saveJobRecordAtHead,
   sameJobExecution,
+  saveJobRecordAtHead,
   type JobRecordHead,
 } from './jobRecord';
-import { isDemoMode } from '../demo/demo-mode';
 import {
   applyRecord,
   InterruptedJob,
@@ -23,27 +35,19 @@ import {
   runningJobName,
   showRecordedNativeRun,
 } from './jobRecovery';
-import type { Macro } from './macros';
-import { buildResumeProgram, parseProgram, programBounds } from './resume';
-import { checkPosition, checkTravel, getJobChecklist } from './workflow';
+import { assertProgramSafety, errorText, prepareResume } from './jobsSafetyResume';
+import { assertEffectiveXYZero, confirmedXYZero, reportedXYZero } from './jobsZero';
+import { checkPosition, getJobChecklist } from './workflow';
 import { resolveZZeroTier } from './zZero';
-import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
-import { isManufacturingLocked, pinManufacturingRun, useCamMachine } from '@/cam/machine/camMachine';
-import { recordNativeRun } from '@/cam/machine/nativeRunHistory';
-import {
-  NativePreparationFailure,
-  prepareNativeRun,
-  rollbackNativePreparation,
-  type NativePreparationReceipt,
-} from '@/cam/machine/nativeRunPreparation';
-import { cleanupRetiredExecutionFiles, retireExecutionFiles } from './executionFiles';
-import { executionReference, sameExecutionReference, type ExecutionReference } from './executionOwnership';
-import { isKnownExecutionFile, isKnownExecutionProgram, rememberExecutionProgram } from './executionProgram';
-import { matchesResumableSetup, type ManufacturingSnapshot } from '@/cam/machine/manufacturingSnapshot';
 
-export function errorText(err: unknown) {
-  return err instanceof Error ? err.message : String(err);
-}
+export { assertProgramSafety, auditResumeProgramSafety, errorText, prepareResume, resumeSafeZ, runMacro } from './jobsSafetyResume';
+export {
+  machineZeroPreview,
+  moveTargetPreview,
+  moveToolpathToMachineZero,
+  setXYZeroFromToolpath,
+  zeroXYAtBit,
+} from './jobsZero';
 
 /** Legacy shared filename, retained only to recognize older controller files. */
 export const kJobFileName = 'camnc.gcode';
@@ -85,99 +89,6 @@ export async function stopJob() {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   api.softReset();
-}
-
-/** Shows where the program would run from the zero on the controller, while the user looks at running from there. */
-export const machineZeroPreview = signal(false);
-/** Shows the way the bit would go, in machine coordinates, while the user points at a move. */
-export const moveTargetPreview = signal<{ x: number; y: number } | null>(null);
-
-/** Set the machine's work XY zero to where the toolpath is placed on the camera view. */
-export function setXYZeroFromToolpath(move = false) {
-  if (isManufacturingLocked()) return Promise.resolve();
-  const api = getCncApi();
-  const { x, y } = useStore.getState().toolpathOffset;
-  const promise = move ? api.setWorkspaceXYZeroAndMove(x, y) : api.setWorkspaceXYZero(x, y);
-  toast.promise(promise, {
-    loading: 'Setting XY zero…',
-    success: `XY zero set to ${x.toFixed(2)}, ${y.toFixed(2)}`,
-    error: err => `Setting XY zero failed: ${errorText(err)}`,
-  });
-  return promise.catch(() => {});
-}
-
-function assertEffectiveXYZero(
-  workspace: { x: number; y: number } | null | undefined,
-  effective: { x: number; y: number } | null | undefined
-) {
-  if (workspace && effective && (Math.abs(workspace.x - effective.x) > 0.01 || Math.abs(workspace.y - effective.y) > 0.01))
-    throw new Error('The effective XY offset differs from the workspace zero. Review or clear G92 offsets before starting.');
-}
-
-/** The effective work offset once its XY reports `target`, or null when the controller never reports it. */
-async function reportedXYZero(api: ReturnType<typeof getCncApi>, target: { x: number; y: number }, assertCurrent: () => void) {
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    assertCurrent();
-    const wco = api.status.value?.wco;
-    if (wco && Math.abs(target.x - wco.x) <= 0.01 && Math.abs(target.y - wco.y) <= 0.01) return structuredClone(wco);
-    if (Date.now() >= deadline) return null;
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
-}
-
-/** Table replies may precede the effective-offset status report after G10. */
-async function confirmedXYZero(api: ReturnType<typeof getCncApi>, assertCurrent: () => void) {
-  const zero = await api.getCurrentZero();
-  const wco = await reportedXYZero(api, zero, assertCurrent);
-  if (!wco) {
-    assertEffectiveXYZero(zero, api.status.value?.wco);
-    throw new Error('Wait for a machine position report before using its zero.');
-  }
-  return { zero, wco };
-}
-
-/** Save the physical placement before preparation can lock the editor's deferred drag save. */
-export async function moveToolpathToMachineZero() {
-  if (isManufacturingLocked()) return false;
-  const api = getCncApi();
-  const host = api.host.value;
-  const machine = useCamMachine.getState();
-  const stillCurrent = () =>
-    !isManufacturingLocked() &&
-    api === getCncApi() &&
-    api.host.value === host &&
-    useCamMachine.getState().jobId === machine.jobId &&
-    useCamMachine.getState().active === machine.active;
-  let zero: Awaited<ReturnType<typeof api.getCurrentZero>>;
-  try {
-    ({ zero } = await confirmedXYZero(api, () => {
-      if (!stillCurrent()) throw new Error('The machine or setup changed before its zero was confirmed.');
-    }));
-    await saveMachinePlacement(zero.x, zero.y, stillCurrent);
-  } catch (error) {
-    toast.error('Unable to move the job to the machine zero', { description: errorText(error) });
-    return false;
-  }
-  if (!stillCurrent()) return false;
-  const store = useStore.getState();
-  store.setIsToolpathDragging(true);
-  store.setToolpathOffset(new Vector3(zero.x, zero.y, zero.z));
-  setTimeout(() => useStore.getState().setIsToolpathDragging(false));
-  toast.success('Toolpath moved to the machine zero', { description: `${zero.x.toFixed(2)}, ${zero.y.toFixed(2)}` });
-  return true;
-}
-
-/** Zero XY at the bit, and the toolpath follows: what's drawn stays where it will cut. */
-export async function zeroXYAtBit() {
-  if (isManufacturingLocked()) return;
-  try {
-    await getCncApi().zeroAxes(['x', 'y']);
-  } catch (err) {
-    toast.error('Zeroing failed', { description: errorText(err) });
-    return;
-  }
-  await moveToolpathToMachineZero();
 }
 
 const kUploadToast = 'upload-gcode';
@@ -404,12 +315,39 @@ async function dispatchExecution(context: RunContext, dispatch: Dispatch) {
   }
 }
 
+type DepthViewStore = typeof import('@/visualize/depthViewStore').useDepthView;
+let depthViewStore: DepthViewStore | null = null;
+let depthViewPromise: Promise<DepthViewStore | null> | null = null;
+
+function loadDepthViewStore(): Promise<DepthViewStore | null> {
+  if (depthViewStore) return Promise.resolve(depthViewStore);
+  if (!depthViewPromise) {
+    depthViewPromise = import('@/visualize/depthViewStore')
+      .then(mod => {
+        depthViewStore = mod.useDepthView;
+        return depthViewStore;
+      })
+      .catch(() => null);
+  }
+  return depthViewPromise;
+}
+
+// Preload eagerly in normal runtime; partial @/store/store test mocks (e.g. jobs.homing.test.ts) fall back safely.
+void loadDepthViewStore();
+
 async function startProgram(setXYZero: boolean) {
   const api = getCncApi();
-  const { toolpath, toolpathName } = useStore.getState();
+  const { toolpath, toolpathName, stockHeight } = useStore.getState();
   if (!toolpath?.gcode) throw new Error('No toolpath loaded');
   if (isManufacturingLocked()) throw new Error('Review or dismiss the original machine job before starting another program.');
   assertInsideTravel();
+  const safeStockHeight = stockHeight ?? 0;
+  const depthView = depthViewStore ?? (await loadDepthViewStore());
+  const chosenZeroAt = depthView?.getState().zeroAt ?? null;
+  const zeroAt =
+    chosenZeroAt ??
+    (typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined);
+  assertProgramSafety(toolpath.gcode, safeStockHeight, zeroAt);
   const context = captureRunContext(api),
     pendingZero = api.currentZero?.value,
     awaitingXYReport =
@@ -485,28 +423,6 @@ function assertInsideTravel() {
   throw new Error(message);
 }
 
-/** Machine Z to retract to before moving over the restart point: just below the top of the Z travel. */
-export function resumeSafeZ() {
-  const api = getCncApi();
-  const z = api.travel.value?.z;
-  return z ? z.max - 1 : (api.status.value?.mpos.z ?? null);
-}
-
-/** The program that resumes `job` at `line` (0-based), checked against the machine travel. */
-export function prepareResume(job: InterruptedJob, line: number) {
-  const api = getCncApi();
-  const safeZMachine = resumeSafeZ();
-  if (safeZMachine === null) throw new Error('The machine position is not known yet');
-  const resume = buildResumeProgram(parseProgram(job.record.gcode), { line, safeZMachine, name: job.record.toolpathName ?? undefined });
-  const travel = api.travel.value;
-  const wco = api.status.value?.wco;
-  const check =
-    travel && wco
-      ? checkTravel({ toolpathBounds: programBounds(parseProgram(resume.gcode)), workOffset: wco, travel, gcode: resume.gcode })
-      : null;
-  return { ...resume, travel: check };
-}
-
 /** Upload and run the program that resumes an interrupted job, and show it as the loaded toolpath. */
 export async function runResume(job: InterruptedJob, line: number) {
   const api = getCncApi(),
@@ -517,6 +433,10 @@ export async function runResume(job: InterruptedJob, line: number) {
     throw new Error('Review the original machine setup before resuming a different job.');
   if (api.host.value !== job.record.host) throw new Error('Reconnect to the original controller before resuming this job.');
   const resume = prepareResume(job, line);
+  if (resume.safetyBlocking) {
+    const errors = resume.safetyIssues.filter(w => w.severity === 'error');
+    throw new Error(`Cannot run program: ${errors.map(e => e.message).join('; ')}`);
+  }
   if (resume.travel?.blocking) throw new Error(resume.travel.details?.join(' ') ?? resume.travel.label);
   assertInsideTravel();
   const name = `${job.record.toolpathName ?? 'Job'} (from line ${line + 1})`,
@@ -576,22 +496,31 @@ export async function runResume(job: InterruptedJob, line: number) {
   });
 }
 
-export async function runMacro(macro: Macro) {
-  const promise = getCncApi().runMacro(macro);
-  toast.promise(promise, {
-    loading: `Running ${macro.name}…`,
-    success: `${macro.name} done`,
-    error: err => `${macro.name}: ${errorText(err)}`,
-  });
-  return promise.catch(() => {});
-}
-
 /** Pre-job checklist for the loaded toolpath, live from the store and the machine signals. */
 export function useJobChecklist() {
   'use no memo';
   const api = getCncApi();
   const toolpath = useStore(s => s.toolpath);
   const offset = useStore(s => s.toolpathOffset);
+  const stockHeight = useStore(s => s.stockHeight);
+  const chosenZeroAt = useSyncExternalStore(
+    onStoreChange => {
+      if (depthViewStore) return depthViewStore.subscribe(onStoreChange);
+      let unsubscribe: (() => void) | undefined;
+      let active = true;
+      void loadDepthViewStore().then(store => {
+        if (!active || !store) return;
+        unsubscribe = store.subscribe(onStoreChange);
+        onStoreChange();
+      });
+      return () => {
+        active = false;
+        unsubscribe?.();
+      };
+    },
+    () => depthViewStore?.getState().zeroAt ?? null,
+    () => null
+  );
   const homed = api.homed.value;
   const zZeroed = api.zZeroedAt.value !== null;
   const machineZero = api.currentZero.value;
@@ -606,6 +535,10 @@ export function useJobChecklist() {
   }, [api, toolpath, idle]);
   if (!toolpath) return [];
   const bounds = toolpath.getBounds();
+  const safeStockHeight = stockHeight ?? 0;
+  const zeroAt =
+    chosenZeroAt ??
+    (typeof (toolpath as Partial<ParsedToolpath>).getBounds === 'function' ? guessZeroAt(toolpath, safeStockHeight) : undefined);
   const zTier = resolveZZeroTier({
     zZeroedAt: api.zZeroedAt.value,
     gcodeSetsZ: hasProbeOrZeroCommand(toolpath.gcode),
@@ -626,5 +559,7 @@ export function useJobChecklist() {
     workOffset,
     travel,
     machinePosition: api.status.value?.mpos ?? null,
+    stockHeight: safeStockHeight,
+    zeroAt,
   });
 }

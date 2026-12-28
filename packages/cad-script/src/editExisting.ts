@@ -17,6 +17,7 @@ import {
   type CadPartJoint,
   type CadDocument,
   type CadPart,
+  type CadPartPattern,
   type DesignStep,
 } from '@wbcnc/cad';
 import type { DesignEdit, ExistingCutEdit, Len, PartCopy, PartEdit, ScriptStepEdit, ScriptStepSettings } from './editTypes';
@@ -264,13 +265,22 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
       split: ['suppressed'],
     };
     const circularPattern = step.kind === 'pattern' && !!getPart(step.partId).pattern?.circular;
-    const allowed = circularPattern ? ['count', 'suppressed'] : fields[step.kind];
+    const allowed = circularPattern ? ['count', 'centered', 'excluded', 'suppressed'] : fields[step.kind];
     const unknown = Object.keys(settings).find(key => !allowed.includes(key));
     if (unknown)
       fail(
         `${circularPattern ? 'Circular pattern' : step.kind} has no setting ${unknown}. Available settings: ${allowed.join(', ') || '(none)'}.`
       );
     if (settings.suppressed !== undefined && typeof settings.suppressed !== 'boolean') fail('suppressed must be true or false.');
+    if (settings.centered !== undefined && typeof settings.centered !== 'boolean') fail('centered must be true or false.');
+    if (
+      settings.excluded !== undefined &&
+      settings.excluded !== null &&
+      (!Array.isArray(settings.excluded) ||
+        settings.excluded.some(index => !Number.isInteger(index) || index < 1 || index >= 200) ||
+        new Set(settings.excluded).size !== settings.excluded.length)
+    )
+      fail('excluded must be null or an array of unique integers from 1 to 199.');
     if ((settings.count === null || settings.depth === null) && step.kind !== 'partCut')
       fail("Only a Joint's count or depth goes back to its default with null.");
     if (step.kind === 'partCut') {
@@ -342,7 +352,7 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
       const axis = settings.axis ?? current.axis;
       if (!['x', 'y', 'z'].includes(axis)) fail('Pattern axis must be x, y or z.');
       if (!(count >= 1 && count <= 200)) fail('A part pattern needs 1 to 200 parts.');
-      const next = {
+      const next: Omit<CadPartPattern, 'id'> = {
         ...current,
         count,
         spacing,
@@ -350,6 +360,10 @@ export function existingDesignEdit(ctx: EditContext, scope?: ExistingScope): Exi
         ...(settings.count !== undefined && { countExpression: typeof settings.count === 'string' ? settings.count : undefined }),
         ...(settings.spacing !== undefined && { spacingExpression: typeof settings.spacing === 'string' ? settings.spacing : undefined }),
         ...(settings.suppressed !== undefined && { suppressed: settings.suppressed ? (true as const) : undefined }),
+        ...(settings.centered !== undefined && { centered: settings.centered ? (true as const) : undefined }),
+        ...(settings.excluded !== undefined && {
+          excluded: settings.excluded === null ? undefined : [...settings.excluded].sort((a, b) => a - b),
+        }),
       };
       save(setPartPattern(ctx.get(), step.partId, next));
     }

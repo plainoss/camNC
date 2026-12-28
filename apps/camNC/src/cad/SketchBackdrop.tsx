@@ -2,7 +2,7 @@ import type { CadDocument } from '@wbcnc/cad';
 import { useEffect, useMemo } from 'react';
 import { ModelViewport, type SketchView, type ViewPlane } from '@/viewport/ModelViewport';
 import { assemblyModel } from './assemblyModel';
-import { partEdgesOnPlane, type PartEdge } from './partEdges';
+import { attachPiercingEdges, partEdgesOnPlane, piercingEdgesOnPlane, type PartEdge } from './partEdges';
 
 const always = () => true;
 const nothing = () => {};
@@ -31,8 +31,11 @@ export default function SketchBackdrop({
   const plane = JSON.stringify([view.origin, view.x, view.y, view.normal]);
   useEffect(() => {
     const [origin, x, y, normal] = JSON.parse(plane) as [SketchView['origin'], SketchView['x'], SketchView['y'], SketchView['normal']];
-    onEdges?.(partEdgesOnPlane(model.meshes, { origin, x, y, normal }, model.instances));
-  }, [model, plane, onEdges]);
+    const frame = { origin, x, y, normal };
+    const edges = partEdgesOnPlane(model.meshes, frame, model.instances, document, model.placements);
+    attachPiercingEdges(edges, piercingEdgesOnPlane(model.meshes, frame, model.instances));
+    onEdges?.(edges);
+  }, [model, document, plane, onEdges]);
   return (
     <div className="cad-sketch-backdrop" aria-hidden="true">
       <ModelViewport

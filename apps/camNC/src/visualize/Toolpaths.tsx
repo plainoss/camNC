@@ -2,15 +2,18 @@ import { animated, useSpring } from '@react-spring/three';
 import { Edges, Line, PivotControls, Plane, Text } from '@react-three/drei';
 import React, { Suspense, useMemo, useRef } from 'react';
 import { Matrix4, Object3D, Vector3 } from 'three';
-import { useIsToolpathHovered, useSetIsToolpathDragging, useStore, useToolDiameter, useMachineBounds } from '../store/store';
+import { useIsToolpathHovered, useMachineBoundsOrNull, useSetIsToolpathDragging, useStore, useToolDiameter } from '../store/store';
 import { useCamMachine } from '@/cam/machine/camMachine';
+import { traceBoundsState } from '@/lib/machine/traceBounds';
 import { LineAxesHelper } from './LineAxesHelper';
 import { ToolpathCanvasPlane } from './ToolpathCanvasPlane';
+import { checkToolpathBedFit, hasFiniteXYBounds } from './toolpathTravel';
 
 // Save z position above stock (live cam) plane.
 const kAboveStockZ = 500;
 
 const AnimatedPlane = animated(Plane);
+const noRaycast = () => null;
 
 function ToolpathBackgroundPlane() {
   const isToolpathHovered = useIsToolpathHovered();
@@ -59,8 +62,14 @@ function ToolpathBackgroundPlane() {
 }
 
 function UseableMachineSpaceOutline() {
-  const machineBounds = useMachineBounds();
+  const machineBounds = useMachineBoundsOrNull();
+  const toolpath = useStore(s => s.toolpath);
+  const toolpathOffset = useStore(s => s.toolpathOffset);
+  const bounds = toolpath?.getBounds();
+  const fit = machineBounds && hasFiniteXYBounds(bounds) ? checkToolpathBedFit(bounds, toolpathOffset, machineBounds) : null;
+  const outOfBounds = machineBounds !== null && fit !== null && !fit.inBounds;
   const corners = useMemo(() => {
+    if (!machineBounds) return null;
     return [
       [machineBounds.min.x, machineBounds.min.y],
       [machineBounds.min.x, machineBounds.max.y],
@@ -69,7 +78,39 @@ function UseableMachineSpaceOutline() {
       [machineBounds.min.x, machineBounds.min.y],
     ] as [number, number][];
   }, [machineBounds]);
-  return <Line depthTest={false} renderOrder={1000} points={corners} color="#0cd20c" linewidth={1} dashed dashSize={5} gapSize={5} />;
+  if (!corners) return null;
+  return (
+    <Line
+      depthTest={false}
+      renderOrder={1000}
+      points={corners}
+      color={outOfBounds ? '#ef4444' : '#0cd20c'}
+      linewidth={1}
+      dashed
+      dashSize={5}
+      gapSize={5}
+    />
+  );
+}
+
+function TraceBoundsOutline() {
+  'use no memo';
+  const { active, corners } = traceBoundsState.value;
+  if (!active || !corners || corners.length < 2) return null;
+  const points = corners.map(c => [c.x, c.y] as [number, number]);
+  return (
+    <Line
+      raycast={noRaycast}
+      depthTest={false}
+      renderOrder={1001}
+      points={points}
+      color="#22d3ee"
+      linewidth={2}
+      dashed
+      dashSize={8}
+      gapSize={5}
+    />
+  );
 }
 
 function ToolpathPositionText() {
@@ -114,6 +155,7 @@ export const GCodeVisualizer: React.FC = () => {
     <>
       <LineAxesHelper size={100} position-z={kAboveStockZ + 100} />
       <UseableMachineSpaceOutline />
+      <TraceBoundsOutline />
       <ToolpathTransformControls>
         <group
           position-z={kAboveStockZ}

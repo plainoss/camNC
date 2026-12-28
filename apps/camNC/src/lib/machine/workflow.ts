@@ -1,4 +1,6 @@
+import { type ZeroAt } from '@/visualize/depthInspection';
 import { hasProbeOrZeroCommand } from '@/visualize/gcodeChecks';
+import { auditGcodeSafety } from '@/visualize/toolpathAudit';
 import type { MachineTravel, Position } from '@wbcnc/fluidnc';
 import type { ZZeroTier } from './zZero';
 
@@ -12,7 +14,7 @@ export function machineView({ state, jobActive }: { state: string | null; jobAct
 }
 
 export interface ChecklistItem {
-  id: 'homed' | 'bounds' | 'travel' | 'position' | 'xy-zero' | 'z-zero' | 'tool-change';
+  id: 'homed' | 'bounds' | 'travel' | 'position' | 'xy-zero' | 'z-zero' | 'tool-change' | 'units' | 'incremental-mode' | 'program-safety';
   ok: boolean;
   label: string;
   /** Per-axis details, e.g. for the travel check. */
@@ -46,7 +48,8 @@ export function g53Targets(gcode: string): { axis: 'x' | 'y' | 'z'; value: numbe
     const line = raw.replace(/\(.*?\)|;.*$/g, '').toUpperCase();
     if (!/\bG53\b/.test(line)) continue;
     for (const match of line.matchAll(/([XYZ])\s*(-?\d*\.?\d+)/g)) {
-      out.push({ axis: match[1]!.toLowerCase() as 'x' | 'y' | 'z', value: Number(match[2]) });
+      const value = Number(match[2]);
+      if (Number.isFinite(value)) out.push({ axis: match[1]!.toLowerCase() as 'x' | 'y' | 'z', value });
     }
   }
   return out;
@@ -71,6 +74,17 @@ export function checkTravel(input: {
     const limits = travel[axis];
     if (!limits) continue;
     const name = axis.toUpperCase();
+    if (
+      !Number.isFinite(workOffset[axis]) ||
+      !Number.isFinite(toolpathBounds.min[axis]) ||
+      !Number.isFinite(toolpathBounds.max[axis]) ||
+      !Number.isFinite(limits.min) ||
+      !Number.isFinite(limits.max)
+    ) {
+      details.push(`${name} travel cannot be checked because coordinates or limits are not finite.`);
+      blocking ||= limits.softLimits;
+      continue;
+    }
     // G53 moves are in machine coordinates already; the rest of the toolpath is offset by the work zero.
     const low = toolpathBounds.min[axis] + workOffset[axis];
     const high = toolpathBounds.max[axis] + workOffset[axis];
@@ -171,6 +185,7 @@ export function outsideTravel(mpos: Position, travel: MachineTravel): OutsideTra
     const limits = travel[axis];
     if (!limits) continue;
     const at = mpos[axis];
+    if (!Number.isFinite(at) || !Number.isFinite(limits.min) || !Number.isFinite(limits.max)) continue;
     if (at < limits.min - kTravelEpsilon) out.push({ axis, at, ...limits, jog: limits.min - at + kIntoTravel });
     else if (at > limits.max + kTravelEpsilon) out.push({ axis, at, ...limits, jog: limits.max - at - kIntoTravel });
   }
@@ -179,6 +194,20 @@ export function outsideTravel(mpos: Position, travel: MachineTravel): OutsideTra
 
 /** Whether the machine can start a move from where it is: see {@link outsideTravel}. */
 export function checkPosition(mpos: Position, travel: MachineTravel): ChecklistItem {
+  const invalidAxes = (['x', 'y', 'z'] as const).filter(
+    axis =>
+      !Number.isFinite(mpos[axis]) || (travel[axis] != null && (!Number.isFinite(travel[axis]!.min) || !Number.isFinite(travel[axis]!.max)))
+  );
+  if (invalidAxes.length > 0) {
+    const blocking = invalidAxes.some(axis => travel[axis]?.softLimits ?? false);
+    return {
+      id: 'position',
+      ok: false,
+      blocking,
+      label: 'Machine position is invalid or unknown',
+      details: invalidAxes.map(axis => `${axis.toUpperCase()} position or travel limit is not a finite number.`),
+    };
+  }
   const outside = outsideTravel(mpos, travel);
   if (!outside.length) return { id: 'position', ok: true, label: 'The machine is within its travel' };
   const blocking = outside.some(o => o.softLimits);
@@ -216,6 +245,7 @@ export function zeroGhost(input: {
   travel?: MachineTravel | null;
 }): ZeroGhost | null {
   const { toolpathBounds: b, workOffset: w, toolpathOffset: placed, travel } = input;
+  if (![w.x, w.y, placed.x, placed.y].every(Number.isFinite)) return null;
   if (Math.abs(w.x - placed.x) < 0.01 && Math.abs(w.y - placed.y) < 0.01) return null;
   // A program without moves has empty bounds: nothing to outline.
   if (![b.min.x, b.min.y, b.max.x, b.max.y].every(Number.isFinite)) return null;
@@ -264,6 +294,10 @@ export interface ChecklistInput {
   travel?: MachineTravel | null;
   /** Current machine position, when known. */
   machinePosition?: Position | null;
+  /** Material thickness (mm) for stock-clearance and depth safety checks. Omit in synthetic fixtures that do not model stock/feed state. */
+  stockHeight?: number;
+  /** Optional pre-inferred zeroAt ('top' | 'bottom'). */
+  zeroAt?: ZeroAt;
 }
 
 /** Pre-job checks. Failed items are shown as warnings; only `blocking` ones prevent the run. */
@@ -277,17 +311,42 @@ export function getJobChecklist(input: ChecklistInput): ChecklistItem[] {
     label: input.homed ? 'Homed' : needsHoming ? kHomeFirst : 'Not homed since connecting',
   });
 
+  const offsetValid = Number.isFinite(toolpathOffset.x) && Number.isFinite(toolpathOffset.y);
+  const zeroValid = !!machineZero && Number.isFinite(machineZero.x) && Number.isFinite(machineZero.y);
+
   if (toolpathBounds && machineBounds) {
+    const boundsFinite =
+      offsetValid &&
+      [
+        toolpathBounds.min.x,
+        toolpathBounds.min.y,
+        toolpathBounds.max.x,
+        toolpathBounds.max.y,
+        machineBounds.min.x,
+        machineBounds.min.y,
+        machineBounds.max.x,
+        machineBounds.max.y,
+      ].every(Number.isFinite);
     const inside =
+      boundsFinite &&
       toolpathBounds.min.x + toolpathOffset.x >= machineBounds.min.x &&
       toolpathBounds.min.y + toolpathOffset.y >= machineBounds.min.y &&
       toolpathBounds.max.x + toolpathOffset.x <= machineBounds.max.x &&
       toolpathBounds.max.y + toolpathOffset.y <= machineBounds.max.y;
-    items.push({ id: 'bounds', ok: inside, label: inside ? 'Inside machine bounds' : 'Toolpath extends outside the machine bounds' });
+    items.push({
+      id: 'bounds',
+      ok: inside,
+      ...(offsetValid ? {} : { blocking: true }),
+      label: !offsetValid
+        ? 'Toolpath position is invalid (non-finite offset)'
+        : inside
+          ? 'Inside machine bounds'
+          : 'Toolpath extends outside the machine bounds',
+    });
   }
 
   const zeroMatches =
-    !!machineZero && Math.abs(machineZero.x - toolpathOffset.x) < 0.01 && Math.abs(machineZero.y - toolpathOffset.y) < 0.01;
+    offsetValid && zeroValid && Math.abs(machineZero.x - toolpathOffset.x) < 0.01 && Math.abs(machineZero.y - toolpathOffset.y) < 0.01;
 
   const probes = hasProbeOrZeroCommand(gcode);
   const zTier = input.zTier ?? (input.zZeroed ? 'verified' : 'needed');
@@ -304,16 +363,41 @@ export function getJobChecklist(input: ChecklistInput): ChecklistItem[] {
         zPending: zTier === 'needed' && !probes,
       })
     );
+  } else if (
+    input.workOffset &&
+    (!Number.isFinite(input.workOffset.x) || !Number.isFinite(input.workOffset.y) || !Number.isFinite(input.workOffset.z))
+  ) {
+    items.push({
+      id: 'travel',
+      ok: false,
+      blocking: true,
+      label: 'Work offset contains non-finite coordinates',
+    });
   }
   if (input.machinePosition && input.travel) {
     const position = checkPosition(input.machinePosition, input.travel);
     if (!position.ok) items.push(position);
+  } else if (
+    input.machinePosition &&
+    (!Number.isFinite(input.machinePosition.x) || !Number.isFinite(input.machinePosition.y) || !Number.isFinite(input.machinePosition.z))
+  ) {
+    items.push({
+      id: 'position',
+      ok: false,
+      blocking: true,
+      label: 'Machine position is invalid or unknown',
+    });
   }
 
   items.push({
     id: 'xy-zero',
     ok: zeroMatches,
-    label: zeroMatches ? 'XY zero matches the toolpath' : 'Machine XY zero differs from the toolpath position',
+    ...(!offsetValid ? { blocking: true } : {}),
+    label: !offsetValid
+      ? 'Toolpath XY position is invalid (non-finite offset)'
+      : zeroMatches
+        ? 'XY zero matches the toolpath'
+        : 'Machine XY zero differs from the toolpath position',
   });
 
   items.push({
@@ -330,6 +414,49 @@ export function getJobChecklist(input: ChecklistInput): ChecklistItem[] {
 
   if (/\bM0?6\b/i.test(gcode)) {
     items.push({ id: 'tool-change', ok: false, label: 'Contains tool changes (M6): the job pauses there' });
+  }
+
+  const warnings = auditGcodeSafety({ gcode, stockHeight: input.stockHeight, zeroAt: input.zeroAt });
+  const unitWarning = warnings.find(w => w.id === 'inch-units');
+  if (unitWarning) {
+    items.push({
+      id: 'units',
+      ok: false,
+      blocking: true,
+      label: 'Program uses inches (G20): convert to mm (G21) before running',
+      details: [unitWarning.message],
+    });
+  }
+  const incrementalWarning = warnings.find(w => w.id === 'incremental-mode');
+  if (incrementalWarning) {
+    items.push({
+      id: 'incremental-mode',
+      ok: false,
+      blocking: false,
+      label: 'Uses incremental mode (G91): verify work zero before running',
+      details: [incrementalWarning.message],
+    });
+  }
+  const errorWarnings = warnings.filter(w => w.severity === 'error' && w.id !== 'inch-units');
+  if (errorWarnings.length > 0) {
+    items.push({
+      id: 'program-safety',
+      ok: false,
+      blocking: true,
+      label: 'Program has G-code safety errors',
+      details: errorWarnings.map(w => w.message),
+    });
+  } else {
+    const warnWarnings = warnings.filter(w => w.severity === 'warn' && w.id !== 'incremental-mode');
+    if (warnWarnings.length > 0) {
+      items.push({
+        id: 'program-safety',
+        ok: false,
+        blocking: false,
+        label: 'Program safety warnings',
+        details: warnWarnings.map(w => w.message),
+      });
+    }
   }
   return items;
 }

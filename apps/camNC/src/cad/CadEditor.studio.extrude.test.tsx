@@ -14,7 +14,7 @@ import {
 } from '@wbcnc/cad';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@vitest/browser/context';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ModelViewport } from '@/viewport/ModelViewport';
 import { settled } from '@/test/settled';
 import { CadEditor } from './CadEditor';
@@ -22,8 +22,11 @@ import { solveCadDocument } from './solveCad';
 import { editExtrude, registerStudioTestHarness, studio, trackStudioSession } from './studioTestHarness';
 import { closeStudioMenu, studioCommand } from './studioToolbarTesting';
 
-vi.mock('@/viewport/ModelViewport', { spy: true });
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 registerStudioTestHarness();
+beforeEach(() => {
+  vi.mocked(ModelViewport).mockClear();
+});
 const sessions = { push: trackStudioSession };
 
 it('opens a new design in the studio with no parts, and asks for the first sketch’s plane once Sketch is chosen', async () => {

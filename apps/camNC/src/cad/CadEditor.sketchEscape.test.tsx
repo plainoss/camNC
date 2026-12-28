@@ -6,6 +6,8 @@ import { CadEditor } from './CadEditor';
 import { endCadSession } from '@wbcnc/cad-editor/session';
 import { settled } from '@/test/settled';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

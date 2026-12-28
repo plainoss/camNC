@@ -4,7 +4,8 @@ import { useCamMachine } from './camMachine';
 import { nativeRunHistoryChanged } from './nativeRunEvents';
 
 /** A confirmed physical placement must survive the next program, not just the running snapshot. */
-export async function saveMachinePlacement(x: number, y: number, stillCurrent: () => boolean) {
+export async function saveMachinePlacement(x: number, y: number, stillCurrent: () => boolean, options?: { preserveUnsetDeg?: boolean }) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const state = useCamMachine.getState();
   if (!state.jobId) return;
   const boardId = state.overlay?.boardId;
@@ -23,7 +24,10 @@ export async function saveMachinePlacement(x: number, y: number, stillCurrent: (
     const board = current.boards?.find(b => b.id === boardId);
     if ((!board && (!original || loaded?.boardWasSaved)) || (board && physicalSheetIdOf(board) !== expectedSheet)) return null;
     const before = board ?? baseline;
-    const next = { ...before, bed: { ...before.bed, [side]: { ...before.bed?.[side], x, y, deg: state.overlay?.rotationDeg ?? 0 } } };
+    const spot = options?.preserveUnsetDeg
+      ? { x, y, ...(before.bed?.[side]?.deg !== undefined && { deg: before.bed[side].deg }) }
+      : { ...before.bed?.[side], x, y, deg: state.overlay?.rotationDeg ?? 0 };
+    const next = { ...before, bed: { ...before.bed, [side]: spot } };
     return { ...current, boards: board ? current.boards!.map(b => (b.id === boardId ? next : b)) : [...(current.boards ?? []), next] };
   });
   if (!saved) throw new Error('The physical sheet or setup changed before its placement could be saved.');

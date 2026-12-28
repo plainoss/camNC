@@ -290,7 +290,8 @@ function laidFlatPart(
 /** CAM's parts for a multi-studio project, each as milled: parts cut only from below lie turned over (see `asMilled`). */
 export async function nativeCadProjectModel(
   documents: readonly CadDocument[],
-  preSolved?: readonly (CadSolveResult | undefined)[]
+  preSolved?: readonly (CadSolveResult | undefined)[],
+  solve: (document: CadDocument) => Promise<CadSolveResult> = solveCadDocument
 ): Promise<{ model: ModelImport; entries: Map<string, NativeCadEntry> }> {
   const started = performance.now();
   const entries = new Map<string, NativeCadEntry>();
@@ -299,7 +300,7 @@ export async function nativeCadProjectModel(
 
   for (let i = 0; i < documents.length; i++) {
     const doc = documents[i]!;
-    const solved = preSolved?.[i] ?? (await solveCadDocument(doc));
+    const solved = preSolved?.[i] ?? (await solve(doc));
     if (solved.status !== 'solved') {
       const studioLabel = documents.length > 1 && doc.name ? `${doc.name}: ` : '';
       throw new Error(`${studioLabel}${solved.diagnostics.map(d => d.message).join(' ') || 'The design could not be solved.'}`);

@@ -365,6 +365,180 @@ describe('tab placement', () => {
     }
   });
 
+  describe('through-hole wall thickness guard', () => {
+    it('avoids a thin 6mm rim beside an off-center through-hole when sturdy walls exist', () => {
+      // 200x220 outer plate (h > w so ['left', 'right'] is preferred by length unless left is thin).
+      // T-shaped through-hole leaves a 6mm rim along the entire straight span of -X (y=10..210)
+      // while keeping >= 60mm solid walls on +X, -Y (x=70..200), and +Y (x=70..200).
+      const outer = rect(0, 0, 200, 220);
+      const hole = [
+        { x: 6, y: 10 },
+        { x: 70, y: 10 },
+        { x: 70, y: 60 },
+        { x: 130, y: 60 },
+        { x: 130, y: 160 },
+        { x: 70, y: 160 },
+        { x: 70, y: 210 },
+        { x: 6, y: 210 },
+      ];
+      const f: PartFeatures = { ...plain(), footprint: [outer, [...hole].reverse()], outlines: [outer], throughHoles: [hole] };
+      const b = roomy([{ id: 'frame', name: 'frame', features: f, size: [200, 220, 8], x: 20, y: 20, rotated: false }], 240, 260);
+      const h = planTabs(b, {}).get('frame')!;
+      expect(h.how).toBe('placed');
+      expect(h.tabs.length).toBeGreaterThanOrEqual(2);
+      // No tab should land on the 6mm thin left rim (x ≈ 20 - r).
+      expect(h.tabs.every(t => t.x > 25)).toBe(true);
+      const cam = camBoard(b, {});
+      expect(holdCheck(cam, b).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+    });
+
+    it('falls back to placing valid tabs when all walls around a through-hole are uniformly thin', () => {
+      const outer = rect(0, 0, 120, 120);
+      const hole = rect(8, 8, 112, 112);
+      const f: PartFeatures = { ...plain(), footprint: [outer, [...hole].reverse()], outlines: [outer], throughHoles: [hole] };
+      const b = roomy([{ id: 'narrow', name: 'narrow', features: f, size: [120, 120, 8], x: 20, y: 20, rotated: false }], 160, 160);
+      const h = planTabs(b, {}).get('narrow')!;
+      expect(h.how).toBe('placed');
+      expect(h.tabs.length).toBeGreaterThanOrEqual(2);
+      const cam = camBoard(b, {});
+      expect(holdCheck(cam, b).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+    });
+
+    it('prefers sturdy curved walls over a thin straight rim beside a through-hole in curved fallback', () => {
+      // Circle R=260 at (260, 260) sliced flat at y=52 (104..416): w=520 > h=468 so ['bottom', 'top'] sorts first,
+      // straight candidates exist ONLY on 'bottom', and the through-hole leaves a 6mm bottom rim vs >=100mm walls elsewhere.
+      const startDeg = (Math.asin(-0.8) * 180) / Math.PI;
+      const endDeg = 180 - startDeg;
+      const outer: { x: number; y: number }[] = [];
+      for (let d = startDeg; d <= endDeg + 1e-6; d += 3) {
+        const rad = (d * Math.PI) / 180;
+        outer.push({ x: 260 + 260 * Math.cos(rad), y: 260 + 260 * Math.sin(rad) });
+      }
+      const hole = rect(95, 58, 425, 220);
+      const f: PartFeatures = { ...plain(), footprint: [outer, [...hole].reverse()], outlines: [outer], throughHoles: [hole] };
+      const b = roomy([{ id: 'arch', name: 'arch', features: f, size: [520, 468, 8], x: 20, y: 20, rotated: false }], 560, 560);
+      const h = planTabs(b, {}).get('arch')!;
+      expect(h.how).toBe('placed');
+      expect(h.tabs.length).toBeGreaterThanOrEqual(2);
+      // Avoids the 6mm bottom rim (board y ≈ 20 + 52 - r ≈ 70.4).
+      expect(h.tabs.every(t => t.y > 100)).toBe(true);
+      const cam = camBoard(b, {});
+      expect(holdCheck(cam, b).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+    });
+
+    it('measures true wall thickness on R=80mm arch and R=50mm stadium convex curves against a 5-6mm thin straight rim', () => {
+      // R=80mm arch sliced flat at y=16 (x=32..128): sagitta at ±15mm is ~1.4mm (>0.5mm),
+      // so tangent ray-casting would misclassify the R=80mm curve as <0mm thick.
+      const startDeg = (Math.asin(-0.8) * 180) / Math.PI;
+      const endDeg = 180 - startDeg;
+      const archOuter: { x: number; y: number }[] = [];
+      for (let d = startDeg; d <= endDeg + 1e-6; d += 3) {
+        const rad = (d * Math.PI) / 180;
+        archOuter.push({ x: 80 + 80 * Math.cos(rad), y: 80 + 80 * Math.sin(rad) });
+      }
+      const archHole = rect(36, 22, 124, 65);
+      const fArch: PartFeatures = {
+        ...plain(),
+        footprint: [archOuter, [...archHole].reverse()],
+        outlines: [archOuter],
+        throughHoles: [archHole],
+      };
+      const bArch = roomy([{ id: 'arch80', name: 'arch80', features: fArch, size: [160, 144, 8], x: 20, y: 20, rotated: false }], 200, 200);
+      const hArch = planTabs(bArch, {}).get('arch80')!;
+      expect(hArch.how).toBe('placed');
+      expect(hArch.tabs.length).toBeGreaterThanOrEqual(2);
+      // Avoids the 6mm bottom rim (board y ≈ 20 + 16 - r ≈ 34.4).
+      expect(hArch.tabs.every(t => t.y > 50)).toBe(true);
+      expect(holdCheck(camBoard(bArch, {}), bArch).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+
+      // R=50mm stadium-end part with straight bottom (5mm thin rim next to hole) and curved R=50 ends + gentle domed top.
+      const stadiumOuter: { x: number; y: number }[] = [
+        { x: 50, y: 0 },
+        { x: 130, y: 0 },
+      ];
+      for (let d = -90; d <= 90; d += 3) {
+        const rad = (d * Math.PI) / 180;
+        stadiumOuter.push({ x: 130 + 50 * Math.cos(rad), y: 50 + 50 * Math.sin(rad) });
+      }
+      for (let d = 67.38; d <= 112.62; d += 1.5) {
+        const rad = (d * Math.PI) / 180;
+        stadiumOuter.push({ x: 90 + 104 * Math.cos(rad), y: 4 + 104 * Math.sin(rad) });
+      }
+      for (let d = 90; d <= 270; d += 3) {
+        const rad = (d * Math.PI) / 180;
+        stadiumOuter.push({ x: 50 + 50 * Math.cos(rad), y: 50 + 50 * Math.sin(rad) });
+      }
+      const stadiumHole = rect(46, 5, 134, 48);
+      const fStadium: PartFeatures = {
+        ...plain(),
+        footprint: [stadiumOuter, [...stadiumHole].reverse()],
+        outlines: [stadiumOuter],
+        throughHoles: [stadiumHole],
+      };
+      const bStadium = roomy(
+        [{ id: 'stadium50', name: 'stadium50', features: fStadium, size: [180, 108, 8], x: 20, y: 20, rotated: false }],
+        220,
+        150
+      );
+      const hStadium = planTabs(bStadium, {}).get('stadium50')!;
+      expect(hStadium.how).toBe('placed');
+      expect(hStadium.tabs.length).toBeGreaterThanOrEqual(2);
+      // Avoids the 5mm bottom rim (board y ≈ 20 - r ≈ 18.4).
+      expect(hStadium.tabs.every(t => t.y > 30)).toBe(true);
+      expect(holdCheck(camBoard(bStadium, {}), bStadium).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+    });
+
+    it('holds a R=34mm finely tessellated knob on sturdy curved walls with tight neighbor stock', () => {
+      // Mirrors small knob parts (~67mm diameter, R=34mm) where sagitta at ±15mm exceeds 3mm.
+      const knobOuter = Array.from({ length: 72 }, (_, i) => {
+        const rad = (i * 5 * Math.PI) / 180;
+        return { x: 34 + 34 * Math.cos(rad), y: 34 + 34 * Math.sin(rad) };
+      });
+      const fKnob: PartFeatures = { ...plain(), footprint: [knobOuter], outlines: [knobOuter] };
+      const bKnob = roomy([{ id: 'knob', name: 'knob', features: fKnob, size: [68, 68, 8], x: 7, y: 7, rotated: false }], 82, 82);
+      const hKnob = planTabs(bKnob, {}).get('knob')!;
+      expect(hKnob.how).toBe('placed');
+      expect(hKnob.tabs.length).toBeGreaterThanOrEqual(2);
+      expect(holdCheck(camBoard(bKnob, {}), bKnob).every(c => c.ok && c.anchored === c.tabs.length)).toBe(true);
+    });
+
+    it('accounts for per-hole tool radius and catches near-edge holes within 0.5mm of the outline path', () => {
+      // Outline bit 0.4mm (r=0.2), hole fits 0.4mm bit (rHole=0.2) with a 0.05mm left wall (ray t = 0.45mm <= 0.5mm).
+      const tinyTool = { number: 1, name: '0.4mm', diameter: 0.4 };
+      const outer = rect(0, 0, 100, 120);
+      const nearHole = [
+        { x: 0.05, y: 5 },
+        { x: 20, y: 5 },
+        { x: 20, y: 40 },
+        { x: 60, y: 40 },
+        { x: 60, y: 80 },
+        { x: 20, y: 80 },
+        { x: 20, y: 115 },
+        { x: 0.05, y: 115 },
+      ];
+      const fNear: PartFeatures = { ...plain(), footprint: [outer, [...nearHole].reverse()], outlines: [outer], throughHoles: [nearHole] };
+      const bNear = roomy([{ id: 'near', name: 'near', features: fNear, size: [100, 120, 8], x: 20, y: 20, rotated: false }], 140, 160);
+      const hNear = planTabs(bNear, { tools: [tinyTool] }).get('near')!;
+      expect(hNear.how).toBe('placed');
+      expect(hNear.tabs.every(t => t.x > 25)).toBe(true);
+
+      // Multi-tool board: outline uses 6mm (r=3) and 4mm-wide slot hole uses 2mm (rHole=1) leaving a 6mm left wall.
+      const bigTool = { number: 1, name: '6mm', diameter: 6 };
+      const smallTool = { number: 2, name: '2mm', diameter: 2 };
+      const narrowHole = rect(6, 5, 10, 115);
+      const fMulti: PartFeatures = {
+        ...plain(),
+        footprint: [outer, [...narrowHole].reverse()],
+        outlines: [outer],
+        throughHoles: [narrowHole],
+      };
+      const bMulti = roomy([{ id: 'multi', name: 'multi', features: fMulti, size: [100, 120, 8], x: 20, y: 20, rotated: false }], 140, 160);
+      const hMulti = planTabs(bMulti, { tools: [bigTool, smallTool] }).get('multi')!;
+      expect(hMulti.how).toBe('placed');
+      expect(hMulti.tabs.every(t => t.x > 25)).toBe(true);
+    });
+  });
+
   it('the bottom skin hold-down: every part keeps a skin, no tabs, freed at the machine', () => {
     const cam = camBoard(
       {

@@ -1,6 +1,27 @@
-import { cadCornerSources, cadFaceFrame, physicalJoinedCopies, type CadDocument } from '@wbcnc/cad';
+import {
+  cadCornerSources,
+  cadCurveSources,
+  cadFaceFrame,
+  physicalJoinedCopies,
+  type CadDocument,
+  type CadUsedCurveReference,
+  type CadUsedPointReference,
+} from '@wbcnc/cad';
 import { studioGeometry } from './studioGeometry';
 import { assemblyModel, instanceKey, type AssemblyModel } from './assemblyModel';
+
+const sameUsedPoint = (a: CadUsedPointReference, b: CadUsedPointReference) =>
+  a.partId === b.partId &&
+  a.copyId === b.copyId &&
+  a.side === b.side &&
+  a.pointId === b.pointId &&
+  a.featureId === b.featureId &&
+  a.vertexIndex === b.vertexIndex &&
+  a.entityId === b.entityId &&
+  a.role === b.role;
+
+const sameUsedCurve = (a: CadUsedCurveReference, b: CadUsedCurveReference) =>
+  a.partId === b.partId && a.copyId === b.copyId && a.side === b.side && a.entityId === b.entityId && a.featureId === b.featureId;
 
 /** Inspection reads the same physical poses as the meshes, never the saved creation placements. */
 export function physicalFaceFrame(
@@ -41,21 +62,26 @@ export function physicalCornerSources(...[document, frame, except, source]: Para
   // Preserve Core's authored-corner eligibility. Virtual Add-body instances have no persistent copy entry
   // on their source, so Use must retain its explicit unsupported refusal rather than create a dangling link.
   const geometry = studioGeometry(document);
-  const physical = cadCornerSources(geometry.document, frame, except, source);
+  const physical = cadCornerSources(geometry.document, frame, except, source, geometry.parts);
   if (!geometry.source.operationOrder?.length) return physical;
   // Used points regenerate before spatial operations. A final-pose corner may coincide with a different creation
   // corner, so both its position key and complete source identity must agree before publishing a persistent link.
   const generation = cadCornerSources(geometry.source, frame, except, source);
   for (const [key, reference] of physical) {
     const original = generation.get(key);
-    if (
-      !original ||
-      reference.partId !== original.partId ||
-      reference.copyId !== original.copyId ||
-      reference.pointId !== original.pointId ||
-      reference.side !== original.side
-    )
-      physical.delete(key);
+    if (!original || !sameUsedPoint(reference, original)) physical.delete(key);
+  }
+  return physical;
+}
+
+export function physicalCurveSources(...[document, frame, except, source]: Parameters<typeof cadCurveSources>) {
+  const geometry = studioGeometry(document);
+  const physical = cadCurveSources(geometry.document, frame, except, source, geometry.parts);
+  if (!geometry.source.operationOrder?.length) return physical;
+  const generation = cadCurveSources(geometry.source, frame, except, source);
+  for (const [key, curve] of physical) {
+    const original = generation.get(key);
+    if (!original || curve.kind !== original.kind || !sameUsedCurve(curve.used, original.used)) physical.delete(key);
   }
   return physical;
 }

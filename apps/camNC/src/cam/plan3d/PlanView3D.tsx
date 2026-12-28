@@ -4,6 +4,7 @@ import { Focus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Vector3 } from 'three';
 import { playheadAt, type Playhead } from '@/visualize/stockSim/jobTimeline';
+import { ToolCutterMesh } from '@/visualize/stockSim/ToolCutterMesh';
 import { shapeFromToolInfo, type ToolShape } from '@/visualize/stockSim/toolShapes';
 import { parseToolInfo } from '@/visualize/guess-tools';
 import type { BoardRequest, CamPartInfo, PlanResult } from '../camTypes';
@@ -12,7 +13,7 @@ import { PartGhost, StockBox } from './BoardGhosts';
 import { CameraRig } from './CameraRig';
 import type { PlanPlayback } from './planPlayback';
 import { kViewBackground } from './palette';
-import { boardBox, cutBounds, groupOpsOf, type PlanModel } from './planModel';
+import { boardBox, cutBounds, groupOpsOf, stepOpTime, type PlanModel } from './planModel';
 import { projectionOf, usePlan3dView } from './plan3dViewStore';
 import { kCompareTolerance } from './compareMap';
 import { PlanTimeline } from './PlanTimeline';
@@ -47,6 +48,7 @@ export function PlanView3D({
   const { mode, seeThrough, view, ortho3d, showRapids, setMode, setSeeThrough, setView, setOrtho3d, setShowRapids } = usePlan3dView();
   const timed = mode !== 'toolpath';
   const [fitCount, setFitCount] = useState(0);
+  const [contextLost, setContextLost] = useState(false);
 
   const selectedOps = useMemo(() => (selected === null ? [] : groupOpsOf(model, selected)), [model, selected]);
   const bitRadius = (selected !== null ? model.groups[selected].op.tool.diameter : (plan.bits[0] ?? 3)) / 2;
@@ -66,15 +68,54 @@ export function PlanView3D({
         ? `${label} on its own`
         : 'Click an operation to isolate it';
 
+  const jumpToTime = (t: number) => {
+    setPlaying(false);
+    setTime(t);
+  };
+
+  const togglePlaying = (p: boolean) => {
+    if (p && time >= model.total) setTime(0);
+    setPlaying(p);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!timed || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target;
+    if (
+      target instanceof Element &&
+      (target.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"])') ||
+        (target instanceof HTMLElement && target.isContentEditable))
+    ) {
+      return;
+    }
+    if (e.key === ' ') {
+      if (e.repeat) return;
+      e.preventDefault();
+      togglePlaying(!playing);
+    } else if (e.key === '[') {
+      e.preventDefault();
+      jumpToTime(stepOpTime(model, time, -1));
+    } else if (e.key === ']') {
+      e.preventDefault();
+      jumpToTime(stepOpTime(model, time, 1));
+    }
+  };
+
   return (
     <section
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
       aria-label={`3D view of board ${board.name}`}
       data-mode={mode}
-      className={cn('flex flex-col overflow-hidden rounded-[16px] border border-outline-variant/60 shadow-elevation-1', className)}>
+      className={cn(
+        'flex flex-col overflow-hidden rounded-[16px] border border-outline-variant/60 shadow-elevation-1 outline-none',
+        className
+      )}>
       <div className="flex h-[420px] min-w-0 flex-col md:h-auto md:min-h-0 md:flex-1">
         <div className="relative min-h-0 flex-1" style={{ background: kViewBackground }}>
           <Canvas dpr={[1, 2]} frameloop="demand" className="absolute! inset-0">
             <color attach="background" args={[kViewBackground]} />
+            <WebGLContextWatcher onContextLostChange={setContextLost} />
             <Scene model={model} plan={plan} board={board} parts={parts} time={timed ? time : model.total} ui={playback} />
             <CameraRig
               box={frameBox}
@@ -85,6 +126,16 @@ export function PlanView3D({
               minSpan={selected !== null ? kOpMinSpan : 0}
             />
           </Canvas>
+          {contextLost && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px]">
+              <span className="rounded-md border border-white/10 bg-zinc-950/85 px-3 py-1.5 text-xs font-medium text-zinc-100 shadow-sm">
+                Restoring 3D view…
+              </span>
+            </div>
+          )}
           <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
             <Segmented
               label="Show"
@@ -170,15 +221,9 @@ export function PlanView3D({
           <PlanTimeline
             model={model}
             time={time}
-            onTime={t => {
-              setPlaying(false);
-              setTime(t);
-            }}
+            onTime={jumpToTime}
             playing={playing}
-            onPlaying={p => {
-              if (p && time >= model.total) setTime(0);
-              setPlaying(p);
-            }}
+            onPlaying={togglePlaying}
             speed={speed}
             onSpeed={setSpeed}
             selected={selected}
@@ -188,6 +233,29 @@ export function PlanView3D({
       </div>
     </section>
   );
+}
+
+function WebGLContextWatcher({ onContextLostChange }: { onContextLostChange: (lost: boolean) => void }) {
+  const gl = useThree(s => s.gl);
+  const invalidate = useThree(s => s.invalidate);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      onContextLostChange(true);
+    };
+    const onRestored = () => {
+      onContextLostChange(false);
+      invalidate();
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [gl, invalidate, onContextLostChange]);
+  return null;
 }
 
 function Scene({
@@ -217,14 +285,14 @@ function Scene({
   const playhead = playheadAt(model.times, time);
   const selectedOps = useMemo(() => (selected === null ? [] : groupOpsOf(model, selected)), [model, selected]);
   const highlight = selected !== null ? model.groups[selected].color : '#ffffff';
-  // The program's tool table says each bit's shape: V-bits by TAPER, ball ends by a corner radius of half the
-  // diameter; every other bit is flat.
+  // The program's tool table says each bit's shape: V-bits by TAPER, roundover bits by ROUNDOVER R=, ball ends by a
+  // corner radius of half the diameter; every other bit is flat.
   const infos = useMemo(() => new Map(parseToolInfo(plan.gcode).map(t => [t.tool, t] as const)), [plan.gcode]);
   const toolShape = useCallback(
     (tool: number | undefined): ToolShape => {
       const d = (tool !== undefined && model.bits.get(tool)) || (plan.bits[0] ?? 3);
       const info = tool !== undefined ? infos.get(tool) : undefined;
-      return info ? { ...shapeFromToolInfo(info), radius: d / 2 } : { kind: 'flat', radius: d / 2 };
+      return info ? shapeFromToolInfo(info.diameter === d ? info : { ...info, diameter: d }) : { kind: 'flat', radius: d / 2 };
     },
     [plan, model, infos]
   );
@@ -235,20 +303,18 @@ function Scene({
     <>
       <ambientLight intensity={0.9} />
       <directionalLight position={[w * 0.3, -h, Math.max(w, h)]} intensity={1.4} />
-      {mode === 'toolpath' && seeThrough ? (
-        <StockBox size={plan.size} />
-      ) : (
-        <SimStock
-          toolpath={model.toolpath}
-          size={plan.size}
-          toolShape={toolShape}
-          playhead={playhead}
-          selected={selectedOps}
-          highlight={highlight}
-          opacity={seeThrough ? kSeeThroughOpacity : 1}
-          compare={comparing}
-        />
-      )}
+      {mode === 'toolpath' && seeThrough && <StockBox size={plan.size} />}
+      <SimStock
+        toolpath={model.toolpath}
+        size={plan.size}
+        toolShape={toolShape}
+        playhead={playhead}
+        selected={selectedOps}
+        highlight={highlight}
+        opacity={mode === 'result' && seeThrough ? kSeeThroughOpacity : 1}
+        compare={comparing}
+        active={!(mode === 'toolpath' && seeThrough)}
+      />
       {seeThrough && <PartGhost board={board} parts={parts} />}
       {mode === 'toolpath' ? (
         <ToolpathLayers model={model} hidden={hidden} isolated={selected} showRapids={showRapids} onTop={seeThrough} />
@@ -297,7 +363,7 @@ function Scene({
 
 /**
  * The bit at the playhead, faint, standing on the cut, in its own shape: a flat end, a ball end (its tip at the
- * cut, the ball's centre one radius above), or a V-bit's cone.
+ * cut, the ball's centre one radius above), a V-bit's cone, or a roundover bit's flared quarter-round profile.
  */
 function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhead: Playhead; shape: ToolShape; top: number }) {
   const points = model.toolpath.pathPoints;
@@ -305,36 +371,24 @@ function ToolMarker({ model, playhead, shape, top }: { model: PlanModel; playhea
   const a = points[Math.max(playhead.index - 1, 0)];
   const p = new Vector3().lerpVectors(a, b, playhead.fraction);
   const radius = shape.radius;
-  // How far up the tip shape goes before the shank: the ball's radius, or the cone's height.
-  const tip = shape.kind === 'ball' ? radius : shape.kind === 'vbit' ? radius / Math.tan(((shape.halfAngle ?? 45) * Math.PI) / 180) : 0;
+  const roundTipRadius = shape.kind === 'roundover' ? Math.max(0, Math.min(radius, shape.tipRadius ?? 0)) : 0;
+  const roundRadius = shape.kind === 'roundover' ? Math.max(0, Math.min(radius - roundTipRadius, shape.roundoverRadius ?? 0)) : 0;
+  const tip =
+    shape.kind === 'ball'
+      ? radius
+      : shape.kind === 'vbit'
+        ? radius / Math.tan((Math.max(0.1, Math.min(89.9, shape.halfAngle ?? 45)) * Math.PI) / 180)
+        : roundRadius;
   const length = Math.max(top - p.z - tip, 0) + 20;
-  const material = <meshBasicMaterial color="#f4f4f5" transparent opacity={0.55} depthTest={false} />;
   return (
     <group position={[p.x, p.y, p.z]} renderOrder={4}>
-      <mesh position={[0, 0, tip + length / 2]} rotation={[Math.PI / 2, 0, 0]} renderOrder={4}>
-        <cylinderGeometry args={[radius, radius, length, 24]} />
-        {material}
-      </mesh>
-      {shape.kind === 'ball' && (
-        // The lower half of a sphere; three.js spheres stand on Y, the view on Z.
-        <mesh position={[0, 0, radius]} rotation={[Math.PI / 2, 0, 0]} renderOrder={4}>
-          <sphereGeometry args={[radius, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2]} />
-          {material}
-        </mesh>
-      )}
-      {shape.kind === 'vbit' && (
-        // A cone with its point at the cut.
-        <mesh position={[0, 0, tip / 2]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
-          <coneGeometry args={[radius, tip, 24]} />
-          {material}
-        </mesh>
-      )}
+      <ToolCutterMesh shape={shape} length={length} color="#f4f4f5" opacity={0.55} />
     </group>
   );
 }
 
 const kChip =
-  'inline-flex h-8 items-center rounded-full border border-white/14 bg-[#1f1f25]/85 text-xs font-medium text-[#e4e1e9] backdrop-blur-md transition-colors hover:text-white';
+  'inline-flex h-8 max-sm:h-10 items-center rounded-full border border-white/14 bg-[#1f1f25]/85 text-xs font-medium text-[#e4e1e9] backdrop-blur-md transition-colors hover:text-white';
 
 function Segmented<T extends string>({
   label,

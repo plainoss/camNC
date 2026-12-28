@@ -4,8 +4,19 @@ import { Label } from '@wbcnc/ui/components/label';
 import { Input } from '@wbcnc/ui/components/input';
 import { useEffect, useState } from 'react';
 import { cn } from '@wbcnc/ui/lib/utils';
+import { ChevronRight } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
-import { boardLabel, fixtureCount, kRetentionLabels, type BoardNest, type BoardV1, type Retention, type StockBoardV1 } from '../boards';
+import {
+  boardLabel,
+  fixtureCount,
+  isCut,
+  kRetentionLabels,
+  type BoardNest,
+  type BoardV1,
+  type Retention,
+  type RotationPolicy,
+  type StockBoardV1,
+} from '../boards';
 import { Hint } from '../Hint';
 import { NumberField } from './NumberField';
 
@@ -16,6 +27,13 @@ const kRetentionNotes: Record<Retention, string> = {
   skin: 'Every outline stops a thin skin above the board’s bottom. At the machine, a last program cuts the parts free and, on one-sided boards, trims their walls to size. On tape, it cuts them all together.',
   none: 'Each part is free once its outline is cut through. Fine for big, heavy parts; small ones can be thrown.',
 };
+
+const kRotationOptions: { value: RotationPolicy; label: string; hint: string }[] = [
+  { value: 'grain', label: '0° / 180° (Grain)', hint: 'Flips 180° only, keeping wood grain aligned.' },
+  { value: 'cardinal', label: '90° steps', hint: 'Allows 0°, 90°, 180°, and 270° (for plywood, MDF, or acrylic).' },
+  { value: 'free', label: '45° steps', hint: 'Allows 45° increments for tighter packing of angled or curved shapes.' },
+  { value: 'none', label: 'Locked (0°)', hint: 'Keeps every part at its original CAD orientation.' },
+];
 
 const kFlipLabels: Record<FlipRegistration | 'off', string> = {
   off: 'No second side',
@@ -48,7 +66,7 @@ function BoardName({ board, onRename }: { board: BoardV1; onRename: (name: strin
       id="board-name"
       aria-label="Board name"
       autoComplete="off"
-      className="h-7 min-w-0 flex-1 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-[15px] font-semibold shadow-none focus-visible:border-solid focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent"
+      className="h-7 max-sm:h-10 min-w-0 flex-1 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent px-0.5 text-[14px] font-semibold shadow-none focus-visible:border-solid focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent"
       value={draft ?? boardLabel(board)}
       onFocus={e => e.target.select()}
       onChange={e => setDraft(e.target.value)}
@@ -61,11 +79,6 @@ function BoardName({ board, onRename }: { board: BoardV1; onRename: (name: strin
   );
 }
 
-/**
- * The selected board's settings that have no place on the drawing; what has one (size, material, margin, gap, fixtures, tabs)
- * is edited there. Nothing here changes height with what's chosen and nothing is said in between, so no control moves: what
- * needs attention is said over the drawing.
- */
 /** What happens to the middles of the board's through holes; they are chosen on the drawing. */
 function HoleMiddlesSummary({ middles }: { middles: HoleMiddle[] }) {
   const cleared = middles.filter(m => m.state === 'cleared');
@@ -88,40 +101,50 @@ function HoleMiddlesSummary({ middles }: { middles: HoleMiddle[] }) {
   );
 }
 
+/**
+ * The selected board's settings (`This board` section in the unified sidebar). Spacing (`Edge margin`, `Gap between parts`),
+ * dimensions (`Width (mm)`, `Height (mm)`), holding, retention, rotation, and in-hole nesting stay visible regardless of
+ * whether the table is zoomed to "All boards" or a single board. Job-wide settings (bottom skin, stock list, objective)
+ * live in `LayoutPanel` right below it.
+ */
 export function BoardInspector({
   board,
   nest,
   stock,
   onChange,
+  onSpacingCommit,
   onRelayout,
   onDelete,
+  onRotation,
+  onAllowInHole,
   flip,
-  skin,
-  onSkin,
   onRename,
   verdict,
-  gap,
+  minGap = 0,
+  overflow,
   holeMiddles,
 }: {
-  /** The bottom skin of the job's boards. */
-  skin?: number;
-  onSkin?: (skin: number) => void;
   /** The board's second side as in effect (see `flipOf`); undefined when no part needs one and none was chosen. */
   flip?: FlipRegistration | 'off';
   board: BoardV1;
   nest: BoardNest;
   stock: StockBoardV1[];
   onChange: (b: BoardV1) => void;
+  /** Called when margin or gap is committed from the sidebar so the "Apply to all boards" offer can appear. */
+  onSpacingCommit?: (patch: { margin?: number; gap?: number }) => void;
   /** Nest this board's parts afresh, moving only as far as its fixtures need. */
   onRelayout?: () => void;
   onDelete?: () => void;
+  onRotation?: (rotation: RotationPolicy) => void;
+  onAllowInHole?: (allowInHole: boolean) => void;
   /** A new name for it; false: it can't have that one (and has been told why). */
   onRename?: (name: string) => boolean;
-  /** The buttons that place fixtures. */
   /** What holds the board, in a word, and what that means. */
   verdict?: { tone: 'ok' | 'warn' | 'none'; text: string };
-  /** The gap between parts, with no two parts on the drawing to show it between: at least this, mm. */
-  gap?: { min: number };
+  /** Minimum allowed gap between parts (the job's bit diameter, mm). */
+  minGap?: number;
+  /** True when reducing edge margin fixes this board's overflow (highlights Edge margin). */
+  overflow?: boolean;
   /** The pieces in the middle of its through holes. */
   holeMiddles?: HoleMiddle[];
 }) {
@@ -132,25 +155,83 @@ export function BoardInspector({
   const tabs = board.retention === 'tabs';
   const taped = !!board.taped;
   const held = fixtureCount(board.fixtures);
+  const cut = isCut(board);
+  const emptyFit = board.size.fit && !nest.placements.length;
+  const rotation: RotationPolicy = board.rotation ?? 'grain';
+  const canInHole = !!board.taped || board.retention === 'none';
+  const allowInHole = canInHole && (board.allowInHole ?? true);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
-      <div className="flex items-center gap-2">
+    <section
+      aria-label={`${boardLabel(board)} settings`}
+      className="flex flex-col gap-3 rounded-[12px] border border-outline-variant/60 bg-surface-container/60 p-3">
+      <div className="flex items-center gap-1.5">
         {onRename ? (
           <BoardName board={board} onRename={onRename} />
         ) : (
-          <h2 className="grow text-[15px] font-semibold">{boardLabel(board)}</h2>
+          <h2 className="grow truncate text-[14px] font-semibold">{boardLabel(board)}</h2>
         )}
-        {onRelayout && board.items.length > 0 && (
-          <Hint text="Back to the tight nest, moved only as far as the fixtures need. On “Fit to parts” the board gets as small as it can. Parts you placed by hand may move.">
-            <Button size="sm" variant="outline" onClick={onRelayout}>
-              Tighten layout
-            </Button>
-          </Hint>
-        )}
+        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-muted-foreground">
+          This board
+        </span>
       </div>
 
+      {/* Key spacing & board dimensions always visible — never hidden behind a view switch or < 240px zoom */}
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField
+          id="board-margin"
+          label="Edge margin"
+          side="left"
+          hint="Free border inside the board edge, so the outline cut and its lead-in stay on the board: about the bit plus 2 mm, more with tabs."
+          value={nest.margin}
+          min={0}
+          invalid={overflow}
+          disabled={cut}
+          onCommit={margin => (onSpacingCommit ? onSpacingCommit({ margin }) : onChange({ ...board, margin }))}
+        />
+        <NumberField
+          id="board-gap"
+          label="Gap between parts"
+          side="left"
+          hint="Space between parts, so neighbouring outline cuts never meet. At least the bit; with tabs, room for a strip of stock that holds them."
+          value={nest.gap}
+          min={minGap}
+          disabled={cut}
+          onCommit={gap => (onSpacingCommit ? onSpacingCommit({ gap }) : onChange({ ...board, gap }))}
+        />
+        {/* Prefixed inspector- so queries for the focused heading's #board-w / #board-h ([id^="board-"]) stay unique. */}
+        <NumberField
+          id="inspector-board-w"
+          label="Width (mm)"
+          side="left"
+          value={nest.board.w}
+          min={10}
+          empty={emptyFit}
+          disabled={cut}
+          onCommit={w => onChange({ ...board, size: { fit: false, w, h: emptyFit ? w : nest.board.h } })}
+        />
+        <NumberField
+          id="inspector-board-h"
+          label="Height (mm)"
+          side="left"
+          value={nest.board.h}
+          min={10}
+          empty={emptyFit}
+          disabled={cut}
+          onCommit={h => onChange({ ...board, size: { fit: false, w: emptyFit ? h : nest.board.w, h } })}
+        />
+      </div>
+
+      {onRelayout && board.items.length > 0 && (
+        <Hint text="Back to the tight nest, moved only as far as the fixtures need. On “Fit to parts” the board gets as small as it can. Parts you placed by hand may move.">
+          <Button size="sm" variant="outline" className="w-full max-sm:h-10" onClick={onRelayout}>
+            Tighten layout
+          </Button>
+        </Hint>
+      )}
+
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-[13px] font-semibold">Board held by</legend>
+        <legend className="mb-1 text-xs font-semibold">Board held by</legend>
         <Hint text={verdict?.text ?? 'Place them on the drawing. None is fine.'} id="board-verdict-hint" side="left">
           <p
             className="flex items-center gap-2 self-start font-mono text-xs text-muted-foreground"
@@ -172,7 +253,7 @@ export function BoardInspector({
           text="Double-sided tape under the board: it stays put without fixtures. Use both if you like."
           id="board-tape-hint"
           side="left">
-          <label className="flex items-center gap-2 self-start text-[13px]">
+          <label className="flex max-sm:min-h-10 items-center gap-2 self-start text-[12.5px]">
             <input
               type="checkbox"
               checked={taped}
@@ -187,23 +268,25 @@ export function BoardInspector({
 
       {holeMiddles?.some(m => m.state !== 'vacuum') && <HoleMiddlesSummary middles={holeMiddles} />}
 
-      <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-[13px] font-semibold">Parts stay in place with</legend>
-        {(Object.keys(kRetentionLabels) as Retention[]).map(r => (
-          <label key={r} className="flex items-center gap-2 self-start text-[13px]">
-            <input
-              type="radio"
-              name="retention"
-              checked={board.retention === r}
-              onChange={() => onChange({ ...board, retention: r })}
-              aria-describedby="retention-note"
-              className="accent-primary"
-            />
-            {kRetentionLabels[r]}
-          </label>
-        ))}
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-xs font-semibold">Parts stay in place with</legend>
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          {(Object.keys(kRetentionLabels) as Retention[]).map(r => (
+            <label key={r} className="flex max-sm:min-h-10 items-center gap-1.5 text-[12.5px]">
+              <input
+                type="radio"
+                name="retention"
+                checked={board.retention === r}
+                onChange={() => onChange({ ...board, retention: r })}
+                aria-describedby="retention-note"
+                className="accent-primary"
+              />
+              {kRetentionLabels[r]}
+            </label>
+          ))}
+        </div>
         <Hint text="A guided program stops at each tab at the machine so you can cut it off cleanly." id="guided-tabs-hint" side="left">
-          <label className="mt-1 flex items-center gap-2 self-start text-[13px] has-disabled:opacity-50">
+          <label className="mt-0.5 flex max-sm:min-h-10 items-center gap-2 self-start text-[12.5px] has-disabled:opacity-50">
             <input
               type="checkbox"
               checked={tabs && !!board.guidedTabs}
@@ -216,10 +299,56 @@ export function BoardInspector({
           </label>
         </Hint>
         {/* Room for the longest note, so what's below stays where it is. */}
-        <p id="retention-note" className="min-h-[60px] text-xs leading-relaxed text-muted-foreground">
+        <p id="retention-note" className="min-h-[48px] text-[11.5px] leading-relaxed text-muted-foreground">
           {kRetentionNotes[board.retention]}
         </p>
       </fieldset>
+
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="part-rotation-policy" className="text-xs font-normal text-muted-foreground">
+          Part rotation
+        </Label>
+        <Select value={rotation} disabled={cut || !onRotation} onValueChange={v => onRotation?.(v as RotationPolicy)}>
+          <SelectTrigger id="part-rotation-policy" aria-label="Part rotation" className="h-8 w-full text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {kRotationOptions.map(opt => (
+              <SelectItem key={opt.value} value={opt.value} title={opt.hint}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-[11px] text-muted-foreground">{kRotationOptions.find(o => o.value === rotation)?.hint}</p>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <Hint
+          text={
+            canInHole
+              ? 'Place smaller parts inside large through-hole cutouts during nesting.'
+              : 'Tape the board or choose “Nothing, I watch them” so cutout centers stay held while parts are cut inside them.'
+          }
+          side="left">
+          <label className="flex items-center gap-2 self-start text-xs has-disabled:opacity-50">
+            <input
+              type="checkbox"
+              checked={allowInHole}
+              disabled={cut || !canInHole || !onAllowInHole}
+              onChange={e => onAllowInHole?.(e.target.checked)}
+              aria-label="Nest inside cutouts"
+              className="accent-primary"
+            />
+            Nest inside cutouts
+          </label>
+        </Hint>
+        {!canInHole && (
+          <p className="text-[11px] text-muted-foreground">
+            Requires tape under the board (or “Nothing, I watch them”) to hold cutout centers.
+          </p>
+        )}
+      </div>
 
       <div className="flex flex-col gap-1">
         <Label htmlFor="board-size" className="text-xs font-normal text-muted-foreground">
@@ -233,7 +362,7 @@ export function BoardInspector({
             const s = matching.find(x => x.id === v);
             if (s) onChange({ ...board, size: { fit: false, w: s.w, h: s.h } });
           }}>
-          <SelectTrigger id="board-size" className="h-8 w-full">
+          <SelectTrigger id="board-size" className="h-8 max-sm:h-10 w-full text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -249,8 +378,11 @@ export function BoardInspector({
         </Select>
       </div>
 
-      <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground">Tabs and skin</summary>
+      <details className="group">
+        <summary className="flex max-sm:min-h-10 w-full cursor-pointer list-none items-center justify-between rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60">
+          <span>Tabs</span>
+          <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
+        </summary>
         <div className="mt-2 flex flex-col gap-2">
           <div className="grid grid-cols-3 gap-2">
             <NumberField
@@ -282,28 +414,6 @@ export function BoardInspector({
               integer
             />
           </div>
-          {onSkin && (
-            <NumberField
-              id="skin"
-              label="Bottom skin"
-              side="left"
-              hint="How much of the board's bottom stays under the parts until they're cut free. 1 mm holds well in hardwood."
-              value={skin ?? 1}
-              onCommit={onSkin}
-              min={0.2}
-            />
-          )}
-          {gap && (
-            <NumberField
-              id="board-gap"
-              label="Gap between parts"
-              side="left"
-              hint="Space between parts, so neighbouring outline cuts never meet. At least the bit; with tabs, room for a strip of stock that holds them."
-              value={nest.gap}
-              onCommit={g => onChange({ ...board, gap: g })}
-              min={gap.min}
-            />
-          )}
           <p className="text-xs text-muted-foreground">
             Drag a tab along its part’s outline to move it, double-click a part’s edge to add one, double-click a tab to remove it.
           </p>
@@ -317,11 +427,11 @@ export function BoardInspector({
 
       {flip && (
         <section className="flex flex-col gap-1.5" aria-label="Second side">
-          <Label htmlFor="board-flip" className="text-[13px] font-semibold">
+          <Label htmlFor="board-flip" className="text-xs font-semibold">
             Second side (parts’ undersides)
           </Label>
           <Select value={flip} onValueChange={v => onChange({ ...board, flip: v as FlipRegistration | 'off' })}>
-            <SelectTrigger id="board-flip" className="w-full">
+            <SelectTrigger id="board-flip" className="h-8 w-full text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -332,7 +442,7 @@ export function BoardInspector({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs leading-relaxed text-muted-foreground">{kFlipHints[flip]}</p>
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">{kFlipHints[flip]}</p>
           {flip === 'dowels' && (
             <NumberField
               id="dowel-d"
@@ -351,12 +461,11 @@ export function BoardInspector({
         </section>
       )}
 
-      <span className="grow" />
       {onDelete && (
-        <Button variant="outline" size="sm" onClick={onDelete}>
+        <Button variant="outline" size="sm" className="w-full" onClick={onDelete}>
           Delete empty board
         </Button>
       )}
-    </div>
+    </section>
   );
 }

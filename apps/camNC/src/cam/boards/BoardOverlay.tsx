@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@wbcnc/ui/lib/utils';
-import { placedRect, type BoardNest, type PartInstance } from '../boards';
-import { Hint } from '../Hint';
-import { NumberInput } from '../NumberInput';
+import type { BoardNest } from '../boards';
 
 /** A size dragged to lands on whole 10 mm (Shift: 1 mm). */
 const kSnap = 10;
@@ -18,115 +16,44 @@ export type TightSizes = { w?: number | null; h?: number | null };
 /** The grips stand this far (px) off the edge they move, past the clamps' bodies, so they never cover a clamp. */
 const kGripOff = 10;
 
-/** The middle of the narrowest gap between two parts that face each other, board frame. */
-function gapSpot(nest: BoardNest, instances: PartInstance[]) {
-  const rects = nest.placements.flatMap(p => {
-    const inst = instances.find(i => i.id === p.id);
-    return inst ? [placedRect(p, inst)] : [];
-  });
-  if (rects.length < 2) return null;
-  // Two parts always have a gap, even if they don't face each other: between their middles then.
-  let best: { x: number; y: number; gap: number } | null = null;
-  for (const a of rects)
-    for (const b of rects) {
-      const [lo, hi] = [Math.max(a.y, b.y), Math.min(a.y + a.h, b.y + b.h)];
-      const [l, r] = [Math.max(a.x, b.x), Math.min(a.x + a.w, b.x + b.w)];
-      if (b.x >= a.x + a.w && hi > lo && (!best || b.x - a.x - a.w < best.gap))
-        best = { x: (a.x + a.w + b.x) / 2, y: (lo + hi) / 2, gap: b.x - a.x - a.w };
-      if (b.y >= a.y + a.h && r > l && (!best || b.y - a.y - a.h < best.gap))
-        best = { x: (l + r) / 2, y: (a.y + a.h + b.y) / 2, gap: b.y - a.y - a.h };
-    }
-  if (best) return best;
-  const [a, b] = rects;
-  return { x: (a.x + a.w / 2 + b.x + b.w / 2) / 2, y: (a.y + a.h / 2 + b.y + b.h / 2) / 2, gap: 0 };
-}
-
-function Chip({
-  id,
-  label,
-  name,
-  hint,
-  value,
-  min,
-  left,
-  top,
-  onCommit,
-}: {
-  id: string;
-  label: string;
-  name: string;
-  hint: string;
-  value: number;
-  min?: number;
-  left: number;
-  top: number;
-  onCommit: (v: number) => void;
-}) {
-  return (
-    <div data-spacing-chip className="absolute z-10 -translate-x-1/2 -translate-y-1/2" style={{ left, top }}>
-      <Hint text={hint} id={`${id}-hint`}>
-        <label className="flex h-5 items-center gap-1 rounded border border-primary/70 bg-background px-1 font-mono text-[11px] whitespace-nowrap shadow-sm">
-          {label}
-          <NumberInput
-            id={id}
-            aria-label={name}
-            aria-describedby={`${id}-hint`}
-            value={value}
-            digits={1}
-            min={min ?? 0}
-            unit="mm"
-            className="h-4 w-9 rounded-none border-0 bg-transparent p-0 text-center text-[11px] shadow-none focus-visible:ring-0 dark:bg-transparent"
-            onCommit={onCommit}
-          />
-        </label>
-      </Hint>
-    </div>
-  );
-}
-
 /**
- * What's edited right on the selected board's drawing: its size by the handles on its right and bottom edge (the upper left
- * corner stays, XY zero goes with the bottom edge), the edge margin and the gap between parts by their labels. An edge drags
- * right through the parts: while dragging, the board is laid out for that size and what has no room goes off it, undone by
- * dragging back. A line shows the size where every part just fits, and the edge snaps to it.
+ * What's edited directly on the selected board's drawing: its size by the handles on its right and bottom edge (the upper left
+ * corner stays, XY zero goes with the bottom edge), the dotted margin outline, and the "Apply spacing to all boards" offer
+ * after editing margin or gap (from either the CAD callout or the sidebar).
  */
 export function BoardOverlay({
   nest,
-  instances,
   pxPerMm,
   padPx,
-  bit,
   machine,
-  compact,
+  overflow,
+  showOffer,
+  onDismissOffer,
   tight,
   onResize,
   onDraft,
-  onMargin,
-  onGap,
   onApplyAll,
 }: {
   nest: BoardNest;
-  instances: PartInstance[];
   pxPerMm: number;
   /** From the drawing's corner to the board's. */
   padPx: number;
-  bit: number;
   machine?: { w: number; h: number };
-  /** Too small on screen for the margin and gap labels. */
-  compact?: boolean;
+  /** True when reducing edge margin fixes this board's overflow (highlights the margin line in destructive color). */
+  overflow?: boolean;
+  /** Show the "Apply spacing to all boards" offer toolbar above the board. */
+  showOffer?: boolean;
+  onDismissOffer?: () => void;
   /** Worked out when an edge is picked up. */
   tight: (grip: Grip) => TightSizes;
   onResize: (w: number, h: number) => void;
   /** The size being dragged to; null: none any more. */
   onDraft: (size: { w: number; h: number } | null) => void;
-  onMargin: (margin: number) => void;
-  onGap: (gap: number) => void;
   /** Apply this board's setup (margin, gap, holding) to all uncut boards, optionally re-laying out from scratch. */
   onApplyAll?: (relayout: boolean) => void;
 }) {
   const { w, h } = nest.board;
   const [draft, setDraft] = useState<{ w: number; h: number } | null>(null);
-  const [offer, setOffer] = useState(false);
   const offerRef = useRef<HTMLDivElement>(null);
   const start = useRef<{ grip: Grip; x: number; y: number; w: number; h: number; tight: TightSizes } | null>(null);
   const px = (mm: number) => mm * pxPerMm;
@@ -134,17 +61,18 @@ export function BoardOverlay({
   const bottom = padPx + px(h);
 
   useEffect(() => {
-    if (!offer) return;
+    if (!showOffer) return;
     const down = (e: PointerEvent) => {
       const target = e.target as Element | null;
       const active = document.activeElement;
-      // Commit a chip value being typed before the apply button runs or the offer closes.
-      if (active instanceof HTMLElement && active.closest('[data-spacing-chip]') && !active.contains(target)) active.blur();
-      if (offerRef.current?.contains(target) || target?.closest?.('[data-spacing-chip]')) return;
-      setOffer(false);
+      if (active instanceof HTMLElement && active.closest('[data-cad-callout-editor]') && !active.contains(target)) active.blur();
+      const boardEl = offerRef.current?.closest('[data-board-drawing]');
+      const onOwnCallout = target?.closest?.('[data-cad-callout],[data-cad-callout-editor]');
+      if (offerRef.current?.contains(target) || (onOwnCallout && boardEl?.contains(onOwnCallout))) return;
+      onDismissOffer?.();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOffer(false);
+      if (e.key === 'Escape') onDismissOffer?.();
     };
     document.addEventListener('pointerdown', down, true);
     window.addEventListener('keydown', key);
@@ -152,7 +80,8 @@ export function BoardOverlay({
       document.removeEventListener('pointerdown', down, true);
       window.removeEventListener('keydown', key);
     };
-  }, [offer]);
+  }, [showOffer, onDismissOffer]);
+
   /** On the machine, either way round, as a board may lie on it. */
   const fits = (s: { w: number; h: number }) =>
     !machine || (s.w <= machine.w && s.h <= machine.h) || (s.w <= machine.h && s.h <= machine.w);
@@ -201,19 +130,22 @@ export function BoardOverlay({
     },
     onClick: (e: React.MouseEvent) => e.stopPropagation(),
   });
-  const gap = nest.placements.length > 1 ? gapSpot(nest, instances) : null;
+
+  const innerW = Math.max(0, px(w - 2 * nest.margin));
+  const innerH = Math.max(0, px(h - 2 * nest.margin));
+
   return (
     <div data-board-overlay className="pointer-events-none absolute inset-0 *:pointer-events-auto">
-      {/* The edge margin, inside which the parts go. */}
-      {!draft && !compact && (
+      {/* The edge margin, inside which the parts go. Always drawn so the CAD leader dot clearly anchors to it. */}
+      {!draft && (
         <div
           data-margin-line
-          className="!pointer-events-none absolute border border-dotted border-primary/70"
+          className={cn('!pointer-events-none absolute border border-dotted', overflow ? 'border-destructive' : 'border-primary/70')}
           style={{
-            left: padPx + px(nest.margin),
-            top: padPx + px(nest.margin),
-            width: px(w - 2 * nest.margin),
-            height: px(h - 2 * nest.margin),
+            left: padPx + Math.min(px(nest.margin), px(w) / 2),
+            top: padPx + Math.min(px(nest.margin), px(h) / 2),
+            width: innerW,
+            height: innerH,
           }}
         />
       )}
@@ -237,76 +169,42 @@ export function BoardOverlay({
           </span>
         </div>
       )}
-      {!draft && !compact && (
-        <>
-          <Chip
-            id="board-margin"
-            label="margin"
-            name="Edge margin"
-            hint="Free border inside the board edge, so the outline cut and its lead-in stay on the board: about the bit plus 2 mm, more with tabs."
-            value={nest.margin}
-            left={padPx + 44}
-            top={padPx + px(nest.margin)}
-            onCommit={v => {
-              onMargin(v);
-              setOffer(true);
+      {!draft && showOffer && onApplyAll && (
+        <div
+          ref={offerRef}
+          role="toolbar"
+          aria-label="Apply spacing to all boards"
+          data-spacing-offer
+          // Anchor above BoardLabel (+28 px, ~18 px tall) so the offer never covers `edge X mm` or parts at any zoom level.
+          style={{ left: padPx, bottom: `calc(100% - ${padPx}px + 52px)` }}
+          className="absolute z-20 flex w-max max-sm:max-w-[calc(100vw-32px)] max-sm:flex-wrap flex-nowrap items-center gap-1.5 rounded-lg border bg-background px-2 py-1 text-xs shadow-lg">
+          <span className="font-mono text-[11px] whitespace-nowrap text-muted-foreground">
+            margin {+nest.margin.toFixed(1)} · gap {+nest.gap.toFixed(1)} mm:
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onDismissOffer?.();
+              onApplyAll(true);
             }}
-          />
-          {gap && (
-            <Chip
-              id="board-gap"
-              label="gap"
-              name="Gap between parts"
-              hint="Space between parts, so neighbouring outline cuts never meet. At least the bit; with tabs, room for a strip of stock that holds them."
-              value={nest.gap}
-              min={bit}
-              left={padPx + px(gap.x)}
-              top={padPx + px(h - gap.y)}
-              onCommit={v => {
-                onGap(v);
-                setOffer(true);
-              }}
-            />
-          )}
-          {offer && onApplyAll && (
-            <div
-              ref={offerRef}
-              role="toolbar"
-              aria-label="Apply spacing to all boards"
-              data-spacing-offer
-              style={{ left: padPx, top: Math.max(2, padPx - 36) }}
-              className="absolute z-20 flex w-max max-w-full flex-wrap items-center gap-1.5 rounded-lg border bg-background px-2 py-1 text-xs shadow-lg">
-              <span className="font-mono text-[11px] whitespace-nowrap text-muted-foreground">
-                margin {nest.margin} · gap {nest.gap} mm:
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setOffer(false);
-                  onApplyAll(true);
-                }}
-                className="rounded border border-primary/50 bg-primary/10 px-1.5 py-0.5 font-medium whitespace-nowrap text-primary hover:border-primary hover:bg-primary/20">
-                Apply to all boards & re-layout
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOffer(false);
-                  onApplyAll(false);
-                }}
-                className="rounded border bg-muted/40 px-1.5 py-0.5 whitespace-nowrap text-primary hover:border-primary">
-                Apply to all boards
-              </button>
-            </div>
-          )}
-        </>
+            className="rounded border border-primary/50 bg-primary/10 px-1.5 py-0.5 font-medium whitespace-nowrap text-primary hover:border-primary hover:bg-primary/20">
+            Apply to all boards & re-layout
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onDismissOffer?.();
+              onApplyAll(false);
+            }}
+            className="rounded border bg-muted/40 px-1.5 py-0.5 whitespace-nowrap text-primary hover:border-primary">
+            Apply to all boards
+          </button>
+        </div>
       )}
       <div
         {...handle('w')}
         title="Drag to change the board's width"
-        className={cn(
-          'absolute h-9 w-1.5 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none rounded-full bg-primary ring-1 ring-background'
-        )}
+        className="absolute h-9 w-1.5 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none rounded-full bg-primary ring-1 ring-background"
         style={{ left: right + kGripOff, top: padPx + px(h) / 2 }}
       />
       <div

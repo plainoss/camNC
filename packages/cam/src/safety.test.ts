@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkGcodeSafety, checkProgramSafety } from './safety';
 import { toGcode } from './gcode';
-import { readGcode } from './analyze';
+import { metrics, readGcode } from './analyze';
 import type { Operation, PartCam } from './toolpaths';
 
 const tool = { number: 1, diameter: 6, name: 'bit', flutes: 2 } as unknown as Operation['tool'];
@@ -127,5 +127,58 @@ describe('safety of a program with dowel pin holes', () => {
   it('holds the rest of the program to the turned rectangle too', () => {
     const askew = cam(op('Dowel pin hole 1', -6), op('a: Outline', 1, [395, 10]));
     expect(checkProgramSafety(askew, toGcode(askew), { ...limits, rotationDeg: 10 }).map(i => i.rule)).toContain('outside-board');
+  });
+});
+
+describe('R-radius G2/G3 arcs in analysis and safety', () => {
+  it('computes cutLength and plane geometry matching I/J/K equivalents across G17/G18/G19', () => {
+    const g17MinorIjk = readGcode('G17 G0 X0 Y0 Z2\nM3 S12000\nG2 X10 Y10 I10 J0 F600');
+    const g17MinorR = readGcode('G17 G0 X0 Y0 Z2\nM3 S12000\nG2 X10 Y10 R10 F600');
+    const g17MajorIjk = readGcode('G17 G0 X0 Y0 Z2\nM3 S12000\nG2 X10 Y10 I0 J10 F600');
+    const g17MajorR = readGcode('G17 G0 X0 Y0 Z2\nM3 S12000\nG2 X10 Y10 R-10 F600');
+
+    expect(metrics(g17MinorR, limits.stockTop).cutLength).toBeCloseTo(metrics(g17MinorIjk, limits.stockTop).cutLength, 6);
+    expect(metrics(g17MajorR, limits.stockTop).cutLength).toBeCloseTo(metrics(g17MajorIjk, limits.stockTop).cutLength, 6);
+    expect(metrics(g17MajorR, limits.stockTop).cutLength).toBeCloseTo(3 * metrics(g17MinorR, limits.stockTop).cutLength, 3);
+    expect(g17MinorR.at(-1)!.to).toEqual([10, 10, 2]);
+    expect(g17MajorR.at(-1)!.to).toEqual([10, 10, 2]);
+
+    const g18Ijk = readGcode('G18 G0 X10 Y8 Z7\nM3 S12000\nG2 X8 Z5 I0 K-2 F600');
+    const g18R = readGcode('G18 G0 X10 Y8 Z7\nM3 S12000\nG2 X8 Z5 R2 F600');
+    expect(metrics(g18R, limits.stockTop).cutLength).toBeCloseTo(metrics(g18Ijk, limits.stockTop).cutLength, 6);
+    expect(g18R.at(-1)!.to).toEqual([8, 8, 5]);
+
+    const g19Ijk = readGcode('G19 G0 X8 Y12 Z5\nM3 S12000\nG2 Y10 Z3 J-2 K0 F600');
+    const g19R = readGcode('G19 G0 X8 Y12 Z5\nM3 S12000\nG2 Y10 Z3 R2 F600');
+    expect(metrics(g19R, limits.stockTop).cutLength).toBeCloseTo(metrics(g19Ijk, limits.stockTop).cutLength, 6);
+    expect(g19R.at(-1)!.to).toEqual([8, 10, 3]);
+
+    const helicalIjk = readGcode('G17 G0 X0 Y0 Z4\nM3 S12000\nG3 X10 Y10 Z1 I0 J10 F600');
+    const helicalR = readGcode('G17 G0 X0 Y0 Z4\nM3 S12000\nG3 X10 Y10 Z1 R10 F600');
+    expect(metrics(helicalR, limits.stockTop).cutLength).toBeCloseTo(metrics(helicalIjk, limits.stockTop).cutLength, 6);
+    expect(helicalR.at(-1)!.to).toEqual([10, 10, 1]);
+  });
+
+  it('catches outside-board on R-arc bulges whose start and end points lie inside the board', () => {
+    const insideMinorChord = 'G17 G0 X10 Y0 Z10\nM3 S12000\nG1 Z2 F300\nG2 X30 Y0 R10 F600\nG0 Z15';
+    expect(checkGcodeSafety(insideMinorChord, limits)).toEqual([]);
+
+    const outsideMinorBulge = 'G17 G0 X10 Y0 Z10\nM3 S12000\nG1 Z2 F300\nG3 X30 Y0 R10 F600\nG0 Z15';
+    const minorIssues = checkGcodeSafety(outsideMinorBulge, limits);
+    expect(minorIssues.some(i => i.rule === 'outside-board' && i.at!.y < -4.5)).toBe(true);
+
+    const outsideMajorBulge = 'G17 G0 X50 Y2 Z10\nM3 S12000\nG1 Z2 F300\nG3 X60 Y2 R-10 F600\nG0 Z15';
+    const majorIssues = checkGcodeSafety(outsideMajorBulge, limits);
+    expect(majorIssues.some(i => i.rule === 'outside-board' && i.at!.y < -4.5)).toBe(true);
+  });
+
+  it('falls back cleanly to a single linear move for invalid R-arcs without marking position unknown', () => {
+    for (const badArc of ['G2 X30 Y0 R10 F600', 'G2 X10 Y10 I5 R10 F600', 'G2 X10 Y0 R0 F600']) {
+      const moves = readGcode(`G0 X0 Y0 Z5\nM3 S12000\n${badArc}`);
+      expect(moves).toHaveLength(2);
+      expect(moves[1]!.positionKnown).toBeUndefined();
+      expect(moves[1]!.from).toEqual([0, 0, 5]);
+      expect(Number.isFinite(moves[1]!.to[0])).toBe(true);
+    }
   });
 });

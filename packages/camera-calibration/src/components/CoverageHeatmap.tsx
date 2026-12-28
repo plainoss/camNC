@@ -45,16 +45,30 @@ export class GridHeatmapTracker {
    */
   addCorners(corners: Corner[]): void {
     const { rows, cols, bins, width, height } = this;
+    if (width <= 0 || height <= 0) {
+      return;
+    }
     const seen = new Set<number>();
     for (const { x, y } of corners) {
-      const gx = Math.min(cols - 1, Math.floor((x / width) * cols));
-      const gy = Math.min(rows - 1, Math.floor((y / height) * rows));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        continue;
+      }
+      const gx = Math.max(0, Math.min(cols - 1, Math.floor((x / width) * cols)));
+      const gy = Math.max(0, Math.min(rows - 1, Math.floor((y / height) * rows)));
       const idx = gy * cols + gx;
       seen.add(idx);
     }
     // increment each bin once per frame
     for (const idx of seen) {
       bins[idx]!++;
+    }
+  }
+
+  /** Clear and rebuild occupancy from a list of corner sets. */
+  rebuild(cornerSets: readonly Corner[][]): void {
+    this.clear();
+    for (const corners of cornerSets) {
+      this.addCorners(corners);
     }
   }
 
@@ -93,16 +107,14 @@ export function GridHeatmapOverlay() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tracker = useCalibrationStore(s => s.heatmapTracker);
   const tick = useCalibrationStore(s => s.heatmapTick);
-  if (!tracker) {
-    throw new Error('No heatmap tracker available');
-  }
-  const { bins, rows, cols, width, height } = tracker;
 
   useEffect(() => {
+    if (!tracker) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const { bins, rows, cols, width, height } = tracker;
     const dpr = 1; // window.devicePixelRatio || 1;
     // canvas.width = frameW * dpr;
     // canvas.height = frameH * dpr;
@@ -115,7 +127,6 @@ export function GridHeatmapOverlay() {
     const cellH = height / rows;
 
     const maxHit = Math.min(5, Math.max(3, ...bins));
-    console.log(`maxHit: ${maxHit}`);
     // draw bins
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
@@ -145,15 +156,19 @@ export function GridHeatmapOverlay() {
         ctx.fill();
       }
     }
-  }, [bins, rows, cols, width, height, tick]);
+  }, [tracker, tick]);
+
+  if (!tracker) {
+    return null;
+  }
 
   return (
     <canvas
       ref={canvasRef}
       // className="w-full h-full filter blur-md"
       className="absolute top-0 left-0 w-full h-full object-contain pointer-events-none fliter "
-      width={width}
-      height={height}
+      width={tracker.width}
+      height={tracker.height}
     />
   );
 }

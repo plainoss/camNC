@@ -27,7 +27,8 @@ export function splitPartWith(
   document: CadDocument,
   target: string,
   plane: SplitPlane,
-  id: string
+  id: string,
+  keep: 'both' | 'near' | 'far' = 'both'
 ): { document: CadDocument; partId: string } | { error: string } {
   const owner = cadPartReferenceOwner(document, target);
   if (!owner) return { error: 'That part is gone. Pick another.' };
@@ -63,6 +64,7 @@ export function splitPartWith(
             across: plane.across,
             ...(plane.datum && { datum: plane.datum }),
             ...(fromCopy && { fromCopy: true as const }),
+            ...(keep !== 'both' && { keep }),
             // Listed after the step that's last as it's made; changed, it keeps its place.
             ...((existingAfter(part, id) ?? lastStep) && { after: existingAfter(part, id) ?? lastStep }),
           })

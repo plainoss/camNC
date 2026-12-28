@@ -1,6 +1,6 @@
 (camNC CAM)
 (board-neighbor-open-pocket)
-(Plan: cam-plan-v1-d58b923919ad7a8d)
+(Plan: cam-plan-v1-21cdd0c32034734f)
 (Post: fluidnc. Safe Z17. Retract Z14)
 (Planned bounds: X38..102 Y33..39 Z6..12)
 (Stock: 140 x 120 x 12 mm)
@@ -38,10 +38,7 @@ Y33 F900
 X39.5
 X95.243 F1800
 (PASS 2/2 Z6)
-G0 Z14
-Z13
-G1 Z9 F480
-X102 Z8.646
+X102 Z8.646 F480
 Y39 Z8.331
 X57.513 Z6
 X39.5 F1800

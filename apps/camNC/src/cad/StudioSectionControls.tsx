@@ -1,4 +1,4 @@
-import { SectionViewPanel } from './SectionViewPanel';
+import { SectionViewPanel, type SectionViewItemOption } from './SectionViewPanel';
 import type { useStudioSection } from './useStudioSection';
 
 type Section = ReturnType<typeof useStudioSection>;
@@ -21,7 +21,15 @@ export function StudioSectionControls({ section, enabled }: { section: Section; 
   );
 }
 
-export function StudioSectionInspector({ section, problem }: { section: Section; problem?: string | null }) {
+export function StudioSectionInspector({
+  section,
+  availableItems,
+  problem,
+}: {
+  section: Section;
+  availableItems?: readonly SectionViewItemOption[];
+  problem?: string | null;
+}) {
   if (!section.editing) return null;
   return (
     <SectionViewPanel
@@ -36,6 +44,16 @@ export function StudioSectionInspector({ section, problem }: { section: Section;
       flipped={section.flipped}
       onFlip={section.flip}
       onViewNormal={section.normal}
+      mode={section.mode}
+      onModeChange={section.setMode}
+      items={section.items}
+      availableItems={availableItems}
+      pickingItems={section.pickingItems}
+      onTogglePickingItems={() => section.setPickingItems(!section.pickingItems)}
+      onAddItem={key => {
+        if (!section.items.includes(key)) section.toggleItem(key);
+      }}
+      onRemoveItem={section.removeItem}
       confirmReason={problem || section.reason}
       onConfirm={() => {
         if (!problem) section.confirm();

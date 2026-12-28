@@ -4,8 +4,10 @@ import { loadSolidKernel, solidKernel } from '@wbcnc/cam';
 import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import { Button } from '@wbcnc/ui/components/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@wbcnc/ui/components/dialog';
-import { downloadText, exportFileName } from './downloadText';
+import { downloadBinary, downloadText, exportFileName } from './downloadText';
+import { studioPart2d } from './studioPart2d';
 import { studioStep } from './studioStep';
+import { studioStl } from './studioStl';
 import { documentNeedsSolidKernel } from '../useSolidKernel';
 
 /** What's being exported, and the name the file starts with. */
@@ -24,11 +26,12 @@ export type ExportTarget =
       leftOutByRollback?: boolean;
     };
 
-type Format = 'dxf' | 'svg' | 'step';
+type Format = 'dxf' | 'svg' | 'step' | 'stl';
 const formats: Record<Format, { label: string; type: string }> = {
+  step: { label: 'STEP', type: 'model/step' },
+  stl: { label: 'STL', type: 'model/stl' },
   dxf: { label: 'DXF', type: 'application/dxf' },
   svg: { label: 'SVG', type: 'image/svg+xml' },
-  step: { label: 'STEP', type: 'model/step' },
 };
 
 /** The one Export dialog: file name, format, unit and the options that format has, then Download. */
@@ -47,11 +50,13 @@ export function ExportDialog({
   const [unit, setUnit] = useState<CadLengthUnit>(documentUnit);
   const [construction, setConstruction] = useState(false);
   const [polylines, setPolylines] = useState(false);
+  const [includePockets, setIncludePockets] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   /** Parts were left out and the person has been told: the next Download writes the rest. */
   const [confirmedPartial, setConfirmedPartial] = useState(false);
-  const parts = target?.kind === 'parts';
+  const partsTarget = target?.kind === 'parts' ? target : null;
+  const parts = !!partsTarget;
   const empty = target?.kind === 'sketch' ? emptySketchReason(target.sketch, construction) : null;
   const problemId = useId();
   // Each export starts from its own name and the design's unit; a sketch's format and options carry over.
@@ -62,7 +67,8 @@ export function ExportDialog({
     setProblem(null);
     setConfirmedPartial(false);
     setExporting(false);
-    setFormat(format => (target.kind === 'parts' ? 'step' : format === 'step' ? 'dxf' : format));
+    setIncludePockets(true);
+    setFormat(format => (target.kind === 'parts' ? 'step' : format === 'dxf' || format === 'svg' ? format : 'dxf'));
     if (target.kind === 'parts' && !solidKernel() && documentNeedsSolidKernel(target.document)) {
       void loadSolidKernel(manifoldWasm).catch(() => {});
     }
@@ -70,18 +76,31 @@ export function ExportDialog({
 
   const download = async () => {
     if (!target || exporting) return;
-    let text: string;
     if (target.kind === 'parts') {
       setExporting(true);
       try {
         if (!solidKernel() && documentNeedsSolidKernel(target.document)) {
           await loadSolidKernel(manifoldWasm);
         }
-        const fileName = exportFileName(name, 'step');
-        let result = studioStep(target.document, { only: target.only, hidden: target.hidden, unit, fileName });
+        const fileName = exportFileName(name, format);
+        const runExport = ():
+          | { kind: 'text'; text: string; parts: string[]; problems: { name: string; message: string }[] }
+          | { kind: 'binary'; bytes: Uint8Array; parts: string[]; problems: { name: string; message: string }[] } => {
+          if (format === 'stl') {
+            const res = studioStl(target.document, { only: target.only, hidden: target.hidden, unit, headerName: name });
+            return { kind: 'binary', ...res };
+          }
+          if ((format === 'dxf' || format === 'svg') && target.only) {
+            const res = studioPart2d(target.document, { only: target.only, format, unit, includePockets });
+            return { kind: 'text', ...res };
+          }
+          const res = studioStep(target.document, { only: target.only, hidden: target.hidden, unit, fileName });
+          return { kind: 'text', ...res };
+        };
+        let result = runExport();
         if (!solidKernel() && result.problems.some(p => p.message.includes('solid kernel'))) {
           await loadSolidKernel(manifoldWasm);
-          result = studioStep(target.document, { only: target.only, hidden: target.hidden, unit, fileName });
+          result = runExport();
         }
         const why = result.problems.map(({ name, message }) => `${name}: ${message}`).join(' ');
         if (!result.parts.length)
@@ -97,35 +116,44 @@ export function ExportDialog({
           setConfirmedPartial(true);
           return setProblem(`These are left out: ${why}`);
         }
-        text = result.text;
+        if (result.kind === 'binary') downloadBinary(result.bytes, fileName, formats[format].type);
+        else downloadText(result.text, fileName, formats[format].type);
+        onClose();
       } catch (cause) {
         return setProblem(cause instanceof Error ? cause.message : String(cause));
       } finally {
         setExporting(false);
       }
-    } else if (empty) return;
-    else
-      text =
-        format === 'dxf'
-          ? sketchToDxf(target.sketch, { unit, construction, splinesAsPolylines: polylines })
-          : sketchToSvg(target.sketch, { unit, construction });
+      return;
+    }
+    if (empty) return;
+    const text =
+      format === 'dxf'
+        ? sketchToDxf(target.sketch, { unit, construction, splinesAsPolylines: polylines })
+        : sketchToSvg(target.sketch, { unit, construction });
     downloadText(text, exportFileName(name, format), formats[format].type);
     onClose();
   };
-  const offered = (parts ? ['step'] : ['dxf', 'svg']) as Format[];
+  const offered = (partsTarget ? (partsTarget.only ? ['step', 'stl', 'dxf', 'svg'] : ['step', 'stl']) : ['dxf', 'svg']) as Format[];
+  const partsDescription =
+    format === 'stl'
+      ? partsTarget?.only
+        ? 'Download this part as a 3D mesh, where it is in the studio.'
+        : 'Download every shown part as a 3D mesh, where it is in the studio.'
+      : format === 'dxf' || format === 'svg'
+        ? 'Download this part’s laid-flat 2D cut profile (outline, holes, and pockets).'
+        : partsTarget?.only
+          ? 'Download this part as a solid, where it is in the studio.'
+          : 'Download every shown part as a solid, where it is in the studio.';
   return (
     <Dialog open={!!target} onOpenChange={open => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{parts ? 'Export parts' : 'Export sketch'}</DialogTitle>
           <DialogDescription>
-            {!parts
+            {!partsTarget
               ? 'Download the sketch’s curves at full size, in its own plane.'
-              : `${
-                  target.only
-                    ? 'Download this part as a solid, where it is in the studio.'
-                    : 'Download every shown part as a solid, where it is in the studio.'
-                }${target.rolledBack ? ' Like the view, it stops at the rollback bar: what’s past it is left out.' : ''}`}
+              : `${partsDescription}${partsTarget.rolledBack ? ' Like the view, it stops at the rollback bar: what’s past it is left out.' : ''}`}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -152,7 +180,11 @@ export function ExportDialog({
             <select
               className="rounded border bg-background px-2 py-1"
               value={format}
-              onChange={event => setFormat(event.target.value as Format)}>
+              onChange={event => {
+                setFormat(event.target.value as Format);
+                setProblem(null);
+                setConfirmedPartial(false);
+              }}>
               {offered.map(value => (
                 <option key={value} value={value}>
                   {formats[value].label}
@@ -179,10 +211,16 @@ export function ExportDialog({
               Include construction geometry
             </label>
           )}
-          {format === 'dxf' && (
+          {!parts && format === 'dxf' && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={polylines} onChange={event => setPolylines(event.target.checked)} />
               Export splines as polylines
+            </label>
+          )}
+          {parts && (format === 'dxf' || format === 'svg') && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={includePockets} onChange={event => setIncludePockets(event.target.checked)} />
+              Include pockets
             </label>
           )}
           {(problem ?? empty) && (

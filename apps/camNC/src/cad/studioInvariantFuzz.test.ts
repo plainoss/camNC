@@ -59,7 +59,23 @@ function rebuilt(document: CadDocument): string {
     rounded
   );
 }
-const content = (document: CadDocument) => JSON.stringify({ ...document, revision: 0 });
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value !== null && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const sorted: Record<string, unknown> = {};
+      for (const key of Object.keys(value).sort()) {
+        const entry = (value as Record<string, unknown>)[key];
+        if (entry !== undefined) sorted[key] = canonicalize(entry);
+      }
+      return sorted;
+    }
+  }
+  return value;
+}
+
+const content = (document: CadDocument) => JSON.stringify(canonicalize({ ...document, revision: 0 }));
 
 function checkRollbacks(document: CadDocument, whole: string) {
   const steps = designSteps(document);
@@ -103,10 +119,13 @@ function reorderEdit(random: FuzzRandom, document: CadDocument): Edit | null {
   return 'error' in result ? { name: `${name} (refused: ${result.error})`, document } : { name, document: result.document };
 }
 
+const regressionSeeds = [28, 35, 61, 75, 132, 245];
+const defaultSeeds = [...new Set([...Array.from({ length: Math.ceil(fixtures.length / 3) }, (_, i) => 3 * i + 1), ...regressionSeeds])];
+
 // The normal suite opens every third fixture to stay quick; the nightly run opens all of them, many times.
-it.each(fuzzSeeds(Array.from({ length: Math.ceil(fixtures.length / 3) }, (_, i) => 3 * i + 1)))(
+it.each(fuzzSeeds(defaultSeeds))(
   'feature list edits rebuild deterministically and reversibly (seed %i)',
-  seed => {
+  async seed => {
     const random = seededRandom(seed);
     const fixture = fixtures[(seed - 1) % fixtures.length]!;
     const steps: string[] = [`open ${fixture.name}`];
@@ -121,6 +140,8 @@ it.each(fuzzSeeds(Array.from({ length: Math.ceil(fixtures.length / 3) }, (_, i) 
       };
       check(document);
       for (let i = 0; i < STEPS; i++) {
+        // Yield between deep fuzz steps so Vitest's worker IPC channel can process onTaskUpdate ACKs.
+        if (DEEP) await new Promise<void>(resolve => setImmediate(resolve));
         const edit = random.chance(0.6) ? suppressEdit(random, document) : reorderEdit(random, document);
         if (!edit) continue;
         steps.push(edit.name);
@@ -144,3 +165,29 @@ it.each(fuzzSeeds(Array.from({ length: Math.ceil(fixtures.length / 3) }, (_, i) 
   },
   fuzzSeedsFromEnv() ? 0 : 60_000
 );
+
+it('restores canonical document content when toggling suppressed after reordering extrude before sketch', () => {
+  const fixture = fixtures.find(item => item.name === 'plate (created)') ?? fixtures[0]!;
+  const initial = parseCadDocument(JSON.parse(fixture.text));
+  const initialSteps = designSteps(initial);
+  const sketch = initialSteps.find(step => step.kind === 'sketch')!;
+  const extrude = initialSteps.find(step => step.kind === 'extrude' && step.partId === sketch.partId)!;
+
+  const suppressed = toggleSuppressed(initial, extrude);
+  const reordered = reorderedSteps(
+    suppressed,
+    designSteps(suppressed).find(step => step.id === extrude.id)!,
+    designSteps(suppressed).find(step => step.id === sketch.id)!
+  );
+  if ('error' in reordered) throw new Error(reordered.error);
+  const document = reordered.document;
+
+  const editStep = designSteps(document).find(step => step.id === extrude.id)!;
+  const edit = { document: toggleSuppressed(document, editStep) };
+  expect(content(edit.document)).not.toBe(content(document));
+
+  const backStep = designSteps(edit.document).find(step => step.id === extrude.id)!;
+  const back = toggleSuppressed(edit.document, backStep);
+  expect(content(back)).toBe(content(document));
+  expect(rebuilt(back)).toBe(rebuilt(document));
+});

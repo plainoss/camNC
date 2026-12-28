@@ -1,8 +1,11 @@
 import {
   addConstraint,
   addPoint,
+  cadSketchFrame,
+  curveEndpointIds,
   splitSketchCurve,
   sketchPatternOwner,
+  sketchSlotOwner,
   isClosedSketchCurve,
   evaluateCurvePoint,
   extendSketchCurve,
@@ -23,6 +26,8 @@ import { dragTargets } from '@wbcnc/cad-editor/drag';
 import { modificationSourceIds, transitionModification } from '@wbcnc/cad-editor/modificationWorkflow';
 import { edgeOn } from './sketchOrbit';
 import { pointsOf } from './fitSketchView';
+import { getPiercingEdges } from './partEdges';
+import { addPiercePointConstraint, getPendingPierceKey, setPendingPierceKey } from './partEdgeUse';
 import type { SketchEditorInput } from './sketchEditorInput';
 import { sketchPointerEnd } from './sketchPointerMove';
 import { isSketchMultiTouchActive } from './useSketchCanvasViewport';
@@ -68,6 +73,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     newCurveCommand,
     pan,
     part,
+    partEdges,
     patternEditId,
     pending,
     pendingSnaps,
@@ -155,7 +161,38 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     }
     return;
   }
-  if (edgeKey && tool === 'select') {
+  if (constraintMode !== 'pierce') setPendingPierceKey(null);
+  const pierceKey =
+    constraintMode === 'pierce'
+      ? (event.target as Element).closest('[data-part-pierce-edge]')?.getAttribute('data-part-pierce-edge')
+      : null;
+  if (pierceKey) {
+    const pierceEdge = getPiercingEdges(partEdges).find(edge => edge.key === pierceKey);
+    if (!pierceEdge) return;
+    if (pierceEdge.ambiguous) {
+      setMessage('Pierce: this projection has more than one possible part or copy source. Hide an overlapping part, then pick again.');
+      return;
+    }
+    const pendingPointId = selected.length === 1 ? selected[0] : undefined;
+    const pendingPoint = pendingPointId ? sketch.entities.find(e => e.id === pendingPointId && e.type === 'point') : undefined;
+    if (pendingPoint) {
+      const result = addPiercePointConstraint(sketch, pendingPoint.id, pierceEdge, doc, cadSketchFrame(doc, part) ?? undefined, part?.id);
+      setPendingPierceKey(null);
+      setSelected([]);
+      if (result.problem) {
+        setMessage(result.problem);
+      } else {
+        changeSketch(result.sketch);
+        setMessage(`Pierce constraint added. ${constraintPrompt('pierce')}`);
+      }
+      return;
+    }
+    setPendingPierceKey({ sketchId: sketch.id, key: pierceEdge.key });
+    setSelected([]);
+    setMessage('Select a sketch point to pierce with this edge.');
+    return;
+  }
+  if (edgeKey && tool === 'select' && !constraintMode) {
     setPickedEdges(picked =>
       picked.includes(edgeKey) ? picked.filter(key => key !== edgeKey) : event.shiftKey ? [...picked, edgeKey] : [edgeKey]
     );
@@ -194,7 +231,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
     const hit = pickSketchSnap(
       sketch,
       { x: event.clientX, y: event.clientY },
-      { project: projectPoint, pointRadiusPx: -1, includeMidpoints: false }
+      { project: projectPoint, pointRadiusPx: -1, includeMidpoints: false, preferredCurveId: directEntityId }
     );
     const curveId = hit?.entityId;
     if (modification.phase === 'offset') {
@@ -230,10 +267,18 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       }
     } else if (!modification.entityId) {
       const curve = sketch.entities.find(entity => entity.id === curveId);
-      if (!curve || (curve.type !== 'line' && curve.type !== 'arc')) return setMessage('Select near an endpoint of a line or arc.');
+      if (curve && isOwnedSplineHandle(curve))
+        return setMessage('Spline tangent handles belong to their curve and cannot be extended separately.');
+      if (curve?.faceEdge)
+        return setMessage('The edges of the face this part is drawn on stay as they are. Draw your own geometry onto them instead.');
+      if (curve && sketchSlotOwner(sketch, curve.id)) return setMessage('Remove the slot relation before extending its geometry.');
+      if (curve && sketchPatternOwner(sketch, curve.id))
+        return setMessage('Remove the pattern relation before extending its finite geometry.');
+      const endpoints = curve ? curveEndpointIds(curve) : [];
+      if (!curve || endpoints.length !== 2) return setMessage('Select near an endpoint of a line, arc, conic, Bezier, or open spline.');
       const points = pointsOf(sketch),
-        start = points.get(curve.startId)!,
-        end = points.get(curve.endId)!;
+        start = points.get(endpoints[0]!)!,
+        end = points.get(endpoints[1]!)!;
       const endName = Math.hypot(p.x - start.x, p.y - start.y) <= Math.hypot(p.x - end.x, p.y - end.y) ? 'start' : 'end';
       setModification(previous => transitionModification(previous, { type: 'extendPick', entityId: curve.id, end: endName }));
       setSelected([curve.id]);
@@ -278,7 +323,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       );
     const curve = sketch.entities.find(entity => entity.id === hit?.entityId);
     if (!curve || (curve.type !== 'spline' && curve.type !== 'bezier'))
-      return setMessage('Choose an open spline or a Bezier control-polygon segment.');
+      return setMessage('Choose a spline or a Bezier control-polygon segment.');
     try {
       changeSketch(insertCurveControlPoint(sketch, curve.id, hit?.parameter ?? 0.5));
       chooseTool('select');
@@ -314,6 +359,29 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
   }
   if (constraintMode) {
     if (!id) return;
+    if (constraintMode === 'pierce') {
+      const entity = sketch.entities.find(e => e.id === id);
+      if (entity?.type === 'point') {
+        const pendingKey = getPendingPierceKey(sketch.id);
+        if (pendingKey) {
+          const pierceEdge = getPiercingEdges(partEdges).find(edge => edge.key === pendingKey);
+          setPendingPierceKey(null);
+          setSelected([]);
+          if (pierceEdge) {
+            const result = addPiercePointConstraint(sketch, entity.id, pierceEdge, doc, cadSketchFrame(doc, part) ?? undefined, part?.id);
+            if (result.problem) setMessage(result.problem);
+            else {
+              changeSketch(result.sketch);
+              setMessage(`Pierce constraint added. ${constraintPrompt('pierce')}`);
+            }
+            return;
+          }
+        }
+        setSelected([entity.id]);
+        setMessage('Select an edge that crosses the sketch plane.');
+        return;
+      }
+    }
     const next = selected.includes(id) ? selected : [...selected, id];
     const axisIds =
       constraintMode === 'symmetric' && sketch.entities.some(e => e.id === next[0] && e.type === 'line') ? next.slice(0, 1) : [];
@@ -431,7 +499,7 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       if (sketchPatternOwner(sketch, id)) return setMessage('Remove the pattern relation before trimming its finite geometry.');
       const trimmed = trimSketchCurveAt(sketch, id, p);
       if (trimmed) changeSketch(trimmed);
-      else setMessage('Trim supports line, circle and arc intervals. Select other curves and press Delete to remove them.');
+      else setMessage('Trim removes intervals between intersections or endpoints. Select other curves and press Delete to remove them.');
     }
     return;
   }
@@ -490,6 +558,8 @@ export function sketchPointerDown(editor: SketchEditorInput, event: PointerEvent
       const radiusEntityId =
         next.length === 1 &&
         entity.type === 'circle' &&
+        !entity.used &&
+        !entity.faceEdge &&
         !sketch.constraints.some(c => (c.type === 'radius' || c.type === 'diameter') && !c.driven && c.entityId === entity.id)
           ? entity.id
           : undefined;

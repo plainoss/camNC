@@ -26,3 +26,14 @@ export function circularPartPatternStep(pattern: CadCircularPartPattern, count: 
   const divisor = pattern.equalSpacing === false ? 1 : closed ? count : Math.max(1, count - 1);
   return (pattern.angle / divisor) * (pattern.opposite ? -1 : 1);
 }
+
+/**
+ * Slot `1 .. count - 1` step multiplier around the seed at `0°`.
+ * Uncentered patterns advance forward (`+slot`), while centered patterns distribute copies on both sides of the seed
+ * (`count=3 -> [-1, +1]`, `count=4 -> [-1, +1, +2]`, `count=5 -> [-2, -1, +1, +2]`).
+ */
+export function circularPartPatternStepOffset(count: number, slot: number, centered = false): number {
+  if (!centered) return slot;
+  const from = Math.floor((count - 1) / 2);
+  return slot <= from ? slot - 1 - from : slot - from;
+}

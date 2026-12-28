@@ -1,5 +1,6 @@
 import { simplifyLoop, unionPaths } from '@wbcnc/cam';
 import { isWebFont, kCarvingFonts, type CarvingArt } from './carving';
+import { normalizeSvgForOutline, svgLengthPx } from './svgNormalize';
 import { ensureWebFont, webFontCss } from './webFonts';
 
 type Loop = { x: number; y: number }[];
@@ -11,13 +12,33 @@ const kMaxPixels = 6_000_000;
 /** How far a simplified outline may stray from the pixel staircase, in pixels. */
 const kSimplifyPx = 0.6;
 
-/** Ink of a drawn image: dark, opaque pixels. */
-function inkMask(data: Uint8ClampedArray, w: number, h: number): Uint8Array {
-  const ink = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) {
-    const a = data[i * 4 + 3] / 255;
-    const dark = 1 - (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 765;
-    ink[i] = a * dark > 0.5 ? 1 : 0;
+export interface InkMaskOptions {
+  /** Allow pure alpha-silhouette fallback when a transparent image contains only white/very-light opaque shapes (intended for `art.kind === 'svg'`). */
+  allowAlphaFallback?: boolean;
+}
+
+/** Ink of a drawn image: dark or saturated opaque pixels, or opaque shapes on a transparent SVG canvas. */
+export function inkMask(data: Uint8ClampedArray, w: number, h: number, options?: InkMaskOptions): Uint8Array {
+  const n = w * h;
+  const ink = new Uint8Array(n);
+  let inkCount = 0;
+  let opaqueCount = 0;
+  let transparentCount = 0;
+  for (let i = 0; i < n; i++) {
+    const base = i * 4;
+    const aNorm = data[base + 3] / 255;
+    if (aNorm > 0.5) opaqueCount++;
+    else if (aNorm < 0.1) transparentCount++;
+    const minChannelDark = 1 - Math.min(data[base], data[base + 1], data[base + 2]) / 255;
+    if (aNorm * minChannelDark > 0.5) {
+      ink[i] = 1;
+      inkCount++;
+    }
+  }
+  if (options?.allowAlphaFallback && inkCount === 0 && opaqueCount > 0 && transparentCount > 0) {
+    for (let i = 0; i < n; i++) {
+      if (data[i * 4 + 3] / 255 > 0.5) ink[i] = 1;
+    }
   }
   return ink;
 }
@@ -83,16 +104,7 @@ function canvas(w: number, h: number) {
   return ctx;
 }
 
-const kUnreadableSvg = 'This SVG could not be read. Use filled shapes, without linked images or fonts.';
-
-/** Absolute SVG lengths in CSS pixels; relative or missing dimensions do not define a viewport. */
-function svgLengthPx(length: string | null): number | undefined {
-  const match = length?.trim().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(px|mm|cm|in|pt|pc|q)?$/i);
-  if (!match) return undefined;
-  const pxPerUnit: Record<string, number> = { px: 1, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, pt: 96 / 72, pc: 16, q: 96 / 101.6 };
-  const px = Number(match[1]) * pxPerUnit[match[2]?.toLowerCase() ?? 'px'];
-  return Number.isFinite(px) && px > 0 ? px : undefined;
-}
+export const kUnreadableSvg = 'This SVG could not be read. Use filled shapes, without linked images or fonts.';
 
 async function svgImage(svg: string): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -167,6 +179,9 @@ export async function outlineArt(
   const w = Math.max(1, Math.round(width * ppm)),
     h = Math.max(1, Math.round(height * ppm));
   // Give the image an explicit pixel viewport: intrinsic sizes may be missing or use physical/percentage units.
+  const vbW = validViewBox ? viewBox[2] : sourceWidth;
+  const vbH = validViewBox ? viewBox[3] : sourceHeight;
+  normalizeSvgForOutline(svg, w, h, vbW, vbH);
   svg.setAttribute('width', `${w}px`);
   svg.setAttribute('height', `${h}px`);
   if (!svg.namespaceURI) svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -174,7 +189,14 @@ export async function outlineArt(
   const ctx = canvas(w, h);
   ctx.drawImage(img, 0, 0, w, h);
   return {
-    region: maskOutline(inkMask(ctx.getImageData(0, 0, w, h).data, w, h), w, h, ppm, limits.maxMaskRuns, limits.simplifyPixels),
+    region: maskOutline(
+      inkMask(ctx.getImageData(0, 0, w, h).data, w, h, { allowAlphaFallback: art.kind === 'svg' }),
+      w,
+      h,
+      ppm,
+      limits.maxMaskRuns,
+      limits.simplifyPixels
+    ),
     width,
     height,
   };

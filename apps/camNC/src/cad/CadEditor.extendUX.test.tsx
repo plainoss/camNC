@@ -1,4 +1,18 @@
-import { createCadDocument, createCadPart, type CadDocument, type CadPointEntity, type CadSketch } from '@wbcnc/cad';
+import {
+  addBezier,
+  addConic,
+  addLine,
+  addSpline,
+  createCadDocument,
+  createCadPart,
+  evaluateCurvePoint,
+  type CadBezierEntity,
+  type CadConicEntity,
+  type CadDocument,
+  type CadPointEntity,
+  type CadSketch,
+  type CadSplineEntity,
+} from '@wbcnc/cad';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { cdp, userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -18,9 +32,9 @@ const checked = () =>
     },
     { timeout: 20_000 }
   );
-async function setup() {
-  const source = createCadDocument('Extend pointer rehearsal');
-  source.parts.push(createCadPart());
+async function setup(initial?: CadDocument) {
+  const source = initial ?? createCadDocument('Extend pointer rehearsal');
+  if (!initial) source.parts.push(createCadPart());
   sessions.push(source.id);
   const changed = vi.fn<(document: CadDocument) => void>();
   render(
@@ -261,4 +275,103 @@ it('extends to an explicitly picked construction guide and keeps its owned bound
       entityId: guide.id,
     })
   );
+}, 30_000);
+
+it('picks and extends a conic, previews modification, commits to boundary, and undoes in one transaction', async () => {
+  const source = createCadDocument('Extend conic UX');
+  const part = createCadPart();
+  // Quarter circle conic centered at (50, 50), radius 30: start (80, 50) to end (50, 80)
+  part.sketch = addConic(part.sketch, {
+    start: { x: 80, y: 50 },
+    end: { x: 50, y: 80 },
+    control: { x: 80, y: 80 },
+    rho: Math.SQRT2 - 1,
+  });
+  part.sketch = addLine(part.sketch, { x1: 35, y1: 30, x2: 35, y2: 110 });
+  source.parts.push(part);
+  const before = structuredClone(part.sketch);
+  const conic = before.entities.find((e): e is CadConicEntity => e.type === 'conic')!;
+  const boundary = before.entities.find(e => e.type === 'line')!;
+  const { canvas, click, hover, latest } = await setup(source);
+  const pickAt = evaluateCurvePoint(
+    conic,
+    new Map(before.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p])),
+    0.85
+  );
+  await userEvent.keyboard('x');
+  await click(pickAt.x, pickAt.y);
+  expect(canvas.querySelector('[data-extend-endpoint="end"]')).not.toBeNull();
+  await hover(35, 90);
+  await waitFor(() => expect(canvas.querySelector('[data-modification-preview]')).not.toBeNull());
+  expect(latest()).toEqual(before);
+  await click(35, 90);
+  const nextConic = latest().entities.find((e): e is CadConicEntity => e.type === 'conic')!;
+  expect(point(latest(), nextConic.endId).x).toBeCloseTo(35, 4);
+  expect(latest().constraints).toContainEqual(
+    expect.objectContaining({ type: 'pointOnLine', pointId: nextConic.endId, entityId: boundary.id })
+  );
+  await userEvent.keyboard('{Control>}z{/Control}');
+  await checked();
+  expect(latest()).toEqual(before);
+}, 30_000);
+
+it('extends an open spline and a Bezier via pointer, previews crossing delete, and refuses closed splines', async () => {
+  const source = createCadDocument('Extend Bezier and spline UX');
+  const part = createCadPart();
+  part.sketch = addBezier(part.sketch, {
+    points: [
+      { x: 20, y: 40 },
+      { x: 40, y: 80 },
+      { x: 80, y: 80 },
+      { x: 100, y: 40 },
+    ],
+  });
+  part.sketch = addSpline(part.sketch, {
+    points: [
+      { x: 20, y: 120 },
+      { x: 50, y: 155 },
+      { x: 90, y: 140 },
+      { x: 120, y: 120 },
+    ],
+  });
+  part.sketch = addSpline(part.sketch, {
+    closed: true,
+    points: [
+      { x: 160, y: 40 },
+      { x: 180, y: 20 },
+      { x: 200, y: 40 },
+      { x: 180, y: 60 },
+    ],
+  });
+  source.parts.push(part);
+  const before = structuredClone(part.sketch);
+  const bezier = before.entities.find((e): e is CadBezierEntity => e.type === 'bezier')!;
+  const openSpline = before.entities.find((e): e is CadSplineEntity => e.type === 'spline' && !e.closed)!;
+  const { canvas, click, hover, latest } = await setup(source);
+  const pMap = new Map(before.entities.filter((e): e is CadPointEntity => e.type === 'point').map(p => [p.id, p]));
+
+  // Closed spline click is refused in Extend mode
+  await userEvent.keyboard('x');
+  await click(180, 20);
+  expect(canvas.querySelector('[data-extend-endpoint]')).toBeNull();
+
+  // Open spline: pick near end and extend freely
+  const splinePick = evaluateCurvePoint(openSpline, pMap, 0.85);
+  await click(splinePick.x, splinePick.y);
+  expect(canvas.querySelector('[data-extend-endpoint="end"]')).not.toBeNull();
+  await click(145, 100);
+  const extSpline = latest().entities.find((e): e is CadSplineEntity => e.id === openSpline.id)!;
+  expect(point(latest(), extSpline.endId).x).toBeGreaterThan(120);
+  expect(canvas.querySelector('[data-spline-handle-segment="end"]')).not.toBeNull();
+
+  // Bezier: pick near end, hover across opposite end to see Remove curve cue, then undo spline extend
+  const bezPick = evaluateCurvePoint(bezier, pMap, 0.85);
+  await click(bezPick.x, bezPick.y);
+  expect(canvas.querySelector('[data-extend-endpoint="end"]')).not.toBeNull();
+  await hover(10, 40);
+  await waitFor(() => expect(canvas.querySelector('[data-extend-removes-curve="true"]')).not.toBeNull());
+  await userEvent.keyboard('{Escape}');
+  await userEvent.keyboard('{Control>}z{/Control}');
+  await checked();
+  expect(latest()).toEqual(before);
 }, 30_000);

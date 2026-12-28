@@ -3,7 +3,7 @@ import { patternLogicalPointGroups } from './patternTopology';
 import { patternMaster } from './pattern';
 import { reflectAcrossLine } from './symmetry';
 import { constraintEntityIds, entityPointIds } from './document';
-import { curveEndpointIds, evaluateCurvePoint, evaluateCurveTangent, isNurbsCurve } from './curves';
+import { curveEndpointIds, evaluateCurvePoint, evaluateCurveTangent, isNurbsCurve, closestCurvePoint } from './curves';
 import { CAD_GEOMETRY_TOLERANCE } from './geometry';
 import type { CadDiagnostic, CadPart, CadPointEntity } from './types';
 import { pointEquivalence } from './pointEquivalence';
@@ -336,6 +336,51 @@ export function fixedConstraintConflicts(part: CadPart): CadDiagnostic[] {
         } else if (arcA && arcB) {
           const distance = Math.hypot(arcB.center.x - arcA.center.x, arcB.center.y - arcA.center.y);
           error = Math.min(Math.abs(distance - arcA.radius - arcB.radius), Math.abs(distance - Math.abs(arcA.radius - arcB.radius)));
+        }
+        break;
+      }
+      case 'normal': {
+        const curveA = entities.get(constraint.entityAId),
+          curveB = entities.get(constraint.entityBId);
+        if (!curveA || !curveB || curveA.type === 'point' || curveB.type === 'point') break;
+        const rawPointId = constraint.pointId ?? equivalent.match(curveEndpointIds(curveA), curveEndpointIds(curveB))?.[0];
+        if (!rawPointId) break;
+        const fixedPoint = [...equivalent.expand([rawPointId])].map(id => point(id)).find(Boolean);
+        if (!fixedPoint) break;
+        const allPts = new Map(part.sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(e => [e.id, e]));
+        const fixedTangent = (curve: Exclude<import('./types').CadEntity, { type: 'point' }>) => {
+          if (curve.type === 'line') {
+            const fixed = line(curve.id);
+            return fixed ? { x: fixed.dx, y: fixed.dy } : undefined;
+          }
+          if (curve.type === 'circle' || curve.type === 'arc') {
+            const center = point(curve.centerId);
+            return center ? { x: -(fixedPoint.y - center.y), y: fixedPoint.x - center.x } : undefined;
+          }
+          if (!fixedCurve(curve)) return undefined;
+          const ends = curveEndpointIds(curve);
+          let t: number;
+          if (ends[0] && equivalent.equivalent(ends[0], rawPointId)) t = 0;
+          else if (ends[1] && equivalent.equivalent(ends[1], rawPointId)) t = 1;
+          else {
+            const poc = part.sketch.constraints.find(
+              rel => rel.type === 'pointOnCurve' && rel.entityId === curve.id && equivalent.equivalent(rel.pointId, rawPointId)
+            );
+            if (poc && poc.type === 'pointOnCurve') t = poc.parameter;
+            else if (curve.type === 'spline') {
+              const fitIdx = curve.fitPointIds.findIndex(fid => equivalent.equivalent(fid, rawPointId));
+              t = fitIdx >= 0 ? curve.fitParameters[fitIdx]! : closestCurvePoint(curve, allPts, fixedPoint).parameter;
+            } else t = closestCurvePoint(curve, allPts, fixedPoint).parameter;
+          }
+          return evaluateCurveTangent(curve, allPts, t);
+        };
+        const ta = fixedTangent(curveA),
+          tb = fixedTangent(curveB);
+        if (ta && tb) {
+          const la = Math.hypot(ta.x, ta.y),
+            lb = Math.hypot(tb.x, tb.y);
+          if (la > CAD_GEOMETRY_TOLERANCE && lb > CAD_GEOMETRY_TOLERANCE)
+            error = (Math.abs(ta.x * tb.x + ta.y * tb.y) / (la * lb)) * Math.max(1, Math.min(la, lb));
         }
         break;
       }

@@ -173,6 +173,10 @@ interface QueueEntryBase {
   bitBefore?: number;
   /** Its tool number: another tool of the same diameter (a V-bit after a flat bit) is a swap too. */
   toolBefore?: number;
+  /** Its tool identity key: another tool of the same diameter (different geometry, stickout, or library ID) is a swap too. */
+  toolKeyBefore?: string;
+  /** Its tool shape ("flat", "v", "ball", "roundover"). */
+  toolShapeBefore?: string;
   /** Why this can't be loaded (a check of the board failed, its plan failed or isn't there yet). */
   blocked?: string;
 }
@@ -210,8 +214,38 @@ function hashOf(program: { gcode: string }) {
   return hash;
 }
 
+export interface ProgramToolRef {
+  tool?: number;
+  diameter: number;
+  shape?: string;
+  toolKey?: string;
+}
+
+/** Whether two queue/loaded programs use the same physical bit (distinguishing equal-diameter shapes, tool numbers, and keys). */
+export function sameProgramTool(a: ProgramToolRef, b: ProgramToolRef): boolean {
+  if (a.toolKey !== undefined && b.toolKey !== undefined) return a.toolKey === b.toolKey;
+  if (a.diameter !== b.diameter || (a.shape ?? 'flat') !== (b.shape ?? 'flat')) return false;
+  if (a.tool !== undefined && b.tool !== undefined && a.tool !== b.tool) return false;
+  return true;
+}
+
+function queueProgramToolKey(
+  p: { tool?: number; diameter: number; shape?: string; toolKey?: string },
+  boardPrograms: { tool?: number; diameter: number; shape?: string; toolKey?: string }[]
+): string {
+  if (p.toolKey) return p.toolKey;
+  if (p.tool === undefined) {
+    const match = boardPrograms.find(bp => bp.diameter === p.diameter && (bp.shape ?? 'flat') === (p.shape ?? 'flat'));
+    if (match?.toolKey) return match.toolKey;
+    if (match?.tool !== undefined) return `${match.tool}:${p.diameter}:${p.shape ?? 'flat'}`;
+  }
+  return `${p.tool ?? ''}:${p.diameter}:${p.shape ?? 'flat'}`;
+}
+
 /** The program of an entry, if it has one. Never the program of another entry. */
-export function entryProgram(e: QueueEntry): { gcode: string; diameter: number; tool: number; name?: string; shape?: string } | undefined {
+export function entryProgram(
+  e: QueueEntry
+): { gcode: string; diameter: number; tool: number; name?: string; shape?: string; toolKey?: string } | undefined {
   if (!e.plan || e.kind === 'flip') return undefined;
   return e.release ?? e.plan.programs[e.program];
 }
@@ -225,17 +259,20 @@ export function machineQueue(boards: JobBoard[], plans: (PlanResult | undefined)
   const known = boards
     .map((b, i) => {
       const plan = plans[i];
+      const boardPrograms = [...(plan?.programs ?? []), ...(plan?.sideB?.programs ?? [])];
+      const allPrograms: ProgramToolRef[] = [...boardPrograms, ...(plan?.release ?? [])];
       return {
         board: b,
         plan,
-        bits: plan?.bits ?? [],
+        bits: allPrograms.map(p => p.diameter),
+        toolKeys: allPrograms.map(p => queueProgramToolKey(p, boardPrograms)),
         blocked: (context && boardBlock(b, plan, context)) ?? undefined,
         error: context?.errors?.[i],
       };
     })
     // A board without placed parts has nothing to plan: only a reason, or it's not part of the job.
     .filter(e => hasWork(e.board.request) || e.blocked);
-  const ordered = orderBoardQueue(known, Math.min(...known.flatMap(e => e.bits.slice(0, 1))));
+  const ordered = orderBoardQueue(known);
   const entries = ordered.flatMap(({ board, plan, blocked, error }): QueueEntry[] => {
     const id = board.board.id;
     const none = (kind: NoProgramEntry['kind'], why: string): NoProgramEntry[] => [
@@ -298,13 +335,26 @@ export function machineQueue(boards: JobBoard[], plans: (PlanResult | undefined)
       ),
     ];
   });
-  let bit: number | undefined, tool: number | undefined;
+  let bit: number | undefined, tool: number | undefined, toolKey: string | undefined, toolShape: string | undefined;
   return entries.map(e => {
     const bitBefore = bit,
-      toolBefore = tool;
-    bit = entryProgram(e)?.diameter ?? bit;
-    tool = entryProgram(e)?.tool ?? tool;
-    return { ...e, bitBefore, ...(toolBefore !== undefined && { toolBefore }) };
+      toolBefore = tool,
+      toolKeyBefore = toolKey,
+      toolShapeBefore = toolShape;
+    const p = entryProgram(e);
+    if (p) {
+      bit = p.diameter;
+      tool = p.tool;
+      toolKey = p.toolKey;
+      toolShape = p.shape;
+    }
+    return {
+      ...e,
+      bitBefore,
+      ...(toolBefore !== undefined && { toolBefore }),
+      ...(toolKeyBefore !== undefined && { toolKeyBefore }),
+      ...(toolShapeBefore !== undefined && { toolShapeBefore }),
+    };
   });
 }
 

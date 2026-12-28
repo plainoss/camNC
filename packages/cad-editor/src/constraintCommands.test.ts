@@ -1,4 +1,4 @@
-import { addBezier, addCircle, addConstraint, addLine, addPoint, createCadPart } from '@wbcnc/cad';
+import { addArc, addBezier, addCircle, addConstraint, addLine, addPoint, addSpline, createCadPart } from '@wbcnc/cad';
 import { describe, expect, it } from 'vitest';
 import { buildConstraintForSelection } from './constraintCommands';
 
@@ -100,5 +100,77 @@ describe('sketch constraint commands', () => {
     expect(buildConstraintForSelection(sketch, 'parallel', [line.id, circle.id]).constraint).toBeUndefined();
     expect(buildConstraintForSelection(sketch, 'equal', [line.id, circle.id]).constraint).toBeUndefined();
     expect(buildConstraintForSelection(sketch, 'tangent', [line.id, circle.id]).constraint?.type).toBe('tangent');
+  });
+
+  it('supports Normal on shared-endpoint curves and 2 curves + 1 point in any order with auto pointOn* attachment', () => {
+    // 2 curves sharing an endpoint -> { type: 'normal', entityAId, entityBId, pointId }
+    let sketch = addLine(createCadPart().sketch, { x1: -20, y1: 0, x2: 0, y2: 0 });
+    const line = sketch.entities.find(e => e.type === 'line')!;
+    sketch = addBezier(sketch, {
+      points: [
+        { x: 0, y: 0 },
+        { x: 20, y: 15 },
+        { x: 50, y: 40 },
+      ],
+    });
+    const bez = sketch.entities.at(-1)!;
+    if (bez.type !== 'bezier') throw Error();
+    const sharedRes = buildConstraintForSelection(sketch, 'normal', [line.id, bez.id]);
+    expect(sharedRes.constraint).toEqual({
+      type: 'normal',
+      entityAId: line.id,
+      entityBId: bez.id,
+      pointId: bez.startId,
+    });
+
+    // 2 curves without shared endpoint -> needsMore asking for intersection point
+    let nonShared = addCircle(createCadPart().sketch, { x: 0, y: 0, radius: 10 });
+    const c1 = nonShared.entities.find(e => e.type === 'circle')!;
+    nonShared = addCircle(nonShared, { x: 14, y: 0, radius: 10 });
+    const c2 = nonShared.entities.at(-1)!;
+    const missingPtRes = buildConstraintForSelection(nonShared, 'normal', [c1.id, c2.id]);
+    expect(missingPtRes.needsMore).toBe(true);
+    expect(missingPtRes.message).toMatch(/intersection point/i);
+
+    // 2 curves + 1 point in any order auto-emits missing pointOnCircle + normal
+    nonShared = addPoint(nonShared, { x: 7, y: 7 });
+    const pt = nonShared.entities.at(-1)!;
+    const threeWay = buildConstraintForSelection(nonShared, 'normal', [pt.id, c1.id, c2.id]);
+    expect(threeWay.needsMore).toBe(false);
+    expect(threeWay.constraints).toEqual([
+      { type: 'pointOnCircle', pointId: pt.id, entityId: c1.id },
+      { type: 'pointOnCircle', pointId: pt.id, entityId: c2.id },
+      { type: 'normal', entityAId: c1.id, entityBId: c2.id, pointId: pt.id },
+    ]);
+
+    // Existing attachment is not duplicated, and duplicate normal at same point is refused while a second intersection is allowed
+    let splineSketch = addSpline(createCadPart().sketch, {
+      points: [
+        { x: 0, y: 0 },
+        { x: 30, y: 40 },
+        { x: 70, y: 10 },
+      ],
+    });
+    const spl = splineSketch.entities.find(e => e.type === 'spline')!;
+    splineSketch = addArc(splineSketch, { cx: 30, cy: 0, radius: 30, startAngle: 0, endAngle: Math.PI });
+    const arc = splineSketch.entities.at(-1)!;
+    splineSketch = addPoint(splineSketch, { x: 30, y: 30 });
+    const p1 = splineSketch.entities.at(-1)!;
+    splineSketch = addConstraint(splineSketch, { type: 'pointOnCurve', pointId: p1.id, entityId: spl.id, parameter: 0.4 });
+    const withArc = buildConstraintForSelection(splineSketch, 'normal', [spl.id, p1.id, arc.id]);
+    expect(withArc.constraints).toEqual([
+      { type: 'pointOnCircle', pointId: p1.id, entityId: arc.id },
+      { type: 'normal', entityAId: spl.id, entityBId: arc.id, pointId: p1.id },
+    ]);
+    const afterAdd = withArc.constraints!.reduce((s, c) => addConstraint(s, c), splineSketch);
+    expect(buildConstraintForSelection(afterAdd, 'normal', [spl.id, arc.id, p1.id]).alreadyApplied).toBe(true);
+    const secondCross = addPoint(afterAdd, { x: 58, y: 12 });
+    const p2 = secondCross.entities.at(-1)!;
+    expect(buildConstraintForSelection(secondCross, 'normal', [spl.id, arc.id, p2.id]).constraints?.at(-1)).toEqual({
+      type: 'normal',
+      entityAId: spl.id,
+      entityBId: arc.id,
+      pointId: p2.id,
+    });
   });
 });

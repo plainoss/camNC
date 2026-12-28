@@ -88,7 +88,19 @@ it.each([
       const used = edges
         .filter(edge => edge.partId === source.id && edge.copyId === copyId && !edge.ambiguous)
         .map(edge => addUsedPartEdges(target.sketch, [edge], [edge.key], document, frame, target.id))
-        .find(result => !result.problem);
+        .find(result => {
+          if (result.problem) return false;
+          const usedPoints = result.sketch.entities.filter(entity => entity.type === 'point' && entity.used);
+          return (
+            usedPoints.length === 2 &&
+            usedPoints.every(
+              entity =>
+                entity.type === 'point' &&
+                entity.used?.pointId &&
+                source.sketch.entities.some(point => point.type === 'point' && point.id === entity.used!.pointId)
+            )
+          );
+        });
       expect(used, `An authored edge of ${recipe.owner}'s exact copy must remain usable.`).toBeDefined();
       target.sketch = { ...used!.sketch, entities: used!.sketch.entities.map(entity => ({ ...entity, construction: true })) };
       const bindings = target.sketch.entities.flatMap(entity => {

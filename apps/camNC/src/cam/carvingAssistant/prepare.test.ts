@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { carvingBoard, kDefaultVBit, type CarvingArt, type CarvingV1 } from '../carving';
 import { kCarvedFractionError, kCarvedFractionWarn, prepareCarvingArt } from './prepare';
 import { sanitizeCarvingSvg } from './sanitize';
@@ -15,6 +15,10 @@ const board = carvingBoard({ w: 100, h: 100, thickness: 18 });
 const options = { width: 30, height: 30, detail: 'balanced' as const, carving, board };
 
 describe('generated carving preparation', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
   it('fits actual ink, excluding source whitespace, and produces checked centered cuts', async () => {
     const result = await prepareCarvingArt({ ...options, art: svg('<rect x="40" y="45" width="20" height="10"/>') });
     expect(result.width).toBeCloseTo(30, 1);
@@ -152,6 +156,62 @@ describe('generated carving preparation', () => {
     expect(result.report.warnings.join(' ')).toContain('V-bit tip may leave');
   });
 
+  it('preserves narrowLandAreaMm2, removedCutAreaMm2, problemAreas, and tipDiameter invariants under fastOffset cleanup', async () => {
+    // Two wide blocks with a compact 0.5 mm gap between short facing tabs (scaled 0.5x to physical mm).
+    const narrowGap = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'simple',
+      art: svg(
+        '<rect x="0" y="0" width="40" height="100"/><rect x="60" y="0" width="40" height="100"/>' +
+          '<rect x="40" y="45" width="9.5" height="6"/><rect x="50.5" y="45" width="9.5" height="6"/>'
+      ),
+    });
+    expect(narrowGap.report.narrowLandAreaMm2).toBeGreaterThan(0.3);
+    expect(narrowGap.report.narrowLandAreaMm2).toBeLessThan(6);
+    expect(narrowGap.problemAreas?.some(spot => spot.kind === 'narrow')).toBe(true);
+    const wideEnough = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'detailed',
+      art: svg(
+        '<rect x="0" y="0" width="40" height="100"/><rect x="60" y="0" width="40" height="100"/>' +
+          '<rect x="40" y="45" width="9.5" height="6"/><rect x="50.5" y="45" width="9.5" height="6"/>'
+      ),
+    });
+    expect(wideEnough.report.narrowLandAreaMm2).toBeLessThan(0.1);
+    expect(wideEnough.report.narrowLandAreaMm2).toBeLessThan(narrowGap.report.narrowLandAreaMm2 / 10);
+
+    // Compact removed branch reports consistent removedCutAreaMm2, removedCutAreaFraction, and 'removed' spot.
+    const branch = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'simple',
+      art: svg('<rect x="10" y="10" width="40" height="80"/><rect x="50" y="49" width="12" height="1.5"/>'),
+    });
+    expect(branch.report.removedCutAreaMm2).toBeGreaterThan(2);
+    expect(branch.report.removedCutAreaFraction).toBeCloseTo(branch.report.removedCutAreaMm2 / (branch.report.sourceCutAreaMm2 ?? 1), 4);
+    expect(branch.problemAreas?.some(spot => spot.kind === 'removed' && spot.r >= branch.report.minFeatureMm * 2)).toBe(true);
+
+    // Pointed V-bit skips tip warning, while a flat tip wider than the branch reports uncut tip area.
+    const branchArt = svg('<rect x="10" y="10" width="30" height="80"/><rect x="40" y="48" width="20" height="1.5"/>');
+    const pointed = await prepareCarvingArt({ ...options, width: 50, height: 50, detail: 'detailed', art: branchArt });
+    const tipped = await prepareCarvingArt({
+      ...options,
+      width: 50,
+      height: 50,
+      detail: 'detailed',
+      art: branchArt,
+      carving: { ...carving, vBit: { ...kDefaultVBit, tipDiameter: 1.2 } },
+    });
+    expect(pointed.report.warnings.join(' ')).not.toContain('V-bit tip may leave');
+    expect(tipped.report.warnings.join(' ')).toContain('V-bit tip may leave');
+    expect(tipped.report.camPasses).toBeGreaterThan(0);
+  });
+
   it('checks the selected flat clearing tool when enabled', async () => {
     const result = await prepareCarvingArt({
       ...options,
@@ -215,6 +275,92 @@ describe('generated carving preparation', () => {
     );
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('runs cleanup and CAM in one worker with a minimal payload and resolves CamInputError as report.ok = false', async () => {
+    const RealWorker = globalThis.Worker;
+    const posted: unknown[] = [];
+    class SpyWorker extends RealWorker {
+      override postMessage(message: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+        posted.push(message);
+        super.postMessage(message, options as StructuredSerializeOptions);
+      }
+    }
+    vi.stubGlobal('Worker', SpyWorker);
+
+    const sourceOutline = [
+      [
+        { x: -15, y: -10 },
+        { x: 15, y: -10 },
+        { x: 15, y: 10 },
+        { x: -15, y: 10 },
+      ],
+    ];
+    const okResult = await prepareCarvingArt({
+      ...options,
+      art: svg('<rect x="10" y="10" width="80" height="40"/>'),
+      sourceOutline,
+    });
+    expect(okResult.report.ok).toBe(true);
+    expect(okResult.operations.length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(1);
+    const payload = posted[0] as { kind: string; input: Record<string, unknown> };
+    expect(payload.kind).toBe('prepare');
+    expect(payload.input.rawRegion).toBe(sourceOutline);
+    expect(Object.keys(payload.input).sort()).toEqual([
+      'boardSize',
+      'boardThickness',
+      'clearTool',
+      'clearWithFlat',
+      'detail',
+      'hasSourceOutline',
+      'height',
+      'maxDepth',
+      'rawRegion',
+      'sourceFileName',
+      'vBit',
+      'width',
+    ]);
+    expect('items' in payload.input).toBe(false);
+    expect('board' in payload.input).toBe(false);
+
+    // CamInputError thrown by carvingOperations (e.g. invalid V-bit angle or depth >= thickness) must resolve report.ok = false.
+    const camErrorResult = await prepareCarvingArt({
+      ...options,
+      art: svg('<rect x="10" y="10" width="80" height="40"/>'),
+      sourceOutline,
+      carving: { ...carving, vBit: { ...kDefaultVBit, angle: undefined } },
+    });
+    expect(camErrorResult.report.ok).toBe(false);
+    expect(camErrorResult.operations).toEqual([]);
+    expect(camErrorResult.report.errors.length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(2);
+  });
+
+  it('aborts cleanly mid-prepare after the worker has started and terminates the worker', async () => {
+    const controller = new AbortController();
+    const RealWorker = globalThis.Worker;
+    let terminated = false;
+    class AbortWorker extends RealWorker {
+      override postMessage(message: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+        super.postMessage(message, options as StructuredSerializeOptions);
+        controller.abort();
+      }
+      override terminate() {
+        terminated = true;
+        super.terminate();
+      }
+    }
+    vi.stubGlobal('Worker', AbortWorker);
+
+    await expect(
+      prepareCarvingArt({
+        ...options,
+        art: svg('<rect x="10" y="10" width="80" height="40"/>'),
+        signal: controller.signal,
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(terminated).toBe(true);
   });
 
   it('rejects noisy raster runs before polygon union', () => {

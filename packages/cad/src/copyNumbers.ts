@@ -2,8 +2,20 @@ import type { CadPart, CadPartCopy } from './types';
 
 type NamedCopies = Pick<CadPart, 'name' | 'copies' | 'pattern'>;
 
+const CAD_MAX_PATTERN_SLOTS = 200;
+
 /** The pattern slot a copy fills, counting from one after the part, or NaN for a copy the pattern didn't make. */
-const patternSlot = (copy: CadPartCopy | undefined) => (copy?.pattern ? Number(copy.id.slice(copy.pattern.length + 1)) : NaN);
+const patternSlot = (copy: CadPartCopy | undefined, count = 1) => {
+  if (!copy?.pattern || !copy.id.startsWith(`${copy.pattern}:`)) return NaN;
+  const suffix = copy.id.slice(copy.pattern.length + 1);
+  if (!suffix.includes('.')) return Number(suffix);
+  if (!/^\d+\.\d+$/.test(suffix)) return NaN;
+  const [kText, rowText] = suffix.split('.');
+  const k = Number(kText),
+    row = Number(rowText);
+  if (!Number.isInteger(k) || k < 0 || !Number.isInteger(row) || row < 1) return NaN;
+  return row * Math.max(1, count) + k;
+};
 
 /**
  * How copies are numbered, counting the part itself as 1. A copy given a number keeps it. Copies without one, as every
@@ -28,7 +40,7 @@ export function cadCopyNumber(part: NamedCopies, index: number): number {
   const copy = part.copies?.[index];
   if (copy?.number !== undefined) return copy.number;
   const { unnumbered, slotNumber } = copyNumbering(part);
-  const slot = patternSlot(copy);
+  const slot = patternSlot(copy, Math.max(1, part.pattern?.count ?? 1));
   if (Number.isInteger(slot) && slot > 0) return slotNumber(slot);
   const position = copy ? unnumbered.indexOf(copy) : -1;
   return position >= 0 ? position + 2 : index + 2;
@@ -41,10 +53,17 @@ export const cadCopyName = (part: NamedCopies, index: number): string =>
 /** The number for a copy added by hand: one past every number in use, a pattern's excluded slots included. */
 export function nextCadCopyNumber(part: NamedCopies): number {
   const { copies, unnumbered, held, slotNumber } = copyNumbering(part);
+  const count = Math.max(1, part.pattern?.count ?? 1);
+  const rows =
+    part.pattern?.second && part.pattern.second.count > 1
+      ? Math.max(1, Math.min(part.pattern.second.count, Math.floor(CAD_MAX_PATTERN_SLOTS / count)))
+      : 1;
+  const skippedSlots = (part.pattern?.skipped ?? []).map(([k, row]) => (row === 0 ? k : row * count + k));
   const lastSlot = Math.max(
-    (part.pattern?.count ?? 1) - 1,
+    rows * count - 1,
     ...(part.pattern?.excluded ?? []),
-    ...copies.map(patternSlot).filter(slot => Number.isInteger(slot) && slot > 0)
+    ...skippedSlots,
+    ...copies.map(copy => patternSlot(copy, count)).filter(slot => Number.isInteger(slot) && slot > 0)
   );
   return Math.max(unnumbered.length + 1, ...held, lastSlot > 0 ? slotNumber(lastSlot) : 1) + 1;
 }

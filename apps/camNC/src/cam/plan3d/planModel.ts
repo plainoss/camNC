@@ -189,6 +189,58 @@ export function timeToX(knots: TimelineKnots, time: number) {
   return knots.at(-1)?.x ?? 0;
 }
 
+/** The operation active at `time`, or `null` in rapid gaps, before 0, or at/past `model.total`. */
+export function opAtTime(model: PlanModel, time: number): PlanOp | null {
+  const { ops, total } = model;
+  if (ops.length === 0 || !Number.isFinite(time) || time < 0 || time >= total) return null;
+  let lo = 0;
+  let hi = ops.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ops[mid].start <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  const idx = lo - 1;
+  if (idx < 0) return null;
+  const candidate = ops[idx];
+  if (candidate.start <= time && time < candidate.end) return candidate;
+  if (idx > 0) {
+    const prev = ops[idx - 1];
+    if (prev.start <= time && time < prev.end) return prev;
+  }
+  return null;
+}
+
+/**
+ * The start time of the previous (`-1`) or next (`1`) operation relative to `time`.
+ * Stepping back from `time` slightly past an op's start snaps to that op's start; at/near its start it steps to the
+ * previous op (or `0`). Stepping forward returns the next op's start (or `model.total`).
+ */
+export function stepOpTime(model: PlanModel, time: number, direction: -1 | 1): number {
+  const { ops, total } = model;
+  if (ops.length === 0) return direction === -1 ? 0 : total;
+  if (direction === -1) {
+    const target = time - 1e-3;
+    let lo = 0;
+    let hi = ops.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (ops[mid].start < target) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo > 0 ? ops[lo - 1].start : 0;
+  }
+  const target = time + 1e-3;
+  let lo = 0;
+  let hi = ops.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ops[mid].start <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < ops.length ? ops[lo].start : total;
+}
+
 /** Time at a track position (0..1). */
 export function xToTime(knots: TimelineKnots, x: number) {
   for (let i = 1; i < knots.length; i++) {

@@ -62,6 +62,37 @@ describe('getJobChecklist', () => {
     expect(getJobChecklist({ ...base, gcode: 'G38.2 Z-20 F100', zZeroed: false }).find(i => i.id === 'z-zero')?.ok).toBe(true);
   });
 
+  it('flags G20 as blocking units error and G91 as non-blocking incremental-mode warning', () => {
+    const g20 = getJobChecklist({ ...base, gcode: 'G20 G90\nG1 X1 F10' }).find(i => i.id === 'units');
+    expect(g20).toMatchObject({ id: 'units', ok: false, blocking: true });
+
+    const g91 = getJobChecklist({ ...base, gcode: 'G21 G91\nG1 X10 F500' }).find(i => i.id === 'incremental-mode');
+    expect(g91).toMatchObject({ id: 'incremental-mode', ok: false, blocking: false });
+  });
+
+  it('blocks rapid-in-stock, bad-feed, and line-too-long when stockHeight is provided', () => {
+    const rapid = getJobChecklist({
+      ...base,
+      stockHeight: 18,
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG0 X10 Z-2\nG1 X20 F800\nM5',
+    }).find(i => i.id === 'program-safety');
+    expect(rapid).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+
+    const badFeed = getJobChecklist({
+      ...base,
+      stockHeight: 18,
+      gcode: 'G21 G90\nM3 S12000\nG0 X0 Y0 Z5\nG1 X20 F99999\nM5',
+    }).find(i => i.id === 'program-safety');
+    expect(badFeed).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+
+    const longLine = getJobChecklist({
+      ...base,
+      stockHeight: 18,
+      gcode: `G21 G90\nG1 X10 F500 (${'x'.repeat(130)})`,
+    }).find(i => i.id === 'program-safety');
+    expect(longLine).toMatchObject({ id: 'program-safety', ok: false, blocking: true });
+  });
+
   it('distinguishes prior controller Z offsets from needed Z zero', () => {
     const travel = {
       x: { min: 3, max: 1223, softLimits: true },
@@ -287,5 +318,43 @@ describe('checkPosition', () => {
     const base = { gcode: 'G1 X10', homed: true, zZeroed: true, toolpathOffset: { x: 0, y: 0 }, machineZero: { x: 0, y: 0 }, travel };
     expect(getJobChecklist({ ...base, machinePosition: { x: 3, y: 3, z: 0 } }).some(i => i.id === 'position')).toBe(false);
     expect(getJobChecklist({ ...base, machinePosition: { x: 2.99, y: 3, z: 0 } }).find(i => i.id === 'position')?.blocking).toBe(true);
+  });
+
+  it('guards against non-finite machinePosition, workOffset, and toolpathOffset without passing NaN checks', () => {
+    const posCheck = checkPosition({ x: Number.NaN, y: 120, z: -10 }, travel);
+    expect(posCheck.ok).toBe(false);
+    expect(posCheck.blocking).toBe(true);
+    expect(outsideTravel({ x: Number.NaN, y: 120, z: -10 }, travel)).toEqual([]);
+
+    const softOffPos = checkPosition({ x: 100, y: 120, z: Number.POSITIVE_INFINITY }, travel);
+    expect(softOffPos.ok).toBe(false);
+    expect(softOffPos.blocking).toBe(false);
+
+    const travelCheck = checkTravel({
+      toolpathBounds: { min: { x: 0, y: 0, z: -5 }, max: { x: 10, y: 10, z: 5 } },
+      workOffset: { x: Number.NaN, y: 0, z: 0 },
+      travel,
+      gcode: 'G1 X10 F500',
+    });
+    expect(travelCheck.ok).toBe(false);
+    expect(travelCheck.blocking).toBe(true);
+
+    const checklist = getJobChecklist({
+      gcode: 'G1 X10 F500',
+      homed: true,
+      zZeroed: true,
+      toolpathBounds: { min: { x: 0, y: 0 }, max: { x: 10, y: 10 } },
+      machineBounds: { min: { x: 3, y: 3 }, max: { x: 1223, y: 2443 } },
+      toolpathOffset: { x: Number.NaN, y: 10 },
+      machineZero: { x: 0, y: 10 },
+      toolpathBounds3: { min: { x: 0, y: 0, z: -5 }, max: { x: 10, y: 10, z: 5 } },
+      workOffset: { x: 0, y: 0, z: -40 },
+      travel,
+      machinePosition: { x: Number.NaN, y: 10, z: 0 },
+    });
+    expect(checklist.find(i => i.id === 'xy-zero')).toMatchObject({ ok: false, blocking: true });
+    expect(checklist.find(i => i.id === 'bounds')).toMatchObject({ ok: false, blocking: true });
+    expect(checklist.find(i => i.id === 'travel')).toMatchObject({ ok: false, blocking: true });
+    expect(checklist.find(i => i.id === 'position')).toMatchObject({ ok: false, blocking: true });
   });
 });

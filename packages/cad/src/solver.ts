@@ -9,7 +9,7 @@ import { sketchTargets } from './featureModel';
 import { evaluateCadDocument } from './features';
 import { requiresInstanceEvaluation } from './requiresInstanceEvaluation';
 import { validateCadDocument, CAD_GEOMETRY_TOLERANCE } from './geometry';
-import type { CadArcEntity, CadDocument, CadLineEntity, CadNurbsEntity, CadPart, CadPointEntity, CadSolveResult } from './types';
+import type { CadArcEntity, CadDocument, CadEntity, CadLineEntity, CadNurbsEntity, CadPart, CadPointEntity, CadSolveResult } from './types';
 import { isNurbsCurve, rationalCurveData } from './curves';
 import { cadSolverRuntime, initializeCadSolver, poisonedModules, destroyCadSolverWrapper as destroyWrapper } from './solverRuntime';
 export { initializeCadSolver, type CadSolverInitOptions } from './solverRuntime';
@@ -22,7 +22,7 @@ import { resolveDrawnPlacements } from './drawnOn';
 import { withFaceEdges } from './faceEdges';
 import { resolvePartPatterns } from './partPatterns';
 import { isFatalSolverError } from './solverFailure';
-import { invalidOffsetBranches, offsetNativeSeed } from './offsetConstraint';
+import { invalidOffsetBranches, offsetNativeSeed, rationalOffsetTargetIds, refreshRationalOffsets } from './offsetConstraint';
 import { entityPointIds } from './document';
 import { patternReplicaIds } from './patternConstraint';
 import { reconcileLinearPattern, linearPatternReservationIssue } from './pattern';
@@ -217,7 +217,9 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
         const ordered = [...part.sketch.entities].sort((a, b) => Number(a.type !== 'point') - Number(b.type !== 'point'));
         const points = new Map(ordered.filter((e): e is CadPointEntity => e.type === 'point').map(e => [e.id, e]));
         const offsetSeed = offsetNativeSeed(part.sketch);
-        const geometry: SketchPrimitive[] = ordered.map(e => solverGeometry(offsetSeed.get(e.id) ?? e, points));
+        const seedPoints = new Map([...offsetSeed.values()].filter((e): e is CadPointEntity => e.type === 'point').map(e => [e.id, e]));
+        const seeded = (e: CadEntity) => offsetSeed.get(e.id) ?? e;
+        const geometry: SketchPrimitive[] = ordered.map(e => solverGeometry(seeded(e), seedPoints));
         const primitives: SketchPrimitive[] = [];
         const draggedIds = new Set(dragTargets.map(target => target.pointId));
         const slotCaps = new Set([
@@ -228,6 +230,7 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
           ),
         ]);
         const replicas = patternReplicaIds(part.sketch.constraints.filter(c => c.type === 'linearPattern' || c.type === 'circularPattern'));
+        const rationalOffsetTargets = rationalOffsetTargetIds(part.sketch);
         const retainedSplineHandles = new Set<string>();
         for (const e of ordered)
           if (e.type === 'spline' && [...e.fitPointIds, ...e.controlPointIds].some(id => draggedIds.has(id))) {
@@ -243,7 +246,7 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
             );
         }
         for (const e of ordered)
-          if (e.type === 'spline' && !replicas.has(e.id)) {
+          if (e.type === 'spline' && !replicas.has(e.id) && !rationalOffsetTargets.has(e.id)) {
             const data = rationalCurveData(e, points),
               lo = data.knots[data.degree]!,
               hi = data.knots[data.poles.length]!;
@@ -299,10 +302,15 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
                 : { id: `${e.id}:arc-rules`, type: 'arc_rules', a_id: e.id }
             );
           }
-        // A circle edge of the face the sketch is on is fixed with it: its radius is the face's, not the solver's to change.
+        // A circle edge of the face the sketch is on, or used from another part, is fixed with it: its radius is not the solver's to change.
         for (const e of ordered)
-          if (e.type === 'circle' && e.faceEdge)
-            primitives.push({ id: `${e.id}:face-radius`, type: 'circle_radius', c_id: e.id, radius: e.radius });
+          if (e.type === 'circle' && (e.faceEdge || e.used))
+            primitives.push({
+              id: e.faceEdge ? `${e.id}:face-radius` : `${e.id}:used-radius`,
+              type: 'circle_radius',
+              c_id: e.id,
+              radius: e.radius,
+            });
         const coincident = pointEquivalence(part.sketch.constraints);
         const topology = compilePatternTopology(part.sketch);
         primitives.push(...topology.primitives);
@@ -341,9 +349,10 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
         }
         const populate = (target: GcsWrapper) => {
           target.push_primitives_and_params(structuredClone(geometry));
-          for (const entity of ordered)
-            if (isNurbsCurve(entity) && entity.type !== 'ellipse') {
-              const data = nativeCurveData(entity, points),
+          for (const entity of ordered) {
+            const seededEntity = seeded(entity);
+            if (isNurbsCurve(seededEntity) && seededEntity.type !== 'ellipse') {
+              const data = nativeCurveData(seededEntity, seedPoints),
                 ids = data.poleIds;
               const addr = (id: string) => {
                 const i = target.p_param_index.get(id);
@@ -364,12 +373,12 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
               // share only those cache references; source point/pole IDs and their equations stay separate.
               try {
                 target.bspline_gcs_cache.set(
-                  entity.id,
+                  seededEntity.id,
                   target.gcs.make_bspline(
-                    addr(coincident.canonical(entity.startId)),
-                    addr(coincident.canonical(entity.startId)) + 1,
-                    addr(coincident.canonical(entity.endId)),
-                    addr(coincident.canonical(entity.endId)) + 1,
+                    addr(coincident.canonical(seededEntity.startId)),
+                    addr(coincident.canonical(seededEntity.startId)) + 1,
+                    addr(coincident.canonical(seededEntity.endId)),
+                    addr(coincident.canonical(seededEntity.endId)) + 1,
                     poles,
                     weights,
                     knotValues,
@@ -385,9 +394,10 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
                 multiplicities.delete();
               }
             }
+          }
           for (const c of part.sketch.constraints)
             if (c.type === 'pointOnCurve' && !c.parameterFixed && entities.get(c.entityId)?.type !== 'ellipse') {
-              const data = rationalCurveData(entities.get(c.entityId) as CadNurbsEntity, points),
+              const data = rationalCurveData(seeded(entities.get(c.entityId)!) as CadNurbsEntity, seedPoints),
                 lo = data.knots[data.degree]!,
                 hi = data.knots[data.poles.length]!;
               target.push_sketch_param(`${c.id}:parameter`, lo + c.parameter * (hi - lo), false);
@@ -478,6 +488,7 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
           if (solveStatus !== SolveStatus.Success) continue;
           const solvedPart = structuredClone(part);
           applySolvedGeometry(solvedPart, wrapper);
+          refreshRationalOffsets(solvedPart.sketch);
           invalidOffsets = invalidOffsetBranches(solvedPart.sketch);
           if (invalidOffsets.length) continue;
           // DogLeg can report success at a degenerate zero-radius branch of an underconstrained
@@ -520,7 +531,7 @@ function* solveCadSteps(document: CadDocument, options: CadSolveOptions): Genera
                 ? invalidOffsets
                 : [...new Set(conflicts.map(sourceConstraintId).filter(id => part.sketch.constraints.some(c => c.id === id)))],
             entityIds: conflicts.flatMap(id => {
-              const suffix = [':arc-rules', ':fixed-radius'].find(suffix => id.endsWith(suffix));
+              const suffix = [':arc-rules', ':fixed-radius', ':used-radius'].find(suffix => id.endsWith(suffix));
               return suffix ? [id.slice(0, -suffix.length)] : [];
             }),
           });

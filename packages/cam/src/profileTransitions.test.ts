@@ -193,4 +193,20 @@ describe('profile finishing and depth transitions', () => {
     expect(minimum(lastRough) + 6).toBeLessThanOrEqual(1.5 + 1e-9);
     expect(finish[0]!.pts[0]![2]).toBe(minimum(lastRough));
   });
+
+  it('separates entry seam from auto-placed tabs while keeping direct roughing links', () => {
+    const operation = profileOperation('auto tabs', rectangle(20, 20, 140, 100), 12, tool, {
+      ...settings,
+      tabs: { height: 2, width: 5, minCount: 3, spacing: 120 },
+    });
+    const rough = operation.passes.filter(pass => pass.phase === 'rough');
+    expect(rough.length).toBeGreaterThan(2);
+    for (let i = 1; i < rough.length; i++) {
+      expect(rough[i]!.link).toBe('direct');
+      expect(rough[i]!.pts[0]).toEqual(rough[i - 1]!.pts.at(-1));
+    }
+    const resolved = certifyStockLinks(program(operation), { plungeFeed: 480, pathTolerance: 0.02 });
+    expect(resolved.retractedLinks).toBe(0);
+    expect(operation.passes.at(-1)!.pts[0]![2]).toBeCloseTo(settings.finalZ, 5);
+  });
 });

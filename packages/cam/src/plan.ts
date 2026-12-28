@@ -1,6 +1,7 @@
 import { boardWork, camBoard, holdOptionsOf, holdsOnParts, jobHoldClashes, usesTabs, type BoardSpec, type HoldDown } from './board';
-import { dowelClearance, dowelProblem, dowelSpots, sideBSpec, type FlipRegistration } from './flip';
+import { dowelClearance, dowelProblem, dowelSpots, sideBSpec, sideBTransform, type FlipRegistration } from './flip';
 import type { PartFeatures } from './features';
+import { normalizeAngleDeg, toPlacementFields } from './nest';
 import type { Tool } from './toolpathTypes';
 import { holdCheck, holdTimeline } from './hold';
 import type { HoldPoint } from './holdPoints';
@@ -69,6 +70,8 @@ export interface ReleaseProgram {
   setupSheet?: string;
   tool: number;
   diameter: number;
+  /** Physical tool identity key (`toolIdentityKey`) for queue ordering and swap detection. */
+  toolKey?: string;
   /** Stops for a person: holding a part, taking one out. The spindle confirmation every program starts with doesn't count. */
   pauses: number;
   /** "8 pauses: take out each part". */
@@ -104,6 +107,8 @@ export interface PlanResult {
   programs: {
     tool: number;
     diameter: number;
+    /** Physical tool identity key (`toolIdentityKey`) for queue ordering and swap detection. */
+    toolKey?: string;
     /** The bit's name, for people: "90° V-bit ⌀6". */
     name?: string;
     /** A bit that isn't a flat end mill: "v", "ball" or "roundover". */
@@ -182,6 +187,8 @@ export interface BoardRequest {
     x: number;
     y: number;
     rotated: boolean;
+    angleDeg?: number;
+    inHoleOf?: string;
     /** Tabs dragged into place, part frame, mm. */
     tabsAt?: { x: number; y: number }[];
     /** The user's choices for the middles of its through holes. */
@@ -272,7 +279,7 @@ export function planBoard(
     const parts = spec.parts.filter(p => !cutoutPieces.has(p));
     const b = camBoard(
       sideBSpec({ ...spec, parts, carvings: undefined, rotationDeg: sideRotation(board, true) }, p =>
-        undersideOf(source, p.id, board, p.rotated)
+        undersideOf(source, p.id, board, p.rotated, p.angleDeg)
       ),
       { ...settings, cutThrough: false },
       progress.step(sideB)
@@ -383,7 +390,7 @@ function stability(flat: PartCam, spec: BoardSpec, settings: Partial<CamSettings
         block,
         message: ev.holds
           ? `This board has only ${ev.holds} screw${ev.holds === 1 ? '' : 's'} or clamp${ev.holds === 1 ? '' : 's'} around its middle, so it can still turn. One on the other side of the middle stops that.`
-          : 'Nothing fastens this board. If that’s the plan, hold it down by hand or tape it.',
+          : 'Nothing fastens this board yet. Add clamps, screws, or double-sided tape before cutting.',
       };
     if (ev.kind === 'pocket')
       return {
@@ -398,9 +405,11 @@ function stability(flat: PartCam, spec: BoardSpec, settings: Partial<CamSettings
               ? `has ${ev.holds} screws or clamps, but all to one side of it`
               : `is held by ${ev.holds === 0 ? 'no' : `only ${ev.holds}`} screw${ev.holds === 1 ? '' : 's'} or clamp${ev.holds === 1 ? '' : 's'}`
           }, so it can turn or lift. Keep an eye on it, or add one (ringed on the board).`
-        : how(ev) === 'unheld'
-          ? `${ev.what} has no two opposite edges where tabs would hold it, so it would come loose when its outline is cut through. On the Boards step, give it room for tabs between the cuts: widen the gap or margin between parts, or move it. Or use a smaller bit, or switch the board to a bottom skin.`
-          : `${ev.what} comes loose when its outline is cut through${watched ? ', as you chose: nothing holds the parts. Keep an eye on it.' : ': no tabs into stock that is held.'}`;
+        : how(ev) === 'skin'
+          ? `${ev.what} sits inside a through-hole whose center slug detaches from the board without tape or enough hold points, so its bottom skin would come loose when the hole is cut through. Tape the board, fasten the slug, or move ${ev.what} out of the hole.`
+          : how(ev) === 'unheld'
+            ? `${ev.what} has no two opposite edges where tabs would hold it, so it would come loose when its outline is cut through. On the Boards step, give it room for tabs between the cuts: widen the gap or margin between parts, or move it. Or use a smaller bit, or switch the board to a bottom skin.`
+            : `${ev.what} comes loose when its outline is cut through${watched ? ', as you chose: nothing holds the parts. Keep an eye on it.' : ': no tabs into stock that is held.'}`;
     return { ...ev, block, message };
   });
   return { timeline };
@@ -419,11 +428,11 @@ function boardSpec(board: BoardRequest, source: BoardPartSource): BoardSpec {
         name: p.name,
         features,
         // Tabs and skins keep clear of the pockets side B will cut.
-        ...(board.flip && { underside: undersideOf(source, p.id, board, p.rotated) }),
+        ...(board.flip && { underside: undersideOf(source, p.id, board, p.rotated, p.angleDeg) }),
         size,
         x: p.x,
         y: p.y,
-        rotated: p.rotated,
+        ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf),
         ...(p.tabsAt && { tabsAt: p.tabsAt }),
         ...(p.holes && { holes: p.holes }),
       };
@@ -441,9 +450,10 @@ function boardSpec(board: BoardRequest, source: BoardPartSource): BoardSpec {
 const cutoutPieces = new WeakSet<BoardSpec['parts'][number]>();
 
 /** Depths of a part's underside measured from the stock's new top (its old bottom), as side B sees it. */
-function undersideOf(source: BoardPartSource, instanceId: string, board: BoardRequest, rotated: boolean): PartFeatures {
+function undersideOf(source: BoardPartSource, instanceId: string, board: BoardRequest, rotated: boolean, angleDeg?: number): PartFeatures {
   const partId = board.parts.find(p => p.id === instanceId)!.partId;
-  const f = source.underside(partId, rotated);
+  const axisRotated = sideBTransform(normalizeAngleDeg(angleDeg, rotated)).axis === 'y';
+  const f = source.underside(partId, axisRotated);
   const dz = board.stockTop - source.part(partId).size[2];
   return dz
     ? {

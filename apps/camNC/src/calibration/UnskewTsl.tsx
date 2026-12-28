@@ -73,6 +73,7 @@ export function UnskewedVideoMesh({ ...props }: ThreeElements['mesh']) {
     plane.rotateX(Math.PI);
     return plane;
   }, [videoDimensions]);
+  useEffect(() => () => planeGeometry.dispose(), [planeGeometry]);
 
   // Create stable uniforms object that won't be recreated
   const distCoeffsVec4 = useMemo(

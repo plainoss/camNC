@@ -133,6 +133,7 @@ describe('machining motion invariants', () => {
     expect(final.pts.every(p => Math.abs(p[2] + 0.3) < 1e-8 || p[2] > -0.3)).toBe(true);
     const removal = tabRemovalProgram(program(op), { feed: 600, plungeFeed: 300 });
     expect(removal.tabs).toHaveLength(1);
-    expect(removal.tabs[0]!.length).toBeLessThan(tabs.width + tool.diameter + 0.1);
+    const maxRampLen = 2.3 / Math.tan((30 * Math.PI) / 180);
+    expect(removal.tabs[0]!.length).toBeLessThanOrEqual(tabs.width + tool.diameter + 2 * maxRampLen + 0.1);
   });
 });

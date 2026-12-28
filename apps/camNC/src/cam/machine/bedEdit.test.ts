@@ -1,5 +1,5 @@
 import type { HoldPoint } from '@wbcnc/cam/holdPoints';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { kDefaultHardware } from '../holdHardware';
 import { newBoard, nestBoard, type BoardV1, type PartInstance } from '../boards';
 import {
@@ -20,6 +20,7 @@ import {
   removeHold,
   snapAngle,
   turnBoard,
+  useBedEdit,
 } from './bedEdit';
 
 const board = { w: 600, h: 400 };
@@ -201,5 +202,24 @@ describe('a tap on the board', () => {
     expect(pickAt({ x: 98, y: 8 }, holds, parts)).toEqual({ kind: 'hold', i: 1 });
     expect(pickAt({ x: 50, y: 50 }, holds, parts)).toEqual({ kind: 'part', id: 'p1' });
     expect(pickAt({ x: 200, y: 200 }, holds, parts)).toBeNull();
+  });
+});
+
+describe('useBedEdit exact placement hook', () => {
+  afterEach(() => {
+    useBedEdit.setState(useBedEdit.getInitialState(), true);
+  });
+
+  it('starts null, registers and invokes exact coordinates, and clears to null', () => {
+    expect(useBedEdit.getState().place).toBeNull();
+    const calls: { x: number; y: number }[] = [];
+    useBedEdit.getState().setPlace(at => {
+      calls.push(at);
+      return true;
+    });
+    expect(useBedEdit.getState().place?.({ x: 189.96, y: 42.125 })).toBe(true);
+    expect(calls).toEqual([{ x: 189.96, y: 42.125 }]);
+    useBedEdit.getState().setPlace(null);
+    expect(useBedEdit.getState().place).toBeNull();
   });
 });

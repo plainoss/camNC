@@ -25,10 +25,18 @@ import { terraceOperations } from './terraceOperations';
 
 export { DEFAULT_SETTINGS, DEFAULT_TOOL } from './toolpathTypes';
 export type { CamSettings, HoleChoice, HoleMiddle, Operation, OutlineNotches, PartCam, Pass, Tool } from './toolpathTypes';
-export { DEFAULT_CUT_THROUGH, defaultStepdown, MATERIALS, DEFAULT_TABS, type Material, type TabSettings } from './settings';
+export {
+  DEFAULT_CUT_THROUGH,
+  defaultStepdown,
+  MATERIALS,
+  DEFAULT_TABS,
+  DEFAULT_TAB_RAMP_ANGLE_DEG,
+  type Material,
+  type TabSettings,
+} from './settings';
 export { stepdownFor } from './passPlanning';
 export { pocketOperation } from './pocketOperation';
-export { placeTabs, profileOperation } from './profileOperation';
+export { placeTabs, profileOperation, type ProfileOperationOptions } from './profileOperation';
 
 // ---- helpers ----
 
@@ -150,14 +158,20 @@ const kClearMinutes = 3;
 interface PartPlanningContext {
   pocketClashes?: (operation: Operation) => boolean;
   containedPockets?: ReadonlySet<number>;
+  /** Through holes occupied by nested child parts (checked even when `holeMiddles` is disabled). */
+  occupiedHoles?: ReadonlySet<number>;
   /** Clear the middle of a hole where that's quick, and report every hole's middle in `holeMiddles`. */
   holeMiddles?: {
     choices?: Record<number, HoleChoice>;
     /** Holes with a hold point on their middle: never cleared. */
     screwed?: ReadonlySet<number>;
+    /** Holes holding nested child parts: never cleared and never flagged loose. */
+    occupied?: ReadonlySet<number>;
     /** How long an operation takes the machine. */
     minutes: (operation: Operation) => number;
   };
+  /** Internal board-planning flag: `camBoard` runs `finalizePlan` once on the assembled board. */
+  skipFinalize?: boolean;
 }
 
 const kClearings = new WeakMap<PathD, Map<string, { clearing: Operation; addMinutes: number }>>();
@@ -233,6 +247,7 @@ function planHoleMiddle(
   s: CamSettings,
   context: NonNullable<PartPlanningContext['holeMiddles']>
 ): { middle: HoleMiddle; clearing?: Operation } | null {
+  if (context.occupied?.has(index)) return null;
   const tolerance = offsetToleranceFor(s);
   const piece = offset([hole], -tool.diameter, tolerance);
   if (!piece.length) return null;
@@ -283,8 +298,11 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
   let previousContained = false;
   let previousRegion: PathsD | undefined;
   features.pockets.forEach((pocket, i) => {
-    // A hole whose middle is screwed down keeps that middle: the screw head is in the way.
-    const openHoles = features.throughHoles.filter((_, hole) => !context.holeMiddles?.screwed?.has(hole));
+    // A hole whose middle is screwed down or occupied by a nested part keeps that middle.
+    const openHoles = features.throughHoles.filter(
+      (_, hole) =>
+        !context.holeMiddles?.screwed?.has(hole) && !context.holeMiddles?.occupied?.has(hole) && !context.occupiedHoles?.has(hole)
+    );
     const p = withOpenHoles(pocket, openHoles);
     const contained = !!context.containedPockets?.has(i);
     // Open to the edge: run the bit 1mm past the edge into the waste, whatever its size. A bit only has to fit
@@ -410,11 +428,17 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
       if (!tool) return warnings.push(`through hole ${i + 1}: no tool fits`);
       // Inside a hole too: its one loop can't reach into narrow notches, or past a neck it can't pass.
       outlineNotches.push(...loopNotches(h, i, tool.diameter, offsetToleranceFor(s), true));
+      const occupied = !!(context.holeMiddles?.occupied?.has(i) || context.occupiedHoles?.has(i));
       if (context.holeMiddles) {
-        const planned = planHoleMiddle(h, i, top, tool, s, context.holeMiddles);
+        const planned = occupied ? null : planHoleMiddle(h, i, top, tool, s, context.holeMiddles);
         if (planned) holeMiddles.push(planned.middle);
         if (planned?.clearing) ops.push(planned.clearing);
-        ops.push(profileOperation(`Hole ${i + 1}`, h, top, tool, s, true));
+        const tol = offsetToleranceFor(s);
+        const clearedInterior =
+          planned?.middle.state === 'cleared' && planned.clearing
+            ? reachOf(offset([h], -tool.diameter / 2, tol), tool.diameter / 2, tol)
+            : undefined;
+        ops.push(profileOperation(`Hole ${i + 1}`, h, top, tool, s, true, clearedInterior?.length ? { clearedInterior } : undefined));
         if (planned?.middle.state === 'loose')
           warnings.push(
             `through hole ${i + 1}: the ${round2(planned.middle.size)} mm piece inside it comes loose on the last pass and can catch the bit. Tape it down, screw it down, or clear it (about ${Math.ceil(planned.middle.addMinutes)} min).`
@@ -423,7 +447,7 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
       }
       ops.push(profileOperation(`Hole ${i + 1}`, h, top, tool, s, true));
       // Nothing holds the piece in the middle (if the bit leaves one): free on the last lap, it can catch the bit.
-      if (Math.abs(polyArea([h])) > kLooseSlugArea && offset([h], -tool.diameter, offsetToleranceFor(s)).length) {
+      if (!occupied && Math.abs(polyArea([h])) > kLooseSlugArea && offset([h], -tool.diameter, offsetToleranceFor(s)).length) {
         const [xs, ys] = [h.map(q => q.x), h.map(q => q.y)];
         const size = `${round2(Math.max(...xs) - Math.min(...xs))} x ${round2(Math.max(...ys) - Math.min(...ys))} mm`;
         warnings.push(
@@ -438,20 +462,38 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
       outlineNotches.push(...loopNotches(o, i, tools[0]!.diameter, offsetToleranceFor(s)));
     });
   // Edges the design rounds over, once the walls below them are cut: a roundover bit of the round's radius for each.
-  const balls: Operation[] = [];
-  (features.rounds ?? []).forEach((round, i) => {
-    const name = `Round over ${i + 1}`;
+  const roundEntries = (features.rounds ?? []).map((round, i) => ({
+    name: `Round over ${i + 1}`,
+    round,
     // A roundover bit of the round's radius cuts it in one lap; otherwise a ball end finishes it in laps.
-    const bit = roundoverBitFor(round, s.roundoverBits) ?? s.roundBall;
-    if (!bit) return warnings.push(`edge round ${i + 1}: no ${round2(round.radius)} mm roundover bit, so the edge stays sharp`);
+    bit: roundoverBitFor(round, s.roundoverBits) ?? s.roundBall,
+    index: i,
+  }));
+  const ballRoundsCount = roundEntries.filter(
+    entry => entry.bit?.shape === 'ball' && !(!s.cutThrough && entry.round.material === 'inside')
+  ).length;
+  const balls: Operation[] = [];
+  for (const { name, round, bit, index } of roundEntries) {
+    if (!bit) {
+      warnings.push(`edge round ${index + 1}: no ${round2(round.radius)} mm roundover bit, so the edge stays sharp`);
+      continue;
+    }
     // An outline's wall is only there once it's cut through.
-    if (!s.cutThrough && round.material === 'inside')
-      return warnings.push(`edge round ${i + 1}: the outline isn't cut, so the edge stays sharp`);
-    const op = bit.shape === 'ball' ? ballRoundOperation(name, round, bit, s) : roundoverOperation(name, round, bit, s);
-    if ('problem' in op) return warnings.push(op.problem);
+    if (!s.cutThrough && round.material === 'inside') {
+      warnings.push(`edge round ${index + 1}: the outline isn't cut, so the edge stays sharp`);
+      continue;
+    }
+    const op =
+      bit.shape === 'ball'
+        ? ballRoundOperation(name, round, bit, s, { separateLaps: ballRoundsCount >= 2 })
+        : roundoverOperation(name, round, bit, s);
+    if ('problem' in op) {
+      warnings.push(op.problem);
+      continue;
+    }
     if (bit.shape === 'ball') balls.push(op);
     else ops.push(op);
-  });
+  }
   ops.push(...interleavedRounds(balls));
   if (features.bottomFaces.length && s.cutThrough)
     warnings.push(`bottom-side features at z=${features.bottomFaces.map(b => b.z).join(', ')}: need a second (flipped) setup`);
@@ -470,19 +512,17 @@ export function camPart(features: PartFeatures, settings: Partial<CamSettings> =
     .map((op, i) => ({ op, i }))
     .sort((a, b) => stage(a.op) - stage(b.op) || a.op.tool.diameter - b.op.tool.diameter || a.i - b.i)
     .map(x => x.op);
-  return finalizePlan(
-    {
-      stockTop: top,
-      safeZ: top + s.safeHeight,
-      retractZ: top + s.retractHeight,
-      operations,
-      warnings,
-      ...(holeMiddles.length && { holeMiddles }),
-      ...(outlineNotches.length && { outlineNotches }),
-    },
-    s,
-    s.blankFootprint
-  );
+  const plan: PartCam = {
+    stockTop: top,
+    safeZ: top + s.safeHeight,
+    retractZ: top + s.retractHeight,
+    operations,
+    warnings,
+    ...(holeMiddles.length && { holeMiddles }),
+    ...(outlineNotches.length && { outlineNotches }),
+  };
+  if (context.skipFinalize) return plan;
+  return finalizePlan(plan, s, s.blankFootprint);
 }
 
 /**

@@ -46,11 +46,27 @@ export function imageHeaderSize(bytes: Uint8Array): { width: number; height: num
   return null;
 }
 
+const kSvgDropMessage =
+  'Drop a PNG, JPEG, WebP, or GIF image here — to carve an SVG file directly, import it in Quick Carve instead of the reference-image assistant.';
+const kSupportedTransferName = /\.(svgz?|png|jpe?g|webp|gif)$/i;
+
+async function isSvgFile(file: File): Promise<boolean> {
+  if (file.type.toLowerCase().includes('svg') || /\.svgz?$/i.test(file.name)) return true;
+  if (file.type !== '' && !/(?:text\/plain|(?:application|text)\/xml)/i.test(file.type)) return false;
+  const head = (await file.slice(0, 1024).text()).trimStart();
+  return /^(?:<\?xml\b[^>]*>\s*)?<svg\b/i.test(head);
+}
+
+function isTransferImageFile(file: File | null | undefined): file is File {
+  return !!file && (file.type.startsWith('image/') || kSupportedTransferName.test(file.name));
+}
+
 /**
  * Images come back from other chats as PNG, JPEG or WebP and often larger than the tracer's 2 MB limit. Re-encode them
  * here as a PNG no larger than needed, so a dropped or pasted image traces like a generated one.
  */
 export async function carvingPngFromImage(file: File): Promise<File> {
+  if (await isSvgFile(file)) throw new Error(kSvgDropMessage);
   if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('Drop or paste an image: PNG, JPEG, WebP or GIF.');
   if (file.size > kMaxInputBytes) throw new Error('This image is larger than 25 MB. Save a smaller version and try again.');
   const size = imageHeaderSize(new Uint8Array(await file.arrayBuffer()));
@@ -89,7 +105,9 @@ export async function carvingPngFromImage(file: File): Promise<File> {
 export function imageFromTransfer(data: DataTransfer | null): File | null {
   if (!data) return null;
   for (const item of Array.from(data.items ?? [])) {
-    if (item.kind === 'file' && item.type.startsWith('image/')) return item.getAsFile();
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (file && (item.type.startsWith('image/') || isTransferImageFile(file))) return file;
   }
-  return Array.from(data.files ?? []).find(file => file.type.startsWith('image/')) ?? null;
+  return Array.from(data.files ?? []).find(isTransferImageFile) ?? null;
 }

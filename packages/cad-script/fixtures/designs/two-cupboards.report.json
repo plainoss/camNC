@@ -5738,7 +5738,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 94.8,
+    "minutes": 86.4,
     "operations": [
      {
       "label": "Edge groove 8 deep + 34 pockets to 8",
@@ -6035,7 +6035,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 9.2,
+    "minutes": 9.1,
     "operations": [
      {
       "label": "Outline + finish lap",
@@ -6969,7 +6969,7 @@
    },
    "toolpaths": {
     "bit": 3.175,
-    "minutes": 111,
+    "minutes": 100.3,
     "operations": [
      {
       "label": "Edge groove 8 deep + 46 pockets to 8",
@@ -7942,14 +7942,14 @@
      "name": "Bottom",
      "how": "placed",
      "tabs": 4,
-     "anchored": 4,
+     "anchored": 3,
      "ok": true
     },
     {
      "name": "Top",
      "how": "placed",
      "tabs": 4,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {
@@ -7963,7 +7963,7 @@
      "name": "Shelf 2",
      "how": "placed",
      "tabs": 4,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {
@@ -7991,14 +7991,14 @@
      "name": "Bottom",
      "how": "placed",
      "tabs": 3,
-     "anchored": 4,
+     "anchored": 3,
      "ok": true
     },
     {
      "name": "Top",
      "how": "placed",
      "tabs": 3,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {
@@ -8012,7 +8012,7 @@
      "name": "Shelf 2",
      "how": "placed",
      "tabs": 3,
-     "anchored": 3,
+     "anchored": 4,
      "ok": true
     },
     {
@@ -8030,7 +8030,7 @@
      "ok": true
     }
    ],
-   "minutes": 174.2,
+   "minutes": 156.2,
    "operations": [
     {
      "label": "Edge groove 8 deep + 46 pockets to 8",

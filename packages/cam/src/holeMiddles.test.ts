@@ -102,8 +102,25 @@ describe('the middle of a through hole', () => {
     const b = board(part([hole]));
     b.parts[0]!.holes = { 0: 'clear' };
     const cam = camBoard(b, { tools: [tool(3.175)] });
-    const wall = (c: typeof cam) => c.operations.find(o => o.name === 'P: Hole 1')!.passes.flatMap(p => p.pts);
-    expect(wall(cam)).toEqual(wall(without));
+    const holeOp = cam.operations.find(o => o.name === 'P: Hole 1')!;
+    const withoutOp = without.operations.find(o => o.name === 'P: Hole 1')!;
+    expect(holeOp.passes.every(p => p.entry !== 'ramp')).toBe(true);
+    const holeRoles = holeOp.passes.flatMap(p => p.roles ?? []);
+    expect(holeRoles).toContain('lead-in');
+    expect(holeRoles).toContain('lead-out');
+    const clearedFinishPts = holeOp.passes
+      .filter(p => p.phase === 'finish')
+      .flatMap(p => p.pts.filter((_, i) => p.roles?.[i] === 'finish'));
+    const baselineFinishPts = withoutOp.passes.filter(p => p.phase === 'finish' && !p.entry).flatMap(p => p.pts);
+    expect(clearedFinishPts.length).toBeGreaterThanOrEqual(baselineFinishPts.length - 2);
+    for (const q of clearedFinishPts) {
+      expect(Math.abs(Math.hypot(q[0] - 160, q[1] - 70) - (20 - 3.175 / 2))).toBeLessThan(0.02);
+      expect(q[2]).toBeCloseTo(-0.3, 6);
+    }
+    expect(Math.min(...clearedFinishPts.map(q => q[0]))).toBeCloseTo(Math.min(...baselineFinishPts.map(q => q[0])), 1);
+    expect(Math.max(...clearedFinishPts.map(q => q[0]))).toBeCloseTo(Math.max(...baselineFinishPts.map(q => q[0])), 1);
+    expect(Math.min(...clearedFinishPts.map(q => q[1]))).toBeCloseTo(Math.min(...baselineFinishPts.map(q => q[1])), 1);
+    expect(Math.max(...clearedFinishPts.map(q => q[1]))).toBeCloseTo(Math.max(...baselineFinishPts.map(q => q[1])), 1);
     const clearing = middleOps(cam)[0]!;
     const pts = clearing.passes.flatMap(p => p.pts);
     const r = Math.max(...pts.map(q => Math.hypot(q[0] - 160, q[1] - 70)));

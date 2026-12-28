@@ -145,6 +145,110 @@ describe('semantic motion and feed scheduling', () => {
     ]);
     expect(applyFeedPolicy(reversal, { ...policy, cornerFeed: false }).pts).toEqual(reversal.pts);
   });
+
+  it('skips exact 180-degree collinear backtrack reversals symmetrically for both material sides', () => {
+    const backtrack = path([
+      [0, 0, 2],
+      [20, 0, 2],
+      [0, 0, 2],
+    ]);
+    const noisyBacktrack = path([
+      [0, 0, 2],
+      [20, 0, 2],
+      [0, 1e-11, 2],
+    ]);
+    for (const side of ['right', 'left'] as const) {
+      const res = applyFeedPolicy(backtrack, { ...policy, materialSide: side });
+      expect(res.roles).not.toContain('corner');
+      expect(res.feeds.slice(1)).toEqual([1000, 1000]);
+      expect(applyFeedPolicy(noisyBacktrack, { ...policy, materialSide: side }).roles).not.toContain('corner');
+    }
+  });
+
+  it('applies per-interval arc-wall centerline compensation including coarse-chord circles and respects overrides', () => {
+    // 10-sided circle of Rc = 1 (chord turn = 36 deg >= minAngleDeg 30) with Rt = 3 -> Rc / (Rc + Rt) = 0.25 -> F250.
+    const coarseHole = path(
+      Array.from({ length: 11 }, (_, i) => {
+        const a = (2 * Math.PI * (i % 10)) / 10;
+        return [Math.cos(a), Math.sin(a), 2] as Vec3;
+      })
+    );
+    const holeRes = applyFeedPolicy(coarseHole, {
+      ...policy,
+      plungeFeed: 100,
+      toolRadius: 3,
+      compensateArcWallFeed: true,
+      cornerFeed: { factor: 0.5, minAngleDeg: 30, maxRadius: 3, distance: 1.5 },
+    });
+    expect(holeRes.roles.slice(1).every(r => r === 'corner')).toBe(true);
+    expect(holeRes.feeds.slice(1).every(f => Math.abs(f - 250) < 1e-6)).toBe(true);
+
+    // Clamps curved-zone floor at plungeFeed (when plungeFeed/feed < factor) and leaves sharp long-leg 90-deg corner at factor.
+    const mixed = path([
+      [0, 0, 2],
+      [30, 0, 2],
+      [30, 30, 2],
+      ...Array.from({ length: 9 }, (_, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI) / 16;
+        return [30 + Math.cos(a), 31 + Math.sin(a), 2] as Vec3;
+      }),
+      [31, 60, 2],
+    ]);
+    const mixedRes = applyFeedPolicy(mixed, {
+      ...policy,
+      plungeFeed: 300,
+      toolRadius: 3,
+      compensateArcWallFeed: true,
+      cornerFeed: { factor: 0.5, minAngleDeg: 30, maxRadius: 3, distance: 1.5 },
+    });
+    expect(mixedRes.feeds).toContain(500);
+    expect(mixedRes.feeds).toContain(300);
+
+    // Explicit reducedFeed and cornerFeed: false override unconditionally.
+    const reducedOverride = applyFeedPolicy(coarseHole, {
+      ...policy,
+      plungeFeed: 100,
+      reducedFeed: 400,
+      toolRadius: 3,
+      compensateArcWallFeed: true,
+      cornerFeed: { factor: 0.5, minAngleDeg: 30, maxRadius: 3, distance: 1.5 },
+    });
+    expect(reducedOverride.feeds.slice(1).every(f => f === 400)).toBe(true);
+    const disabledOverride = applyFeedPolicy(coarseHole, {
+      ...policy,
+      toolRadius: 3,
+      compensateArcWallFeed: true,
+      cornerFeed: false,
+    });
+    expect(disabledOverride.roles).not.toContain('corner');
+    expect(disabledOverride.feeds.slice(1).every(f => f === 1000)).toBe(true);
+  });
+
+  it('unifies merged curved intervals across closed contour seams using minimum radius', () => {
+    // Closed loop where seam (index 0) sits inside a curved zone with varying radii (R=1.2 near seam end, R=0.8 near seam start).
+    const pts: Vec3[] = [
+      [1, 0, 2],
+      [0.8 * Math.cos(0.4), 0.8 * Math.sin(0.4), 2],
+      [0.8 * Math.cos(0.8), 0.8 * Math.sin(0.8), 2],
+      [0.8 * Math.cos(1.2), 0.8 * Math.sin(1.2), 2],
+      [-5, 2, 2],
+      [-5, -2, 2],
+      [1.2 * Math.cos(-0.8), 1.2 * Math.sin(-0.8), 2],
+      [1.2 * Math.cos(-0.4), 1.2 * Math.sin(-0.4), 2],
+      [1, 0, 2],
+    ];
+    const res = applyFeedPolicy(path(pts), {
+      ...policy,
+      plungeFeed: 100,
+      toolRadius: 3,
+      compensateArcWallFeed: true,
+      cornerFeed: { factor: 0.5, minAngleDeg: 30, maxRadius: 3, distance: 1 },
+    });
+    const firstCornerFeed = res.feeds[1]!;
+    const lastCornerFeed = res.feeds.at(-1)!;
+    expect(firstCornerFeed).toBeCloseTo(lastCornerFeed, 6);
+    expect(firstCornerFeed).toBeLessThan(500);
+  });
 });
 
 describe('tabs on repeated ramp laps', () => {

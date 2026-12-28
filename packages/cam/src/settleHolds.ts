@@ -571,10 +571,12 @@ export function suggestHoldsGrowing(
   const placed = b.parts.filter(p => start[p.id]);
   if (!placed.length || fixturesAround(b, workBox(b, here.spots), here.fixtures)) return here;
   const least = Math.min(
-    ...placed.flatMap(p => {
-      const at = start[p.id]!;
-      return [at.x, at.y, b.w - at.x - p.w, b.h - at.y - p.h];
-    })
+    ...placed
+      .filter(p => !p.inHoleOf)
+      .flatMap(p => {
+        const at = start[p.id]!;
+        return [at.x, at.y, b.w - at.x - p.w, b.h - at.y - p.h];
+      })
   );
   for (const comfort of kGrowComfort) {
     const grew = Math.ceil(b.sizes.clampReach + b.keep.clamp + comfort - least - 1e-6);

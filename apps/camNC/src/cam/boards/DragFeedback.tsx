@@ -60,8 +60,8 @@ export function Ghost({
   offBoard: boolean;
 }) {
   if (!part) return null;
-  const r = placedRect({ x: 0, y: 0, rotated: drag.rotated }, inst);
-  const f = place({ x: 0, y: 0, rotated: drag.rotated }, inst.size);
+  const r = placedRect({ x: 0, y: 0, rotated: drag.rotated, angleDeg: drag.angleDeg }, inst);
+  const f = place({ x: 0, y: 0, rotated: drag.rotated, angleDeg: drag.angleDeg }, inst.size);
   return (
     <svg
       aria-hidden
@@ -73,7 +73,8 @@ export function Ghost({
       style={{ left: drag.pointer.x - drag.grab.x * pxPerMm, top: drag.pointer.y - (r.h - drag.grab.y) * pxPerMm }}>
       <g transform="scale(1,-1)">
         <path
-          d={toD(part.shape.outlines, f)}
+          d={toD([...part.shape.outlines, ...part.shape.holes], f)}
+          fillRule="evenodd"
           className={
             bad
               ? 'fill-red-500/25 stroke-red-500'
@@ -83,7 +84,6 @@ export function Ghost({
           }
           strokeWidth={1.5 / pxPerMm}
         />
-        <path d={toD(part.shape.holes, f)} className="fill-background/80" />
       </g>
       <text
         x={r.w / 2}

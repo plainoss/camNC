@@ -46,7 +46,7 @@ export const constraintPrompt = (tool: ConstraintCommandTool) =>
           : tool === 'midpoint'
             ? 'Select a point and a line to place the point at its midpoint.'
             : tool === 'normal'
-              ? 'Select a line and a circle or arc, or two lines, to make them normal.'
+              ? 'Select a line and a circle or arc, two lines, or two intersecting curves to make them normal.'
               : tool === 'pierce'
                 ? 'Select a point, then an edge that crosses the sketch plane.'
                 : tool === 'curvature'
@@ -54,6 +54,7 @@ export const constraintPrompt = (tool: ConstraintCommandTool) =>
                   : `Select two ${tool === 'parallel' || tool === 'perpendicular' ? 'lines' : 'curves'} to make them ${tool}.`;
 
 function relationshipKey(c: CadConstraint | NewCadConstraint): string {
+  if (c.type === 'normal') return `${c.type}:${[c.entityAId, c.entityBId].sort().join(':')}:${c.pointId ?? ''}`;
   if (c.type === 'symmetricCurves') return `${c.type}:${c.lineId}:${[c.entityAId, c.entityBId].sort().join(':')}`;
   if (c.type === 'symmetricPoints') return `${c.type}:${c.lineId}:${[c.pointAId, c.pointBId].sort().join(':')}`;
   if ('pointId' in c && 'entityId' in c) return `${c.type}:${c.pointId}:${c.entityId}`;
@@ -144,6 +145,80 @@ export function buildConstraintForSelection(
       ? { constraint: constraints[0], needsMore: false, message: 'Concentric constraint added.' }
       : { constraints, needsMore: false, message: 'Concentric constraints added.' };
   }
+  if (tool === 'normal') {
+    if (selected.length === 1) return { needsMore: true, message: 'Select the second curve. ' + prompt };
+    const curves = selected.filter((e): e is Exclude<CadEntity, { type: 'point' }> => e.type !== 'point');
+    const pts = selected.filter((e): e is CadPointEntity => e.type === 'point');
+    if (selected.length === 2) {
+      if (curves.length === 1 && pts.length === 1) return { needsMore: true, message: 'Select the second curve that meets at this point.' };
+      if (curves.length !== 2) return invalid();
+      const [ca, cb] = curves as [Exclude<CadEntity, { type: 'point' }>, Exclude<CadEntity, { type: 'point' }>];
+      const line = ca.type === 'line' ? ca : cb.type === 'line' ? cb : undefined;
+      const round = ca.type === 'circle' || ca.type === 'arc' ? ca : cb.type === 'circle' || cb.type === 'arc' ? cb : undefined;
+      // A line normal to a circle runs through its center; two lines normal to each other are perpendicular.
+      if (line?.type === 'line' && (round?.type === 'circle' || round?.type === 'arc')) {
+        if ([line.startId, line.endId].some(id => equivalent.equivalent(id, round.centerId)))
+          return { needsMore: false, alreadyApplied: true, message: 'This line already runs through the center.' };
+        return done({ type: 'pointOnLine', pointId: round.centerId, entityId: line.id, label: 'Normal' });
+      }
+      if (ca.type === 'line' && cb.type === 'line') return done({ type: 'perpendicular', entityAId: ca.id, entityBId: cb.id });
+      const shared = equivalent.match(curveEndpointIds(ca), curveEndpointIds(cb));
+      if (shared) {
+        const dup = sketch.constraints.some(
+          c =>
+            c.type === 'normal' &&
+            [c.entityAId, c.entityBId].sort().join(':') === [ca.id, cb.id].sort().join(':') &&
+            c.pointId !== undefined &&
+            equivalent.equivalent(c.pointId, shared[0])
+        );
+        if (dup) return { needsMore: false, alreadyApplied: true, message: 'That relationship is already constrained.' };
+        return done({ type: 'normal', entityAId: ca.id, entityBId: cb.id, pointId: shared[0] });
+      }
+      return {
+        needsMore: true,
+        message: 'Select the intersection point where these curves meet, or pick two curves that share an endpoint.',
+      };
+    }
+    if (selected.length === 3 && curves.length === 2 && pts.length === 1) {
+      const [ca, cb] = curves as [Exclude<CadEntity, { type: 'point' }>, Exclude<CadEntity, { type: 'point' }>];
+      const pt = pts[0]!;
+      if ([ca, cb].some(c => (c.type === 'circle' || c.type === 'arc') && equivalent.equivalent(c.centerId, pt.id)))
+        return invalid('A circle or arc center cannot lie on its circumference.');
+      const dup = sketch.constraints.some(
+        c =>
+          c.type === 'normal' &&
+          [c.entityAId, c.entityBId].sort().join(':') === [ca.id, cb.id].sort().join(':') &&
+          c.pointId !== undefined &&
+          equivalent.equivalent(c.pointId, pt.id)
+      );
+      if (dup) return { needsMore: false, alreadyApplied: true, message: 'That relationship is already constrained.' };
+      const pointMap = new Map(sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(e => [e.id, e]));
+      const attachments: NewCadConstraint[] = [];
+      for (const c of [ca, cb]) {
+        const isEndpoint = curveEndpointIds(c).some(id => equivalent.equivalent(id, pt.id));
+        const isFitPoint = c.type === 'spline' && c.fitPointIds.some(id => equivalent.equivalent(id, pt.id));
+        const hasAttachment = sketch.constraints.some(
+          rel =>
+            (rel.type === 'pointOnLine' || rel.type === 'pointOnCircle' || rel.type === 'pointOnCurve' || rel.type === 'midpoint') &&
+            rel.entityId === c.id &&
+            equivalent.equivalent(rel.pointId, pt.id)
+        );
+        if (isEndpoint || isFitPoint || hasAttachment) continue;
+        if (c.type === 'line') attachments.push({ type: 'pointOnLine', pointId: pt.id, entityId: c.id });
+        else if (c.type === 'circle' || c.type === 'arc') attachments.push({ type: 'pointOnCircle', pointId: pt.id, entityId: c.id });
+        else {
+          const { parameter } = closestCurvePoint(c, pointMap, pt);
+          attachments.push({ type: 'pointOnCurve', pointId: pt.id, entityId: c.id, parameter });
+        }
+      }
+      return {
+        constraints: [...attachments, { type: 'normal', entityAId: ca.id, entityBId: cb.id, pointId: pt.id }],
+        needsMore: false,
+        message: 'Normal constraint added.',
+      };
+    }
+    return invalid();
+  }
   const [a, b] = selected;
   if (tool === 'horizontal' || tool === 'vertical') {
     if (selected.length === 1 && a!.type === 'line') return done({ type: tool, entityId: a!.id });
@@ -156,18 +231,6 @@ export function buildConstraintForSelection(
   if (selected.length !== 2) return invalid();
   const point = a!.type === 'point' ? a : b!.type === 'point' ? b : undefined;
   const curve = a!.type !== 'point' ? a : b!.type !== 'point' ? b : undefined;
-  if (tool === 'normal') {
-    const line = a!.type === 'line' ? a : b!.type === 'line' ? b : undefined;
-    const round = a!.type === 'circle' || a!.type === 'arc' ? a : b!.type === 'circle' || b!.type === 'arc' ? b : undefined;
-    // A line normal to a circle runs through its center; two lines normal to each other are perpendicular.
-    if (line?.type === 'line' && (round?.type === 'circle' || round?.type === 'arc')) {
-      if ([line.startId, line.endId].some(id => equivalent.equivalent(id, round.centerId)))
-        return { needsMore: false, alreadyApplied: true, message: 'This line already runs through the center.' };
-      return done({ type: 'pointOnLine', pointId: round.centerId, entityId: line.id, label: 'Normal' });
-    }
-    if (a!.type === 'line' && b!.type === 'line') return done({ type: 'perpendicular', entityAId: a!.id, entityBId: b!.id });
-    return invalid();
-  }
   // Every edge of a sketch lies in its plane, so there is nothing for a point to pierce.
   if (tool === 'pierce') return invalid('Pierce needs an edge that crosses the sketch plane, and sketch edges all lie in it.');
   if (tool === 'curvature') return invalid('Matching curvature between splines isn’t available yet.');

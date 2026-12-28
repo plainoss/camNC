@@ -1,7 +1,8 @@
-import type { MeasureEntity, MeasureTriangle, MeasureVec3 } from './measureGeometry';
+import type { MeasureArc, MeasureEntity, MeasureTriangle, MeasureVec3 } from './measureGeometry';
 import { joinStraightEdges, type ModelEdge } from './edgePick';
 import { measurementTriangleIndex } from './measurementTriangleIndex';
 import { cylinderMeasurementFace, planarFaceArea } from './curvedMeasurementFace';
+import { extractCurvedMeasurementEdges } from './curvedMeasurementEdge';
 
 /** A geometry selection in assembly coordinates; the workspace resolves its mesh index to the exact physical copy. */
 export interface ModelMeasurePick {
@@ -24,6 +25,7 @@ type Triangle = {
   high: MeasureVec3;
 };
 type FaceEntity = Extract<MeasureEntity, { kind: 'face' }>;
+type CandidateEdge = ModelEdge & { points?: MeasureVec3[]; arc?: MeasureArc; segments?: ModelEdge[] };
 type Projection = { point: (p: MeasureVec3) => number; segment: (a: MeasureVec3, b: MeasureVec3) => number };
 interface TriangleSource {
   indices: ArrayLike<number>;
@@ -34,7 +36,7 @@ interface TriangleSource {
   neighbors: Map<number, number[]>;
 }
 const triangles = new WeakMap<Float32Array, TriangleSource>();
-const faceEdges = new WeakMap<FaceEntity, { edges: readonly ModelEdge[]; valid: Map<ModelEdge, boolean> }>();
+const faceEdges = new WeakMap<FaceEntity, { edges: readonly CandidateEdge[]; valid: Map<CandidateEdge, boolean> }>();
 const facePlanes = new WeakMap<FaceEntity, Triangle>();
 
 const sub = (a: MeasureVec3, b: MeasureVec3): MeasureVec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -319,23 +321,28 @@ export function measurementEntityAt(
       }
     // These segments belong to this finite face only. Joining edges from the whole mesh would cross a corner into
     // a different coplanar island and make the clicked face's shorter edge and shared corner unpickable.
+    const { arcs, straightSegments } = extractCurvedMeasurementEdges(
+      [...boundary.values()].filter(item => item.count === 1).map(item => item.edge),
+      face.normal
+    );
     candidates = {
-      edges: joinStraightEdges([...boundary.values()].filter(item => item.count === 1).map(item => item.edge)),
+      edges: [...arcs, ...joinStraightEdges(straightSegments)],
       valid: new Map(),
     };
     faceEdges.set(face, candidates);
   }
-  const valid = (edge: ModelEdge) => {
+  const valid = (edge: CandidateEdge) => {
     const known = candidates.valid.get(edge);
     if (known !== undefined) return known;
-    const result = allowed(edge.a, edge.b);
+    const result = edge.segments ? edge.segments.every(segment => allowed(segment.a, segment.b)) : allowed(edge.a, edge.b);
     candidates.valid.set(edge, result);
     return result;
   };
   // A distant boundary cannot be selected. Validate only nearby candidates, rather than testing every pin-pocket
   // edge against every triangle before showing the face under an ordinary center click.
-  const vertices: { point: MeasureVec3; edge: ModelEdge; distance: number }[] = [];
+  const vertices: { point: MeasureVec3; edge: CandidateEdge; distance: number }[] = [];
   for (const edge of candidates.edges) {
+    if (edge.arc?.closed) continue;
     const { a, b } = edge;
     for (const point of [a, b]) {
       const distance = screen.point(point);
@@ -345,13 +352,26 @@ export function measurementEntityAt(
   vertices.sort((a, b) => a.distance - b.distance);
   const vertex = vertices.find(vertex => valid(vertex.edge));
   if (vertex) return { kind: 'vertex', point: vertex.point };
-  const nearby: { edge: ModelEdge; distance: number }[] = [];
+  const segmentDistance = (edge: CandidateEdge) => {
+    const points = edge.points ?? [edge.a, edge.b];
+    let best = Infinity;
+    for (let i = 0; i + 1 < points.length; i++) best = Math.min(best, screen.segment(points[i]!, points[i + 1]!));
+    return best;
+  };
+  const nearby: { edge: CandidateEdge; distance: number }[] = [];
   for (const edge of candidates.edges) {
-    const { a, b } = edge;
-    const distance = screen.segment(a, b);
+    const distance = segmentDistance(edge);
     if (distance <= tolerance) nearby.push({ edge, distance });
   }
   nearby.sort((a, b) => a.distance - b.distance);
   const edge = nearby.find(candidate => valid(candidate.edge))?.edge;
-  return edge ? { kind: 'edge', a: edge.a, b: edge.b } : face;
+  return edge
+    ? {
+        kind: 'edge',
+        a: edge.a,
+        b: edge.b,
+        ...(edge.points && { points: edge.points }),
+        ...(edge.arc && { arc: edge.arc }),
+      }
+    : face;
 }

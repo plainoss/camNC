@@ -16,6 +16,7 @@ export {
   DEFAULT_CUT_THROUGH,
   DEFAULT_SETTINGS,
   DEFAULT_TABS,
+  DEFAULT_TAB_RAMP_ANGLE_DEG,
   DEFAULT_TOOL,
   defaultStepdown,
   stepdownFor,
@@ -69,8 +70,27 @@ export { programStatistics } from './programStatistics';
 export type { ProgramStatistics } from './programStatistics';
 export { checkGcodeSafety, checkProgramSafety, kMaxFeed } from './safety';
 export type { SafetyIssue, SafetyLimits } from './safety';
-export { nestRects, placedSize } from './nest';
-export type { Rect, NestItem, NestOptions, NestResult, Placement } from './nest';
+export {
+  nestPolygons,
+  nestRects,
+  normalizeAngleDeg,
+  partRotated,
+  placedSize,
+  polyNetArea,
+  rotatedBox,
+  toPlacementFields,
+} from './nest';
+export type {
+  NestItem,
+  NestOptions,
+  NestResult,
+  Placement,
+  Poly2D,
+  PolyNestItem,
+  PolyNestOptions,
+  Rect,
+  RotationPolicy,
+} from './nest';
 export { holdCheck, holdTimeline } from './hold';
 export {
   heldByPoints,
@@ -88,7 +108,7 @@ export {
   snapClamp,
 } from './holdPoints';
 export type { HoldPoint, HoldKind } from './holdPoints';
-export { planTabs, freePartsProgram, kDefaultSkin } from './tabPlan';
+export { boardToPart, planTabs, freePartsProgram, kDefaultSkin } from './tabPlan';
 export type { PartHolding } from './tabPlan';
 export {
   clampPlay,
@@ -108,24 +128,26 @@ export {
   workBox,
 } from './settle';
 export type { BoardSide, EdgeFit, Fixture, SettleBoard, SettlePart, Settled, Spots } from './settle';
-export { sideBSpec, dowelClearance, dowelProblem, dowelSpots, dowelOperations } from './flip';
+export { sideBSpec, sideBTransform, dowelClearance, dowelProblem, dowelSpots, dowelOperations } from './flip';
 export type { FlipRegistration, DowelSpec, TurnedOver } from './flip';
 export type { HoldOptions, PartHold, TabHold, HoldEvent } from './hold';
 export type { OnProgress } from './progress';
 export {
   camBoard,
   boardBits,
+  boardToolKeys,
   holdOptionsOf,
   holdsOnParts,
   jobHoldClashes,
   orderBoardQueue,
+  partPolygonToBoard,
   partToBoard,
   releasesAtEnd,
   rotateAboutOrigin,
   splitByBit,
   usesTabs,
 } from './board';
-export type { BoardPart, BoardSpec, HoldDown } from './board';
+export type { BoardNestOptions, BoardPart, BoardShapeInput, BoardSpec, HoldDown } from './board';
 export { carvingOperations, kVCarveStep, vConeDepth, vSlope } from './vcarve';
 export type { BoardCarving } from './vcarve';
 export { tabRemovalProgram } from './tabRemoval';

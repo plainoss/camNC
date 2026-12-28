@@ -13,6 +13,7 @@ import {
   entryTitle,
   machineQueue,
   nextEntry,
+  sameProgramTool,
   takeOutAt,
   useCamMachine,
   type BoardOverlay,
@@ -46,6 +47,81 @@ describe('machine queue', () => {
     duplicate.programs[1].tool = 1;
     const queue = machineQueue([board('A')], [duplicate]);
     expect(queue.map(entryTitle)).toEqual(['Board A · P1 T1 ⌀3.175', 'Board A · P2 T1 ⌀3.175']);
+    expect(sameProgramTool(duplicate.programs[0], duplicate.programs[1])).toBe(true);
+  });
+
+  it('orders boards considering Side B and release ending bits', () => {
+    // Board A runs ⌀6 -> ⌀3.175 (on side B); Board B runs ⌀6 only.
+    // Optimal order is B (⌀6) -> A (⌀6 -> ⌀3.175) = 0 inter-board swaps, vs A -> B = 1 swap.
+    const a = {
+      ...plan([6]),
+      sideB: plan([3.175]),
+      flip: { registration: 'camera' as const },
+    };
+    const b = plan([6]);
+    const q = machineQueue([board('A'), board('B')], [a, b]);
+    expect(q.map(e => e.board.board.name)).toEqual(['B', 'A', 'A', 'A']);
+
+    // Board C ends on ⌀6 via release; Board D runs ⌀6 only -> C -> D has 0 inter-board swaps.
+    const c = { ...plan([3.175]), release: [{ ...release('free'), diameter: 6, tool: 2 }] };
+    const d = { ...plan([6]), programs: [{ tool: 2, diameter: 6, gcode: '(T2)', timeMin: 1 }] };
+    const q2 = machineQueue([board('D'), board('C')], [d, c]);
+    expect(q2.map(e => e.board.board.name)).toEqual(['C', 'C', 'D']);
+  });
+
+  it('tracks toolKeyBefore and toolShapeBefore for equal-diameter distinct tools and avoids false chains', () => {
+    const flat6Key = '[null,1,6,null,null,null]';
+    const vbit6Key = '[null,3,6,null,null,null,"v",90,0]';
+    const flat3Key = '[null,2,3.175,null,null,null]';
+    const vBoard = {
+      ...ready([6]),
+      programs: [{ tool: 3, diameter: 6, shape: 'v' as const, name: '90° V-bit ⌀6', toolKey: vbit6Key, gcode: '(V)', timeMin: 1 }],
+    };
+    const flatToSmall = {
+      ...ready([6, 3.175]),
+      programs: [
+        { tool: 1, diameter: 6, toolKey: flat6Key, gcode: '(F6)', timeMin: 1 },
+        { tool: 2, diameter: 3.175, toolKey: flat3Key, gcode: '(F3)', timeMin: 1 },
+      ],
+    };
+    const smallToV = {
+      ...ready([3.175, 6]),
+      programs: [
+        { tool: 2, diameter: 3.175, toolKey: flat3Key, gcode: '(F3)', timeMin: 1 },
+        { tool: 3, diameter: 6, shape: 'v' as const, name: '90° V-bit ⌀6', toolKey: vbit6Key, gcode: '(V)', timeMin: 1 },
+      ],
+    };
+    const q = machineQueue([onBoard('V'), onBoard('FS'), onBoard('SV')], [vBoard, flatToSmall, smallToV], context);
+    expect(q.map(e => e.board.board.name)).toEqual(['FS', 'FS', 'SV', 'SV', 'V']);
+    expect(q[1].toolKeyBefore).toBe(flat6Key);
+    expect(q[3].toolKeyBefore).toBe(flat3Key);
+    expect(q[4].toolKeyBefore).toBe(vbit6Key);
+    expect(q[4].toolShapeBefore).toBe('v');
+
+    // Two equal-diameter programs with distinct toolKeys on one board + flip preserve toolKeyBefore and toolShapeBefore.
+    const flipped = {
+      ...ready([6]),
+      programs: [{ tool: 3, diameter: 6, shape: 'v' as const, toolKey: vbit6Key, gcode: '(V)', timeMin: 1 }],
+      sideB: {
+        ...ready([6]),
+        programs: [{ tool: 1, diameter: 6, toolKey: flat6Key, gcode: '(F6)', timeMin: 1 }],
+      },
+      flip: { registration: 'camera' as const },
+    };
+    const fq = machineQueue([onBoard('F')], [flipped], context);
+    expect(fq.map(e => [e.key, e.toolKeyBefore, e.toolShapeBefore])).toEqual([
+      ['F:bit:0', undefined, undefined],
+      ['F:flip', vbit6Key, 'v'],
+      ['F:b:bit:0', vbit6Key, 'v'],
+    ]);
+  });
+
+  it('sameProgramTool compares toolKey when both defined and falls back cleanly otherwise', () => {
+    expect(sameProgramTool({ diameter: 6, tool: 1, toolKey: 'k1' }, { diameter: 6, tool: 1, toolKey: 'k2' })).toBe(false);
+    expect(sameProgramTool({ diameter: 6, tool: 1, toolKey: 'k1' }, { diameter: 6, tool: 1, toolKey: 'k1' })).toBe(true);
+    expect(sameProgramTool({ diameter: 3.175, tool: 1 }, { diameter: 3.175 })).toBe(true);
+    expect(sameProgramTool({ diameter: 6, tool: 1 }, { diameter: 6, tool: 2 })).toBe(false);
+    expect(sameProgramTool({ diameter: 6, tool: 1, shape: 'flat' }, { diameter: 6, tool: 1, shape: 'v' })).toBe(false);
   });
   it('orders boards to reuse the bit in the collet, one entry per bit, tab removal last for guided boards', () => {
     const q = machineQueue(

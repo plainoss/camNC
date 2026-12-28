@@ -1,9 +1,12 @@
 import { createJob } from '@/cam/jobDb';
 import { usePlan3dView } from '@/cam/plan3d/plan3dViewStore';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
+import { HeightmapStamper } from '@/visualize/stockSim/HeightmapStamper';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { page } from '@vitest/browser/context';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
+import { WebGLRenderTarget } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import stepUrl from '../../../../../packages/cam/test/fixtures/besteckkasten.step?url';
 import { wrapCamWorker } from '@/cam/camQueries';
@@ -223,5 +226,190 @@ describe('CAM plan step, 3D view', () => {
       seeThrough: true,
       showRapids: false,
     });
+  }, 120_000);
+
+  it('preserves the HeightmapStamper instance across Result, Toolpath, Result, and Compare mode toggles', async () => {
+    const instances = new Set<HeightmapStamper>();
+    let stamps = 0;
+    const origUpdate = HeightmapStamper.prototype.update;
+    const updateSpy = vi.spyOn(HeightmapStamper.prototype, 'update').mockImplementation(function (
+      this: HeightmapStamper,
+      renderer,
+      playhead
+    ) {
+      instances.add(this);
+      const before = renderer.info.render.calls;
+      origUpdate.call(this, renderer, playhead);
+      if (renderer.info.render.calls > before) stamps++;
+    });
+    const disposeSpy = vi.spyOn(HeightmapStamper.prototype, 'dispose');
+    const targetDisposeSpy = vi.spyOn(WebGLRenderTarget.prototype, 'dispose');
+
+    try {
+      const bytes = await (await fetch(stepUrl)).arrayBuffer();
+      const job = await createJob(new File([bytes], 'besteckkasten.step'));
+      params.jobId = job.id;
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PlanStep />
+        </QueryClientProvider>
+      );
+
+      const view = await screen.findByRole('region', { name: /^3D view of board/ }, { timeout: 90_000 });
+      await vi.waitFor(() => expect(stamps).toBeGreaterThan(0), { timeout: 30_000 });
+      expect(instances.size).toBe(1);
+      const stampsAfterInit = stamps;
+
+      const show = within(view).getByRole('group', { name: 'Show' });
+      fireEvent.click(within(show).getByRole('button', { name: 'Toolpath' }));
+      expect(view.dataset.mode).toBe('toolpath');
+
+      const updatesBeforeResult = updateSpy.mock.calls.length;
+      fireEvent.click(within(show).getByRole('button', { name: 'Result' }));
+      expect(view.dataset.mode).toBe('result');
+      await vi.waitFor(() => expect(updateSpy.mock.calls.length).toBeGreaterThan(updatesBeforeResult), { timeout: 30_000 });
+      expect(stamps).toBe(stampsAfterInit);
+
+      fireEvent.click(within(show).getByRole('button', { name: 'Compare' }));
+      expect(view.dataset.mode).toBe('compare');
+      await vi.waitFor(() => expect(within(view).getByRole('note', { name: 'Compared to the model' })).toBeTruthy());
+
+      expect(instances.size).toBe(1);
+      expect(stamps).toBe(stampsAfterInit);
+      expect(disposeSpy).not.toHaveBeenCalled();
+      expect(targetDisposeSpy).not.toHaveBeenCalled();
+    } finally {
+      targetDisposeSpy.mockRestore();
+      disposeSpy.mockRestore();
+      updateSpy.mockRestore();
+    }
+  }, 120_000);
+
+  it('prevents default and shows recovering status on webglcontextlost, then resets and re-stamps on webglcontextrestored', async () => {
+    let stamps = 0;
+    const origUpdate = HeightmapStamper.prototype.update;
+    const resetSpy = vi.spyOn(HeightmapStamper.prototype, 'reset');
+    const updateSpy = vi.spyOn(HeightmapStamper.prototype, 'update').mockImplementation(function (
+      this: HeightmapStamper,
+      renderer,
+      playhead
+    ) {
+      const before = renderer.info.render.calls;
+      origUpdate.call(this, renderer, playhead);
+      if (renderer.info.render.calls > before) stamps++;
+    });
+
+    try {
+      const bytes = await (await fetch(stepUrl)).arrayBuffer();
+      const job = await createJob(new File([bytes], 'besteckkasten.step'));
+      params.jobId = job.id;
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PlanStep />
+        </QueryClientProvider>
+      );
+
+      const view = await screen.findByRole('region', { name: /^3D view of board/ }, { timeout: 90_000 });
+      await vi.waitFor(() => expect(stamps).toBeGreaterThan(0), { timeout: 30_000 });
+      const canvas = view.querySelector('canvas')!;
+      expect(within(view).queryByRole('status')).toBeNull();
+
+      const lostEvent = new Event('webglcontextlost', { cancelable: true });
+      fireEvent(canvas, lostEvent);
+      expect(lostEvent.defaultPrevented).toBe(true);
+      expect(within(view).getByRole('status').textContent).toBe('Restoring 3D view…');
+
+      const stampsBeforeRestore = stamps;
+      fireEvent(canvas, new Event('webglcontextrestored'));
+
+      expect(resetSpy).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(within(view).queryByRole('status')).toBeNull(), { timeout: 30_000 });
+      await vi.waitFor(() => expect(stamps).toBeGreaterThan(stampsBeforeRestore), { timeout: 30_000 });
+    } finally {
+      updateSpy.mockRestore();
+      resetSpy.mockRestore();
+    }
+  }, 120_000);
+
+  it('shows active-op readout and supports Space / [ / ] keyboard playback & op-stepping', async () => {
+    const bytes = await (await fetch(stepUrl)).arrayBuffer();
+    const job = await createJob(new File([bytes], 'besteckkasten.step'));
+    params.jobId = job.id;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PlanStep />
+      </QueryClientProvider>
+    );
+
+    const view = await screen.findByRole('region', { name: /^3D view of board/ }, { timeout: 90_000 });
+    expect(view.getAttribute('tabindex')).toBe('-1');
+    const playhead = within(view).getByRole('slider', { name: 'Playhead' });
+    const trackWidthAtEnd = playhead.parentElement!.getBoundingClientRect().width;
+    const total = Number(playhead.getAttribute('aria-valuemax'));
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(total);
+    expect(within(view).queryByTestId('active-op-readout')).toBeNull();
+    expect(description(within(view).getByRole('button', { name: 'Play' }))).toMatch(/Space/);
+
+    // `[` from the end jumps to the last op and reveals its active-op swatch + label + aria-valuetext without resizing the track.
+    fireEvent.keyDown(view, { key: '[' });
+    expect(playhead.parentElement!.getBoundingClientRect().width).toBe(trackWidthAtEnd);
+    const afterBack = Number(playhead.getAttribute('aria-valuenow'));
+    expect(afterBack).toBeLessThan(total);
+    const readout = within(view).getByTestId('active-op-readout');
+    const firstLabel = readout.textContent!.trim();
+    expect(firstLabel.length).toBeGreaterThan(0);
+    expect(readout.querySelector('span[style]')?.getAttribute('style')).toMatch(/background/);
+    expect(playhead.getAttribute('aria-valuetext')).toContain(firstLabel);
+
+    // `[` again steps to an earlier op; track width stays constant. `]` steps forward back toward the end.
+    fireEvent.keyDown(view, { key: '[' });
+    expect(playhead.parentElement!.getBoundingClientRect().width).toBe(trackWidthAtEnd);
+    const scrubRow = playhead.parentElement!.parentElement!;
+    expect(scrubRow.scrollWidth).toBeLessThanOrEqual(scrubRow.clientWidth);
+    await page.viewport(375, 812);
+    try {
+      expect(scrubRow.scrollWidth).toBeLessThanOrEqual(scrubRow.clientWidth);
+    } finally {
+      await page.viewport(1280, 800);
+    }
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(afterBack);
+    fireEvent.keyDown(view, { key: ']' });
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(afterBack);
+    fireEvent.keyDown(view, { key: ']' });
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(total);
+    expect(within(view).queryByTestId('active-op-readout')).toBeNull();
+
+    // `Space` at the end restarts from 0 and starts playing; `Space` again pauses.
+    fireEvent.keyDown(view, { key: ' ' });
+    const pauseBtn = within(view).getByRole('button', { name: 'Pause' });
+    expect(description(pauseBtn)).toMatch(/Space/);
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBeLessThan(total);
+    fireEvent.keyDown(view, { key: ' ' });
+    expect(within(view).getByRole('button', { name: 'Play' })).toBeTruthy();
+
+    // Modifiers and interactive targets do not trigger shortcuts.
+    const pausedAt = Number(playhead.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(view, { key: ' ', ctrlKey: true });
+    fireEvent.keyDown(view, { key: ']', metaKey: true });
+    fireEvent.keyDown(view, { key: '[', altKey: true });
+    expect(within(view).getByRole('button', { name: 'Play' })).toBeTruthy();
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(pausedAt);
+
+    const speedSelect = within(view).getByRole('combobox', { name: 'Speed' });
+    fireEvent.keyDown(speedSelect, { key: ' ' });
+    fireEvent.keyDown(speedSelect, { key: '[' });
+    expect(within(view).getByRole('button', { name: 'Play' })).toBeTruthy();
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(pausedAt);
+
+    const playBtn = within(view).getByRole('button', { name: 'Play' });
+    fireEvent.keyDown(playBtn, { key: ']' });
+    expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(pausedAt);
+
+    // Toolpath mode ignores shortcuts (`!timed`).
+    fireEvent.click(within(within(view).getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Toolpath' }));
+    expect(view.dataset.mode).toBe('toolpath');
+    const ev = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    view.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
   }, 120_000);
 });

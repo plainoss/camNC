@@ -47,8 +47,12 @@ export function CircularPartPatternField({
   const [draftAxis, setDraftAxis] = useState(circular.axis);
   const [picking, setPicking] = useState(false);
   const [pickProblem, setPickProblem] = useState<string | null>(null);
+  const [skipOpen, setSkipOpen] = useState(() => !!pattern.excluded?.length);
   const dirty = useRef(false);
   const pickGeneration = useRef(0);
+  useEffect(() => {
+    if (pattern.excluded?.length) setSkipOpen(true);
+  }, [pattern.excluded?.length]);
   // A late viewport callback must not change a closed field or replace a newer manual axis.
   useEffect(
     () => () => {
@@ -82,6 +86,8 @@ export function CircularPartPatternField({
       axis: pattern.axis,
       spacing: pattern.spacing,
       ...(pattern.suppressed && { suppressed: pattern.suppressed }),
+      ...(pattern.centered && { centered: true as const }),
+      ...(pattern.excluded?.length && { excluded: pattern.excluded }),
       count: parsedCount.value,
       ...(parsedCount.expression && { countExpression: parsedCount.expression }),
       circular: {
@@ -110,6 +116,18 @@ export function CircularPartPatternField({
       onAxisPicked?.();
     }
     onChange({ ...next, circular: { ...next.circular!, ...change } });
+  };
+  const applyPattern = (patch: Partial<Pattern>) => {
+    const next = parse();
+    if (typeof next === 'string') return;
+    dirty.current = false;
+    setPickProblem(null);
+    onChange({ ...next, ...patch });
+  };
+  const toggleSlot = (slot: number) => {
+    const current = pattern.excluded ?? [];
+    const next = current.includes(slot) ? current.filter(item => item !== slot) : [...current, slot].sort((a, b) => a - b);
+    applyPattern({ excluded: next.length ? next : undefined });
   };
   // Viewport picks arrive later, after a count or angle may have changed.
   const latestApply = useRef(apply);
@@ -265,14 +283,55 @@ export function CircularPartPatternField({
         <input type="checkbox" checked={!!circular.opposite} onChange={event => apply({ opposite: event.currentTarget.checked })} />
         Opposite direction
       </label>
-      <label className="cad-circular-pattern-option" title="Not available yet">
-        <input type="checkbox" disabled />
+      <label className="cad-circular-pattern-option">
+        <input
+          type="checkbox"
+          checked={!!pattern.centered}
+          onChange={event => applyPattern({ centered: event.currentTarget.checked ? (true as const) : undefined })}
+        />
         Centered
       </label>
-      <label className="cad-circular-pattern-option" title="Not available yet">
-        <input type="checkbox" disabled />
+      <label className="cad-circular-pattern-option">
+        <input
+          type="checkbox"
+          checked={skipOpen || !!pattern.excluded?.length}
+          onChange={event => {
+            const checked = event.currentTarget.checked;
+            setSkipOpen(checked);
+            if (!checked) applyPattern({ excluded: undefined });
+          }}
+        />
         Skip instances
       </label>
+      {(skipOpen || !!pattern.excluded?.length) && (
+        <div role="group" aria-label="Skipped instances" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', paddingLeft: '21px' }}>
+          {Array.from({ length: Math.max(0, (typeof parsed !== 'string' ? parsed.count : pattern.count) - 1) }, (_, i) => i + 1).map(
+            slot => {
+              const skipped = !!pattern.excluded?.includes(slot);
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  aria-label={`Instance ${slot + 1}`}
+                  aria-pressed={skipped}
+                  onClick={() => toggleSlot(slot)}
+                  style={{
+                    minHeight: '22px',
+                    padding: '1px 7px',
+                    border: skipped ? '1px solid var(--cad-accent, #5644b4)' : '1px solid var(--cad-control-border, #777680)',
+                    borderRadius: '9999px',
+                    background: skipped ? 'var(--cad-accent, #5644b4)' : '#eeecf5',
+                    color: skipped ? '#ffffff' : 'inherit',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                  }}>
+                  {slot + 1}
+                </button>
+              );
+            }
+          )}
+        </div>
+      )}
       <p className="cad-feature-hint">
         {circular.equalSpacing !== false
           ? 'Spread instances within the angle. A full circle has no duplicate at 360°.'

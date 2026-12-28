@@ -113,3 +113,20 @@
   padding: 0 3px;
   background: none;
 }
+.cad-section-view-dialog .cad-section-items {
+  gap: 4px;
+  cursor: pointer;
+}
+.cad-section-view-dialog .cad-section-items-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cad-section-view-dialog .cad-section-items[data-active] .cad-feature-chip,
+.cad-section-view-dialog .cad-section-items[data-active] .cad-feature-chip span {
+  color: #1b192c;
+  font-style: normal;
+}
+.cad-editor .cad-section-view-dialog .cad-feature-chip button {
+  text-decoration: none;
+}

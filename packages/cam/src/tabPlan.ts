@@ -2,6 +2,7 @@ import { holdOptionsOf, partToBoard, type BoardPart, type BoardSpec } from './bo
 import type { TurnedOver } from './flip';
 import { maxOf, minOf, type Vec3 } from './geom';
 import { holdState, layerAcross, tabWhole } from './hold';
+import { normalizeAngleDeg, rotatedBox } from './nest';
 import { releaseMetadata } from './releaseMetadata';
 import { ownerOf } from './toolpathTypes';
 import {
@@ -15,7 +16,25 @@ import {
   type Tool,
 } from './toolpaths';
 
-type P2 = { x: number; y: number };
+import {
+  alongLoop,
+  candidates,
+  centroid,
+  convexHull,
+  curvedSpots,
+  inside,
+  kCornerClear,
+  nearestOnLoop,
+  outward,
+  reachable,
+  shortFlatCandidates,
+  widthBehind,
+  type P2,
+  type Side,
+  type Spot,
+} from './tabGeometry';
+
+export { candidates, curvedSpots, nearestOnLoop };
 
 /** How a part on a board is held: tabs placed where they hold, a bottom skin, or (`unheld`) nothing. */
 export interface PartHolding {
@@ -73,6 +92,24 @@ export function planTabs(
     }
     const r = outline.tool.diameter / 2;
     const loop = final.pts.map(q => ({ x: q[0], y: q[1] }));
+    const holeLoops: { loop: P2[]; r: number }[] = [];
+    for (const holeOp of cuts.get(part.id)!) {
+      if (holeOp.feature !== 'hole') continue;
+      const holeFinal = holeOp.passes.at(-1);
+      if (!holeFinal?.pts.length) continue;
+      const roles = holeFinal.roles;
+      const pts = (
+        roles
+          ? holeFinal.pts.filter((_, i) => {
+              const role = roles[i];
+              return role !== 'plunge' && role !== 'lead-in' && role !== 'lead-out' && role !== 'link';
+            })
+          : holeFinal.pts
+      ).map(q => ({ x: q[0], y: q[1] }));
+      if (pts.length < 2) continue;
+      if (Math.hypot(pts[0]!.x - pts.at(-1)!.x, pts[0]!.y - pts.at(-1)!.y) > 1e-6) pts.push(pts[0]!);
+      holeLoops.push({ loop: pts, r: holeOp.tool.diameter / 2 });
+    }
     // The bit's path goes round the part: the part is on its left if it runs counterclockwise.
     const ccw = loop.reduce((s, p, i) => (i ? s + loop[i - 1]!.x * p.y - p.x * loop[i - 1]!.y : s), 0) > 0;
     // Not where the pass starts and ends: a tab across that seam would be cut in two.
@@ -103,7 +140,7 @@ export function planTabs(
         .filter(c => reachable(c, loop, hull));
     const spots = usable(candidates(loop, room, kCornerClear));
     // Not on a thin finger (a hook, a tongue) when the part has sturdier spots: it flexes, and the part pivots about it.
-    const thick = new Map(spots.map(c => [c, widthBehind(c, loop, r)]));
+    const thick = new Map(spots.map(c => [c, widthBehind(c, loop, r, holeLoops)]));
     const thickest = Math.max(0, ...thick.values());
     const sturdy = spots.filter(c => thick.get(c)! >= Math.min(kThinFinger, thickest / 2));
     // Asked only of the spots tried (a part has a thousand), once each.
@@ -116,7 +153,13 @@ export function planTabs(
     if (picked.length < minTabs) {
       const straight = new Set(spots.filter(hf).map(c => c.out.side));
       const round = usable(curvedSpots(loop, room, kCornerClear)).filter(c => !straight.has(c.out.side));
-      ({ tabs: picked, wanted } = pickTabs([...spots, ...round], hf, loop, tabs.minCount, room, centre));
+      const roundThick = new Map(round.map(c => [c, widthBehind(c, loop, r, holeLoops)]));
+      const thickestOverall = Math.max(thickest, ...roundThick.values());
+      const minThickOverall = Math.min(kThinFinger, thickestOverall / 2);
+      const sturdyStraight = spots.filter(c => thick.get(c)! >= minThickOverall);
+      const sturdyRound = round.filter(c => roundThick.get(c)! >= minThickOverall);
+      ({ tabs: picked, wanted } = pickTabs([...sturdyStraight, ...sturdyRound], hf, loop, tabs.minCount, room, centre));
+      if (picked.length < minTabs) ({ tabs: picked, wanted } = pickTabs([...spots, ...round], hf, loop, tabs.minCount, room, centre));
     }
     // Fallback when primary corner-clear spots leave the part unheld (e.g. all-edges finger joints or small keys):
     // relax corner clearance and straight-flat length while keeping seam, reachability, pocket, opposite-edge, and
@@ -128,7 +171,7 @@ export function planTabs(
       };
       const pickPool = (raw: { at: P2; dir: P2 }[]) => {
         const all = usable(raw);
-        const allThick = new Map(all.map(c => [c, widthBehind(c, loop, r)]));
+        const allThick = new Map(all.map(c => [c, widthBehind(c, loop, r, holeLoops)]));
         const maxThick = Math.max(0, ...allThick.values());
         const firm = all.filter(c => allThick.get(c)! >= Math.min(kThinFinger, maxThick / 2));
         for (const group of [firm.filter(onHull), firm, all.filter(onHull), all]) {
@@ -158,56 +201,10 @@ export function planTabs(
   return out;
 }
 
-/** The point of a closed path nearest to `q`. */
-export function nearestOnLoop(loop: P2[], q: P2): P2 {
-  let best = loop[0] ?? q,
-    d = Infinity;
-  for (let i = 0; i < loop.length; i++) {
-    const a = loop[i]!,
-      b = loop[(i + 1) % loop.length]!;
-    const dx = b.x - a.x,
-      dy = b.y - a.y;
-    const l2 = dx * dx + dy * dy;
-    const t = l2 ? Math.min(1, Math.max(0, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
-    const p = { x: a.x + t * dx, y: a.y + t * dy };
-    const e = Math.hypot(p.x - q.x, p.y - q.y);
-    if (e < d) [best, d] = [p, e];
-  }
-  return best;
-}
-
-/** The point `dist` along a path from its start (its end if it's shorter). */
-function alongLoop(loop: P2[], dist: number): P2 {
-  for (let i = 1; i < loop.length; i++) {
-    const a = loop[i - 1]!,
-      b = loop[i]!;
-    const l = Math.hypot(b.x - a.x, b.y - a.y);
-    if (l >= dist) return { x: a.x + ((b.x - a.x) * dist) / (l || 1), y: a.y + ((b.y - a.y) * dist) / (l || 1) };
-    dist -= l;
-  }
-  return loop[loop.length - 1]!;
-}
-
-/** Tabs stay this far from a corner (along the edge): a tab right at a corner is hard to cut off cleanly. */
-const kCornerClear = 10;
 /** An edge this long gets two tabs, a shorter one one. */
 const kTwoTabEdge = 400;
 /** Less part than this behind a tab (mm, across it) is a thin finger, if the part is at least twice as wide elsewhere. */
 const kThinFinger = 40;
-/** A tool gets at a tab from this far either side of square to the edge, degrees. */
-const kReachFan = [0, -20, 20, -40, 40].map(d => (d * Math.PI) / 180);
-
-type Side = 'left' | 'right' | 'bottom' | 'top';
-type Spot = { at: P2; dir: P2; out: { far: P2; side: Side } };
-
-/** The point just past the cut on the side away from the part, and which side of the part that is. */
-function outward(c: { at: P2; dir: P2 }, r: number, ccw: boolean): { far: P2; side: Side } {
-  const l = Math.hypot(c.dir.x, c.dir.y) || 1;
-  // Away from the part: to the right of a counterclockwise path, the left of a clockwise one.
-  const n = ccw ? { x: c.dir.y / l, y: -c.dir.x / l } : { x: -c.dir.y / l, y: c.dir.x / l };
-  const side: Side = Math.abs(n.x) >= Math.abs(n.y) ? (n.x > 0 ? 'right' : 'left') : n.y > 0 ? 'top' : 'bottom';
-  return { far: { x: c.at.x + n.x * (r + 0.6), y: c.at.y + n.y * (r + 0.6) }, side };
-}
 
 /**
  * A small, balanced set of tabs: on two opposite sides of the part (its long sides if both have spots that hold, else
@@ -238,7 +235,7 @@ function pickTabs(
   // The long sides, unless the part's centre of mass ends up outside its tabs there (it tips about them) and the ends
   // hold it better.
   const tries = usable.map(pair => tabsOnPair(pair, spots, holds, minCount, minApart));
-  return tries.find(t => surrounds(t.tabs, centre)) ?? tries[0]!;
+  return tries.find(t => t.balanced && surrounds(t.tabs, centre)) ?? tries.find(t => surrounds(t.tabs, centre)) ?? tries[0]!;
 }
 
 type Pair = { sides: [Side, Side]; len: number; along: 'x' | 'y' };
@@ -249,7 +246,7 @@ function tabsOnPair(
   holds: (s: Spot) => boolean,
   minCount: number,
   minApart: number
-): { tabs: P2[]; wanted: number } {
+): { tabs: P2[]; wanted: number; balanced: boolean } {
   const per = pair.len >= kTwoTabEdge ? 2 : 1;
   const total = Math.max(minCount, 2 * per);
   const key = (p: P2) => p[pair.along];
@@ -269,6 +266,7 @@ function tabsOnPair(
       if (best) out.push(best.at);
     }
   });
+  const balanced = out.length >= total;
   // Short of the count (short edges, few spots that hold): more wherever there's room, each as far from the others as
   // can be (the other two sides too).
   while (out.length < total) {
@@ -281,7 +279,7 @@ function tabsOnPair(
     if (!next) break;
     out.push(next.c.at);
   }
-  return { tabs: out, wanted: total };
+  return { tabs: out, wanted: total, balanced };
 }
 
 /** The centre is inside the tabs' polygon (two tabs: a line, can't tell, so yes). */
@@ -291,220 +289,38 @@ function surrounds(tabs: P2[], centre: P2): boolean {
   return hull.length >= 3 && inside(centre, hull);
 }
 
-/** Area centroid of a closed loop. */
-function centroid(loop: P2[]): P2 {
-  if (!loop.length) return { x: 0, y: 0 };
-  let a = 0,
-    x = 0,
-    y = 0;
-  for (let i = 0; i < loop.length; i++) {
-    const p = loop[i]!,
-      q = loop[(i + 1) % loop.length]!;
-    const c = p.x * q.y - q.x * p.y;
-    a += c;
-    x += (p.x + q.x) * c;
-    y += (p.y + q.y) * c;
-  }
-  return Math.abs(a) < 1e-9 ? loop[0]! : { x: x / (3 * a), y: y / (3 * a) };
-}
-
-/** Point in polygon, by crossing parity. */
-function inside(p: P2, poly: P2[]): boolean {
-  let c = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]!,
-      b = poly[j]!;
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
-  }
-  return c;
-}
-
-/** How far along p + t·d (t > 0.5 mm, below max) the ray first crosses the loop; Infinity if it doesn't. */
-function rayHit(p: P2, d: P2, loop: P2[], max: number): number {
-  let best = Infinity;
-  for (let i = 1; i < loop.length; i++) {
-    const a = loop[i - 1]!,
-      b = loop[i]!;
-    const ex = b.x - a.x,
-      ey = b.y - a.y;
-    const den = d.x * ey - d.y * ex;
-    if (Math.abs(den) < 1e-12) continue;
-    const t = ((a.x - p.x) * ey - (a.y - p.y) * ex) / den;
-    const u = ((a.x - p.x) * d.y - (a.y - p.y) * d.x) / den;
-    if (t > 0.5 && t < Math.min(max, best) && u >= 0 && u <= 1) best = t;
-  }
-  return best;
-}
-
-/** Unit normal away from the part, from the spot's far point. */
-const awayFrom = (c: Spot): P2 => {
-  const n = { x: c.out.far.x - c.at.x, y: c.out.far.y - c.at.y };
-  const l = Math.hypot(n.x, n.y) || 1;
-  return { x: n.x / l, y: n.y / l };
-};
-
-/**
- * A tool gets at the tab: lines from it, square to the edge and up to 40° either way, leave the part's hull without
- * crossing the part again. A notch's floor or a slot between a hook and the body fails; a free edge that is set back
- * passes.
- */
-function reachable(c: Spot, loop: P2[], hull: P2[]): boolean {
-  const n = awayFrom(c);
-  return kReachFan.every(a => {
-    const d = { x: n.x * Math.cos(a) - n.y * Math.sin(a), y: n.x * Math.sin(a) + n.y * Math.cos(a) };
-    // How far until the line is out of the hull.
-    let far = 2;
-    while (far < 1000 && inside({ x: c.at.x + d.x * far, y: c.at.y + d.y * far }, hull)) far += 2;
-    return rayHit(c.at, d, loop, far) === Infinity;
-  });
-}
-
-/**
- * The part's width behind the tab, mm: straight across to its other side, path to path less the bit both sides; the
- * least of the tab's middle and `kWidthBand` mm either side along the edge, so a tab by the root of a finger counts
- * as on it.
- */
-function widthBehind(c: Spot, loop: P2[], r: number): number {
-  const n = awayFrom(c);
-  const l = Math.hypot(c.dir.x, c.dir.y) || 1;
-  return Math.min(
-    ...[-kWidthBand, 0, kWidthBand].map(
-      o => rayHit({ x: c.at.x + (c.dir.x / l) * o, y: c.at.y + (c.dir.y / l) * o }, { x: -n.x, y: -n.y }, loop, 1e5) - 2 * r
-    )
-  );
-}
-const kWidthBand = 15;
-
-/** Convex hull, counterclockwise (monotone chain). */
-function convexHull(points: P2[]): P2[] {
-  const pts = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  if (pts.length < 3) return pts;
-  const cross = (o: P2, a: P2, b: P2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const half = (list: P2[]) => {
-    const h: P2[] = [];
-    for (const p of list) {
-      while (h.length >= 2 && cross(h[h.length - 2]!, h[h.length - 1]!, p) <= 0) h.pop();
-      h.push(p);
-    }
-    return h.slice(0, -1);
-  };
-  return [...half(pts), ...half([...pts].reverse())];
-}
-
-/** Group consecutive collinear segments (within 2° of the run's first) along a path. */
-function straightRuns(loop: P2[]): { a: P2; dir: P2; length: number }[] {
-  const segs: { a: P2; b: P2; len: number; ang: number }[] = [];
-  for (let i = 1; i < loop.length; i++) {
-    const a = loop[i - 1]!,
-      b = loop[i]!;
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len > 1e-6) segs.push({ a, b, len, ang: Math.atan2(b.y - a.y, b.x - a.x) });
-  }
-  const runs: (typeof segs)[] = [];
-  for (const s of segs) {
-    const run = runs.at(-1);
-    // Against the run's first segment, not the previous one: a finely tessellated curve turns little per step.
-    const first = run?.[0];
-    const turn = first ? Math.abs(Math.atan2(Math.sin(s.ang - first.ang), Math.cos(s.ang - first.ang))) : Infinity;
-    if (run && turn < (2 * Math.PI) / 180) run.push(s);
-    else runs.push([s]);
-  }
-  return runs.map(run => {
-    const length = run.reduce((t, s) => t + s.len, 0);
-    const a = run[0]!.a,
-      b = run.at(-1)!.b;
-    return { a, dir: { x: (b.x - a.x) / length, y: (b.y - a.y) / length }, length };
-  });
-}
-
-/**
- * Tab spots on a closed path: every 3 mm along its straight runs (segments within 2° of the run's first), at least `room`/2
- * + 1 mm (and `clear`) from a run's ends, so the tab and the bit's turn stay off notches, curves and corners.
- */
-export function candidates(loop: P2[], room: number, clear = 0): { at: P2; dir: P2 }[] {
-  const out: { at: P2; dir: P2 }[] = [];
-  for (const { a, dir, length } of straightRuns(loop)) {
-    // The tab and the bit's width beside it, plus 1 mm, all on the straight.
-    const margin = Math.max(room / 2 + 1, clear);
-    if (length < 2 * margin) continue;
-    for (let d = margin; d <= length - margin + 1e-6; d += 3) out.push({ at: { x: a.x + dir.x * d, y: a.y + dir.y * d }, dir });
-  }
-  return out;
-}
-
-/** Fallback spots along shorter straight flats (including the run's midpoint and far end) when primary spots fall short. */
-function shortFlatCandidates(loop: P2[], minFlat: number, roomMargin = minFlat): { at: P2; dir: P2 }[] {
-  const out: { at: P2; dir: P2 }[] = [];
-  for (const { a, dir, length } of straightRuns(loop)) {
-    if (length < minFlat) continue;
-    const margin = Math.min(length / 2, roomMargin / 2);
-    const ds: number[] = [];
-    for (let d = margin; d <= length - margin + 1e-6; d += 3) ds.push(d);
-    for (const extra of [length / 2, length - margin])
-      if (extra >= margin - 1e-6 && extra <= length - margin + 1e-6 && ds.every(v => Math.abs(v - extra) > 1e-3)) ds.push(extra);
-    ds.sort((x, y) => x - y);
-    for (const d of ds) out.push({ at: { x: a.x + dir.x * d, y: a.y + dir.y * d }, dir });
-  }
-  return out;
-}
-
-/** One step of a curve turns less than this, degrees: more is a corner, however finely the rest is tessellated. */
-const kCornerTurn = 20;
-/** A curve turns at most this within `clear` mm either side of a tab, degrees: gentler than a rounded corner. */
-const kCurveTurn = 75;
-
-/**
- * Tab spots on the gentle curves of a closed path, every 3 mm: where it turns little and has no corner for `clear` mm
- * either side (or the tab and the bit's turn, if that's more). `dir` is the chord across the tab.
- */
-export function curvedSpots(path: P2[], room: number, clear = 0): { at: P2; dir: P2 }[] {
-  if (path.length < 3) return [];
-  const closed = Math.hypot(path[0]!.x - path[path.length - 1]!.x, path[0]!.y - path[path.length - 1]!.y) < 1e-6;
-  const open = closed ? path.slice(0, -1) : path;
-  const loop = open.filter((p, i) => Math.hypot(p.x - open.at(i - 1)!.x, p.y - open.at(i - 1)!.y) > 1e-6);
-  const n = loop.length;
-  if (n < 3) return [];
-  const from = [0];
-  for (let i = 1; i <= n; i++) from.push(from[i - 1]! + Math.hypot(loop[i % n]!.x - loop[i - 1]!.x, loop[i % n]!.y - loop[i - 1]!.y));
-  const length = from[n]!;
-  const turn = loop.map((p, i) => {
-    const [a, b] = [loop.at(i - 1)!, loop[(i + 1) % n]!];
-    const v = Math.atan2(b.y - p.y, b.x - p.x) - Math.atan2(p.y - a.y, p.x - a.x);
-    return (Math.abs(Math.atan2(Math.sin(v), Math.cos(v))) * 180) / Math.PI;
-  });
-  const pointAt = (d: number): P2 => {
-    const w = ((d % length) + length) % length;
-    let i = 0;
-    while (i < n - 1 && from[i + 1]! < w) i++;
-    const a = loop[i]!,
-      b = loop[(i + 1) % n]!;
-    const t = (w - from[i]!) / (from[i + 1]! - from[i]!);
-    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-  };
-  const half = room / 2 + 1;
-  const margin = Math.max(half, clear);
-  if (length < 4 * margin) return [];
-  const out: { at: P2; dir: P2 }[] = [];
-  for (let d = 0; d < length; d += 3) {
-    let total = 0;
-    let fine = true;
-    for (let i = 0; i < n && fine; i++) {
-      const off = Math.abs(from[i]! - d);
-      if (Math.min(off, length - off) > margin) continue;
-      const ti = turn[i]!;
-      total += ti;
-      fine = ti <= kCornerTurn && total <= kCurveTurn;
-    }
-    if (!fine) continue;
-    const [a, b] = [pointAt(d - half), pointAt(d + half)];
-    out.push({ at: pointAt(d), dir: { x: b.x - a.x, y: b.y - a.y } });
-  }
-  return out;
-}
-
 /** Board coordinates -> the part's own (inverse of partToBoard). */
-export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'size'>, q: P2): P2 {
-  return p.rotated ? { x: q.y - p.y, y: p.x + p.size[1] - q.x } : { x: q.x - p.x, y: q.y - p.y };
+export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>, q: P2): P2;
+export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>, q: Vec3): Vec3;
+export function boardToPart(p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>, q: P2 | Vec3): P2 | Vec3 {
+  const isVec3 = !('x' in q);
+  const qx = isVec3 ? q[0] : q.x;
+  const qy = isVec3 ? q[1] : q.y;
+  const a = normalizeAngleDeg(p.angleDeg, p.rotated);
+  let lx: number, ly: number;
+  if (a === 0) {
+    lx = qx - p.x;
+    ly = qy - p.y;
+  } else if (a === 90) {
+    lx = qy - p.y;
+    ly = p.x + p.size[1] - qx;
+  } else if (a === 180) {
+    lx = p.x + p.size[0] - qx;
+    ly = p.y + p.size[1] - qy;
+  } else if (a === 270) {
+    lx = p.y + p.size[0] - qy;
+    ly = qx - p.x;
+  } else {
+    const box = rotatedBox(p.size[0], p.size[1], a);
+    const rad = (a * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const dx = qx - p.x + box.minX;
+    const dy = qy - p.y + box.minY;
+    lx = dx * c + dy * s;
+    ly = -dx * s + dy * c;
+  }
+  return isVec3 ? [lx, ly, q[2]] : { x: lx, y: ly };
 }
 
 /**

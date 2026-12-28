@@ -1,10 +1,15 @@
 import {
   cadCuts,
   cadDirectionVector,
+  cadDrawnOnSupports,
+  CAD_IDENTITY_PLACEMENT,
   designSteps,
   designStepLabel,
+  effectivePlacement,
+  evaluateCadPart,
   isCadPart,
   isSpatialRemoval,
+  placePoint,
   regionInteriorPoint,
   resolveDrawnPlacements,
   rotateVector,
@@ -78,7 +83,13 @@ export function LinearPatternDialog({
   const suppressed = !!existing?.suppressed;
   const [type, setType] = useState<PatternType>(part.remove ? 'feature' : 'part');
   const [target, setTarget] = useState<string | null>(existing ? part.id : null);
-  const [vector, setVector] = useState<Vec3 | null>(existing?.vector ?? null);
+  const [vector, setVector] = useState<Vec3 | null>(
+    () => existing?.vector ?? (existing?.direction ? (cadDirectionVector(document, existing.direction) ?? null) : null)
+  );
+  // A direction picked as a plane or face is named for it.
+  const [directionName, setDirectionName] = useState<{ direction?: string; second?: string }>(() =>
+    existing?.direction ? { direction: drawnOnName(document, existing.direction.along) } : {}
+  );
   const [distanceText, setDistanceText] = useState(
     existing ? (existing.spacingExpression ?? lengthText(existing.spacing)) : lengthText(25)
   );
@@ -140,37 +151,85 @@ export function LinearPatternDialog({
   latestPickPlane.current = pickPlane;
   useEffect(() => () => latestPickPlane.current?.(null), []);
   // A direction picked as a plane or face is named for it.
-  const [directionName, setDirectionName] = useState<{ direction?: string; second?: string }>({});
-  /** The grid position, [along the first direction, along the second], of the instance nearest a point on the board. */
+  /** The grid position, [along the first direction, along the second], of the instance nearest a point on the board or part. */
   const instanceAt = (point: Vec3): [number, number] | null => {
     const step = target ? document.parts.find(candidate => candidate.id === target) : undefined;
-    const on = step?.drawnOn?.on;
-    if (!step || !on || !('partId' in on) || !vector || !('pattern' in settings)) return null;
-    const placement = resolveDrawnPlacements(document).document.parts.find(candidate => candidate.id === on.partId)?.placement;
-    const rotation = placement?.rotation;
-    const local = (v: Vec3) => (rotation ? rotateVector([-rotation[0]!, -rotation[1]!, -rotation[2]!, rotation[3]!], v) : v);
-    // The click, in the view's space, as the board's own x and y.
-    const clicked = placement ? local(point.map((value, axis) => value - placement.position[axis]!) as Vec3) : point;
-    const regions = sketchRegions(step.sketch, CAD_CHORD_TOLERANCE);
-    const region = regions.find(candidate => step.regions?.includes(candidate.id)) ?? regions[0];
-    const seed = region && regionInteriorPoint(region.points);
-    if (!seed) return null;
-    const flip = on.face === 'underside' ? -1 : 1;
+    if (!step || !vector || !('pattern' in settings)) return null;
     const { count, spacing, centered: first, second } = settings.pattern;
-    const [d1, d2] = [local(vector), second ? local(second.vector) : ([0, 0, 0] as Vec3)];
     const rows = second?.count ?? 1;
+    const minHalfSpacing =
+      Math.min(count > 1 ? Math.abs(spacing) || Infinity : Infinity, second && rows > 1 ? Math.abs(second.spacing) || Infinity : Infinity) /
+      2;
+    if (type === 'feature') {
+      const on = step.drawnOn?.on;
+      if (!on || !('partId' in on)) return null;
+      const placement = resolveDrawnPlacements(document).document.parts.find(candidate => candidate.id === on.partId)?.placement;
+      const rotation = placement?.rotation;
+      const local = (v: Vec3) => (rotation ? rotateVector([-rotation[0]!, -rotation[1]!, -rotation[2]!, rotation[3]!], v) : v);
+      // The click, in the view's space, as the board's own x and y.
+      const clicked = placement ? local(point.map((value, axis) => value - placement.position[axis]!) as Vec3) : point;
+      const regions = sketchRegions(step.sketch, CAD_CHORD_TOLERANCE);
+      const region = regions.find(candidate => step.regions?.includes(candidate.id)) ?? regions[0];
+      const seed = region && regionInteriorPoint(region.points);
+      if (!seed) return null;
+      const flip = on.face === 'underside' ? -1 : 1;
+      const [d1, d2] = [local(vector), second ? local(second.vector) : ([0, 0, 0] as Vec3)];
+      let best: { at: [number, number]; distance: number } | null = null;
+      for (let j = 0; j < rows; j++)
+        for (let i = 0; i < count; i++) {
+          const a = (i - (first ? Math.floor((count - 1) / 2) : 0)) * spacing,
+            b = second ? (j - (second.centered ? Math.floor((rows - 1) / 2) : 0)) * second.spacing : 0;
+          if (a === 0 && b === 0) continue;
+          const x = flip * seed.x + d1[0] * a + d2[0] * b,
+            y = seed.y + d1[1] * a + d2[1] * b;
+          const distance = Math.hypot(x - clicked[0], y - clicked[1]);
+          if (!best || distance < best.distance) best = { at: [i, j], distance };
+        }
+      return best && best.distance <= minHalfSpacing ? best.at : null;
+    }
+    const placed = step.drawnOn ? resolveDrawnPlacements(document).document : document;
+    const placedPart = placed.parts.find(candidate => candidate.id === step.id) ?? step;
+    const seedPlacement = effectivePlacement(placedPart, cadDrawnOnSupports(placed)) ?? CAD_IDENTITY_PLACEMENT;
+    const evaluated = evaluateCadPart(placedPart).part;
+    const outline = evaluated?.outline;
+    let cx = 0,
+      cy = 0,
+      halfX = 0,
+      halfY = 0;
+    if (outline?.length) {
+      let minX = Infinity,
+        maxX = -Infinity,
+        minY = Infinity,
+        maxY = -Infinity;
+      for (const p of outline) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      cx = (minX + maxX) / 2;
+      cy = (minY + maxY) / 2;
+      halfX = (maxX - minX) / 2;
+      halfY = (maxY - minY) / 2;
+    }
+    const thickness = evaluated?.thickness ?? placedPart.thickness ?? 0;
+    const cz = placedPart.symmetric ? 0 : (placedPart.drawnOn?.inward ? -thickness : thickness) / 2;
+    const halfExtent = Math.hypot(halfX, halfY, thickness / 2);
+    const seedCenter = placePoint(seedPlacement, [cx, cy, cz]);
+    const reach = Number.isFinite(minHalfSpacing) ? Math.max(minHalfSpacing, halfExtent) : halfExtent;
     let best: { at: [number, number]; distance: number } | null = null;
     for (let j = 0; j < rows; j++)
       for (let i = 0; i < count; i++) {
-        const a = (i - (first ? Math.floor((count - 1) / 2) : 0)) * spacing,
-          b = second ? (j - (second.centered ? Math.floor((rows - 1) / 2) : 0)) * second.spacing : 0;
-        if (a === 0 && b === 0) continue;
-        const x = flip * seed.x + d1[0] * a + d2[0] * b,
-          y = seed.y + d1[1] * a + d2[1] * b;
-        const distance = Math.hypot(x - clicked[0], y - clicked[1]);
+        if (i === 0 && j === 0) continue;
+        if (j === 0 && existing?.excluded?.includes(i)) continue;
+        const a = i * spacing,
+          b = second ? j * second.spacing : 0;
+        const x = seedCenter[0] + vector[0] * a + (second?.vector[0] ?? 0) * b,
+          y = seedCenter[1] + vector[1] * a + (second?.vector[1] ?? 0) * b,
+          z = seedCenter[2] + vector[2] * a + (second?.vector[2] ?? 0) * b;
+        const distance = Math.hypot(x - point[0], y - point[1], z - point[2]);
         if (!best || distance < best.distance) best = { at: [i, j], distance };
       }
-    const reach = Math.min(Math.abs(spacing) || Infinity, second ? Math.abs(second.spacing) || Infinity : Infinity) / 2;
     return best && best.distance <= reach ? best.at : null;
   };
   const latestInstanceAt = useRef(instanceAt);
@@ -178,13 +237,15 @@ export function LinearPatternDialog({
   /** Each instance clicked in the view is skipped, or brought back, until another box is used. */
   const pickSkips = () => {
     setActive('skip');
+    pickPlane?.(null);
     pickPoint?.(pick => {
       const at = latestInstanceAt.current(pick.surfacePoint ?? pick.point);
-      if (at)
+      if (at) {
         setSkipped(list =>
           list.some(([i, j]) => i === at[0] && j === at[1]) ? list.filter(([i, j]) => i !== at[0] || j !== at[1]) : [...list, at]
         );
-      else setError('Click one of the pattern’s instances to skip it.');
+        setError(null);
+      } else setError('Click one of the pattern’s instances to skip it.');
       pickSkips();
     });
   };
@@ -194,6 +255,8 @@ export function LinearPatternDialog({
     if ('error' in distance) return { error: distance.error };
     if ('error' in count) return { error: count.error };
     if (!Number.isInteger(count.value) || count.value < 1) return { error: 'Use a whole number of instances, at least 1.' };
+    const firstCentered = (type === 'feature' || (!secondOn && !skipOn)) && centered;
+    const rowCentered = type === 'feature' && secondCentered;
     let second: Grid | undefined;
     if (secondOn && secondVector) {
       const along = parseCadValue(secondDistanceText, { unit: 'mm', variables });
@@ -207,14 +270,14 @@ export function LinearPatternDialog({
         spacing: along.value,
         ...(along.expression && { spacingExpression: along.expression }),
         ...(rows.expression && { countExpression: rows.expression }),
-        ...(secondCentered && { centered: true as const }),
+        ...(rowCentered && { centered: true as const }),
       };
     }
     // One instance is taken: it adds nothing.
     // As many as a saved design can hold: each instance is its own copy to lay out.
     if (count.value * (second?.count ?? 1) > 200) return { error: 'Use at most 200 instances in all.' };
     // Skipped positions the grid no longer has, or the original's, are left out.
-    const seed = [centered ? Math.floor((count.value - 1) / 2) : 0, second?.centered ? Math.floor(((second?.count ?? 1) - 1) / 2) : 0];
+    const seed = [firstCentered ? Math.floor((count.value - 1) / 2) : 0, second?.centered ? Math.floor(((second?.count ?? 1) - 1) / 2) : 0];
     const kept = skipped.filter(([i, j]) => i < count.value && j < (second?.count ?? 1) && !(i === seed[0] && j === seed[1]));
     return {
       pattern: {
@@ -223,12 +286,13 @@ export function LinearPatternDialog({
         spacing: distance.value,
         ...(distance.expression && { spacingExpression: distance.expression }),
         ...(count.expression && { countExpression: count.expression }),
-        ...(centered && { centered: true as const }),
+        ...(firstCentered ? { centered: true as const } : { centered: undefined }),
         ...(second && { second }),
         ...(skipOn && kept.length && { skipped: kept }),
       },
     };
   }, [
+    type,
     distanceText,
     countText,
     variables,
@@ -291,9 +355,14 @@ export function LinearPatternDialog({
           value={type}
           disabled={!!existing}
           onChange={event => {
-            setType(event.target.value as PatternType);
+            const nextType = event.target.value as PatternType;
+            setType(nextType);
             setTarget(null);
             setActive('entities');
+            setError(null);
+            pickPoint?.(null);
+            pickPlane?.(null);
+            if (nextType === 'part' && (secondOn || skipOn)) setCentered(false);
           }}>
           <option value="part">Part pattern</option>
           <option value="feature">Feature pattern</option>
@@ -321,6 +390,7 @@ export function LinearPatternDialog({
         data-active={active === 'entities' || undefined}
         onClick={() => {
           pickPoint?.(null);
+          pickPlane?.(null);
           setActive('entities');
         }}>
         <small>{label}</small>
@@ -344,7 +414,12 @@ export function LinearPatternDialog({
         </span>
       </div>
       {vector && (
-        <button type="button" onClick={() => setVector(vector.map(value => -value || 0) as Vec3)}>
+        <button
+          type="button"
+          onClick={() => {
+            setVector(vector.map(value => -value || 0) as Vec3);
+            setDirectionName(current => ({ ...current, direction: undefined }));
+          }}>
           Flip direction
         </button>
       )}
@@ -369,19 +444,29 @@ export function LinearPatternDialog({
           onChange={event => setCountText(event.target.value)}
         />
       </label>
-      <label>
-        <input type="checkbox" checked={centered} onChange={event => setCentered(event.target.checked)} />
+      <label title={type === 'part' && (secondOn || skipOn) ? unsupported : undefined}>
+        <input
+          type="checkbox"
+          checked={(type === 'feature' || (!secondOn && !skipOn)) && centered}
+          disabled={type === 'part' && (secondOn || skipOn)}
+          onChange={event => setCentered(event.target.checked)}
+        />
         Centered
       </label>
-      <label title={type === 'feature' ? undefined : unsupported}>
+      <label>
         <input
           type="checkbox"
           checked={secondOn}
-          disabled={type !== 'feature'}
           onChange={event => {
             setSecondOn(event.target.checked);
-            if (event.target.checked) pickDirection('second');
-            else pickPoint?.(null);
+            if (event.target.checked) {
+              if (type === 'part') setCentered(false);
+              pickDirection('second');
+            } else {
+              pickPoint?.(null);
+              pickPlane?.(null);
+              setActive('entities');
+            }
           }}
         />
         Second direction
@@ -397,12 +482,22 @@ export function LinearPatternDialog({
             <small>Direction</small>
             <span className={secondVector ? undefined : 'cad-feature-hint'}>
               {secondVector
-                ? `Along an edge (${secondVector.map(value => +value.toFixed(3)).join(', ')})`
+                ? (directionName.second ?? `Along an edge (${secondVector.map(value => +value.toFixed(3)).join(', ')})`)
                 : active === 'second'
                   ? 'Click an edge'
                   : 'Pick an edge'}
             </span>
           </div>
+          {secondVector && (
+            <button
+              type="button"
+              onClick={() => {
+                setSecondVector(secondVector.map(value => -value || 0) as Vec3);
+                setDirectionName(current => ({ ...current, second: undefined }));
+              }}>
+              Flip direction
+            </button>
+          )}
           <label className="cad-part-cut-clearance">
             Distance
             <CadValueInput
@@ -424,11 +519,12 @@ export function LinearPatternDialog({
               onChange={event => setSecondCountText(event.target.value)}
             />
           </label>
-          <label>
+          <label title={type === 'feature' ? undefined : unsupported}>
             <input
               type="checkbox"
               aria-label="Centered second direction"
-              checked={secondCentered}
+              checked={type === 'feature' && secondCentered}
+              disabled={type !== 'feature'}
               onChange={event => setSecondCentered(event.target.checked)}
             />
             Centered
@@ -441,15 +537,20 @@ export function LinearPatternDialog({
           Reapply features
         </label>
       )}
-      <label title={type === 'feature' ? undefined : unsupported}>
+      <label>
         <input
           type="checkbox"
           checked={skipOn}
-          disabled={type !== 'feature'}
           onChange={event => {
             setSkipOn(event.target.checked);
-            if (event.target.checked) pickSkips();
-            else pickPoint?.(null);
+            if (event.target.checked) {
+              if (type === 'part') setCentered(false);
+              pickSkips();
+            } else {
+              pickPoint?.(null);
+              pickPlane?.(null);
+              setActive('entities');
+            }
           }}
         />
         Skip instances

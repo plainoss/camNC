@@ -7,13 +7,22 @@ export interface MeasureCylinder {
   center: MeasureVec3;
   radius: number;
 }
+/** An analytic circular or arc edge recovered from coplanar boundary chords. */
+export interface MeasureArc {
+  center: MeasureVec3;
+  axis: MeasureVec3;
+  radius: number;
+  closed: boolean;
+  length: number;
+  sweepDeg?: number;
+}
 /**
  * A face contains only its actual material triangles, including the boundaries around holes. A planar face's normal
  * is its plane's; a round face's is its axis. `area` is the true surface's, where round edges make the facets short of it.
  */
 export type MeasureEntity =
   | { kind: 'vertex'; point: MeasureVec3 }
-  | { kind: 'edge'; a: MeasureVec3; b: MeasureVec3 }
+  | { kind: 'edge'; a: MeasureVec3; b: MeasureVec3; points?: MeasureVec3[]; arc?: MeasureArc }
   | { kind: 'face'; triangles: MeasureTriangle[]; normal: MeasureVec3; area?: number; cylinder?: MeasureCylinder };
 
 export interface MeasureWitness {
@@ -52,7 +61,13 @@ const at = (a: MeasureVec3, b: MeasureVec3, t: number): MeasureVec3 => add(a, sc
 const finitePoint = (point: MeasureVec3): boolean => point.length === 3 && point.every(Number.isFinite);
 const triangleArea = ([a, b, c]: MeasureTriangle): number => length(cross(sub(b, a), sub(c, a))) / 2;
 const pointsOf = (entity: MeasureEntity): MeasureVec3[] =>
-  entity.kind === 'vertex' ? [entity.point] : entity.kind === 'edge' ? [entity.a, entity.b] : entity.triangles.flat();
+  entity.kind === 'vertex' ? [entity.point] : entity.kind === 'edge' ? (entity.points ?? [entity.a, entity.b]) : entity.triangles.flat();
+const edgeSegments = (edge: Extract<MeasureEntity, { kind: 'edge' }>): [MeasureVec3, MeasureVec3][] => {
+  const pts = edge.points ?? [edge.a, edge.b];
+  const result: [MeasureVec3, MeasureVec3][] = [];
+  for (let i = 0; i + 1 < pts.length; i++) result.push([pts[i]!, pts[i + 1]!]);
+  return result.length ? result : [[edge.a, edge.b]];
+};
 const edgesOf = ([a, b, c]: MeasureTriangle): [MeasureVec3, MeasureVec3][] => [
   [a, b],
   [b, c],
@@ -182,7 +197,14 @@ function minimumPair(first: MeasureEntity, second: MeasureEntity): MeasureWitnes
   if (first.kind === 'vertex') {
     const a = first.point;
     if (second.kind === 'vertex') return { a, b: second.point };
-    if (second.kind === 'edge') return { a, b: nearestPointOnSegment(a, second.a, second.b) };
+    if (second.kind === 'edge') {
+      let best: MeasureWitness | null = null;
+      for (const [p, q] of edgeSegments(second)) {
+        const candidate = { a, b: nearestPointOnSegment(a, p, q) };
+        if (prefer(candidate, best)) best = candidate;
+      }
+      return best!;
+    }
     let best: MeasureWitness | null = null;
     for (const triangle of second.triangles) {
       const candidate = { a, b: nearestPointOnTriangle(a, triangle) };
@@ -192,12 +214,21 @@ function minimumPair(first: MeasureEntity, second: MeasureEntity): MeasureWitnes
   }
   if (second.kind === 'vertex') return swapped(minimumPair(second, first));
   if (first.kind === 'edge') {
-    if (second.kind === 'edge') return segmentPair(first.a, first.b, second.a, second.b);
-    let best: MeasureWitness | null = null;
-    for (const triangle of second.triangles) {
-      const candidate = segmentTrianglePair(first.a, first.b, triangle);
-      if (prefer(candidate, best)) best = candidate;
+    if (second.kind === 'edge') {
+      let best: MeasureWitness | null = null;
+      for (const [p1, q1] of edgeSegments(first))
+        for (const [p2, q2] of edgeSegments(second)) {
+          const candidate = segmentPair(p1, q1, p2, q2);
+          if (prefer(candidate, best)) best = candidate;
+        }
+      return best!;
     }
+    let best: MeasureWitness | null = null;
+    for (const [p, q] of edgeSegments(first))
+      for (const triangle of second.triangles) {
+        const candidate = segmentTrianglePair(p, q, triangle);
+        if (prefer(candidate, best)) best = candidate;
+      }
     return best!;
   }
   if (second.kind === 'edge') return swapped(minimumPair(second, first));
@@ -320,7 +351,7 @@ function extremePoints(entity: MeasureEntity): MeasureVec3[] {
 
 function centerOf(entity: MeasureEntity): MeasureVec3 {
   if (entity.kind === 'vertex') return entity.point;
-  if (entity.kind === 'edge') return at(entity.a, entity.b, 0.5);
+  if (entity.kind === 'edge') return entity.arc ? entity.arc.center : at(entity.a, entity.b, 0.5);
   let total = 0,
     weighted: MeasureVec3 = [0, 0, 0];
   for (const triangle of entity.triangles) {
@@ -368,12 +399,30 @@ function directionAngle(a: MeasureVec3, b: MeasureVec3, undirected: boolean): nu
   return (Math.atan2(sine, undirected ? Math.abs(cosine) : cosine) * 180) / Math.PI;
 }
 
+const axisOf = (entity: MeasureEntity): MeasureVec3 | null =>
+  entity.kind === 'edge' && entity.arc ? entity.arc.axis : entity.kind === 'face' && entity.cylinder ? entity.cylinder.axis : null;
+
 /** Finite polyhedral measurements. Selection order determines signed XYZ changes and witness direction. */
 export function measureEntities(entities: readonly MeasureEntity[]): MeasureResult {
   if (!entities.length) return { rows: [] };
   for (const entity of entities) {
+    const badEdge =
+      entity.kind === 'edge' &&
+      (!finitePoint(entity.a) ||
+        !finitePoint(entity.b) ||
+        (entity.arc &&
+          (!finitePoint(entity.arc.center) ||
+            !finitePoint(entity.arc.axis) ||
+            !length(entity.arc.axis) ||
+            !Number.isFinite(length(entity.arc.axis)) ||
+            !Number.isFinite(entity.arc.radius) ||
+            !(entity.arc.radius > 0) ||
+            !Number.isFinite(entity.arc.length) ||
+            !(entity.arc.length >= 0) ||
+            (entity.arc.sweepDeg !== undefined && !Number.isFinite(entity.arc.sweepDeg)))));
     if (
       !pointsOf(entity).every(finitePoint) ||
+      badEdge ||
       (entity.kind === 'face' && (!finitePoint(entity.normal) || !length(entity.normal) || !Number.isFinite(length(entity.normal))))
     )
       return { rows: [], problem: 'The selected geometry has invalid coordinates.' };
@@ -383,13 +432,25 @@ export function measureEntities(entities: readonly MeasureEntity[]): MeasureResu
   const rows: MeasureRow[] = [];
   const edges = entities.filter((entity): entity is Extract<MeasureEntity, { kind: 'edge' }> => entity.kind === 'edge');
   const faces = entities.filter((entity): entity is Extract<MeasureEntity, { kind: 'face' }> => entity.kind === 'face');
-  if (edges.length)
+  if (entities.length === 1 && edges.length === 1 && edges[0]!.arc) {
+    const arc = edges[0]!.arc;
+    rows.push(
+      { id: 'diameter', label: 'Diameter', value: arc.radius * 2, kind: 'length' },
+      { id: 'radius', label: 'Radius', value: arc.radius, kind: 'length' },
+      arc.closed
+        ? { id: 'circumference', label: 'Circumference', value: arc.length, kind: 'length' }
+        : { id: 'arc-length', label: 'Arc length', value: arc.length, kind: 'length' }
+    );
+    if (!arc.closed && arc.sweepDeg !== undefined)
+      rows.push({ id: 'sweep-angle', label: 'Sweep angle', value: arc.sweepDeg, kind: 'angle' });
+  }
+  if (edges.length && !(entities.length === 1 && edges[0]?.arc))
     rows.push({
       id: 'length',
       label: edges.length > 1 ? 'Total length' : 'Length',
-      value: edges.reduce((sum, edge) => sum + distance(edge.a, edge.b), 0),
+      value: edges.reduce((sum, edge) => sum + (edge.arc ? edge.arc.length : distance(edge.a, edge.b)), 0),
       kind: 'length',
-      ...(edges.length === 1 && { witness: { a: edges[0]!.a, b: edges[0]!.b } }),
+      ...(edges.length === 1 && !edges[0]!.arc && { witness: { a: edges[0]!.a, b: edges[0]!.b } }),
     });
   if (faces.length === 1 && faces[0]!.cylinder && entities.length === 1)
     rows.push({ id: 'diameter', label: 'Diameter', value: faces[0]!.cylinder.radius * 2, kind: 'length' });
@@ -421,25 +482,30 @@ export function measureEntities(entities: readonly MeasureEntity[]): MeasureResu
       rows.push(...deltaRows(center, 'Center Δ'));
     }
     const round = first.kind === 'face' && second.kind === 'face' ? [first, second].filter(face => face.cylinder).length : 0;
-    const axes = round && first.kind === 'face' && second.kind === 'face' ? directionAngle(first.normal, second.normal, true) : null;
-    // A round face has an axis, not a facing side: two rounds give the angle between their axes, a round and a plane
-    // the angle between the axis and the plane (an axis standing on the plane is perpendicular to it, 90°).
-    const angle =
-      first.kind === 'edge' && second.kind === 'edge'
-        ? directionAngle(sub(first.b, first.a), sub(second.b, second.a), true)
-        : axes !== null
-          ? round === 2
-            ? axes
-            : 90 - axes
-          : first.kind === 'face' && second.kind === 'face'
-            ? directionAngle(first.normal, second.normal, false)
-            : null;
+    const axisA = axisOf(first),
+      axisB = axisOf(second);
+    const planeOther =
+      axisA && second.kind === 'face' && !second.cylinder ? second : axisB && first.kind === 'face' && !first.cylinder ? first : null;
+    const straightPair = first.kind === 'edge' && second.kind === 'edge' && !first.arc && !second.arc;
+    let angle: number | null = null,
+      angleLabel = 'Angle';
+    if (axisA && axisB) {
+      angle = directionAngle(axisA, axisB, true);
+      angleLabel = 'Axes angle';
+    } else if (planeOther) {
+      const axes = directionAngle((axisA ?? axisB)!, planeOther.normal, true);
+      angle = axes !== null ? 90 - axes : null;
+      angleLabel = 'Perp axes angle';
+    } else if (straightPair) {
+      angle = directionAngle(sub(first.b, first.a), sub(second.b, second.a), true);
+    } else if (first.kind === 'face' && second.kind === 'face') {
+      angle = directionAngle(first.normal, second.normal, false);
+    }
     if (angle !== null) {
-      const label = round === 1 ? 'Perp axes angle' : round === 2 ? 'Axes angle' : 'Angle';
       // With a round face the angle is what the pair is picked for, so it leads the quick readout.
-      if (round) rows.unshift({ id: 'angle', label, value: angle, kind: 'angle' });
-      else rows.push({ id: 'angle', label, value: angle, kind: 'angle' });
-      if (first.kind === 'edge' && second.kind === 'edge') parallel = angle <= 1e-9;
+      if (round) rows.unshift({ id: 'angle', label: angleLabel, value: angle, kind: 'angle' });
+      else rows.push({ id: 'angle', label: angleLabel, value: angle, kind: 'angle' });
+      if (straightPair) parallel = angle <= 1e-9;
     }
   }
   if (rows.some(row => !Number.isFinite(row.value) || (row.witness && (!finitePoint(row.witness.a) || !finitePoint(row.witness.b)))))

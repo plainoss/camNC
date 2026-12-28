@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { addLine, sketchToSvg, type CadSketch } from '@wbcnc/cad';
 import lobsterUrl from './testdata/lobster-oil.ttf?url';
 import { resetWebFontsForTests } from './webFonts';
 import { boardRequest, edgeNote, nestBoard, reconcileBoards } from './boards';
@@ -6,6 +7,7 @@ import {
   boardCarving,
   carvingProblem,
   carvingRegion,
+  flipOutlineLocal,
   itemName,
   placeItem,
   withItems,
@@ -17,7 +19,8 @@ import {
   type CarvingItemV1,
   type CarvingV1,
 } from './carving';
-import { maskOutline, outlineArt } from './carvingOutline';
+import { inkMask, maskOutline, outlineArt } from './carvingOutline';
+import { normalizeSvgForOutline } from './svgNormalize';
 import { camWorker } from './camQueries';
 import { createCarvingJob, modelKey } from './jobDb';
 import { firstStage } from './openModelFile';
@@ -157,6 +160,164 @@ describe('carving outlines', () => {
   it('say why an SVG cannot be read', async () => {
     await expect(outlineArt({ kind: 'svg', svg: '<not svg', fileName: 'x.svg' }, 10)).rejects.toThrow(/could not be read/);
   });
+
+  it('matches grayscale ink thresholds and captures saturated colors in inkMask', () => {
+    const rgba = (...pixels: [number, number, number, number][]) => new Uint8ClampedArray(pixels.flat());
+    // Grayscale parity: dark gray (100) is ink, light gray (200) and faint paper (240) are background; 127 vs 128 boundary.
+    const gray = inkMask(
+      rgba([100, 100, 100, 255], [200, 200, 200, 255], [240, 240, 240, 255], [127, 127, 127, 255], [128, 128, 128, 255], [0, 0, 0, 120]),
+      6,
+      1
+    );
+    expect(Array.from(gray)).toEqual([1, 0, 0, 1, 0, 0]);
+
+    // Saturated colors (#ffff00 yellow, #00ffff cyan, #ff6600 orange, #ff0000 red) all score ink, white does not.
+    const colored = inkMask(rgba([255, 255, 0, 255], [0, 255, 255, 255], [255, 102, 0, 255], [255, 0, 0, 255], [255, 255, 255, 255]), 5, 1);
+    expect(Array.from(colored)).toEqual([1, 1, 1, 1, 0]);
+  });
+
+  it('recovers light-on-transparent silhouettes only when allowAlphaFallback is set and transparent pixels exist', () => {
+    const rgba = (...pixels: [number, number, number, number][]) => new Uint8ClampedArray(pixels.flat());
+    const whiteOnTransparent = rgba([255, 255, 255, 0], [255, 255, 255, 255], [250, 250, 250, 255], [0, 0, 0, 0]);
+    expect(Array.from(inkMask(whiteOnTransparent, 4, 1))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(inkMask(whiteOnTransparent, 4, 1, { allowAlphaFallback: true }))).toEqual([0, 1, 1, 0]);
+
+    // Solid opaque white canvas has no transparent pixels, so alpha fallback must leave it empty.
+    const solidWhite = rgba([255, 255, 255, 255], [255, 255, 255, 255], [250, 250, 250, 255], [245, 245, 245, 255]);
+    expect(Array.from(inkMask(solidWhite, 4, 1, { allowAlphaFallback: true }))).toEqual([0, 0, 0, 0]);
+  });
+
+  it('traces saturated colored SVGs and white-on-transparent SVGs while leaving solid white SVGs empty', async () => {
+    const cyan =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="60" fill="#00e5ff"/></svg>';
+    const cyanOutline = await outlineArt({ kind: 'svg', svg: cyan, fileName: 'cyan.svg' }, 20);
+    expect(cyanOutline.width).toBeCloseTo(20);
+    expect(cyanOutline.height).toBe(20);
+    expect(cyanOutline.region).toHaveLength(1);
+    expect(box(cyanOutline.region).w).toBeCloseTo(12, 1);
+    expect(box(cyanOutline.region).h).toBeCloseTo(12, 1);
+
+    const yellow =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="40" fill="#ffff00"/></svg>';
+    const yellowOutline = await outlineArt({ kind: 'svg', svg: yellow, fileName: 'yellow.svg' }, 20);
+    expect(yellowOutline.region).toHaveLength(1);
+    expect(box(yellowOutline.region).w).toBeCloseTo(16, 1);
+    expect(box(yellowOutline.region).h).toBeCloseTo(8, 1);
+
+    const whiteOnTransparent =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="60" fill="#ffffff"/></svg>';
+    const whiteOutline = await outlineArt({ kind: 'svg', svg: whiteOnTransparent, fileName: 'white.svg' }, 20);
+    expect(whiteOutline.region).toHaveLength(1);
+    expect(box(whiteOutline.region).w).toBeCloseTo(12, 1);
+    expect(box(whiteOutline.region).h).toBeCloseTo(12, 1);
+
+    const solidWhite = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/></svg>';
+    const emptyOutline = await outlineArt({ kind: 'svg', svg: solidWhite, fileName: 'blank.svg' }, 20);
+    expect(emptyOutline).toEqual({ region: [], width: 20, height: 20 });
+  });
+
+  it('traces camNC sketchToSvg round-trip exports with 0.25mm strokes', async () => {
+    let sketch: CadSketch = { id: 's', entities: [], constraints: [] };
+    sketch = addLine(sketch, { x1: 0, y1: 0, x2: 150, y2: 0 });
+    sketch = addLine(sketch, { x1: 150, y1: 0, x2: 150, y2: 100 });
+    sketch = addLine(sketch, { x1: 150, y1: 100, x2: 0, y2: 100 });
+    sketch = addLine(sketch, { x1: 0, y1: 100, x2: 0, y2: 0 });
+    const svg = sketchToSvg(sketch);
+    expect(svg).toContain('stroke-width="0.25"');
+
+    const outlined = await outlineArt({ kind: 'svg', svg, fileName: 'sketch.svg' }, 40);
+    expect(outlined.height).toBe(40);
+    expect(outlined.width).toBeCloseTo(60, 0);
+    expect(outlined.region).toHaveLength(2);
+    expect(box(outlined.region).w).toBeCloseTo(60, 0);
+    expect(box(outlined.region).h).toBeCloseTo(40, 0);
+  });
+
+  it.each([
+    [
+      'hairline 0.1',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="none" stroke="#000" stroke-width="0.1"/></svg>',
+    ],
+    [
+      'vector-effect non-scaling-stroke attribute & style',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="none" stroke="#000" stroke-width="0.2" vector-effect="non-scaling-stroke"/></svg>',
+    ],
+    [
+      'style tag rule without trailing semicolon',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>.line{fill:none;stroke:#000;stroke-width:0.2}</style><rect class="line" x="10" y="10" width="80" height="80"/></svg>',
+    ],
+    [
+      'style tag with comments and missing stroke-width without trailing semicolon',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><style>/* .ignored{stroke-width:0.01} */ .line{fill:none;stroke:#000}</style><rect class="line" x="100" y="100" width="800" height="800"/></svg>',
+    ],
+    [
+      'default stroke-width on large viewBox 2000x2000',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000"><rect x="200" y="200" width="1600" height="1600" fill="none" stroke="#000"/></svg>',
+    ],
+  ])('traces thin-stroke SVGs (%s) into continuous closed regions', async (_, svg) => {
+    const outlined = await outlineArt({ kind: 'svg', svg, fileName: 'hairline.svg' }, 30);
+    expect(outlined.height).toBe(30);
+    expect(outlined.width).toBeCloseTo(30, 1);
+    expect(outlined.region).toHaveLength(2);
+    expect(box(outlined.region).w).toBeCloseTo(24, 0);
+    expect(box(outlined.region).h).toBeCloseTo(24, 0);
+  });
+
+  it('strips root inline CSS sizing so requested outline height wins while preserving non-sizing styles', async () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" style="width: 12px; height: 12px; max-width: 100%; fill: #000">' +
+      '<rect x="10" y="10" width="80" height="80"/></svg>';
+    const outlined = await outlineArt({ kind: 'svg', svg, fileName: 'styled-root.svg' }, 40);
+    expect(outlined.width).toBeCloseTo(40, 1);
+    expect(outlined.height).toBe(40);
+    expect(outlined.region).toHaveLength(1);
+    expect(box(outlined.region).w).toBeCloseTo(32, 0);
+    expect(box(outlined.region).h).toBeCloseTo(32, 0);
+  });
+
+  it('leaves thick strokes, percentage widths, zero/invisible strokes, and filled shapes invariant', async () => {
+    const thick =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="60" fill="none" stroke="#000" stroke-width="10"/></svg>';
+    const thickOutline = await outlineArt({ kind: 'svg', svg: thick, fileName: 'thick.svg' }, 20);
+    expect(thickOutline.region).toHaveLength(2);
+    expect(box(thickOutline.region).w).toBeCloseTo(14, 1);
+    expect(box(thickOutline.region).h).toBeCloseTo(14, 1);
+
+    const invisible =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">' +
+      '<rect x="100" y="100" width="200" height="200" fill="none" stroke="#000" stroke-opacity="0"/>' +
+      '<rect x="400" y="100" width="200" height="200" fill="none" stroke="rgba(0, 0, 0, 0)"/>' +
+      '<rect x="700" y="100" width="200" height="200" fill="none" stroke="rgb(0 0 0 / 0)"/>' +
+      '</svg>';
+    const invisibleOutline = await outlineArt({ kind: 'svg', svg: invisible, fileName: 'invisible.svg' }, 30);
+    expect(invisibleOutline.region).toEqual([]);
+
+    const doc = new DOMParser().parseFromString(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000" style="width:12px;max-height:50%;color:#111">' +
+        '<style>/* .c{stroke-width:0.1} */ .a{stroke:#000} .b{stroke:hsla(0,0%,0%,0)} .pct{stroke:#000;stroke-width:5%}</style>' +
+        '<path id="thick" stroke="#000" stroke-width="20" d="M0 0H100"/>' +
+        '<path id="pct" stroke="#000" stroke-width="2%" d="M0 0H100"/>' +
+        '<path id="zero" stroke="#000" stroke-width="0" d="M0 0H100"/>' +
+        '<path id="mm" stroke="#000" stroke-width="0.1mm" d="M0 0H100"/>' +
+        '<path id="ve" style="stroke:#000;vector-effect:non-scaling-stroke" d="M0 0H100"/>' +
+        '</svg>',
+      'image/svg+xml'
+    );
+    const root = doc.documentElement;
+    normalizeSvgForOutline(root, 200, 200, 2000, 2000);
+    expect(root.getAttribute('style')).toBe('color:#111');
+    expect(root.querySelector('#thick')?.getAttribute('stroke-width')).toBe('20');
+    expect(root.querySelector('#pct')?.getAttribute('stroke-width')).toBe('2%');
+    expect(root.querySelector('#zero')?.getAttribute('stroke-width')).toBe('0');
+    expect(Number(root.querySelector('#mm')?.getAttribute('stroke-width'))).toBeCloseTo(16, 4);
+    expect(root.querySelector('#ve')?.getAttribute('style')).toBe('stroke:#000');
+    expect(Number(root.querySelector('#ve')?.getAttribute('stroke-width'))).toBeCloseTo(16, 4);
+    const css = root.querySelector('style')?.textContent ?? '';
+    expect(css).toContain('.a{stroke:#000;stroke-width:16px;}');
+    expect(css).toContain('.b{stroke:hsla(0,0%,0%,0)}');
+    expect(css).toContain('.pct{stroke:#000;stroke-width:5%}');
+    expect(css).not.toContain('.c{stroke-width:16px');
+  });
 });
 
 describe('a carving job', () => {
@@ -244,6 +405,50 @@ describe('carving items', () => {
     expect(original.outline).toEqual([rectangle(-10, -5, 10, 5)]);
     expect(itemName(original)).toBe('"Hi"');
     expect(itemName(item({ art: { kind: 'svg', svg: '', fileName: 'logo.svg' } }))).toBe('logo.svg');
+  });
+
+  it('mirrors local outlines with flipOutlineLocal while preserving CCW/CW winding across odd and even flips', () => {
+    // Asymmetric L-shape outer loop (CCW, positive area) with a CW hole (negative area).
+    const outer: Loop = [
+      { x: -10, y: -5 },
+      { x: 10, y: -5 },
+      { x: 10, y: 0 },
+      { x: 0, y: 0 },
+      { x: 0, y: 15 },
+      { x: -10, y: 15 },
+    ];
+    const hole: Loop = [
+      { x: -8, y: -3 },
+      { x: -8, y: 3 },
+      { x: -2, y: 3 },
+      { x: -2, y: -3 },
+    ];
+    expect(area(outer)).toBeGreaterThan(0);
+    expect(area(hole)).toBeLessThan(0);
+
+    for (const [fx, fy] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ] as const) {
+      const flipped = flipOutlineLocal([outer, hole], fx, fy);
+      expect(area(flipped[0])).toBeCloseTo(area(outer));
+      expect(area(flipped[1])).toBeCloseTo(area(hole));
+      const b = box(flipped);
+      expect(b.w).toBeCloseTo(20);
+      expect(b.h).toBeCloseTo(20);
+    }
+
+    // Odd flip mirrors coordinates before rotation and translation in placeItem.
+    const placed = placeItem(item({ x: 50, y: 60, rotation: 0, flipX: true, outline: [outer, hole] }));
+    const xs = placed[0].map(p => p.x);
+    expect(Math.min(...xs)).toBeCloseTo(40);
+    expect(Math.max(...xs)).toBeCloseTo(60);
+    // The tall stem (originally x in [-10, 0]) is now on the right (x in [50, 60]).
+    const topPts = placed[0].filter(p => p.y > 65);
+    expect(topPts.every(p => p.x >= 50 - 1e-6)).toBe(true);
+    expect(carvingRegion([item({ x: 50, y: 60, flipX: true, outline: [outer, hole] })])).toHaveLength(2);
   });
 
   it('merges overlaps with NonZero winding and preserves holes', () => {

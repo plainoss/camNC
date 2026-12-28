@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { useStore } from '../store/store';
 import { getCutZRange } from './depthInspection';
 import { getPlasmaColor } from './toolpathColors';
@@ -8,15 +8,37 @@ import { getPlasmaColor } from './toolpathColors';
  * and removes trailing zeros
  */
 function formatNumber(value: number, decimals = 2): string {
-  return value.toFixed(decimals).replace(/\.?0+$/, '');
+  const formatted = value.toFixed(decimals).replace(/\.?0+$/, '');
+  return formatted === '-0' ? '0' : formatted;
 }
 
 function ZDepthLegendForRange({ minZ, maxZ }: { minZ: number; maxZ: number }) {
+  if (!Number.isFinite(minZ) || !Number.isFinite(maxZ)) {
+    return null;
+  }
+
+  const range = maxZ - minZ;
+  if (Math.abs(range) <= 1e-6) {
+    const swatchColor = `#${getPlasmaColor(0).getHexString()}`;
+    return (
+      <div className="z-depth-legend">
+        <div className="text-center font-bold text-sm mb-3">Z Depth Visualization</div>
+        <div className="flex flex-col w-full px-2">
+          <div
+            className="h-8 w-full rounded-md shadow-inner"
+            style={{
+              backgroundColor: swatchColor,
+              border: '1px solid rgba(0,0,0,0.1)',
+            }}
+          />
+          <div className="text-center mt-2 text-xs font-medium">{formatNumber(minZ)} mm · Single cut depth</div>
+        </div>
+      </div>
+    );
+  }
+
   // Generate intermediate values for tick marks (3 intermediate values)
-  const intermediateValues = useMemo(() => {
-    const range = maxZ - minZ;
-    return [minZ + range * 0.25, minZ + range * 0.5, minZ + range * 0.75];
-  }, [minZ, maxZ]);
+  const intermediateValues = [minZ + range * 0.25, minZ + range * 0.5, minZ + range * 0.75];
 
   // Same colors as the toolpath views.
   const gradientColors = Array.from({ length: 11 }, (_, i) => `#${getPlasmaColor(i / 10).getHexString()} ${i * 10}%`).join(', ');
@@ -33,7 +55,7 @@ function ZDepthLegendForRange({ minZ, maxZ }: { minZ: number; maxZ: number }) {
           }}>
           {/* Tick marks for intermediate values */}
           {intermediateValues.map((value, index) => {
-            const position = ((value - minZ) / (maxZ - minZ)) * 100;
+            const position = ((value - minZ) / range) * 100;
             return <div key={index} className="absolute top-full h-2 border-l border-gray-400" style={{ left: `${position}%` }} />;
           })}
         </div>
@@ -60,6 +82,7 @@ function ZDepthLegendForRange({ minZ, maxZ }: { minZ: number; maxZ: number }) {
     </div>
   );
 }
+
 /**
  * Component to display a z-depth color legend
  */
@@ -70,5 +93,8 @@ export const ZDepthLegend: React.FC = () => {
   }
   // Colors spread over the cutting depths, as in the toolpath views.
   const { min, max } = getCutZRange(toolpath);
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    return null;
+  }
   return <ZDepthLegendForRange minZ={min} maxZ={max} />;
 };

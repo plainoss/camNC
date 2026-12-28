@@ -4,7 +4,7 @@ import { cadPartReference } from './partReferences';
 import { cadDrawnOnSupports, effectivePlacement } from './drawnOn';
 import { CAD_IDENTITY_PLACEMENT, mirroredPlacement, rotateVector, turnAbout } from './placement';
 import { cadDirectionVector } from './directions';
-import { circularPartPatternStep } from './circularPartPattern';
+import { circularPartPatternStep, circularPartPatternStepOffset } from './circularPartPattern';
 import { numberedCadCopy } from './copyNumbers';
 import type { CadDocument, CadMirrorJoin, CadPart, CadPartCopy, CadPartPattern, CadPartSplit, CadPlacement } from './types';
 
@@ -12,6 +12,7 @@ const kAxes = { x: 0, y: 1, z: 2 } as const;
 /** The most pieces a pattern makes, counting the part itself. */
 export const CAD_MAX_PART_PATTERN = 200;
 
+export { circularPartPatternStepOffset } from './circularPartPattern';
 export { cadCopyName, cadCopyNumber, nextCadCopyNumber, numberedCadCopy } from './copyNumbers';
 
 /**
@@ -27,28 +28,63 @@ function patternCopies(
   const before = new Map((part.copies ?? []).map(copy => [copy.id, copy]));
   const axis = kAxes[pattern.axis];
   const circular = pattern.circular;
-  const angle = circular && circularPartPatternStep(circular, pattern.count);
-  // Centered, a linear pattern repeats its count on both sides of the part, as the reference lays it out.
   const steps = Array.from({ length: Math.max(0, pattern.count - 1) }, (_, i) => i + 1).filter(n => !pattern.excluded?.includes(n));
-  const offsets = !circular && pattern.centered ? [...steps, ...steps.map(n => -n)] : steps;
-  return offsets
-    .map(n => n - 1)
-    .map(i => {
-      const id = `${pattern.id}:${i + 1}`;
+  if (circular) {
+    const angle = circularPartPatternStep(circular, pattern.count);
+    return steps.map(slot => {
+      const id = `${pattern.id}:${slot}`;
       const { name, suppressed } = before.get(id) ?? {};
       const copy: CadPartCopy = { id, pattern: pattern.id, ...(name && { name }), ...(suppressed && { suppressed }) };
       if (at) {
-        if (circular) {
-          copy.placement = turnAbout(at, circular.origin, circular.axis, (i + 1) * angle!);
-          return copy;
-        }
-        const position = [...at.position] as [number, number, number];
-        if (along) for (const k of [0, 1, 2]) position[k]! += (i + 1) * pattern.spacing * along[k]!;
-        else position[axis] += (i + 1) * pattern.spacing;
-        copy.placement = { position, rotation: at.rotation };
+        const offset = circularPartPatternStepOffset(pattern.count, slot, pattern.centered);
+        copy.placement = turnAbout(at, circular.origin, circular.axis, offset * angle);
       }
       return copy;
     });
+  }
+  if (!pattern.second && !pattern.skipped) {
+    // Centered, a linear pattern repeats its count on both sides of the part, as the reference lays it out.
+    const offsets = pattern.centered ? [...steps, ...steps.map(n => -n)] : steps;
+    return offsets
+      .map(n => n - 1)
+      .map(i => {
+        const id = `${pattern.id}:${i + 1}`;
+        const { name, suppressed } = before.get(id) ?? {};
+        const copy: CadPartCopy = { id, pattern: pattern.id, ...(name && { name }), ...(suppressed && { suppressed }) };
+        if (at) {
+          const position = [...at.position] as [number, number, number];
+          if (along) for (const k of [0, 1, 2]) position[k]! += (i + 1) * pattern.spacing * along[k]!;
+          else position[axis] += (i + 1) * pattern.spacing;
+          copy.placement = { position, rotation: at.rotation };
+        }
+        return copy;
+      });
+  }
+  const second = pattern.second;
+  const dir1: [number, number, number] = along ?? [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0];
+  const dir2: [number, number, number] = second?.vector ?? [0, 0, 0];
+  const rows =
+    second && second.count > 1 ? Math.max(1, Math.min(second.count, Math.floor(CAD_MAX_PART_PATTERN / Math.max(1, pattern.count)))) : 1;
+  const copies: CadPartCopy[] = [];
+  for (let row = 0; row < rows; row++)
+    for (let k = 0; k < pattern.count; k++) {
+      if (k === 0 && row === 0) continue;
+      if (row === 0 && pattern.excluded?.includes(k)) continue;
+      if (pattern.skipped?.some(([i, j]) => i === k && j === row)) continue;
+      const id = row === 0 ? `${pattern.id}:${k}` : `${pattern.id}:${k}.${row}`;
+      const { name, suppressed } = before.get(id) ?? {};
+      const copy: CadPartCopy = { id, pattern: pattern.id, ...(name && { name }), ...(suppressed && { suppressed }) };
+      if (at) {
+        const a = k * pattern.spacing;
+        const b = second ? row * second.spacing : 0;
+        const position = [...at.position] as [number, number, number];
+        if (a) for (const c of [0, 1, 2]) position[c]! += a * dir1[c]!;
+        if (b) for (const c of [0, 1, 2]) position[c]! += b * dir2[c]!;
+        copy.placement = { position, rotation: at.rotation };
+      }
+      copies.push(copy);
+    }
+  return copies;
 }
 
 /**
@@ -197,10 +233,58 @@ export function setPartPattern(document: CadDocument, partId: string, pattern: O
         delete next.pattern;
         return next;
       }
+      const sameKind = !!pattern.circular === !!part.pattern?.circular;
+      const excluded =
+        'excluded' in pattern
+          ? pattern.excluded?.length
+            ? [...new Set(pattern.excluded)].filter(n => Number.isInteger(n) && n >= 1 && n < CAD_MAX_PART_PATTERN).sort((a, b) => a - b)
+            : undefined
+          : part.pattern?.excluded;
+      const centered =
+        'centered' in pattern ? (pattern.centered ? (true as const) : undefined) : sameKind ? part.pattern?.centered : undefined;
+      const second =
+        !pattern.circular && pattern.second
+          ? (() => {
+              const countExpression = pattern.second.countExpression?.trim();
+              const spacingExpression = pattern.second.spacingExpression?.trim();
+              return {
+                vector: pattern.second.vector,
+                count: pattern.second.count,
+                spacing: pattern.second.spacing,
+                ...(countExpression && { countExpression }),
+                ...(spacingExpression && { spacingExpression }),
+                ...(pattern.second.centered && { centered: true as const }),
+              };
+            })()
+          : undefined;
+      const sortedSkipped = !pattern.circular
+        ? pattern.skipped
+            ?.filter(
+              (at): at is [number, number] =>
+                Array.isArray(at) &&
+                at.length === 2 &&
+                Number.isInteger(at[0]) &&
+                Number.isInteger(at[1]) &&
+                at[0] >= 0 &&
+                at[0] < CAD_MAX_PART_PATTERN &&
+                at[1] >= 0 &&
+                at[1] < CAD_MAX_PART_PATTERN
+            )
+            .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+        : undefined;
+      const skipped = sortedSkipped?.length
+        ? sortedSkipped.filter(
+            (at, index) => index === 0 || at[0] !== sortedSkipped[index - 1]![0] || at[1] !== sortedSkipped[index - 1]![1]
+          )
+        : undefined;
+      const { excluded: _excluded, centered: _centered, second: _second, skipped: _skipped, ...rest } = pattern;
       const next: CadPartPattern = {
         id: part.pattern?.id ?? newCadId(),
-        ...(part.pattern?.excluded && { excluded: part.pattern.excluded }),
-        ...pattern,
+        ...rest,
+        ...(excluded?.length && { excluded }),
+        ...(centered && { centered }),
+        ...(second && { second }),
+        ...(skipped?.length && { skipped }),
       };
       if (!next.countExpression) delete next.countExpression;
       if (!next.spacingExpression) delete next.spacingExpression;

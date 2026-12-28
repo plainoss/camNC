@@ -28,7 +28,7 @@ function UseFluidNcSettingsButton() {
   }
   return (
     // Not a submit button: Enter in a field must submit the form, not read over what was typed.
-    <Button type="button" disabled={!isConnected} onClick={handleClick} variant="outline">
+    <Button type="button" disabled={!isConnected} onClick={handleClick} variant="outline" className="max-sm:h-10">
       Read FluidNC Settings
     </Button>
   );
@@ -94,7 +94,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Minimum usable x-coordinate</FormDescription>
+                <FormDescription>Minimum usable x-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -108,7 +108,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Maximum usable x-coordinate</FormDescription>
+                <FormDescription>Maximum usable x-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -122,7 +122,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Minimum usable y-coordinate</FormDescription>
+                <FormDescription>Minimum usable y-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -136,7 +136,7 @@ export function MachineBoundsForm({
                 <FormControl>
                   <Input {...field} type="number" />
                 </FormControl>
-                <FormDescription>Maximum usable y-coordinate</FormDescription>
+                <FormDescription>Maximum usable y-coordinate (mm)</FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -144,7 +144,9 @@ export function MachineBoundsForm({
         </div>
         <div className="flex flex-wrap gap-2">
           {showReadButton && <UseFluidNcSettingsButton />}
-          <Button type="submit">{submitLabel}</Button>
+          <Button type="submit" className="max-sm:h-10">
+            {submitLabel}
+          </Button>
         </div>
       </form>
     </Form>

@@ -261,6 +261,7 @@ function checkSplit(given: unknown, addId: (id: unknown) => void): void {
       (split.datum !== undefined && typeof split.datum !== 'string') ||
       (split.suppressed !== undefined && split.suppressed !== true) ||
       (split.fromCopy !== undefined && split.fromCopy !== true) ||
+      (split.keep !== undefined && !['both', 'near', 'far'].includes(split.keep as string)) ||
       (split.after !== undefined && typeof split.after !== 'string')
     )
       throw new Error('Invalid CAD split');

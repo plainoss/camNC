@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent, RefObject } from 'react';
+import { useEffect, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { drawnOnOutline, type CadDimension, type CadSketchSolveStatus } from '@wbcnc/cad';
 import { associatedEntityIds } from '@wbcnc/cad-editor/inlineConstraintLayout';
 import type { CadDrawingInference } from '@wbcnc/cad-editor/drawingInference';
@@ -13,6 +13,8 @@ import { DimensionGraphics } from './DimensionGraphics';
 import { DrawingInferencePreview } from './DrawingInferencePreview';
 import { InlineConstraints } from './inlineConstraints';
 import { ModificationPreview } from './ModificationPreview';
+import { getPiercingEdges } from './partEdges';
+import { getPendingPierceKey, setPendingPierceKey } from './partEdgeUse';
 import { PartReferenceGeometry } from './PartReferenceGeometry';
 import {
   SketchChamferHandles,
@@ -231,6 +233,11 @@ export function SketchDrawing({
   // The parts' edges the drawing shows: all of them looking straight at the plane, and once turned, those in it, the
   // only ones that still line up with what's seen.
   const shownEdges = sketchBackdrop ? partEdges.filter(edge => edge.onPlane || sketchTurn === straightOn) : [];
+  const piercingEdges = sketchBackdrop && constraintMode === 'pierce' ? getPiercingEdges(partEdges) : [];
+  useEffect(() => {
+    if (constraintMode !== 'pierce') setPendingPierceKey(null);
+  }, [constraintMode, sketch?.id]);
+  const pendingPierceKey = constraintMode === 'pierce' ? getPendingPierceKey(sketch?.id) : null;
   // A turned sketch turns about the middle of the view.
   const [ta, tb, tc, td] = drawingMatrix(sketchTurn);
   const middle = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
@@ -253,7 +260,15 @@ export function SketchDrawing({
         </pattern>
       </defs>
       <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill={`url(#cad-grid-${doc.id})`} />
-      {shownEdges.length > 0 && <PartReferenceGeometry edges={shownEdges} picked={pickedEdges} pixelScale={markerScale} />}
+      {(shownEdges.length > 0 || piercingEdges.length > 0) && (
+        <PartReferenceGeometry
+          edges={shownEdges}
+          piercingEdges={piercingEdges}
+          picked={pickedEdges}
+          pendingPierceKey={pendingPierceKey}
+          pixelScale={markerScale}
+        />
+      )}
       <SketchRegion
         document={doc}
         partId={part?.id}

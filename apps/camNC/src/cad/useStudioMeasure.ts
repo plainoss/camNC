@@ -83,7 +83,8 @@ export function useStudioMeasure(
     if (!enabled || !instance) return;
     const owner = instanceKey(instance),
       key = JSON.stringify([owner, pick.entity]);
-    const item: PickedSelection = { key, instance: owner, label: `${instance.name} · ${pick.entity.kind}`, entity: pick.entity };
+    const kind = pick.entity.kind === 'edge' && pick.entity.arc ? (pick.entity.arc.closed ? 'circle edge' : 'arc edge') : pick.entity.kind;
+    const item: PickedSelection = { key, instance: owner, label: `${instance.name} · ${kind}`, entity: pick.entity };
     setPicked(previous => {
       const current = previous.version === version ? previous.items : [];
       // A click adds to the selection, and a second click on the same geometry takes it off; empty space clears.

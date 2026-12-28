@@ -1,6 +1,6 @@
 import { Label } from '@wbcnc/ui/components/label';
 
-import { jobCutting, type MaterialKey, type PlanSettingsV1 } from '../planSettings';
+import { entryOf, finishLapOn, jobCutting, type MaterialKey, type PlanSettingsV1 } from '../planSettings';
 import { BitSettings } from './BitPicker';
 import { CuttingDataEditor } from './CuttingDataEditor';
 import { NumberInput } from '../NumberInput';
@@ -20,6 +20,8 @@ export function PlanSettingsPanel({
   onChange: (v: PlanSettingsV1) => void;
 }) {
   const set = (patch: Partial<PlanSettingsV1>) => onChange({ ...value, ...patch });
+  const activeEntry = entryOf(value) === 'ramp' ? 'ramp entry' : 'plunge entry';
+  const activeFinishLap = finishLapOn(value) ? 'finish lap on' : 'no finish lap (one lap per stepdown, straight to size)';
 
   return (
     <div className="flex flex-col gap-4">
@@ -58,8 +60,8 @@ export function PlanSettingsPanel({
       </section>
 
       <p className="rounded-lg bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
-        Defaults: Z0 at the bottom of the board, plunge entry, no finish lap (one lap per stepdown, straight to size), climb cut. Switch the
-        finish lap and the way in on an outline’s or pocket’s wall section, on the Operations tab.
+        Job settings: Z0 at the bottom of the board, {activeEntry}, {activeFinishLap}, climb cut. Switch the finish lap and the way in on an
+        outline’s or pocket’s wall section, on the Operations tab.
       </p>
     </div>
   );

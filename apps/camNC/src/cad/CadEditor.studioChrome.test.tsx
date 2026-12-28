@@ -7,6 +7,8 @@ import { settled } from '@/test/settled';
 import { CadEditor } from './CadEditor';
 import { closeStudioMenu, studioCommand } from './studioToolbarTesting';
 
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
+
 const sessions: string[] = [];
 afterEach(() => {
   cleanup();

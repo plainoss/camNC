@@ -79,6 +79,13 @@ export function ConstraintSymbol({ kind }: { kind: InlineConstraintKind }) {
       );
     case 'perpendicular':
       return <path d="M-5-5V5H5M-5 1H-1V5" />;
+    case 'normal':
+      return (
+        <>
+          <path d="M-6 5A7 7 0 0 1 6 5" />
+          <path d="M0-5V2M0-1H3.5V2" />
+        </>
+      );
     case 'fix':
       return (
         <>

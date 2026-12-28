@@ -1,5 +1,6 @@
 import type { BoardPart, BoardSpec } from './board';
 import type { PartFeatures } from './features';
+import { normalizeAngleDeg, rotatedBox, toPlacementFields } from './nest';
 import { camPart, DEFAULT_SETTINGS, type CamSettings, type Operation } from './toolpaths';
 
 type P2 = { x: number; y: number };
@@ -26,9 +27,16 @@ export interface TurnedOver {
   h: number;
 }
 
-export const partRect = (p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'size'>) => {
-  const [w, h] = p.rotated ? [p.size[1], p.size[0]] : [p.size[0], p.size[1]];
-  return { x: p.x, y: p.y, w, h };
+/** Side-B flip axis and board angle: `partToBoard(turned, flipLocal(q, size, axis)) === [bx, H - by, z]` at every angle. */
+export function sideBTransform(angleDeg: number): { axis: 'x' | 'y'; angleDeg: number } {
+  const a = normalizeAngleDeg(angleDeg);
+  if (a === 90 || a === 270) return { axis: 'y', angleDeg: a };
+  return { axis: 'x', angleDeg: a === 0 ? 0 : (360 - a) % 360 };
+}
+
+export const partRect = (p: Pick<BoardPart, 'x' | 'y' | 'rotated' | 'angleDeg' | 'size'>) => {
+  const b = rotatedBox(p.size[0], p.size[1], normalizeAngleDeg(p.angleDeg, p.rotated));
+  return { x: p.x, y: p.y, w: b.w, h: b.h };
 };
 
 /**
@@ -42,7 +50,16 @@ export function sideBSpec(board: BoardSpec, flipped: (part: BoardPart) => PartFe
     dowels: undefined,
     parts: board.parts.map(p => {
       const r = partRect(p);
-      return { ...p, features: flipped(p), underside: undefined, y: board.h - r.y - r.h };
+      const t = sideBTransform(normalizeAngleDeg(p.angleDeg, p.rotated));
+      const { angleDeg: _, ...rest } = p;
+      void _;
+      return {
+        ...rest,
+        ...toPlacementFields(t.angleDeg, p.inHoleOf),
+        features: flipped(p),
+        underside: undefined,
+        y: board.h - r.y - r.h,
+      };
     }),
   };
 }

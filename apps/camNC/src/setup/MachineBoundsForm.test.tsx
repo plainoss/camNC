@@ -17,4 +17,12 @@ describe('MachineBoundsForm', () => {
     expect(screen.getByRole('button', { name: 'Read FluidNC Settings' }).getAttribute('type')).toBe('button');
     expect(screen.getByRole('button', { name: 'Confirm' }).getAttribute('type')).toBe('submit');
   });
+
+  it('includes (mm) units in all four coordinate descriptions', () => {
+    render(<MachineBoundsForm onConfirmed={() => {}} />);
+    expect(screen.getByText('Minimum usable x-coordinate (mm)')).toBeDefined();
+    expect(screen.getByText('Maximum usable x-coordinate (mm)')).toBeDefined();
+    expect(screen.getByText('Minimum usable y-coordinate (mm)')).toBeDefined();
+    expect(screen.getByText('Maximum usable y-coordinate (mm)')).toBeDefined();
+  });
 });

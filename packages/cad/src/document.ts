@@ -16,7 +16,14 @@ import type {
   CadSplineEntity,
   NewCadConstraint,
 } from './types';
-import { elevateBezierData, evaluateCurvePoint, fitSplineData, insertRationalKnot, rationalCurveData } from './curves';
+import {
+  elevateBezierData,
+  evaluateCurvePoint,
+  fitSplineData,
+  insertPeriodicRationalKnot,
+  insertRationalKnot,
+  rationalCurveData,
+} from './curves';
 import { rectangleCorners } from './rectangleCorners';
 import { isOwnedSplineHandle, splineHandleEntities, splineHandleOwner } from './splineHandles';
 import { constraintEntityIds, entityPointIds } from './entityReferences';
@@ -287,23 +294,49 @@ export function insertCurveControlPoint(sketch: CadSketch, entityId: string, par
   if (sketchPatternOwner(sketch, entityId, true)) throw new Error('Edit the source curve to change the control points of a pattern.');
   const curve = sketch.entities.find(e => e.id === entityId);
   if (curve?.type !== 'spline' && curve?.type !== 'bezier') throw new Error('Select a spline or Bézier curve to add a control point.');
-  if (curve.type === 'spline' && curve.closed) throw new Error('Control insertion is currently available on open fit splines.');
   if (curve.type === 'spline' && curve.fitPointIds.length >= 64) throw new Error('A spline supports at most 64 fit points.');
   if (curve.controlPointIds.length >= (curve.type === 'bezier' ? 16 : 128))
     throw new Error('This curve has reached its control point limit.');
   const points = new Map(sketch.entities.filter((e): e is CadPointEntity => e.type === 'point').map(e => [e.id, e]));
-  if (curve.type === 'spline' && curve.fitParameters.some(t => Math.abs(t - parameter) < 1e-7))
-    throw new Error('That location already has a spline fit point.');
-  const data = rationalCurveData(curve, points),
-    refined = curve.type === 'bezier' ? elevateBezierData(data) : insertRationalKnot(data, parameter);
+  if (curve.type === 'spline') {
+    if (!Number.isFinite(parameter) || (curve.closed ? parameter <= 1e-7 || parameter >= 1 - 1e-7 : parameter <= 0 || parameter >= 1))
+      throw new Error('Choose an interior point on the spline.');
+    if (
+      curve.fitParameters.some(
+        t => Math.abs(t - parameter) < 1e-7 || (curve.closed && (Math.abs(t + 1 - parameter) < 1e-7 || Math.abs(t - 1 - parameter) < 1e-7))
+      )
+    )
+      throw new Error('That location already has a spline fit point.');
+  }
+  const data =
+    curve.type === 'spline' && curve.closed
+      ? {
+          poles: curve.controlPointIds.map(id => {
+            const p = points.get(id);
+            if (!p) throw new Error('Curve references a missing point.');
+            return p;
+          }),
+          weights: curve.weights,
+          knots: curve.knots,
+          degree: curve.degree,
+        }
+      : rationalCurveData(curve, points);
+  const refined =
+    curve.type === 'bezier'
+      ? elevateBezierData(data)
+      : curve.closed
+        ? insertPeriodicRationalKnot(data, parameter)
+        : insertRationalKnot(data, parameter);
   const newId = newCadId(),
     ids = [...curve.controlPointIds];
-  ids.splice(
-    curve.type === 'bezier' ? ids.length - 1 : 'insertedIndex' in refined ? (refined.insertedIndex as number) : ids.length - 1,
-    0,
-    newId
-  );
-  if (curve.type === 'spline') {
+  const insertAt =
+    'insertedPoleIndex' in refined && typeof refined.insertedPoleIndex === 'number'
+      ? refined.insertedPoleIndex
+      : 'insertedIndex' in refined && typeof refined.insertedIndex === 'number'
+        ? refined.insertedIndex
+        : ids.length - 1;
+  ids.splice(insertAt, 0, newId);
+  if (curve.type === 'spline' && !curve.closed) {
     // The visible white points have semantic identities independent of where the
     // knot-refinement algorithm inserts a new internal pole.
     for (const [id, slot] of [
@@ -315,7 +348,7 @@ export function insertCurveControlPoint(sketch: CadSketch, entityId: string, par
     }
   }
   const protectedHandles = new Set<string>();
-  if (curve.type === 'spline')
+  if (curve.type === 'spline' && !curve.closed)
     for (const id of [curve.controlPointIds[1]!, curve.controlPointIds.at(-2)!])
       if (
         sketch.constraints.some(
@@ -339,7 +372,8 @@ export function insertCurveControlPoint(sketch: CadSketch, entityId: string, par
   const fitPointIds = curve.type === 'spline' ? [...curve.fitPointIds] : [],
     fitParameters = curve.type === 'spline' ? [...curve.fitParameters] : [];
   if (curve.type === 'spline') {
-    const index = fitParameters.findIndex(t => t > parameter);
+    const rawIndex = fitParameters.findIndex(t => t > parameter);
+    const index = rawIndex < 0 ? fitParameters.length : rawIndex;
     fitPointIds.splice(index, 0, fitId);
     fitParameters.splice(index, 0, parameter);
     entities.push({ id: fitId, type: 'point', ...fit, standalone: false });

@@ -561,3 +561,69 @@ it('converts physical handle moves and millimeter steps to full-precision inch i
   expect(result.current.plane!.origin[2]).toBeCloseTo(precise, 12);
   expect(JSON.stringify(document)).toBe(before);
 });
+
+it('tracks filter mode and items across confirm/recall/Escape, keeps plane and item picking exclusive, and resets on fresh command', () => {
+  const document = source(),
+    before = JSON.stringify(document);
+  const { result, rerender, initialProps, partId, press } = setup(document);
+  const copyKey = `${partId}/copy`;
+
+  act(() => result.current.start());
+  expect(result.current.mode).toBe('exclude');
+  expect(result.current.items).toEqual([]);
+  expect(result.current.picking).toBe(true);
+  expect(result.current.pickingItems).toBe(false);
+  expect(result.current.filter).toEqual({ mode: 'exclude', items: [] });
+
+  // Mutual exclusion between picking (plane/face) and pickingItems (parts).
+  act(() => result.current.setPickingItems(true));
+  expect(result.current.pickingItems).toBe(true);
+  expect(result.current.picking).toBe(false);
+  act(() => result.current.pick());
+  expect(result.current.picking).toBe(true);
+  expect(result.current.pickingItems).toBe(false);
+
+  // !enabled resets pickingItems while keeping draft mode/items.
+  act(() => result.current.setPickingItems(true));
+  act(() => result.current.setMode('include'));
+  act(() => result.current.toggleItem(partId));
+  rerender({ ...initialProps, enabled: false });
+  expect(result.current.pickingItems).toBe(false);
+  expect(result.current.mode).toBe('include');
+  expect(result.current.items).toEqual([partId]);
+  rerender(initialProps);
+  act(() => result.current.edit());
+
+  // Confirm saves mode & items and recalls them after turnOff.
+  act(() => result.current.selectPlane('top'));
+  act(() => result.current.toggleItem(copyKey));
+  act(() => result.current.removeItem(partId));
+  expect(result.current.items).toEqual([copyKey]);
+  act(() => result.current.confirm());
+  expect(result.current.pickingItems).toBe(false);
+  act(() => result.current.turnOff());
+  expect(result.current.filter).toBeUndefined();
+  act(() => result.current.start());
+  expect(result.current.mode).toBe('include');
+  expect(result.current.items).toEqual([copyKey]);
+
+  // Draft edits discarded on Escape revert to the accepted filter when reopened.
+  act(() => result.current.setMode('exclude'));
+  act(() => result.current.toggleItem(partId));
+  act(() => result.current.setPickingItems(true));
+  press('Escape');
+  expect(result.current.active).toBe(false);
+  act(() => result.current.start());
+  expect(result.current.mode).toBe('include');
+  expect(result.current.items).toEqual([copyKey]);
+  expect(result.current.pickingItems).toBe(false);
+
+  // Fresh preselection resets mode/items to exclude + empty.
+  act(() => result.current.turnOff());
+  rerender({ ...initialProps, selectedPlane: 'right' });
+  act(() => result.current.start());
+  expect(result.current.planeId).toBe('right');
+  expect(result.current.mode).toBe('exclude');
+  expect(result.current.items).toEqual([]);
+  expect(JSON.stringify(document)).toBe(before);
+});

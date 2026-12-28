@@ -1,4 +1,4 @@
-import { createPlateDocument, type CadDocument, type CadLengthUnit } from '@wbcnc/cad';
+import { addCircle, createPlateDocument, type CadDocument, type CadLengthUnit } from '@wbcnc/cad';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { page, userEvent } from '@vitest/browser/context';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -229,6 +229,40 @@ it(
     expect(change.mock.calls.at(-1)?.[0] ?? source).toEqual(source);
     expect(screen.getByRole('button', { name: 'Undo (Ctrl or Command Z)' })).toBeDisabled();
     expect(frame).toBeVisible();
+  },
+  kViewportWorkflowTimeout
+);
+
+it(
+  'measures circular hole rims analytically (diameter, radius, center distance) and toggles selection from any segment',
+  async () => {
+    const source = createPlateDocument({ width: 120, height: 80, thickness: 18 });
+    let sketch = addCircle(source.parts[0]!.sketch, { x: 35, y: 40, radius: 10, dimensioned: true, positioned: true });
+    sketch = addCircle(sketch, { x: 85, y: 40, radius: 10, dimensioned: true, positioned: true });
+    source.parts[0]!.sketch = sketch;
+    const { original, change, view, click } = await setup(undefined, source);
+    await view(5, 1);
+    await click([45.2, 40, 18]);
+    const quick = await screen.findByRole('region', { name: 'Selection measurements' });
+    expect(within(quick).getByRole('button', { name: 'Diameter: 20 mm' })).toBeVisible();
+    expect(within(quick).getByRole('button', { name: 'Radius: 10 mm' })).toBeVisible();
+    expect(within(quick).getByRole('button', { name: /^Circumference: 62\.832 mm$/ })).toBeVisible();
+
+    await userEvent.click(within(quick).getByRole('button', { name: 'Measure [' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Measure' });
+    expect(within(dialog).getByRole('list', { name: 'Measured entities' })).toHaveTextContent('Plate · circle edge');
+
+    await click([74.8, 40, 18]);
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /^Min distance: 30(\.0+)? mm$/ })).toBeVisible());
+    expect(within(dialog).getByRole('button', { name: 'Center distance: 50 mm' })).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Axes angle: 0°' })).toBeVisible();
+
+    // Clicking a different segment on the first hole rim toggles it off canonically.
+    await click([35, 50.2, 18]);
+    await waitFor(() => expect(within(dialog).getByRole('list', { name: 'Measured entities' }).children).toHaveLength(1));
+    expect(within(dialog).getByRole('button', { name: 'Diameter: 20 mm' })).toBeVisible();
+    expect(change.mock.calls.at(-1)?.[0] ?? source).toEqual(source);
+    expect(JSON.stringify(source)).toBe(original);
   },
   kViewportWorkflowTimeout
 );

@@ -252,9 +252,9 @@ export function mapTypedValues(document: CadDocument, edit: TypedValueEdit): Cad
     next = within(next, 'pattern', pattern => {
       const counted = typed(pattern, 'count', kPartPatternCount);
       // Copies about a line are an angle apart; only copies in a row are a spacing apart.
-      return counted.circular
-        ? within(counted, 'circular', circular => typed(circular, 'angle', kPartPatternAngle))
-        : typed(counted, 'spacing', kPartPatternSpacing);
+      if (counted.circular) return within(counted, 'circular', circular => typed(circular, 'angle', kPartPatternAngle));
+      const spaced = typed(counted, 'spacing', kPartPatternSpacing);
+      return within(spaced, 'second', second => typed(typed(second, 'count', kPartPatternCount), 'spacing', kPartPatternSpacing));
     });
     next = within(next, 'drawnOn', drawnOn =>
       drawnOn.start === undefined

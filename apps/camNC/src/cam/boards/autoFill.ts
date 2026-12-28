@@ -1,3 +1,4 @@
+import { polyNetArea } from '@wbcnc/cam/nest';
 import { fitsMachine } from '@wbcnc/cam/settle';
 import { autoNest, type NestObjective, type SheetPacker } from '../autoNest';
 import type { MaterialKey } from '../planSettings';
@@ -59,7 +60,11 @@ export function autoFillFromStock(
       out.push(...(old.length ? old : [newBoard(out, t, material, mine)]));
       continue;
     }
-    const template = { ...newBoard([], t, old[0]?.material ?? defaultMaterial(t, material)) };
+    const template = {
+      ...newBoard([], t, old[0]?.material ?? defaultMaterial(t, material)),
+      ...(old[0]?.rotation !== undefined && { rotation: old[0].rotation }),
+      ...(old[0]?.allowInHole !== undefined && { allowInHole: old[0].allowInHole }),
+    };
     if (old[0]) Object.assign(template, holdSettingsOf(old[0]));
     const fresh = (items: string[], size: BoardV1['size']): BoardV1 => ({ ...template, id: crypto.randomUUID(), items, size });
 
@@ -89,14 +94,25 @@ export function autoFillFromStock(
       const nest = nestBoard(fresh(ids, { fit: false, w: sheet.w, h: sheet.h }), instances, bit, { holds: false });
       return {
         placed: nest.placements.map(p => p.id),
-        used: nest.placements.map(p => {
-          const r = placedRect(p, byId.get(p.id)!);
-          return { ...r, w: r.w + nest.gap, h: r.h + nest.gap };
-        }),
+        used: nest.placements
+          .filter(p => !p.inHoleOf)
+          .map(p => {
+            const r = placedRect(p, byId.get(p.id)!);
+            return { ...r, w: r.w + nest.gap, h: r.h + nest.gap };
+          }),
+      };
+    };
+    const nestItemOf = (id: string) => {
+      const inst = byId.get(id)!;
+      return {
+        id,
+        w: inst.size[0],
+        h: inst.size[1],
+        ...(inst.shape?.outer.length && { area: polyNetArea(inst.shape.outer, inst.shape.holes) }),
       };
     };
     const res = autoNest(
-      free.map(id => ({ id, w: byId.get(id)!.size[0], h: byId.get(id)!.size[1] })),
+      free.map(nestItemOf),
       sheets.map(s => ({ id: s.id, w: s.w, h: s.h, quantity: Number.isFinite(left.get(s.id)) ? left.get(s.id) : undefined })),
       pack,
       { objective }
@@ -107,7 +123,7 @@ export function autoFillFromStock(
     // (to buy), and parts too big for any of them on one board of the biggest size, where they show as not fitting.
     if (res.short.length) {
       const more = autoNest(
-        res.short.map(id => ({ id, w: byId.get(id)!.size[0], h: byId.get(id)!.size[1] })),
+        res.short.map(nestItemOf),
         sheets.map(s => ({ id: s.id, w: s.w, h: s.h })),
         pack,
         { objective }

@@ -1,3 +1,4 @@
+import { getCncApi } from '@/lib/fluidnc/machine';
 import { useStore } from '@/store/store';
 import {
   AlertDialog,
@@ -67,6 +68,8 @@ export interface ProbeZDialogProps {
 }
 
 export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere }: ProbeZDialogProps) {
+  'use no memo';
+  const api = getCncApi();
   const prefs = useStore(s => s.machinePrefs);
   const setPrefs = useStore(s => s.setMachinePrefs);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -79,6 +82,7 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
 
   useEffect(() => {
     if (!open) return;
+    api.ensureTravel();
     setEditing(false);
     const currentPrefs = useStore.getState().machinePrefs;
     setDraft(
@@ -88,7 +92,7 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
     );
     setTravelDraft(String(currentPrefs.probeMaxTravel));
     setFeedDraft(String(currentPrefs.probeFeed));
-  }, [open]);
+  }, [open, api]);
 
   const unconfigured = storedThickness === null;
   const parsed = draft.trim() === '' ? null : Number(draft);
@@ -133,6 +137,20 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
   };
 
   const actionLabel = validThickness === null ? 'Enter thickness' : unconfigured ? `Save & Probe (${validThickness} mm)` : 'Probe';
+
+  const connected = api.isConnected.value;
+  const travel = api.travel.value;
+  const status = api.status.value;
+  const homed = api.homed.value;
+  const zTravel = travel?.z ?? null;
+  const mposZ = status?.mpos?.z;
+  const hasLiveZContext =
+    connected && travel !== null && status !== null && homed && zTravel !== null && mposZ !== undefined && Number.isFinite(mposZ);
+  const softLimitRisk =
+    hasLiveZContext && zTravel.softLimits && Number.isFinite(zTravel.min) && mposZ - prefs.probeMaxTravel < zTravel.min - 0.001;
+  const rawRetract = hasLiveZContext && Number.isFinite(zTravel.max) ? zTravel.max - mposZ - 0.1 : null;
+  const retractClamped = rawRetract !== null && rawRetract < 5;
+  const safeRetract = rawRetract !== null ? Math.max(0, rawRetract) : null;
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -244,6 +262,42 @@ export function ProbeZDialog({ open, onOpenChange, disabled, onProbe, onZeroHere
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span>
               <strong>0 mm plate:</strong> Only use when probing directly onto conductive metal stock with no touch plate.
+            </span>
+          </div>
+        )}
+
+        {softLimitRisk && zTravel && mposZ !== undefined && (
+          <div
+            role="alert"
+            data-testid="probe-z-soft-limit-warning"
+            className="flex items-start gap-2 rounded-[12px] border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              <strong>Soft limit risk (ALARM:2):</strong> G38.2 Z-{prefs.probeMaxTravel} exceeds remaining Z travel (
+              {Math.max(0, mposZ - zTravel.min).toFixed(1)} mm before Z min {zTravel.min.toFixed(1)} mm). Reduce max travel or jog Z lower
+              first.
+            </span>
+          </div>
+        )}
+
+        {retractClamped && zTravel && safeRetract !== null && (
+          <div
+            role="alert"
+            data-testid="probe-z-retract-warning"
+            className="flex items-start gap-2 rounded-[12px] border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              {safeRetract <= 0.05 ? (
+                <>
+                  <strong>Post-probe retract skipped:</strong> Z is near max travel ({zTravel.max.toFixed(1)} mm), leaving{' '}
+                  {safeRetract.toFixed(2)} mm (&le; 0.05 mm) of Z max clearance.
+                </>
+              ) : (
+                <>
+                  <strong>Post-probe retract clamped:</strong> Remaining Z max clearance ({zTravel.max.toFixed(1)} mm limit) clamps the
+                  retract to {Number(safeRetract.toFixed(3))} mm instead of 5 mm.
+                </>
+              )}
             </span>
           </div>
         )}

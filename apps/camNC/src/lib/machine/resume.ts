@@ -1,3 +1,7 @@
+import { FLUIDNC_POST_PROFILE } from '@wbcnc/cam';
+
+const kMaxGcodeLine = FLUIDNC_POST_PROFILE.maxLineBytes;
+
 /**
  * Resume a job that was interrupted (power cycle, reset, alarm, Stop) from close to where it stopped.
  *
@@ -18,6 +22,8 @@ export interface ModalState {
   distance: 'G90' | 'G91';
   plane: 'G17' | 'G18' | 'G19';
   wcs: string;
+  /** Whether a WCS word (`G54`–`G59`, `G59.x`) appeared explicitly before this line. */
+  wcsExplicit: boolean;
   motion: 'G0' | 'G1' | 'G2' | 'G3' | null;
   feedMode: 'G93' | 'G94';
   /** In the program's units per minute. */
@@ -58,6 +64,7 @@ const kInitialState: ModalState = {
   distance: 'G90',
   plane: 'G17',
   wcs: 'G54',
+  wcsExplicit: false,
   motion: null,
   feedMode: 'G94',
   feed: null,
@@ -90,40 +97,61 @@ function gCodes(code: string) {
 
 const kNoMotion = new Set(['G4', 'G10', 'G28', 'G28.1', 'G30', 'G30.1', 'G53', 'G92', 'G92.1', 'G38.2', 'G38.3', 'G38.4', 'G38.5']);
 
-/** Points along an arc in the XY plane (G17), for the distance search. Other planes use the chord. */
-function arcPoints(start: Point3, end: Point3, params: { i?: number; j?: number; r?: number }, clockwise: boolean): Point3[] {
-  let cx: number;
-  let cy: number;
-  if (params.i !== undefined || params.j !== undefined) {
-    cx = start.x + (params.i ?? 0);
-    cy = start.y + (params.j ?? 0);
+/** Points along an arc in the active plane (G17/G18/G19), for the distance search. */
+function arcPoints(
+  start: Point3,
+  end: Point3,
+  plane: ModalState['plane'],
+  params: { i?: number; j?: number; k?: number; r?: number },
+  clockwise: boolean
+): Point3[] {
+  const [startU, startV, startW] =
+    plane === 'G17' ? [start.x, start.y, start.z] : plane === 'G18' ? [start.z, start.x, start.y] : [start.y, start.z, start.x];
+  const [endU, endV, endW] = plane === 'G17' ? [end.x, end.y, end.z] : plane === 'G18' ? [end.z, end.x, end.y] : [end.y, end.z, end.x];
+  const [offsetU, offsetV] = plane === 'G17' ? [params.i, params.j] : plane === 'G18' ? [params.k, params.i] : [params.j, params.k];
+  const hasOffset = offsetU !== undefined || offsetV !== undefined;
+  const chord = Math.hypot(endU - startU, endV - startV);
+
+  let cu: number;
+  let cv: number;
+  if (hasOffset) {
+    cu = startU + (offsetU ?? 0);
+    cv = startV + (offsetV ?? 0);
   } else if (params.r !== undefined) {
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const chord = Math.hypot(dx, dy);
     if (chord === 0) return [start, end];
     const h = Math.sqrt(Math.max(0, params.r * params.r - (chord / 2) ** 2));
     // The centre is left of the chord for CCW arcs with positive R (and right for CW); negative R picks the long way.
     const side = (clockwise ? -1 : 1) * (params.r < 0 ? -1 : 1);
-    cx = (start.x + end.x) / 2 - (side * h * dy) / chord;
-    cy = (start.y + end.y) / 2 + (side * h * dx) / chord;
+    const du = endU - startU;
+    const dv = endV - startV;
+    cu = (startU + endU) / 2 - (side * h * dv) / chord;
+    cv = (startV + endV) / 2 + (side * h * du) / chord;
   } else {
     return [start, end];
   }
-  const radius = Math.hypot(start.x - cx, start.y - cy);
-  const a0 = Math.atan2(start.y - cy, start.x - cx);
-  let a1 = Math.atan2(end.y - cy, end.x - cx);
-  if (clockwise) {
+
+  const radius = Math.hypot(startU - cu, startV - cv);
+  const a0 = Math.atan2(startV - cv, startU - cu);
+  let a1 = Math.atan2(endV - cv, endU - cu);
+  if (hasOffset && radius > 1e-4 && chord < 1e-4 * Math.min(1, radius)) {
+    a1 = a0 + (clockwise ? -2 * Math.PI : 2 * Math.PI);
+  } else if (clockwise) {
     while (a1 >= a0) a1 -= 2 * Math.PI;
   } else {
     while (a1 <= a0) a1 += 2 * Math.PI;
   }
+
   const steps = Math.max(4, Math.min(64, Math.ceil((Math.abs(a1 - a0) * radius) / 1)));
   const out: Point3[] = [];
   for (let s = 0; s <= steps; s++) {
     const t = s / steps;
     const a = a0 + (a1 - a0) * t;
-    out.push({ x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a), z: start.z + (end.z - start.z) * t });
+    const u = cu + radius * Math.cos(a);
+    const v = cv + radius * Math.sin(a);
+    const w = startW + (endW - startW) * t;
+    if (plane === 'G17') out.push({ x: u, y: v, z: w });
+    else if (plane === 'G18') out.push({ x: v, y: w, z: u });
+    else out.push({ x: w, y: u, z: v });
   }
   return out;
 }
@@ -148,8 +176,10 @@ export function parseProgram(gcode: string): ParsedProgram {
       if (g === 'G20' || g === 'G21') next.units = g;
       else if (g === 'G90' || g === 'G91') next.distance = g;
       else if (g === 'G17' || g === 'G18' || g === 'G19') next.plane = g;
-      else if (/^G5[4-9]/.test(g)) next.wcs = g;
-      else if (g === 'G93' || g === 'G94') next.feedMode = g;
+      else if (/^G5[4-9](?:\.\d+)?$/.test(g)) {
+        next.wcs = g;
+        next.wcsExplicit = true;
+      } else if (g === 'G93' || g === 'G94') next.feedMode = g;
       else if (g === 'G0' || g === 'G1' || g === 'G2' || g === 'G3') next.motion = g;
       else if (g === 'G80') next.motion = null;
     }
@@ -174,6 +204,12 @@ export function parseProgram(gcode: string): ParsedProgram {
     }
     const hasAxis = 'X' in param || 'Y' in param || 'Z' in param;
     const nonModal = gs.find(g => kNoMotion.has(g));
+    const hasArcCenter =
+      next.plane === 'G17'
+        ? 'I' in param || 'J' in param
+        : next.plane === 'G18'
+          ? 'I' in param || 'K' in param
+          : 'J' in param || 'K' in param;
     let motion = false;
     let path: Point3[] = [];
     if (nonModal === 'G28' || nonModal === 'G30') {
@@ -182,9 +218,10 @@ export function parseProgram(gcode: string): ParsedProgram {
     } else if (hasAxis && nonModal) {
       // G53 moves in machine coordinates, G92 changes the coordinates: the axes named are no longer known.
       if (nonModal === 'G53' || nonModal === 'G92') {
+        pos = { ...pos };
         for (const axis of ['X', 'Y', 'Z'] as const) if (axis in param) pos[axis.toLowerCase() as 'x' | 'y' | 'z'] = NaN;
       }
-    } else if (hasAxis && next.motion) {
+    } else if ((hasAxis || (!nonModal && (next.motion === 'G2' || next.motion === 'G3') && hasArcCenter)) && next.motion) {
       const end = { ...pos };
       for (const axis of ['x', 'y', 'z'] as const) {
         const value = param[axis.toUpperCase()];
@@ -192,9 +229,15 @@ export function parseProgram(gcode: string): ParsedProgram {
         end[axis] = next.distance === 'G91' ? pos[axis] + value * scale : value * scale;
       }
       motion = true;
-      if ((next.motion === 'G2' || next.motion === 'G3') && next.plane === 'G17') {
+      if (next.motion === 'G2' || next.motion === 'G3') {
         const scaled = (v: number | undefined) => (v === undefined ? undefined : v * scale);
-        path = arcPoints(pos, end, { i: scaled(param.I), j: scaled(param.J), r: scaled(param.R) }, next.motion === 'G2');
+        path = arcPoints(
+          pos,
+          end,
+          next.plane,
+          { i: scaled(param.I), j: scaled(param.J), k: scaled(param.K), r: scaled(param.R) },
+          next.motion === 'G2'
+        );
       } else {
         path = [pos, end];
       }
@@ -219,7 +262,28 @@ function distanceToPath(p: Point3, path: Point3[]) {
   return best;
 }
 
-const isKnown = (p: Point3) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+const isKnownXY = (p: Point3) => Number.isFinite(p.x) && Number.isFinite(p.y);
+const isKnown = (p: Point3) => isKnownXY(p) && Number.isFinite(p.z);
+
+/** Vertical XY-stationary G0/G1 plunge or rapid after a G53/G28/G30 retract where only Z became unknown. */
+function isVerticalZRestart(line: GcodeLine) {
+  const code = motionCode(line);
+  return (
+    (code === 'G0' || code === 'G1') &&
+    isKnownXY(line.start) &&
+    isKnown(line.end) &&
+    line.start.x === line.end.x &&
+    line.start.y === line.end.y
+  );
+}
+
+const isResumableMove = (line: GcodeLine) => isKnown(line.end) && (isKnown(line.start) || isVerticalZRestart(line));
+
+/** G10 L2 P-number (1–6) for G54–G59, or null for extended/invalid WCS (e.g. G59.1–G59.3). */
+export function wcsOffsetNumber(wcs: string): number | null {
+  const match = /^G5([4-9])$/.exec(wcs.trim().toUpperCase());
+  return match ? Number(match[1]) - 3 : null;
+}
 
 /**
  * Motion lines looked at before the reported read position. FluidNC reads ahead of the tool by its planner buffer
@@ -257,8 +321,11 @@ export function findRestartLine(program: ParsedProgram, percent: number, lastWor
     const line = program.lines[i]!;
     if (!line.motion) continue;
     seen++;
-    if (!isKnown(line.start) || !isKnown(line.end)) continue;
-    const distance = distanceToPath(lastWorkPos, line.path);
+    if (!isResumableMove(line)) continue;
+    const path = isKnown(line.start)
+      ? line.path
+      : [{ x: line.end.x, y: line.end.y, z: Number.isFinite(lastWorkPos.z) ? Math.max(line.end.z, lastWorkPos.z) : line.end.z }, line.end];
+    const distance = distanceToPath(lastWorkPos, path);
     candidates.push({ line: i, distance });
     if (!best || distance < best.distance) best = { line: i, distance };
   }
@@ -273,6 +340,8 @@ export interface ResumeOptions {
   line: number;
   /** Machine Z to retract to before any XY move (`G53 G0 Z…`). */
   safeZMachine: number;
+  /** Highest work Z allowed for the plunge clearance approach (clamps `resumeZ + plungeClearance`). */
+  maxWorkZ?: number;
   /** Seconds to wait after starting the spindle. */
   spindleDwell?: number;
   /** Rapid down to this far (mm) above the restart point, then feed down. */
@@ -330,12 +399,13 @@ function lineFeedMm(line: GcodeLine): number | null {
   return feed !== null && Number.isFinite(feed) && feed > 0 ? feed : null;
 }
 
-/** The last usable Z-only G1 plunge feed, or the restart line's own feed, in mm/min. */
+/** The last usable downward cutting feed (vertical G1, ramped G1, or helical G2/G3), or the restart line's own feed, in mm/min. */
 function plungeFeedMm(program: ParsedProgram, line: number): number | null {
   for (let i = line - 1; i >= 0; i--) {
     const l = program.lines[i]!;
-    if (!l.motion || motionCode(l) !== 'G1') continue;
-    if (l.end.z < l.start.z && l.end.x === l.start.x && l.end.y === l.start.y) {
+    const code = l.motion ? motionCode(l) : null;
+    if (code !== 'G1' && code !== 'G2' && code !== 'G3') continue;
+    if (l.end.z < l.start.z || (code === 'G1' && Number.isNaN(l.start.z) && isVerticalZRestart(l))) {
       const feed = lineFeedMm(l);
       if (feed !== null) return feed;
     }
@@ -343,36 +413,64 @@ function plungeFeedMm(program: ParsedProgram, line: number): number | null {
   return program.lines[line] ? lineFeedMm(program.lines[line]!) : null;
 }
 
+const kEncoder = new TextEncoder();
+
+function buildResumeComment(name: string | undefined, line: number): string {
+  const prefix = '(camNC resume';
+  const suffix = ` from line ${line + 1})`;
+  const cleanName = name
+    ? name
+        .replace(/[();]/g, '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+    : '';
+  const maxNameBytes = kMaxGcodeLine - kEncoder.encode(`${prefix} of ${suffix}`).length;
+  if (cleanName && maxNameBytes > 0) {
+    const chars = [...cleanName];
+    while (chars.length > 0 && kEncoder.encode(chars.join('')).length > maxNameBytes) chars.pop();
+    const trimmed = chars.join('').trimEnd();
+    if (trimmed) return `${prefix} of ${trimmed}${suffix}`;
+  }
+  const fallback = `${prefix}${suffix}`;
+  if (kEncoder.encode(fallback).length <= kMaxGcodeLine) return fallback;
+  const chars = [...fallback.slice(0, -1)];
+  while (chars.length > 0 && kEncoder.encode(`${chars.join('')})`).length > kMaxGcodeLine) chars.pop();
+  return `${chars.join('')})`;
+}
+
 /**
  * The program that continues `program` at `options.line`:
  * modal state → retract (G53) → over the restart point → confirm (M0) → spindle → plunge → the rest.
  */
 export function buildResumeProgram(program: ParsedProgram, options: ResumeOptions): ResumeProgram {
-  const { line, safeZMachine, spindleDwell = 5, plungeClearance = 2 } = options;
+  const { line, safeZMachine, maxWorkZ, spindleDwell = 5, plungeClearance = 2 } = options;
   const target = program.lines[line];
   if (!target) throw new Error(`Line ${line + 1} is past the end of the program`);
   if (!target.motion) throw new Error(`Line ${line + 1} is not a move`);
-  if (!isKnown(target.start)) throw new Error(`The position before line ${line + 1} is not known (after a G53/G28 move)`);
+  if (!isResumableMove(target)) throw new Error(`The position before line ${line + 1} is not known (after a G53/G28 move)`);
   const state = target.before;
-  const start = target.start;
+  const resumeZ = Number.isFinite(target.start.z) ? target.start.z : target.end.z;
+  const start: Point3 = { x: target.start.x, y: target.start.y, z: resumeZ };
   const plungeMm = plungeFeedMm(program, line);
   if (plungeMm === null) throw new Error('Cannot resume without a known positive feed rate in units per minute (G94)');
 
   const out: string[] = [];
-  out.push(`(camNC resume${options.name ? ` of ${options.name.replace(/[()]/g, '')}` : ''} from line ${line + 1})`);
+  out.push(buildResumeComment(options.name, line));
   out.push(`G21 G90 G17 G94 ${state.wcs}`);
   out.push(`G53 G0 Z${fmt(safeZMachine)}`);
   out.push(`G0 X${fmt(start.x)} Y${fmt(start.y)}`);
-  out.push('(MSG,Resume: check the bit is clear and the right tool is in, then Resume)');
-  out.push('M0');
+  out.push('M0 (MSG,Resume: check the bit is clear and the right tool is in, then Resume)');
   if (state.spindle !== 'M5') {
     out.push(`${state.spindle}${state.speed !== null ? ` S${fmt(state.speed)}` : ''}`);
     out.push(`G4 P${fmt(spindleDwell)}`);
   }
   if (state.mist) out.push('M7');
   if (state.flood) out.push('M8');
-  out.push(`G0 Z${fmt(start.z + plungeClearance)}`);
-  out.push(`G1 Z${fmt(start.z)} F${fmt(plungeMm)}`);
+  const uncappedApproach = resumeZ + plungeClearance;
+  const cappedApproach = maxWorkZ !== undefined && Number.isFinite(maxWorkZ) ? Math.min(uncappedApproach, maxWorkZ) : uncappedApproach;
+  const approachZ = Math.max(resumeZ, cappedApproach);
+  if (approachZ > resumeZ + 1e-6) out.push(`G0 Z${fmt(approachZ)}`);
+  out.push(`G1 Z${fmt(resumeZ)} F${fmt(plungeMm)}`);
   // The program's own modes for the rest.
   out.push(
     [state.units, state.distance, state.plane, state.feedMode, state.feed !== null ? `F${fmt(state.feed)}` : ''].filter(Boolean).join(' ')
@@ -459,7 +557,7 @@ export function passStarts(program: ParsedProgram): PassStart[] {
       const l = lines[j]!;
       if (!l.motion) continue;
       if (firstMove < 0) firstMove = j;
-      if (motionCode(l) !== 'G0' && isKnown(l.start)) {
+      if (motionCode(l) !== 'G0' && isResumableMove(l)) {
         firstFeed = j;
         break;
       }

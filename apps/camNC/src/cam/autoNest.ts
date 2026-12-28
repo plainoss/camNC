@@ -112,14 +112,14 @@ function better(a: Plan, b: Plan | undefined, objective: NestObjective): boolean
  * worse than that.
  */
 export function autoNest(
-  items: { id: string; w: number; h: number }[],
+  items: { id: string; w: number; h: number; area?: number }[],
   sheets: NestSheet[],
   pack: SheetPacker,
   opts: { seed?: number; restarts?: number; objective?: NestObjective } = {}
 ): AutoNestResult {
   const objective = opts.objective ?? 'boards';
   const sheetArea = sheets.map(s => s.w * s.h);
-  const partArea = items.map(i => i.w * i.h);
+  const partArea = items.map(i => i.area ?? i.w * i.h);
   const memo = new Map<string, Fill>();
   // The parts that `pack` places when offered `offer`, re-packed until the placed set packs on its own (MaxRects
   // isn't monotonic: a subset can come out differently).

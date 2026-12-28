@@ -3,11 +3,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { page, userEvent } from '@vitest/browser/context';
 import { parseCadDocument } from '@wbcnc/cad';
 import { endCadSession } from '@wbcnc/cad-editor/session';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { CadEditor } from './CadEditor';
 import { solveCadDocument } from './solveCad';
 import tray from '../../../../packages/cad-script/fixtures/designs/divided-tray.json';
 import { studioCommand } from './studioToolbarTesting';
+
+vi.mock('@/viewport/ModelViewport', () => import('./mockModelViewport'));
 
 const initialViewport = { width: window.innerWidth, height: window.innerHeight };
 const viewports = [

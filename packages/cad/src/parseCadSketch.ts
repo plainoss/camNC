@@ -3,7 +3,52 @@ import { linearPatternIssue } from './pattern';
 import { splineHandleIssue } from './splineHandles';
 import { constraintEntityIds, entityPointIds } from './entityReferences';
 import { number, reference } from './parseCadChecks';
-import type { CadSketch } from './types';
+import type { CadSketch, CadUsedCurveReference, CadUsedPointReference } from './types';
+
+function checkUsedBase(used: unknown): asserts used is { partId: string; copyId?: string; side: 'top' | 'bottom' } {
+  if (!used || typeof used !== 'object' || Array.isArray(used)) throw new Error('Invalid used reference');
+  const candidate = used as Record<string, unknown>;
+  reference(candidate.partId);
+  if (candidate.copyId !== undefined) reference(candidate.copyId);
+  if (candidate.side !== 'top' && candidate.side !== 'bottom') throw new Error('Invalid used reference side');
+}
+
+function checkUsedPoint(used: unknown): asserts used is CadUsedPointReference {
+  checkUsedBase(used);
+  const candidate = used as Record<string, unknown>;
+  if (candidate.pointId !== undefined) reference(candidate.pointId);
+  if (candidate.featureId !== undefined) reference(candidate.featureId);
+  if (candidate.entityId !== undefined) reference(candidate.entityId);
+  if (
+    candidate.vertexIndex !== undefined &&
+    (typeof candidate.vertexIndex !== 'number' || !Number.isInteger(candidate.vertexIndex) || candidate.vertexIndex < 0)
+  )
+    throw new Error('Invalid used reference vertex index');
+  if (candidate.role !== undefined && candidate.role !== 'center' && candidate.role !== 'start' && candidate.role !== 'end')
+    throw new Error('Invalid used reference role');
+  if (candidate.pierce !== undefined) {
+    if (!candidate.pierce || typeof candidate.pierce !== 'object' || Array.isArray(candidate.pierce))
+      throw new Error('Invalid used pierce reference');
+    const pierce = candidate.pierce as Record<string, unknown>;
+    checkUsedPoint(pierce.a);
+    checkUsedPoint(pierce.b);
+  }
+  if (
+    candidate.pierce === undefined &&
+    candidate.pointId === undefined &&
+    candidate.featureId === undefined &&
+    candidate.entityId === undefined
+  )
+    throw new Error('Invalid used point reference target');
+}
+
+function checkUsedCurve(used: unknown): asserts used is CadUsedCurveReference {
+  checkUsedBase(used);
+  const candidate = used as Record<string, unknown>;
+  if (candidate.entityId !== undefined) reference(candidate.entityId);
+  if (candidate.featureId !== undefined) reference(candidate.featureId);
+  if (candidate.entityId === undefined && candidate.featureId === undefined) throw new Error('Invalid used curve reference target');
+}
 
 /** Check a loaded sketch's entities and constraints, adding their IDs with `add`. */
 export function checkCadSketch(sketch: CadSketch, add: (id: unknown) => void): void {
@@ -18,7 +63,13 @@ export function checkCadSketch(sketch: CadSketch, add: (id: unknown) => void): v
       number(e.y);
       if (e.fixed !== undefined && typeof e.fixed !== 'boolean') throw new Error('Invalid fixed flag');
       if (e.standalone !== undefined && typeof e.standalone !== 'boolean') throw new Error('Invalid standalone point flag');
+      if (e.used !== undefined) checkUsedPoint(e.used);
     } else {
+      if (e.type === 'line' || e.type === 'circle' || e.type === 'arc') {
+        if (e.used !== undefined) checkUsedCurve(e.used);
+      } else if ('used' in e && (e as { used?: unknown }).used !== undefined) {
+        throw new Error('Invalid used reference');
+      }
       if (e.type === 'bezier' || e.type === 'spline') {
         if (!Array.isArray(e.controlPointIds)) throw new Error('Invalid curve controls');
       }
@@ -85,6 +136,7 @@ export function checkCadSketch(sketch: CadSketch, add: (id: unknown) => void): v
         'perpendicular',
         'equal',
         'tangent',
+        'normal',
         'angle',
         'offset',
       ].includes(c.type)
@@ -163,12 +215,42 @@ export function checkCadSketch(sketch: CadSketch, add: (id: unknown) => void): v
     if (c.type === 'offset') {
       if (!Array.isArray(c.members) || c.members.length === 0) throw new Error('An offset needs copied geometry.');
       for (const member of c.members) {
-        if (!member || !['line', 'circle', 'arc'].includes(member.kind) || (member.side !== 1 && member.side !== -1))
+        if (
+          !member ||
+          !['line', 'circle', 'arc', 'ellipse', 'conic', 'bezier', 'spline'].includes(member.kind) ||
+          (member.side !== 1 && member.side !== -1)
+        )
           throw new Error('Invalid offset member.');
-        if ((member.kind === 'line' || member.kind === 'arc') && typeof member.endpoints !== 'boolean')
-          throw new Error('Invalid offset endpoint relationship.');
         reference(member.sourceId);
         reference(member.targetId);
+        if (member.kind === 'line' || member.kind === 'arc') {
+          if (typeof member.endpoints !== 'boolean') throw new Error('Invalid offset endpoint relationship.');
+          if (member.openEnd !== undefined && member.openEnd !== 'start' && member.openEnd !== 'end')
+            throw new Error('Invalid offset endpoint relationship.');
+        } else if (member.kind === 'circle') {
+          if ('openEnd' in member && (member as { openEnd?: unknown }).openEnd !== undefined)
+            throw new Error('Invalid offset endpoint relationship.');
+        } else {
+          const source = entityMap.get(member.sourceId);
+          const target = entityMap.get(member.targetId);
+          if (!source || source.type !== member.kind || !target || target.type !== 'spline') throw new Error('Invalid offset member.');
+          const closed = member.kind === 'ellipse' || (source.type === 'spline' && !!source.closed);
+          if (closed) {
+            if (
+              !target.closed ||
+              ('endpoints' in member && (member as { endpoints?: unknown }).endpoints !== undefined) ||
+              ('openEnd' in member && (member as { openEnd?: unknown }).openEnd !== undefined)
+            )
+              throw new Error('Invalid offset endpoint relationship.');
+          } else if (
+            target.closed ||
+            !('endpoints' in member) ||
+            typeof member.endpoints !== 'boolean' ||
+            (member.openEnd !== undefined && member.openEnd !== 'start' && member.openEnd !== 'end')
+          ) {
+            throw new Error('Invalid offset endpoint relationship.');
+          }
+        }
       }
     }
     if ('labelPlacement' in c && c.labelPlacement !== undefined) {

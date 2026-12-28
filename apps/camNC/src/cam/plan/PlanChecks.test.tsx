@@ -107,4 +107,53 @@ describe('PlanChecks', () => {
     expect(container.querySelector('details')).toBeNull();
     expect(screen.getByText(/Safety checks passed/)).toBeTruthy();
   });
+
+  it('offers Change bit in Settings inside looseTabs problem rows when onOpenSettings is provided', () => {
+    const onOpenSettings = vi.fn();
+    const plan = makePlan({
+      hold: [
+        {
+          part: 'Rail',
+          id: 'rail#0',
+          tabs: [
+            { at: { x: 10, y: 0 }, anchored: true },
+            { at: { x: 50, y: 0 }, anchored: false },
+          ],
+          anchored: 1,
+          ok: false,
+        },
+      ],
+    });
+    const { rerender } = render(
+      <PlanChecks
+        boardKey="board-a:a"
+        plan={plan}
+        board={plan}
+        checked
+        releaseSafety={[]}
+        partOf={() => undefined}
+        canClearHole={() => true}
+        onClearHole={vi.fn()}
+        onOpenSettings={onOpenSettings}
+      />
+    );
+    expect(screen.getByText(/Rail: only 1 of its 2 tabs would hold it, so it would come loose/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Change bit in Settings' }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <PlanChecks
+        boardKey="board-a:a"
+        plan={plan}
+        board={plan}
+        checked
+        releaseSafety={[]}
+        partOf={() => undefined}
+        canClearHole={() => true}
+        onClearHole={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/Rail: only 1 of its 2 tabs would hold it, so it would come loose/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Change bit in Settings' })).toBeNull();
+  });
 });

@@ -17,9 +17,9 @@ afterEach(async () => {
   await page.viewport(1280, 800);
 });
 
-async function setup() {
+async function setup(customSource?: CadDocument) {
   await page.viewport(1776, 1115);
-  const source = createPlateDocument({ width: 100, height: 60, thickness: 18 });
+  const source = customSource ?? createPlateDocument({ width: 100, height: 60, thickness: 18 });
   sessionId = source.id;
   const change = vi.fn<(document: CadDocument) => void>();
   render(
@@ -50,16 +50,16 @@ async function setup() {
       position: { x: box.width / 2 + (dot(right) * box.height) / height, y: box.height / 2 - (dot(up) * box.height) / height },
     });
   };
-  const zBounds = () => {
-    const mesh = props().meshes[0]!;
+  const zBounds = (partId = source.parts[0]!.id) => {
+    const mesh = props().meshes.find(candidate => candidate.partId === partId)!;
     const zs = Array.from(mesh.indices, index => mesh.positions[index * 3 + 2]!);
     return [Math.min(...zs), Math.max(...zs)];
   };
   const unchanged = () => {
     expect(change.mock.calls.at(-1)?.[0] ?? source).toEqual(source);
     expect(screen.getByRole('button', { name: 'Undo (Ctrl or Command Z)' })).toBeDisabled();
-    expect(props().instanceIds).toEqual([source.parts[0]!.id]);
-    expect(props().meshes[0]!.partId).toBe(source.parts[0]!.id);
+    expect(props().instanceIds).toEqual(source.parts.map(part => part.id));
+    expect(props().meshes.map(mesh => mesh.partId)).toEqual(source.parts.map(part => part.id));
   };
   return { source, frame, props, view, click, zBounds, unchanged };
 }
@@ -383,5 +383,48 @@ it('cancels a real captured drag with Escape, restores the original expression, 
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Section view' })).toBeNull());
   expect(screen.queryByRole('button', { name: 'Edit section view' })).toBeNull();
+  unchanged();
+}, 40_000);
+
+it('excludes and includes picked part instances in 3D without editing the design', async () => {
+  const doc = createPlateDocument({ width: 80, height: 60, thickness: 18 });
+  const leftId = doc.parts[0]!.id;
+  doc.parts[0]!.name = 'Left plate';
+  doc.parts[0]!.placement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+  const right = createPlateDocument({ width: 80, height: 60, thickness: 18 }).parts[0]!;
+  const rightId = right.id;
+  right.name = 'Right plate';
+  right.placement = { position: [120, 0, 0], rotation: [0, 0, 0, 1] };
+  doc.parts.push(right);
+
+  const { view, click, zBounds, unchanged } = await setup(doc);
+  await view(5, 1);
+  const dialog = await openTopSection('9');
+  await waitFor(() => {
+    expect(zBounds(leftId)).toEqual([0, 9]);
+    expect(zBounds(rightId)).toEqual([0, 9]);
+  });
+
+  const excludeGroup = within(dialog).getByRole('group', { name: 'Items to exclude' });
+  await userEvent.click(within(excludeGroup).getByText('Items to exclude'));
+  expect(excludeGroup).toHaveAttribute('data-active');
+
+  await click([40, 30, 9]);
+  await waitFor(() => expect(within(excludeGroup).getByRole('button', { name: 'Remove Left plate' })).toBeVisible());
+  await waitFor(() => {
+    expect(zBounds(leftId)).toEqual([0, 18]);
+    expect(zBounds(rightId)).toEqual([0, 9]);
+  });
+
+  await userEvent.click(within(dialog).getByRole('tab', { name: 'Include' }));
+  await waitFor(() => {
+    expect(zBounds(leftId)).toEqual([0, 9]);
+    expect(zBounds(rightId)).toEqual([0, 18]);
+  });
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm section view' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Section view' })).toBeNull());
+  expect(zBounds(leftId)).toEqual([0, 9]);
+  expect(zBounds(rightId)).toEqual([0, 18]);
   unchanged();
 }, 40_000);

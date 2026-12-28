@@ -1,3 +1,4 @@
+import { normalizeAngleDeg, toPlacementFields } from '@wbcnc/cam/nest';
 import { getCncApi } from '@/lib/fluidnc/machine';
 import { useStore } from '@/store/store';
 import { toast } from '@wbcnc/ui/components/sonner';
@@ -21,7 +22,7 @@ import {
   type BedPart,
   type BedSelection,
 } from './bedEdit';
-import { entryHolds, entryRotation, entrySide, useCamMachine } from './camMachine';
+import { entryHolds, entryRotation, entrySide, isManufacturingLocked, useCamMachine } from './camMachine';
 import { useMachineLockReason, useMachineSetupLocked } from './useMachineBusy';
 import { useMachineQueue } from './useMachineQueue';
 
@@ -47,7 +48,7 @@ function Editor() {
   const setBed = useBedEdit(s => s.setBed);
   const overlay = useCamMachine(s => s.overlay);
   const setOverlay = useCamMachine(s => s.setOverlay);
-  const { mode, setMode, setApply } = useBedEdit();
+  const { mode, setMode, setApply, setPlace } = useBedEdit();
   const side = current ? entrySide(current) : 'a';
   const busy = useMachineSetupLocked();
   const lockReason = useMachineLockReason();
@@ -89,6 +90,40 @@ function Editor() {
     return () => setApply(null);
   }, [setApply]);
 
+  // Quick-placement actions save exact coordinates silently without 0.1 mm rounding drift or an Undo entry.
+  const place = (at: { x: number; y: number }) => {
+    const state = useCamMachine.getState();
+    if (
+      !Number.isFinite(at.x) ||
+      !Number.isFinite(at.y) ||
+      isManufacturingLocked() ||
+      busy ||
+      state.preparingRun ||
+      !current ||
+      !board ||
+      state.overlay?.boardId !== board.id
+    )
+      return false;
+    const activeSide = entrySide(current);
+    if ((state.overlay?.side ?? activeSide) !== activeSide) return false;
+    const deg = board.bed?.[activeSide]?.deg;
+    const spot = { x: at.x, y: at.y, ...(deg !== undefined && { deg }) };
+    return save(
+      {
+        boardId: board.id,
+        what: 'Board placed',
+        patch: { bed: { ...board.bed, [activeSide]: spot } },
+      },
+      true
+    );
+  };
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  useEffect(() => {
+    setPlace(at => placeRef.current(at));
+    return () => setPlace(null);
+  }, [setPlace]);
+
   // The board was planned again (a hold moved here or in Boards): the overlay shows its holds as they are now.
   const holds = current ? entryHolds(current) : null;
   const holdsKey = JSON.stringify([holds?.holds, holds?.holdClash, holds?.bit, holds?.stockTop, holds?.path?.length]);
@@ -128,7 +163,16 @@ function Editor() {
           const inst = instances.find(i => i.id === p.id);
           const r = inst ? placedRect(p, inst) : { w: 0, h: 0 };
           const movable = nest.placements.length > 1 || !board?.size.fit;
-          return { id: p.id, name: inst?.name ?? p.id, x: p.x, y: p.y, w: r.w, h: r.h, rotated: p.rotated, movable };
+          return {
+            id: p.id,
+            name: inst?.name ?? p.id,
+            x: p.x,
+            y: p.y,
+            w: r.w,
+            h: r.h,
+            ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf),
+            movable,
+          };
         })
       : [];
   const bedKey = JSON.stringify([board?.id, parts, locked, side, deg]);
@@ -210,7 +254,7 @@ function Editor() {
       const edit = movePart(board, current.board.nest, instances, nestBit, sel.id, {
         x: p.x + local.x,
         y: p.y + local.y,
-        rotated: p.rotated,
+        ...toPlacementFields(normalizeAngleDeg(p.angleDeg, p.rotated), p.inHoleOf),
       });
       if (edit?.exact) save(edit);
       else

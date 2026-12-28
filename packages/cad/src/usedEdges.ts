@@ -1,116 +1,242 @@
-import { cadFaceFrame, resolveDrawnPlacements } from './drawnOn';
+import { resolveDrawnPlacements } from './drawnOn';
 import { resolvePartPatterns } from './partPatterns';
-import { isCadPart } from './features';
-import { placePoint } from './placement';
-import type { CadDocument, CadPart, CadPointEntity, CadSketch } from './types';
+import type { Vec3 } from './placement';
+import { CAD_GEOMETRY_TOLERANCE } from './tolerances';
+import type {
+  CadDocument,
+  CadEntity,
+  CadPart,
+  CadPointEntity,
+  CadSketch,
+  CadUsedCurveReference,
+  CadUsedPointReference,
+  EvaluatedCadPart,
+} from './types';
+import {
+  cadSketchFrame,
+  cornerAt,
+  curveRolePoint,
+  dot,
+  filletedArcs,
+  fitCirclePolygon,
+  kOnPlane,
+  localNormal,
+  localToWorld,
+  onPlane,
+  projectArc2D,
+  sketchForCut,
+} from './usedEdgesMath';
+import { evaluateSourceParts, findCutForFeature, resolveFeatureDocument } from './usedEdgesSources';
 
-type Vec3 = [number, number, number];
-type Frame = { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 };
-type CornerInstance = Pick<NonNullable<CadPointEntity['used']>, 'partId' | 'copyId'>;
+export { arcKey, cadSketchFrame, circleKey, cornerKey, type CadAnalyticCurve2D } from './usedEdgesMath';
+export { cadCornerSources, cadCurveSources, cadEndpointSourceAtWorld } from './usedEdgesSources';
 
-/**
- * Where a corner of a part is in the studio: a point of its sketch, on its top or its bottom. Its sketch's axes come
- * from the plane or face it's drawn on rather than its saved turn, which is kept to nine places: turned through that, a
- * corner 600 mm out lands a micrometre off, enough that an upright edge used from it isn't upright, and a sketch tied
- * to both its ends can't be solved.
- */
-function cornerAt(document: CadDocument, part: CadPart, pointId: string, side: 'top' | 'bottom', copyId?: string): Vec3 | null {
-  if (part.thin || (!part.drawnOn && !part.placement)) return null;
-  const point = part.sketch.entities.find((entity): entity is CadPointEntity => entity.type === 'point' && entity.id === pointId);
-  const frame = cadSketchFrame(document, part);
-  if (!point || !frame) return null;
-  if (copyId) {
-    const copy = part.copies?.find(copy => copy.id === copyId);
-    return copy?.placement
-      ? placePoint(copy.placement, [copy.mirrored ? -point.x : point.x, point.y, side === 'top' ? part.thickness : 0])
+function resolveAnalyticSpec(
+  kind: 'circle' | 'arc',
+  document: CadDocument,
+  part: CadPart,
+  used: CadUsedCurveReference,
+  evaluated?: EvaluatedCadPart
+) {
+  let sketch = part.sketch,
+    z = used.side === 'top' ? part.thickness : 0,
+    underside = false;
+  if (kind === 'arc' && used.featureId?.startsWith('fillet:')) {
+    const hit = filletedArcs(part).find(item => item.featureId === used.featureId);
+    return hit
+      ? {
+          localCenter: { x: hit.center.x, y: hit.center.y },
+          radius: hit.arc.radius,
+          startAngle: hit.arc.startAngle,
+          endAngle: hit.arc.endAngle,
+          z,
+          underside,
+        }
       : null;
   }
-  // Detach freezes a part at an explicit placement instead of a live support plane; its used corners still follow it.
-  if (!part.drawnOn && part.placement) return placePoint(part.placement, [point.x, point.y, side === 'top' ? part.thickness : 0]);
-  // Where the sketch's origin is, as the part is placed, which takes in a move by a transform. Its underside sits there.
-  const inward = part.drawnOn?.inward ? -part.thickness : 0;
-  const origin = part.placement?.position ?? frame.origin.map((value, axis) => value + frame.normal[axis]! * inward);
-  const up = side === 'top' ? part.thickness : 0;
-  return [0, 1, 2].map(axis => origin[axis]! + frame.x[axis]! * point.x + frame.y[axis]! * point.y + frame.normal[axis]! * up) as Vec3;
-}
-
-/** A point of the studio seen on a sketch's plane, in that sketch's own mm. */
-const onPlane = (frame: Frame, at: Vec3) => {
-  const d = [0, 1, 2].map(axis => at[axis]! - frame.origin[axis]!);
-  return {
-    x: d[0]! * frame.x[0] + d[1]! * frame.x[1] + d[2]! * frame.x[2],
-    y: d[0]! * frame.y[0] + d[1]! * frame.y[1] + d[2]! * frame.y[2],
-  };
-};
-
-/** The plane a part's sketch lies on, in the studio. */
-export function cadSketchFrame(document: CadDocument, part: CadPart): Frame | null {
-  const frame = cadFaceFrame(document, part.drawnOn?.on ?? { plane: 'top' });
-  if ('error' in frame) return null;
-  const offset = part.drawnOn?.offset ?? 0;
-  return { ...frame, origin: frame.origin.map((value, axis) => value + frame.normal[axis]! * offset) as Vec3 };
-}
-
-/**
- * The corners of the other parts, as a sketch on `frame` sees them, so an edge used from the view can be tied to the
- * corners it runs between. Keys are positions rounded to a thousandth of a mm.
- */
-export function cadCornerSources(
-  document: CadDocument,
-  frame: Frame,
-  except?: string,
-  sourcePart?: string | CornerInstance
-): Map<string, NonNullable<CadPointEntity['used']>> {
-  const sources = new Map<string, NonNullable<CadPointEntity['used']>>();
-  const sourcePartId = typeof sourcePart === 'string' ? sourcePart : sourcePart?.partId;
-  for (const part of document.parts) {
-    if (
-      part.id === except ||
-      (sourcePartId && part.id !== sourcePartId) ||
-      !isCadPart(part) ||
-      part.thin ||
-      (!part.drawnOn && !part.placement)
-    )
-      continue;
-    for (const entity of part.sketch.entities) {
-      if (entity.type !== 'point' || entity.construction) continue;
-      // A picked physical source must not fall back to the seed or another coincident copy.
-      for (const copyId of typeof sourcePart === 'object' ? [sourcePart.copyId] : [undefined, ...(part.copies ?? []).map(copy => copy.id)])
-        for (const side of ['top', 'bottom'] as const) {
-          const at = cornerAt(document, part, entity.id, side, copyId);
-          if (!at) continue;
-          const { x, y } = onPlane(frame, at);
-          const key = cornerKey(x, y);
-          if (!sources.has(key)) sources.set(key, { partId: part.id, pointId: entity.id, side, ...(copyId && { copyId }) });
-        }
+  if (used.featureId?.startsWith('cut:')) {
+    const found = findCutForFeature(document, part, used.featureId, used.copyId, evaluated);
+    if (!found) return null;
+    z = found.z;
+    const entry = sketchForCut(part, found.cut.regionId);
+    if (!entry || !used.entityId) {
+      if (kind === 'circle') {
+        const fitted = fitCirclePolygon(found.cut.outline);
+        return fitted
+          ? { localCenter: { x: fitted.cx, y: fitted.cy }, radius: fitted.r, startAngle: 0, endAngle: 0, z, underside: false }
+          : null;
+      }
+      return null;
     }
+    sketch = entry.sketch;
+    underside = entry.underside;
   }
-  return sources;
+  if (!used.entityId) return null;
+  const curve = sketch.entities.find(e => e.id === used.entityId);
+  if (!curve || curve.type !== kind) return null;
+  const center = sketch.entities.find((e): e is CadPointEntity => e.type === 'point' && e.id === curve.centerId);
+  if (!center) return null;
+  return {
+    localCenter: { x: center.x, y: center.y },
+    radius: curve.radius,
+    startAngle: curve.type === 'arc' ? curve.startAngle : 0,
+    endAngle: curve.type === 'arc' ? curve.endAngle : 0,
+    z,
+    underside,
+  };
 }
 
-export const cornerKey = (x: number, y: number) => `${Math.round(x * 1000) / 1000 || 0},${Math.round(y * 1000) / 1000 || 0}`;
+function resolveEvaluatedPointWorld(
+  document: CadDocument,
+  part: CadPart,
+  used: CadUsedPointReference,
+  evaluated?: EvaluatedCadPart
+): Vec3 | null {
+  if (used.pointId && !used.featureId && !used.entityId) return cornerAt(document, part, used.pointId, used.side, used.copyId);
+  const zSide = used.side === 'top' ? part.thickness : 0;
+  if (used.featureId?.startsWith('fillet:')) {
+    const hit = filletedArcs(part).find(item => item.featureId === used.featureId);
+    const pt = hit && (used.role === 'center' ? hit.center : used.role === 'end' ? hit.end : hit.start);
+    return pt ? localToWorld(document, part, [pt.x, pt.y, zSide], used.copyId) : null;
+  }
+  if (used.featureId?.startsWith('cut:')) {
+    const found = findCutForFeature(document, part, used.featureId, used.copyId, evaluated);
+    if (!found) return null;
+    const entry = sketchForCut(part, found.cut.regionId);
+    if (entry && used.entityId) {
+      const pt = used.role
+        ? curveRolePoint(entry.sketch, used.entityId, used.role)
+        : entry.sketch.entities.find((e): e is CadPointEntity => e.type === 'point' && e.id === used.entityId);
+      return pt ? localToWorld(document, part, [entry.underside ? -pt.x : pt.x, pt.y, found.z], used.copyId) : null;
+    }
+    if (used.role === 'center') {
+      const fitted = fitCirclePolygon(found.cut.outline);
+      return fitted ? localToWorld(document, part, [fitted.cx, fitted.cy, found.z], used.copyId) : null;
+    }
+    const poly = found.islandIdx !== undefined ? found.cut.islands[found.islandIdx] : found.cut.outline;
+    const pt = used.vertexIndex !== undefined ? poly?.[used.vertexIndex] : undefined;
+    return pt ? localToWorld(document, part, [pt.x, pt.y, found.z], used.copyId) : null;
+  }
+  if (used.featureId?.startsWith('loop:')) {
+    const ev = evaluated ?? evaluateSourceParts(document, new Set([part.id])).get(part.id);
+    const loops = used.copyId && ev?.copyProfiles?.[used.copyId] ? ev.copyProfiles[used.copyId]!.loops : ev?.loops;
+    const pt = used.vertexIndex !== undefined ? loops?.find(l => l.id === used.featureId!.slice(5))?.points[used.vertexIndex] : undefined;
+    return pt ? localToWorld(document, part, [pt.x, pt.y, zSide], used.copyId) : null;
+  }
+  if (used.entityId && used.role) {
+    const pt = curveRolePoint(part.sketch, used.entityId, used.role);
+    return pt ? localToWorld(document, part, [pt.x, pt.y, zSide], used.copyId) : null;
+  }
+  return used.pointId ? cornerAt(document, part, used.pointId, used.side, used.copyId) : null;
+}
+
+const usedRefHasCopyId = (ref: CadUsedPointReference): boolean =>
+  Boolean(ref.copyId || (ref.pierce && (usedRefHasCopyId(ref.pierce.a) || usedRefHasCopyId(ref.pierce.b))));
+const usedRefNeedsEval = (ref: CadUsedPointReference): boolean =>
+  Boolean(ref.featureId || ref.entityId || (ref.pierce && (usedRefNeedsEval(ref.pierce.a) || usedRefNeedsEval(ref.pierce.b))));
+const usedRefPartIds = (ref: CadUsedPointReference): string[] =>
+  ref.pierce ? [ref.partId, ...usedRefPartIds(ref.pierce.a), ...usedRefPartIds(ref.pierce.b)] : [ref.partId];
 
 /**
- * A part's sketch with its used points where the corners they came from are now, so an edge used from another part
- * follows it. A corner that's gone leaves its point where it was, still fixed.
+ * A part's sketch with its used points, circles, and arcs where the references they came from are now, so geometry
+ * used from another part follows it. A source that's gone leaves the geometry where it was, still fixed.
  */
 export function withUsedPoints(document: CadDocument, part: CadPart): CadSketch {
-  if (!part.sketch.entities.some(entity => entity.type === 'point' && entity.used)) return part.sketch;
-  // Copy placements may still be from before this solver pass; regenerate them before reading a bound vertex.
-  if (part.sketch.entities.some(entity => entity.type === 'point' && entity.used?.copyId))
+  if (!part.sketch.entities.some(entity => 'used' in entity && !!entity.used)) return part.sketch;
+  // Copy placements may still be from before this solver pass; regenerate them before reading a bound vertex or curve.
+  if (
+    part.sketch.entities.some(
+      entity => 'used' in entity && entity.used && (entity.type === 'point' ? usedRefHasCopyId(entity.used) : Boolean(entity.used.copyId))
+    )
+  )
     document = resolvePartPatterns(resolveDrawnPlacements(document).document);
   const frame = cadSketchFrame(document, part);
   if (!frame) return part.sketch;
+
+  const needsEval = part.sketch.entities.some(
+    entity =>
+      'used' in entity &&
+      entity.used &&
+      (entity.type === 'circle' || entity.type === 'arc' || (entity.type === 'point' && usedRefNeedsEval(entity.used)))
+  );
+  const resolvedDoc = needsEval ? resolveFeatureDocument(document) : document;
+  const evaluatedMap = needsEval
+    ? evaluateSourceParts(
+        resolvedDoc,
+        new Set(
+          part.sketch.entities.flatMap(entity =>
+            'used' in entity && entity.used ? (entity.type === 'point' ? usedRefPartIds(entity.used) : [entity.used.partId]) : []
+          )
+        )
+      )
+    : new Map<string, EvaluatedCadPart>();
+
   let changed = false;
-  const entities = part.sketch.entities.map(entity => {
-    if (entity.type !== 'point' || !entity.used) return entity;
-    const source = document.parts.find(candidate => candidate.id === entity.used!.partId);
-    const at = source && cornerAt(document, source, entity.used.pointId, entity.used.side, entity.used.copyId);
-    if (!at) return entity;
-    const { x, y } = onPlane(frame, at);
-    if (Math.abs(x - entity.x) < 1e-9 && Math.abs(y - entity.y) < 1e-9) return entity;
-    changed = true;
-    return { ...entity, x, y };
+  const entities = part.sketch.entities.map((entity): CadEntity => {
+    if (entity.type === 'point' && entity.used) {
+      if (entity.used.pierce) {
+        const { a, b } = entity.used.pierce;
+        const sourceA = resolvedDoc.parts.find(candidate => candidate.id === a.partId);
+        const sourceB = resolvedDoc.parts.find(candidate => candidate.id === b.partId);
+        const worldA = sourceA && resolveEvaluatedPointWorld(resolvedDoc, sourceA, a, evaluatedMap.get(sourceA.id));
+        const worldB = sourceB && resolveEvaluatedPointWorld(resolvedDoc, sourceB, b, evaluatedMap.get(sourceB.id));
+        if (!worldA || !worldB) return entity;
+        const pA = onPlane(frame, worldA),
+          pB = onPlane(frame, worldB);
+        if (
+          Math.abs(pA.z - pB.z) <= kOnPlane ||
+          !(pA.z * pB.z <= kOnPlane * kOnPlane || Math.abs(pA.z) <= kOnPlane || Math.abs(pB.z) <= kOnPlane)
+        )
+          return entity;
+        const t = Math.max(0, Math.min(1, -pA.z / (pB.z - pA.z)));
+        const x = pA.x + t * (pB.x - pA.x);
+        const y = pA.y + t * (pB.y - pA.y);
+        if (Math.abs(x - entity.x) < 1e-9 && Math.abs(y - entity.y) < 1e-9) return entity;
+        changed = true;
+        return { ...entity, x, y };
+      }
+      const source = resolvedDoc.parts.find(candidate => candidate.id === entity.used!.partId);
+      const at = source && resolveEvaluatedPointWorld(resolvedDoc, source, entity.used, evaluatedMap.get(source.id));
+      if (!at) return entity;
+      const { x, y } = onPlane(frame, at);
+      if (Math.abs(x - entity.x) < 1e-9 && Math.abs(y - entity.y) < 1e-9) return entity;
+      changed = true;
+      return { ...entity, x, y };
+    }
+    if ((entity.type === 'circle' || entity.type === 'arc') && entity.used) {
+      const source = resolvedDoc.parts.find(candidate => candidate.id === entity.used!.partId);
+      const normal = source && localNormal(resolvedDoc, source, entity.used.copyId);
+      if (!source || !normal || Math.abs(dot(normal, frame.normal)) < 1 - 1e-4) return entity;
+      const spec = resolveAnalyticSpec(entity.type, resolvedDoc, source, entity.used, evaluatedMap.get(source.id));
+      if (!spec || !(spec.radius > CAD_GEOMETRY_TOLERANCE)) return entity;
+      if (entity.type === 'circle') {
+        if (Math.abs(spec.radius - entity.radius) < 1e-9) return entity;
+        changed = true;
+        return { ...entity, radius: spec.radius };
+      }
+      const proj = projectArc2D(
+        resolvedDoc,
+        source,
+        frame,
+        spec.localCenter,
+        spec.radius,
+        spec.startAngle,
+        spec.endAngle,
+        spec.z,
+        spec.underside,
+        entity.used.copyId
+      );
+      if (!proj) return entity;
+      if (
+        Math.abs(proj.r - entity.radius) < 1e-9 &&
+        Math.abs(proj.startAngle - entity.startAngle) < 1e-9 &&
+        Math.abs(proj.endAngle - entity.endAngle) < 1e-9
+      )
+        return entity;
+      changed = true;
+      return { ...entity, radius: proj.r, startAngle: proj.startAngle, endAngle: proj.endAngle };
+    }
+    return entity;
   });
   return changed ? { ...part.sketch, entities } : part.sketch;
 }

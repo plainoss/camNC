@@ -35,6 +35,9 @@ export interface CarvingItemV1 {
   y: number;
   /** Degrees counter-clockwise, in [0, 360). */
   rotation: number;
+  /** Mirror horizontally / vertically about the artwork's local origin, before rotation. */
+  flipX?: boolean;
+  flipY?: boolean;
   /** Centred on (0, 0), unrotated; drawn again only when art or height changes. */
   outline: Loop[];
   /** Original generated artwork survives local preparation, save/reopen and later size/detail changes. */
@@ -88,12 +91,25 @@ export const newCutout = (taped: boolean): CarvingCutoutV1 => ({ shape: 'outline
 export const cutoutOutline = (carving: Pick<CarvingV1, 'region' | 'cutout'>): Loop[] =>
   carving.cutout ? cutoutSilhouette(carving.region, carving.cutout.shape, carving.cutout.margin) : [];
 
-/** Rotate about the artwork's centre, then move it onto the board. */
+/** Mirror a local outline about (0, 0) before rotation/placement, preserving loop winding on odd reflections. */
+export function flipOutlineLocal(outline: Loop[], flipX?: boolean, flipY?: boolean): Loop[] {
+  const fx = Boolean(flipX);
+  const fy = Boolean(flipY);
+  if (!fx && !fy) return outline;
+  const reverse = fx !== fy;
+  return outline.map(loop => {
+    const mirrored = loop.map(p => ({ x: fx ? -p.x : p.x, y: fy ? -p.y : p.y }));
+    return reverse ? mirrored.reverse() : mirrored;
+  });
+}
+
+/** Mirror locally if flipped, rotate about the artwork's centre, then move it onto the board. */
 export function placeItem(item: CarvingItemV1): Loop[] {
+  const local = flipOutlineLocal(item.outline, item.flipX, item.flipY);
   const angle = (item.rotation * Math.PI) / 180;
   const c = Math.cos(angle),
     s = Math.sin(angle);
-  return item.outline.map(loop => loop.map(p => ({ x: item.x + p.x * c - p.y * s, y: item.y + p.x * s + p.y * c })));
+  return local.map(loop => loop.map(p => ({ x: item.x + p.x * c - p.y * s, y: item.y + p.x * s + p.y * c })));
 }
 
 export const carvingRegion = (items: CarvingItemV1[]): Loop[] => unionPaths(items.flatMap(placeItem));
@@ -120,7 +136,14 @@ function followArtwork(points: { x: number; y: number }[], before: CarvingItemV1
   const moved = new Map(
     after.flatMap(next => {
       const was = before.find(item => item.id === next.id);
-      const same = !was || (was.x === next.x && was.y === next.y && was.rotation === next.rotation && was.height === next.height);
+      const same =
+        !was ||
+        (was.x === next.x &&
+          was.y === next.y &&
+          was.rotation === next.rotation &&
+          was.height === next.height &&
+          Boolean(was.flipX) === Boolean(next.flipX) &&
+          Boolean(was.flipY) === Boolean(next.flipY));
       return same || !was.outline.length ? [] : [[was.id, { was, next }] as const];
     })
   );
@@ -136,13 +159,20 @@ function followArtwork(points: { x: number; y: number }[], before: CarvingItemV1
     const move = owner && moved.get(owner.id);
     if (!move) return q;
     const { was, next } = move;
-    const turn = ((next.rotation - was.rotation) * Math.PI) / 180,
+    const wasAngle = (was.rotation * Math.PI) / 180,
+      nextAngle = (next.rotation * Math.PI) / 180,
       scale = was.height ? next.height / was.height : 1;
-    const c = Math.cos(turn) * scale,
-      s = Math.sin(turn) * scale,
+    const wc = Math.cos(wasAngle),
+      ws = Math.sin(wasAngle),
+      nc = Math.cos(nextAngle),
+      ns = Math.sin(nextAngle),
       dx = q.x - was.x,
       dy = q.y - was.y;
-    return { x: next.x + dx * c - dy * s, y: next.y + dx * s + dy * c };
+    let lx = (dx * wc + dy * ws) * scale;
+    let ly = (-dx * ws + dy * wc) * scale;
+    if (Boolean(was.flipX) !== Boolean(next.flipX)) lx = -lx;
+    if (Boolean(was.flipY) !== Boolean(next.flipY)) ly = -ly;
+    return { x: next.x + lx * nc - ly * ns, y: next.y + lx * ns + ly * nc };
   });
 }
 

@@ -224,20 +224,15 @@ export function slopeFinishOperation(
     lines.push(k % 2 ? [to, from] : [from, to]);
   }
   const feed = s.finishFeed ?? s.feed;
-  const passes: Pass[] = [];
-  let current: Vec3[] | undefined;
-  const flush = () => {
-    if (current && current.length > 1)
-      passes.push({
-        pts: current,
-        feeds: [s.plungeFeed, ...current.slice(1).map(() => feed)],
-        phase: 'finish',
-        entry: 'plunge',
-        link: 'retract',
-      });
-    current = undefined;
-  };
-  for (const line of lines) {
+  interface RunNode {
+    lineIndex: number;
+    pts: Vec3[];
+    visited?: boolean;
+  }
+  const runNodes: RunNode[] = [];
+  const byLine: RunNode[][] = Array.from({ length: lines.length }, () => []);
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex]!;
     const dir = { x: line[1]!.x - line[0]!.x, y: line[1]!.y - line[0]!.y };
     // Clipping may turn a piece round; keep each the way its line runs, in the line's order.
     const pieces = clipLines([line], region)
@@ -247,22 +242,101 @@ export function slopeFinishOperation(
       })
       .sort((p, q) => (p[0]!.x - q[0]!.x) * dir.x + (p[0]!.y - q[0]!.y) * dir.y);
     for (const piece of pieces) {
-      for (const run of onSurface(drop, piece[0]!, piece[piece.length - 1]!, top)) {
-        const last = current?.[current.length - 1];
-        const first = run[0]!;
-        // A short step from the last line's end: across the surface, staying down, if it is under the ball all the way.
-        const link =
-          last && Math.hypot(first[0] - last[0], first[1] - last[1]) <= 2 * step
-            ? onSurface(drop, { x: last[0], y: last[1] }, { x: first[0], y: first[1] }, top)
-            : [];
-        if (current && link.length === 1 && link[0]!.length > 1) {
-          current.push(...link[0]!.slice(1, -1), ...run);
-        } else {
-          flush();
-          current = [...run];
-        }
+      for (const pts of onSurface(drop, piece[0]!, piece[piece.length - 1]!, top)) {
+        const node: RunNode = { lineIndex, pts };
+        runNodes.push(node);
+        byLine[lineIndex]!.push(node);
       }
     }
+  }
+  const passes: Pass[] = [];
+  let current: Vec3[] | undefined;
+  let lastTip: Vec3 | undefined;
+  let curLine = -1;
+  const flush = () => {
+    if (current && current.length > 1) {
+      lastTip = current[current.length - 1]!;
+      passes.push({
+        pts: current,
+        feeds: [s.plungeFeed, ...current.slice(1).map(() => feed)],
+        phase: 'finish',
+        entry: 'plunge',
+        link: 'retract',
+      });
+    }
+    current = undefined;
+  };
+  let remaining = runNodes.length;
+  while (remaining > 0) {
+    if (!current) {
+      let bestNode: RunNode | undefined;
+      let bestReverse = false;
+      if (!lastTip) {
+        bestNode = runNodes.find(n => !n.visited);
+      } else {
+        let bestD = Infinity;
+        for (const node of runNodes) {
+          if (node.visited) continue;
+          const p0 = node.pts[0]!;
+          const d0 = Math.hypot(p0[0] - lastTip[0], p0[1] - lastTip[1]);
+          if (d0 < bestD) {
+            bestD = d0;
+            bestNode = node;
+            bestReverse = false;
+          }
+          const p1 = node.pts[node.pts.length - 1]!;
+          const d1 = Math.hypot(p1[0] - lastTip[0], p1[1] - lastTip[1]);
+          if (d1 < bestD) {
+            bestD = d1;
+            bestNode = node;
+            bestReverse = true;
+          }
+        }
+      }
+      if (!bestNode) break;
+      bestNode.visited = true;
+      remaining--;
+      curLine = bestNode.lineIndex;
+      current = bestReverse ? [...bestNode.pts].reverse() : [...bestNode.pts];
+      continue;
+    }
+    const last = current[current.length - 1]!;
+    const candidates: { node: RunNode; reverse: boolean; dist: number; start: Vec3 }[] = [];
+    const loLine = Math.max(0, curLine - 1);
+    const hiLine = Math.min(lines.length - 1, curLine + 1);
+    for (let li = loLine; li <= hiLine; li++) {
+      for (const cand of byLine[li]!) {
+        if (cand.visited) continue;
+        const p0 = cand.pts[0]!;
+        const d0 = Math.hypot(p0[0] - last[0], p0[1] - last[1]);
+        if (d0 <= 2 * step) candidates.push({ node: cand, reverse: false, dist: d0, start: p0 });
+        const p1 = cand.pts[cand.pts.length - 1]!;
+        const d1 = Math.hypot(p1[0] - last[0], p1[1] - last[1]);
+        if (d1 <= 2 * step) candidates.push({ node: cand, reverse: true, dist: d1, start: p1 });
+      }
+    }
+    candidates.sort((a, b) => a.dist - b.dist || Math.abs(a.node.lineIndex - curLine) - Math.abs(b.node.lineIndex - curLine));
+    let chained = false;
+    for (const c of candidates) {
+      if (c.node.visited) continue;
+      // A short step from the last line's end: across the surface, staying down, if it is under the ball all the way.
+      const link = onSurface(drop, { x: last[0], y: last[1] }, { x: c.start[0], y: c.start[1] }, top);
+      if (link.length === 1 && link[0]!.length > 1) {
+        c.node.visited = true;
+        remaining--;
+        curLine = c.node.lineIndex;
+        const runPts = c.reverse ? [...c.node.pts].reverse() : c.node.pts;
+        const pushJoined = (pt: Vec3) => {
+          const prev = current![current!.length - 1]!;
+          if (Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) >= 1e-9) current!.push(pt);
+        };
+        for (const pt of link[0]!.slice(1, -1)) pushJoined(pt);
+        for (const pt of runPts) pushJoined(pt);
+        chained = true;
+        break;
+      }
+    }
+    if (!chained) flush();
   }
   flush();
   if (!passes.length) return undefined;

@@ -1,4 +1,4 @@
-import { cadVariableScope, createCadPart, createPlateDocument, type CadDocument, type CadDrawnOn } from '@wbcnc/cad';
+import { addRectangle, cadVariableScope, createCadPart, createPlateDocument, type CadDocument, type CadDrawnOn } from '@wbcnc/cad';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -90,6 +90,66 @@ describe('empty selection boxes', () => {
       )
     ).toBeDefined();
     expect(within(screen.getByRole('group', { name: 'Entity to split with' })).getByText('Click a plane or face')).toBeDefined();
+    expect(screen.getByRole('checkbox', { name: 'Keep both sides' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Flip kept side' })).toBeNull();
+  });
+
+  it('Split toggles Keep both sides and Flip kept side without false miss warnings', async () => {
+    const base = createPlateDocument({ width: 100, height: 40, thickness: 10 });
+    const centered = {
+      ...createCadPart('Part 1', 10),
+      id: 'centered',
+      drawnOn: { on: { plane: 'top' as const }, offset: 0 },
+    };
+    centered.sketch = addRectangle(centered.sketch, { x: -50, y: 0, width: 100, height: 40 });
+    const doc: CadDocument = { ...base, parts: [centered] };
+    const onSave = vi.fn();
+    let pickedPlane: ((on: CadDrawnOn['on']) => void) | null = null;
+    const { rerender } = render(
+      <SplitDialog
+        document={doc}
+        pick={null}
+        pickPlane={callback => {
+          if (callback) pickedPlane = callback;
+        }}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />
+    );
+    rerender(
+      <SplitDialog
+        document={doc}
+        pick={{ partId: centered.id, seq: 1 }}
+        pickPlane={callback => {
+          if (callback) pickedPlane = callback;
+        }}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />
+    );
+    act(() => pickedPlane!({ plane: 'right' }));
+    const keepBoth = screen.getByRole('checkbox', { name: 'Keep both sides' });
+    expect(keepBoth).toBeChecked();
+    fireEvent.click(keepBoth);
+    expect(keepBoth).not.toBeChecked();
+    const flip = screen.getByRole('button', { name: 'Flip kept side' });
+    expect(screen.queryByText('Selected entity does not split selected parts.')).toBeNull();
+
+    fireEvent.click(flip);
+    expect(screen.queryByText('Selected entity does not split selected parts.')).toBeNull();
+
+    await expect.poll(() => ok().hasAttribute('disabled')).toBe(false);
+    fireEvent.click(ok());
+    await expect.poll(() => onSave.mock.calls.length).toBe(1);
+    const savedDoc = onSave.mock.calls[0]![0] as CadDocument;
+    expect(savedDoc.parts[0]!.split?.keep).toBe('far');
+
+    cleanup();
+    render(
+      <SplitDialog document={savedDoc} partId={centered.id} splitId={savedDoc.parts[0]!.split!.id} onSave={vi.fn()} onCancel={vi.fn()} />
+    );
+    expect(screen.getByRole('checkbox', { name: 'Keep both sides' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Flip kept side' })).toBeDefined();
   });
 
   it('Mirror says what to click for its plane until one is picked', async () => {

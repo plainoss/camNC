@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   addArc,
   addCircle,
+  addCircumscribedPolygon,
+  addInscribedPolygon,
   addLine,
   createCadDocument,
   createCadPart,
   createPlateDocument,
   evaluateCadDocument,
   filletLineCorners,
+  offsetSketch,
   parseCadDocument,
   polygonArea,
   pointEquivalence,
@@ -15,6 +18,7 @@ import {
   solveCadDocument,
   updateDimension,
   validateCadDocument,
+  withEdgeFillets,
 } from './index';
 import type { CadArcEntity, CadLineEntity, CadPointEntity, CadSketch } from './types';
 
@@ -285,5 +289,100 @@ describe('atomic line corner fillets', () => {
     expect(part.sketch).toEqual(before);
     part.sketch = addLine(part.sketch, { x1: 40, y1: 0, x2: 60, y2: -20 });
     expect(filletLineCorners(part.sketch, { cornerPointIds: [line.endId], radius: 5 }).ok).toBe(false);
+  });
+
+  it.each([
+    ['inscribed', addInscribedPolygon],
+    ['circumscribed', addCircumscribedPolygon],
+  ] as const)('releases %s regularPolygon ownership when filleting corners and keeps shared radius editable', async (_mode, addPolygon) => {
+    const document = createCadDocument();
+    const part = createCadPart();
+    document.parts.push(part);
+    part.sketch = addPolygon(part.sketch, { center: { x: 60, y: 60 }, point: { x: 100, y: 60 }, sides: 6 });
+    const polygonEdges = linesOf(part.sketch);
+    part.sketch = addPolygon(part.sketch, { center: { x: 200, y: 60 }, point: { x: 220, y: 60 }, sides: 5, construction: true });
+    const untouchedPolygon = part.sketch.constraints.filter(c => c.type === 'regularPolygon').at(-1)!;
+    part.sketch = addCircle(part.sketch, { x: 60, y: 60, radius: 8, dimensioned: true });
+    const holeDim = part.sketch.constraints.find(c => c.type === 'diameter')!;
+    const cornerIds = [polygonEdges[0]!.endId, polygonEdges[2]!.endId];
+    const result = apply(part.sketch, cornerIds, 5);
+    expect(result.sketch.constraints.filter(c => c.type === 'regularPolygon')).toEqual([untouchedPolygon]);
+    expect(result.sketch.constraints).toContainEqual(holeDim);
+    expect(linesOf(result.sketch)).toHaveLength(polygonEdges.length);
+    part.sketch = result.sketch;
+    const solved = await solveCadDocument(document);
+    expect(solved.status, JSON.stringify(solved.diagnostics)).toBe('solved');
+    assertTangency(solved.document.parts[0]!.sketch, result.arcIds);
+
+    const resized = await solveCadDocument(updateDimension(solved.document, result.radiusConstraintId, 9));
+    expect(resized.status, JSON.stringify(resized.diagnostics)).toBe('solved');
+    assertTangency(resized.document.parts[0]!.sketch, result.arcIds);
+    for (const id of result.arcIds)
+      expect(resized.document.parts[0]!.sketch.entities.find(entity => entity.id === id)).toMatchObject({ radius: 9 });
+  });
+
+  it('releases affected offset ownership while preserving source constraints, unrelated offsets, and tangency across radius edits', async () => {
+    const document = createPlateDocument({ width: 120, height: 80 });
+    const source = document.parts[0]!.sketch;
+    const loopOffset = offsetSketch(source, { entityIds: linesOf(source).map(e => e.id), value: 8, wholeLoop: true });
+    if (!loopOffset.ok) throw new Error(loopOffset.message);
+
+    // Add a second, unrelated construction-line offset whose constraint must survive filleting the loop.
+    let combined = addLine(loopOffset.sketch, { x1: 200, y1: 0, x2: 240, y2: 0, construction: true });
+    const extraLine = combined.entities.filter((e): e is CadLineEntity => e.type === 'line').at(-1)!;
+    const extraOffset = offsetSketch(combined, { entityIds: [extraLine.id], value: 5 });
+    if (!extraOffset.ok) throw new Error(extraOffset.message);
+    combined = extraOffset.sketch;
+
+    const offsetLoopEdges = loopOffset.entityIds.map(id => combined.entities.find(e => e.id === id) as CadLineEntity);
+    const result = apply(combined, [offsetLoopEdges[0]!.endId, offsetLoopEdges[2]!.endId], 6);
+
+    expect(result.sketch.constraints.some(c => c.id === loopOffset.dimensionId)).toBe(false);
+    expect(result.sketch.constraints.some(c => c.id === extraOffset.dimensionId)).toBe(true);
+    for (const c of source.constraints) expect(result.sketch.constraints).toContainEqual(c);
+
+    document.parts[0]!.sketch = result.sketch;
+    const solved = await solveCadDocument(document);
+    expect(solved.status, JSON.stringify(solved.diagnostics)).toBe('solved');
+    assertTangency(solved.document.parts[0]!.sketch, result.arcIds);
+
+    const resized = await solveCadDocument(updateDimension(solved.document, result.radiusConstraintId, 11));
+    expect(resized.status, JSON.stringify(resized.diagnostics)).toBe('solved');
+    assertTangency(resized.document.parts[0]!.sketch, result.arcIds);
+    for (const id of result.arcIds)
+      expect(resized.document.parts[0]!.sketch.entities.find(entity => entity.id === id)).toMatchObject({ radius: 11 });
+  });
+
+  it('rejects corners incident to faceEdge lines atomically without mutating the sketch, and lets withEdgeFillets skip only faceEdge corners', () => {
+    const document = createPlateDocument({ width: 100, height: 80 });
+    const part = document.parts[0]!;
+    // Mark one loop's lines as projected face edges (e.g., taken with Use).
+    const faceA: CadPointEntity = { id: 'face-a', type: 'point', x: 10, y: 10, fixed: true, faceEdge: true };
+    const faceB: CadPointEntity = { id: 'face-b', type: 'point', x: 50, y: 10, fixed: true, faceEdge: true };
+    const faceC: CadPointEntity = { id: 'face-c', type: 'point', x: 50, y: 40, fixed: true, faceEdge: true };
+    const faceLine1: CadLineEntity = { id: 'face-l1', type: 'line', startId: faceA.id, endId: faceB.id, faceEdge: true, taken: true };
+    const faceLine2: CadLineEntity = { id: 'face-l2', type: 'line', startId: faceB.id, endId: faceC.id, faceEdge: true, taken: true };
+    part.sketch.entities.push(faceA, faceB, faceC, faceLine1, faceLine2);
+
+    const before = structuredClone(part.sketch);
+    const ownCorner = linesOf(part.sketch)[0]!.endId;
+    const rejected = filletLineCorners(part.sketch, { cornerPointIds: [ownCorner, faceB.id], radius: 8 });
+    expect(rejected).toEqual({
+      ok: false,
+      cornerPointIds: [faceB.id],
+      message: 'The edges of the face this part is drawn on stay as they are. Draw your own geometry onto them instead.',
+    });
+    expect(part.sketch).toEqual(before);
+
+    // When applied via part.fillets, withEdgeFillets skips only the projected face-edge corner and rounds the own corner.
+    const filleted = withEdgeFillets({
+      ...part,
+      fillets: [{ id: 'f1', corners: [ownCorner, faceB.id], radius: 8 }],
+    });
+    expect(filleted.problems).toHaveLength(1);
+    expect(filleted.problems[0]!.corners).toEqual([faceB.id]);
+    expect(filleted.part.sketch.entities.some(e => e.type === 'arc')).toBe(true);
+    expect(filleted.part.sketch.entities.find(e => e.id === faceLine1.id)).toEqual(faceLine1);
+    expect(filleted.part.sketch.entities.find(e => e.id === faceLine2.id)).toEqual(faceLine2);
   });
 });

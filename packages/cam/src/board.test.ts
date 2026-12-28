@@ -1,6 +1,36 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readGcode, type Move } from './analyze';
-import { boardBits, camBoard, orderBoardQueue, partToBoard, splitByBit, type BoardPart, type BoardSpec, type HoldDown } from './board';
+import {
+  boardBits,
+  boardGap,
+  boardToolKeys,
+  boardWork,
+  camBoard,
+  defaultMargin,
+  fitCompact,
+  fitOnMachine,
+  holdOptionsOf,
+  holdsOnParts,
+  jobHoldClashes,
+  nestOnSize,
+  orderBoardQueue,
+  partPolygonToBoard,
+  partToBoard,
+  partWork,
+  releasesAtEnd,
+  rotateAboutOrigin,
+  splitByBit,
+  transformOperation,
+  usesTabs,
+  type BoardPart,
+  type BoardSpec,
+  type HoldDown,
+} from './board';
+import * as boardGeometry from './boardGeometry';
+import * as boardModel from './boardModel';
+import * as boardTypes from './boardTypes';
+import * as camIndex from './index';
+import { planTabs } from './tabPlan';
 import { extractFeatures, type PartFeatures } from './features';
 import { difference } from './geom';
 import { readStep } from './fixtures';
@@ -8,6 +38,7 @@ import { toGcode } from './gcode';
 import { detectFlat, loadStep } from './import';
 import { nestRects, placedSize } from './nest';
 import { checkGcodeSafety } from './safety';
+import { planBoard } from './plan';
 import { DEFAULT_SETTINGS, DEFAULT_TABS, type PartCam, type Tool } from './toolpaths';
 
 interface Part {
@@ -273,6 +304,195 @@ describe('orderBoardQueue', () => {
 
   it('starts with the smallest bit when none is given, and handles an empty queue', () => {
     expect(orderBoardQueue([{ bits: [6] }, { bits: [3.175] }]).map(b => b.bits[0])).toEqual([3.175, 6]);
+    expect(orderBoardQueue([{ bits: [6] }, { bits: [3.175] }], Infinity).map(b => b.bits[0])).toEqual([3.175, 6]);
+    expect(orderBoardQueue([{ bits: [6] }, { bits: [3.175] }], Number.NaN).map(b => b.bits[0])).toEqual([3.175, 6]);
     expect(orderBoardQueue([])).toEqual([]);
+  });
+
+  it('finds multi-step zero-swap chains with exact DP and preserves empty boards', () => {
+    const boards = [
+      { id: 'a', bits: [3.175, 6] },
+      { id: 'b', bits: [3.175, 8] },
+      { id: 'c', bits: [8, 3.175] },
+      { id: 'empty', bits: [] as number[] },
+    ];
+    // 1-step greedy picks `a` (3.175 -> 6) and strands `b`/`c`; exact DP routes b -> c -> a (0 inter-board swaps).
+    const ordered = orderBoardQueue(boards, 3.175);
+    expect(ordered.map(b => b.id)).toEqual(['b', 'c', 'a', 'empty']);
+    expect(swaps(ordered.slice(0, 3), 3.175)).toBe(3); // only the 3 internal swaps
+  });
+
+  it('breaks ties by smallest start diameter, then keeps/fewest internal swaps, then array index', () => {
+    const boards = [
+      { id: 'A', bits: [6] },
+      { id: 'B', bits: [3.175, 6, 3.175] },
+      { id: 'C', bits: [3.175] },
+    ];
+    expect(orderBoardQueue(boards).map(b => b.id)).toEqual(['C', 'B', 'A']);
+  });
+
+  it('distinguishes equal-diameter tools via toolKeys without false zero-swap chains', () => {
+    const flat6 = '[null,1,6,null,null,null]';
+    const vbit6 = '[null,3,6,null,null,null,"v",90,0]';
+    const flat3 = '[null,2,3.175,null,null,null]';
+    const boards = [
+      { id: 'v', bits: [6], toolKeys: [vbit6] },
+      { id: 'flat-then-small', bits: [6, 3.175], toolKeys: [flat6, flat3] },
+      { id: 'small-then-v', bits: [3.175, 6], toolKeys: [flat3, vbit6] },
+    ];
+    // flat-then-small -> small-then-v -> v has 0 inter-board swaps; putting `v` first would swap flat6 <-> vbit6.
+    const ordered = orderBoardQueue(boards);
+    expect(ordered.map(b => b.id)).toEqual(['flat-then-small', 'small-then-v', 'v']);
+
+    // Mixed array: entries without toolKeys fall back to String(diameter).
+    const mixed = [
+      { id: 'keyed', bits: [6], toolKeys: [vbit6] },
+      { id: 'unkeyed', bits: [6] },
+      { id: 'pair', bits: [3.175, 6], toolKeys: [flat3, vbit6] },
+    ];
+    const mixedOrdered = orderBoardQueue(mixed);
+    expect(mixedOrdered.findIndex(b => b.id === 'pair')).toBeLessThan(mixedOrdered.findIndex(b => b.id === 'keyed'));
+  });
+
+  it('falls back to greedy 1-step lookahead for > 12 boards', () => {
+    const boards = [
+      { id: 'bad-start', bits: [3.175, 6] },
+      { id: 'good-start', bits: [3.175, 8] },
+      { id: 'chain-target', bits: [8, 3.175] },
+      ...Array.from({ length: 11 }, (_, i) => ({ id: `tail-${i}`, bits: [10] })),
+    ];
+    const ordered = orderBoardQueue(boards, 3.175);
+    expect(ordered).toHaveLength(14);
+    // Lookahead prefers good-start (end 8 matches chain-target) over bad-start (end 6 has no follower).
+    expect(ordered[0]!.id).toBe('good-start');
+    expect(ordered[1]!.id).toBe('chain-target');
+    expect(ordered[2]!.id).toBe('bad-start');
+    expect(swaps(ordered, 3.175)).toBe(4); // 3 internal swaps + 1 inter-board swap (6 -> 10)
+  });
+});
+
+describe('boardToolKeys and plan toolKey population', () => {
+  it('populates toolKey on PlanResult.programs and ReleaseProgram matching boardToolKeys', () => {
+    const rect = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 60 },
+      { x: 0, y: 60 },
+    ];
+    const features: PartFeatures = {
+      thickness: 8,
+      footprint: [rect],
+      outlines: [rect],
+      throughHoles: [],
+      levels: [],
+      pockets: [],
+      bottomFaces: [],
+      slopedArea: 0,
+    };
+    const spec: BoardSpec = {
+      id: 'b1',
+      name: 'B1',
+      w: 140,
+      h: 100,
+      thickness: 8,
+      holdDown: 'skin',
+      parts: [{ id: 'p1', name: 'P1', features, size: [100, 60, 8], x: 20, y: 20, rotated: false }],
+    };
+    const cam = camBoard(spec, { tools: [T3] });
+    const keys = boardToolKeys(cam);
+    expect(keys).toHaveLength(1);
+    const plan = planBoard(
+      {
+        id: 'b1',
+        name: 'B1',
+        w: 140,
+        h: 100,
+        thickness: 8,
+        stockTop: 8,
+        holdDown: 'skin',
+        tabs: DEFAULT_TABS,
+        parts: [{ id: 'p1', partId: 'p1', name: 'P1', x: 20, y: 20, rotated: false }],
+      },
+      { tools: [T3] },
+      { part: () => ({ size: [100, 60, 8], features }), underside: () => features }
+    );
+    expect(plan.programs[0]!.toolKey).toBe(keys[0]);
+    expect(plan.release?.[0]?.toolKey).toBe(keys[0]);
+  });
+});
+
+describe('boardTypes / boardGeometry / board split parity', () => {
+  it('preserves exact runtime re-exports across board, boardTypes, boardGeometry, boardModel, and index', () => {
+    expect(releasesAtEnd).toBe(boardTypes.releasesAtEnd);
+    expect(holdOptionsOf).toBe(boardGeometry.holdOptionsOf);
+    expect(holdsOnParts).toBe(boardGeometry.holdsOnParts);
+    expect(jobHoldClashes).toBe(boardGeometry.jobHoldClashes);
+    expect(partPolygonToBoard).toBe(boardGeometry.partPolygonToBoard);
+    expect(partToBoard).toBe(boardGeometry.partToBoard);
+    expect(partWork).toBe(boardGeometry.partWork);
+    expect(rotateAboutOrigin).toBe(boardGeometry.rotateAboutOrigin);
+    expect(transformOperation).toBe(boardGeometry.transformOperation);
+    expect(usesTabs).toBe(boardGeometry.usesTabs);
+    expect(boardWork).toBe(boardGeometry.boardWork);
+
+    expect(fitCompact).toBe(boardModel.fitCompact);
+    expect(fitOnMachine).toBe(boardModel.fitOnMachine);
+    expect(nestOnSize).toBe(boardModel.nestOnSize);
+    expect(boardGap).toBe(boardModel.boardGap);
+    expect(defaultMargin).toBe(boardModel.defaultMargin);
+
+    expect(camBoard).toBe(camIndex.camBoard);
+    expect(holdOptionsOf).toBe(camIndex.holdOptionsOf);
+    expect(partToBoard).toBe(camIndex.partToBoard);
+    expect(partPolygonToBoard).toBe(camIndex.partPolygonToBoard);
+    expect(rotateAboutOrigin).toBe(camIndex.rotateAboutOrigin);
+    expect(releasesAtEnd).toBe(camIndex.releasesAtEnd);
+    expect(usesTabs).toBe(camIndex.usesTabs);
+  });
+
+  it('computes identical geometry, hold checks, and tab plans through board and boardGeometry', () => {
+    const rect = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 60 },
+      { x: 0, y: 60 },
+    ];
+    const features: PartFeatures = {
+      thickness: 8,
+      footprint: [rect],
+      outlines: [rect],
+      throughHoles: [],
+      levels: [],
+      pockets: [],
+      bottomFaces: [],
+      slopedArea: 0,
+    };
+    const spec: BoardSpec = {
+      id: 'split-parity',
+      name: 'SplitParity',
+      w: 200,
+      h: 200,
+      thickness: 8,
+      holdDown: 'tabs',
+      rotationDeg: 15,
+      holdPoints: [{ kind: 'screw', x: 50, y: 50, d: 8 }],
+      parts: [{ id: 'p1', name: 'P1', features, size: [100, 60, 8], x: 20, y: 20, rotated: true, angleDeg: 90 }],
+    };
+
+    expect(usesTabs(spec.holdDown)).toBe(true);
+    expect(releasesAtEnd(spec.holdDown)).toBe(false);
+    expect(releasesAtEnd('skin')).toBe(true);
+    expect(partToBoard(spec.parts[0]!, [10, 20, 4])).toEqual(boardGeometry.partToBoard(spec.parts[0]!, [10, 20, 4]));
+    expect(partPolygonToBoard(spec.parts[0]!, rect)).toEqual(boardGeometry.partPolygonToBoard(spec.parts[0]!, rect));
+    expect(partWork(features)).toBe(boardGeometry.partWork(features));
+    expect(boardWork(spec)).toEqual(boardGeometry.boardWork(spec));
+    expect(holdsOnParts(spec)).toHaveLength(1);
+    expect(holdOptionsOf(spec, { tools: [T3] })).toEqual(boardGeometry.holdOptionsOf(spec, { tools: [T3] }));
+    const tabs = planTabs(spec, { tools: [T3] });
+    expect(tabs.get('p1')?.how).toBe('placed');
+    const cam = camBoard(spec, { tools: [T3] });
+    expect(jobHoldClashes(spec, spec.thickness, [{ gcode: toGcode(cam), diameter: T3.diameter }])).toHaveLength(0);
+    const turnedOp = transformOperation(cam.operations[0]!, rotateAboutOrigin(15));
+    expect(turnedOp.passes[0]!.pts.length).toBe(cam.operations[0]!.passes[0]!.pts.length);
   });
 });

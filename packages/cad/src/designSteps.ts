@@ -9,9 +9,9 @@ import { evaluateCadPart } from './geometry';
 import { filletProblems } from './filletProblems';
 import { resolveExtrudeSteps } from './extrudeSteps';
 import { cadFaceSketches, faceIsUnderside } from './featureModel';
-import { cadCopyName } from './partPatterns';
+import { CAD_MAX_PART_PATTERN, cadCopyName } from './partPatterns';
 import { cadPartReferenceName, cadPartReferenceOwner } from './partReferences';
-import type { CadDocument, CadEdgeFillet, CadLengthUnit, CadPart } from './types';
+import type { CadDocument, CadEdgeFillet, CadLengthUnit, CadPart, CadPartPattern } from './types';
 import { cadLengthUnitMm } from './sketchExport';
 import { trimCadFolders } from './folderModel';
 import { copyOperationPrefix } from './copyTransforms';
@@ -282,12 +282,7 @@ export function brokenParts(document: CadDocument): Map<string, string> {
               const copy = host.copies?.find(copy => copy.id === on.copyId);
               if (!copy) return 'a deleted copy';
               if (copy.suppressed || (copy.pattern && host.pattern?.suppressed)) return 'a suppressed copy';
-              if (
-                copy.pattern &&
-                host.pattern &&
-                !Array.from({ length: Math.max(0, host.pattern.count - 1) }, (_, i) => `${host.pattern!.id}:${i + 1}`).includes(copy.id)
-              )
-                return 'a deleted copy';
+              if (copy.pattern && host.pattern && !activePatternCopyIds(host.pattern).has(copy.id)) return 'a deleted copy';
               return null;
             })()
           : null;
@@ -301,6 +296,28 @@ export function brokenParts(document: CadDocument): Map<string, string> {
     }
   }
   return broken;
+}
+
+function activePatternCopyIds(pattern: CadPartPattern): Set<string> {
+  const steps = Array.from({ length: Math.max(0, pattern.count - 1) }, (_, i) => i + 1).filter(n => !pattern.excluded?.includes(n));
+  if (pattern.circular) return new Set(steps.map(slot => `${pattern.id}:${slot}`));
+  if (!pattern.second && !pattern.skipped) {
+    const offsets = pattern.centered ? [...steps, ...steps.map(n => -n)] : steps;
+    return new Set(offsets.map(n => `${pattern.id}:${n}`));
+  }
+  const rows =
+    pattern.second && pattern.second.count > 1
+      ? Math.max(1, Math.min(pattern.second.count, Math.floor(CAD_MAX_PART_PATTERN / Math.max(1, pattern.count))))
+      : 1;
+  const ids = new Set<string>();
+  for (let row = 0; row < rows; row++)
+    for (let k = 0; k < pattern.count; k++) {
+      if (k === 0 && row === 0) continue;
+      if (row === 0 && pattern.excluded?.includes(k)) continue;
+      if (pattern.skipped?.some(([i, j]) => i === k && j === row)) continue;
+      ids.add(row === 0 ? `${pattern.id}:${k}` : `${pattern.id}:${k}.${row}`);
+    }
+  return ids;
 }
 
 function listedSteps(document: CadDocument): DesignStep[] {

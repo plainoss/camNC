@@ -13,7 +13,8 @@ export interface PartVertex extends PartEdgeSource {
 /** Selectable endpoints shared by the projected model edges. */
 export function partVertices(edges: PartEdge[]) {
   const vertices = new Map<string, Map<string, PartVertex>>();
-  for (const edge of edges)
+  for (const edge of edges) {
+    if (edge.curve?.kind === 'circle') continue;
     for (const [x, y] of [
       [edge.x1, edge.y1],
       [edge.x2, edge.y2],
@@ -35,6 +36,7 @@ export function partVertices(edges: PartEdge[]) {
         ambiguous: edge.ambiguous || previous?.ambiguous,
       });
     }
+  }
   return [...vertices.entries()].map(([key, sources]) => ({
     ...sources.values().next().value!,
     key: JSON.stringify([key, ...[...sources.keys()].sort()]),

@@ -253,6 +253,8 @@ export interface CadPartSplit {
   datum?: string;
   suppressed?: true;
   fromCopy?: true;
+  /** Which side(s) to keep: `'both'` (default when omitted), `'near'`, or `'far'`. */
+  keep?: 'both' | 'near' | 'far';
   /** Where the plane crosses the sketch plane, in the sketch's coordinates, worked out as the design is laid out. */
   line?: { x: number; y: number; nx: number; ny: number };
   /** The step that was last when it was made: it's listed after it, wherever its part's other steps are. */

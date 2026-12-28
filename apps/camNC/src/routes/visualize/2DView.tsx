@@ -18,22 +18,34 @@ import { SnapPositionMarker } from '@/visualize/SnapPositionMarker';
 import { GCodeVisualizer } from '@/visualize/Toolpaths';
 import { CamBoardOverlay } from '@/cam/machine/CamBoardOverlay';
 import { CamBedEditor } from '@/cam/machine/CamBedEditor';
+import { isManufacturingLocked } from '@/cam/machine/camMachine';
 import { CamTopViewShow } from '@/cam/machine/CamTopViewShow';
 import { CamMachineHeader } from '@/cam/machine/CamMachineHeader';
+import { useMachineLockReason, useMachineSetupLocked } from '@/cam/machine/useMachineBusy';
 import { MachineBedMesh } from '@/visualize/MachineBed';
 import { nearestPointOnToolpath } from '@/visualize/nearestPoint';
+import {
+  canFitInMachineBounds,
+  centerToolpathOffset,
+  checkToolpathBedFit,
+  fitToolpathOffsetToBounds,
+  hasFiniteXYBounds,
+} from '@/visualize/toolpathTravel';
 import { VisualizeToolbar } from '@/visualize/toolbar/VisualizeToolbar';
 import { DepthHoverReadout, DepthPanel, DepthScene, kDepthSceneBackground } from '@/visualize/DepthInspector';
 import { useDepthView, useShowStockVideo } from '@/visualize/depthViewStore';
 import { JobFollowControl } from '@/visualize/JobFollowControl';
 import { SimTimeline } from '@/visualize/stockSim/SimTimeline';
 import { getStockFootprint } from '@/visualize/depthInspection';
+import { auditToolpath } from '@/visualize/toolpathAudit';
 import { ViewSwitcher } from '@/visualize/toolbar/ViewSwitcher';
 import { kViewModes, ViewMode, viewModeTitle } from '@/visualize/viewModes';
 import { ThreeEvent, useThree } from '@react-three/fiber';
 import { createFileRoute, Navigate } from '@tanstack/react-router';
 import { zodValidator } from '@tanstack/zod-adapter';
+import { Button } from '@wbcnc/ui/components/button';
 import { toast } from '@wbcnc/ui/components/sonner';
+import { AlertTriangle } from 'lucide-react';
 import { ComponentProps, RefObject, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useHotkeys } from 'react-hotkeys-hook';
@@ -124,6 +136,9 @@ function VisualizeComponent() {
   useInitToolpathOffset();
   const navigate = Route.useNavigate();
   const toolpath = useStore(s => s.toolpath);
+  const stockHeight = useStore(s => s.stockHeight ?? 0);
+  const audit = useMemo(() => auditToolpath(toolpath, stockHeight), [toolpath, stockHeight]);
+  const auditErrors = audit?.warnings.filter(w => w.severity === 'error') ?? [];
   const requestedView = Route.useSearch({ select: s => s.view ?? 'top' });
   // The 3D views need a toolpath to show.
   const view = toolpath ? requestedView : 'top';
@@ -136,6 +151,24 @@ function VisualizeComponent() {
   const [videoLoading, setVideoLoading] = useState<true | null>(null);
   const [videoError, setVideoError] = useState<Error | null>(null);
   const toolpathOffset = useStore(s => s.toolpathOffset);
+  const setToolpathOffset = useStore(s => s.setToolpathOffset);
+  const machineBounds = useStore(selectMachineBounds);
+  const setupLocked = useMachineSetupLocked(false);
+  const lockReason = useMachineLockReason(false);
+  const rawBounds = toolpath?.getBounds();
+  const finiteBounds = hasFiniteXYBounds(rawBounds) ? rawBounds : null;
+  const travelFit =
+    isTop && toolpath && machineBounds && finiteBounds ? checkToolpathBedFit(finiteBounds, toolpathOffset, machineBounds) : null;
+  const fitsInBed = finiteBounds && machineBounds ? canFitInMachineBounds(finiteBounds, machineBounds) : true;
+
+  function moveToolpathInsideBed() {
+    if (isManufacturingLocked()) return;
+    if (!finiteBounds || !machineBounds) return;
+    const next = fitsInBed
+      ? fitToolpathOffsetToBounds(finiteBounds, toolpathOffset, machineBounds)
+      : centerToolpathOffset(finiteBounds, toolpathOffset, machineBounds);
+    setToolpathOffset(new Vector3(next.x, next.y, next.z));
+  }
   // In the 3D views, the video only covers the stock top, so the stock box and the cuts below stay visible.
   const stockTop = useMemo(
     () => (toolpath ? getStockFootprint(toolpath).translate(new Vector2(toolpathOffset.x, toolpathOffset.y)) : undefined),
@@ -294,6 +327,39 @@ function VisualizeComponent() {
             />
             {/* Its tools are drawn beside the board (`CamBedLayer`): nothing floats over the camera image. */}
             {isTop && <CamBedEditor />}
+            {isTop && travelFit && !travelFit.inBounds && (
+              <div className="pointer-events-none flex justify-center px-3 pt-2">
+                <div
+                  role="status"
+                  className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-red-400/40 bg-slate-950/85 px-3 py-1.5 text-xs text-red-100 shadow-lg shadow-black/30 backdrop-blur-md">
+                  <AlertTriangle className="size-3.5 shrink-0 text-red-400" />
+                  <span className="font-medium">Outside bed by {travelFit.maxOverflowMm.toFixed(1)} mm</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    className="h-6 px-2.5 text-xs"
+                    disabled={setupLocked}
+                    title={setupLocked ? (lockReason ?? 'Locked while a machine job is active or pending review.') : undefined}
+                    onClick={moveToolpathInsideBed}>
+                    {fitsInBed ? 'Move inside bed' : 'Center on bed'}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {auditErrors.length > 0 && (
+              <div className="pointer-events-none flex justify-center px-3 pt-2">
+                <div
+                  role="alert"
+                  className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-red-400/40 bg-slate-950/85 px-3 py-1.5 text-xs text-red-100 shadow-lg shadow-black/30 backdrop-blur-md">
+                  <AlertTriangle className="size-3.5 shrink-0 text-red-400" />
+                  <span className="font-medium">
+                    {auditErrors[0]!.message}
+                    {auditErrors.length > 1 ? ` (+${auditErrors.length - 1} more)` : ''}
+                  </span>
+                </div>
+              </div>
+            )}
             {!isTop && toolpath && (
               <div className="relative min-h-0 flex-1">
                 <div className="absolute top-2 right-2 bottom-12 flex flex-col items-end">
