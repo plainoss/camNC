@@ -86,6 +86,7 @@ export function BoardCard({
   onApplyAll,
   showOffer,
   onDismissOffer,
+  marginFix,
   partMenu,
   startDrag,
   nudge,
@@ -137,6 +138,8 @@ export function BoardCard({
   onApplyAll?: (relayout: boolean) => void;
   showOffer?: boolean;
   onDismissOffer?: () => void;
+  /** True when reducing edge margin fixes this board's overflow. */
+  marginFix?: boolean;
   partMenu: (board: JobBoard, item: string) => PartMenuProps;
   startDrag: (board: JobBoard, item: string, e: React.PointerEvent) => void;
   nudge: (board: JobBoard, item: string, e: React.KeyboardEvent) => void;
@@ -168,7 +171,7 @@ export function BoardCard({
   const holdingOf = (id: string) => (board.retention === 'tabs' ? plan?.holding?.find(h => h.id === id)?.how : undefined);
   const unheld = new Set(nest.placements.filter(p => holdingOf(p.id) === 'unheld').map(p => p.id));
   const nutHits = nest.nutAbove < 0;
-  const overflow = !isCut(board) && nest.unplaced.some(id => !board.setAside?.[id]);
+  const overflow = !!marginFix;
   const padPx = kBoardPad * pxPerMm;
 
   return (
@@ -189,7 +192,11 @@ export function BoardCard({
         onOpen(board.id);
       }}
       onDoubleClick={e => {
-        if (!(e.target as Element).closest('[data-item],[data-hold],[data-cad-callout],[data-cad-callout-editor],button,input'))
+        if (
+          !(e.target as Element).closest(
+            '[data-item],[data-hold],[data-cad-callout],[data-cad-callout-editor],[data-spacing-offer],button,input'
+          )
+        )
           showBoard(board.id);
       }}
       className={cn(

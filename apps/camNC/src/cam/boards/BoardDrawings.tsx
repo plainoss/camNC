@@ -74,6 +74,7 @@ export function BoardDrawings({
   startOnBoard,
   onApplyAll,
   marginFixBar,
+  marginFixIds,
   spacingOfferBoardId,
   onDismissSpacingOffer,
   onBoardSpacing,
@@ -134,6 +135,8 @@ export function BoardDrawings({
   onApplyAll?: (relayout: boolean) => void;
   /** Optional live overflow fix bar shown under the context heading in both overview and focused views. */
   marginFixBar?: React.ReactNode;
+  /** Board ids whose overflow can be fixed by reducing edge margin. */
+  marginFixIds?: ReadonlySet<string>;
   /** Board id whose "Apply spacing to all boards" offer toolbar is open, if any. */
   spacingOfferBoardId?: string | null;
   onDismissSpacingOffer?: () => void;
@@ -407,6 +410,7 @@ export function BoardDrawings({
                 onApplyAll={onApplyAll}
                 showOffer={spacingOfferBoardId === b.board.id}
                 onDismissOffer={onDismissSpacingOffer}
+                marginFix={!!marginFixIds?.has(b.board.id)}
                 partMenu={partMenu}
                 startDrag={startDrag}
                 nudge={nudge}

@@ -38,7 +38,7 @@ import { HoldSizesDialog } from '@/cam/boards/HoldSizesDialog';
 import { HoldTools } from '@/cam/boards/HoldTools';
 import { MarginFixBar } from '@/cam/boards/MarginFixBar';
 import { UnifiedBoardsSidebar } from '@/cam/boards/UnifiedBoardsSidebar';
-import { findBoardMarginFixes } from '@/cam/boards/marginFix';
+import { applyBoardMarginFix, findBoardMarginFixes } from '@/cam/boards/marginFix';
 import {
   placeOffBoard as placeOffBoardsOf,
   placeOffBoardNote,
@@ -214,6 +214,9 @@ function BoardsEditor({
   const future = useRef<BoardV1[][]>([]);
   const plan = job.plan ?? kDefaultPlan;
   const selected = boards.find(b => b.board.id === selectedId) ?? boards[0];
+  useEffect(() => {
+    if (spacingOfferBoardId && spacingOfferBoardId !== selected.board.id) setSpacingOfferBoardId(null);
+  }, [selected.board.id, spacingOfferBoardId]);
   // A cut board stays as it was cut: a change to its layout or holds is refused, until "Start over".
   const saveBoards = (next: BoardV1[]) => {
     const byNewId = new Map(next.map(b => [b.id, b]));
@@ -312,24 +315,21 @@ function BoardsEditor({
     const target = boards.find(b => b.board.id === boardId);
     if (!target || isCut(target.board)) return;
     const before = boards.map(b => b.board);
-    const patched: BoardV1 = {
-      ...target.board,
+    const { board: finalBoard, movedPinned } = applyBoardMarginFix(
+      target.board,
       margin,
-      ...(useSkin ? { retention: 'skin' as const } : {}),
-    };
-    const respacedNext = respaceBoard(target.board, patched, instances, plan.bit.diameter, nestOptions);
-    // If respace kept a partial layout that still drops parts, re-nest cleanly at the new margin so every part returns.
-    const stillUnplaced = nestBoard(respacedNext, instances, plan.bit.diameter, nestOptions).unplaced.some(id => !patched.setAside?.[id]);
-    const finalBoard = stillUnplaced ? { ...patched, layout: undefined } : respacedNext;
+      instances,
+      plan.bit.diameter,
+      nestOptions,
+      useSkin
+    );
     if (!updateBoard(finalBoard)) return;
     setSelectedId(boardId);
     setSpacingOfferBoardId(boardId);
-    setNote(
-      useSkin
-        ? `Board ${target.board.name} switched to bottom skin at ${+margin.toFixed(1)} mm edge margin.`
-        : `Board ${target.board.name} edge margin set to ${+margin.toFixed(1)} mm.`,
-      undoTo(before)
-    );
+    const base = useSkin
+      ? `Board ${target.board.name} switched to bottom skin at ${+margin.toFixed(1)} mm edge margin.`
+      : `Board ${target.board.name} edge margin set to ${+margin.toFixed(1)} mm.`;
+    setNote(movedPinned ? `${base} Pinned parts were moved to fit.` : base, undoTo(before));
   };
   const applyNestPolicy = (updated: BoardV1) => {
     if (isCut(updated)) return;
@@ -900,6 +900,7 @@ function BoardsEditor({
           spacingOfferBoardId={spacingOfferBoardId}
           onDismissSpacingOffer={() => setSpacingOfferBoardId(null)}
           onBoardSpacing={updateBoardSpacing}
+          marginFixIds={new Set(marginFixes.map(f => f.boardId))}
           marginFixBar={
             <MarginFixBar
               fixes={marginFixes}
@@ -918,7 +919,7 @@ function BoardsEditor({
             objective={job.nestObjective ?? 'boards'}
             skin={plan.skin}
             minGap={plan.bit.diameter}
-            overflow={!isCut(sel) && selNest.unplaced.some(id => !sel.setAside?.[id])}
+            overflow={marginFixes.some(f => f.boardId === sel.id)}
             flip={sel.flip || instances.some(i => sel.items.includes(i.id) && i.needsFlip) ? flipOf(sel, instances) : undefined}
             verdict={verdict}
             holeMiddles={planOf(sel)?.holeMiddles}

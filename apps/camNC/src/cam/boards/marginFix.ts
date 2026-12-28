@@ -1,4 +1,4 @@
-import { isCut, nestBoard, type NestOptions, type PartInstance } from '../boards';
+import { isCut, nestBoard, respaceBoard, type BoardV1, type NestOptions, type PartInstance } from '../boards';
 import type { JobBoard } from '../useJobBoards';
 import { kTabWeb } from './spacing';
 
@@ -35,9 +35,10 @@ export function findBoardMarginFixes(
     if (!unplaced.length || nest.margin <= 0) continue;
 
     const fitsAt = (margin: number) =>
-      nestBoard({ ...board, margin, layout: undefined }, instances, bit, { ...nestOptions, holds: false }).unplaced.filter(
-        id => !board.setAside?.[id]
-      ).length === 0;
+      nestBoard({ ...board, margin, layout: undefined, pinned: undefined }, instances, bit, {
+        ...nestOptions,
+        holds: false,
+      }).unplaced.filter(id => !board.setAside?.[id]).length === 0;
 
     if (!fitsAt(0)) continue;
 
@@ -65,4 +66,32 @@ export function findBoardMarginFixes(
     });
   }
   return out;
+}
+
+/**
+ * Apply a one-click margin fix (optionally switching Tabs -> Bottom skin). If respacing fails to place every non-set-aside
+ * part (or drops `layout`), clears both `layout` and `pinned` together so no dangling IDs remain in `board.pinned`.
+ */
+export function applyBoardMarginFix(
+  board: BoardV1,
+  margin: number,
+  instances: PartInstance[],
+  bit: number,
+  nestOptions: NestOptions,
+  useSkin = false
+): { board: BoardV1; movedPinned: boolean } {
+  const patched: BoardV1 = {
+    ...board,
+    margin,
+    ...(useSkin ? { retention: 'skin' as const } : {}),
+  };
+  const respaced = respaceBoard(board, patched, instances, bit, nestOptions);
+  const stillUnplaced = nestBoard(respaced, instances, bit, nestOptions).unplaced.some(id => !patched.setAside?.[id]);
+  const droppedLayout = !!board.layout && !respaced.layout;
+  const clearedLayout = stillUnplaced || droppedLayout;
+  const movedPinned = clearedLayout && !!board.layout && !!board.pinned?.length;
+  return {
+    board: clearedLayout ? { ...patched, layout: undefined, pinned: undefined } : respaced,
+    movedPinned,
+  };
 }

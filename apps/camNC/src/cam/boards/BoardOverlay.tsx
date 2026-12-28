@@ -39,7 +39,7 @@ export function BoardOverlay({
   /** From the drawing's corner to the board's. */
   padPx: number;
   machine?: { w: number; h: number };
-  /** True when the board has non-set-aside parts that don't fit (highlights the margin line in destructive color). */
+  /** True when reducing edge margin fixes this board's overflow (highlights the margin line in destructive color). */
   overflow?: boolean;
   /** Show the "Apply spacing to all boards" offer toolbar above the board. */
   showOffer?: boolean;
@@ -66,7 +66,9 @@ export function BoardOverlay({
       const target = e.target as Element | null;
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.closest('[data-cad-callout-editor]') && !active.contains(target)) active.blur();
-      if (offerRef.current?.contains(target) || target?.closest?.('[data-cad-callout],[data-cad-callout-editor]')) return;
+      const boardEl = offerRef.current?.closest('[data-board-drawing]');
+      const onOwnCallout = target?.closest?.('[data-cad-callout],[data-cad-callout-editor]');
+      if (offerRef.current?.contains(target) || (onOwnCallout && boardEl?.contains(onOwnCallout))) return;
       onDismissOffer?.();
     };
     const key = (e: KeyboardEvent) => {

@@ -143,7 +143,7 @@ export function BoardInspector({
   verdict?: { tone: 'ok' | 'warn' | 'none'; text: string };
   /** Minimum allowed gap between parts (the job's bit diameter, mm). */
   minGap?: number;
-  /** True when non-set-aside parts don't fit on this fixed board (highlights Edge margin). */
+  /** True when reducing edge margin fixes this board's overflow (highlights Edge margin). */
   overflow?: boolean;
   /** The pieces in the middle of its through holes. */
   holeMiddles?: HoleMiddle[];

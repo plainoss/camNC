@@ -151,10 +151,12 @@ export function SelectedBoardHead({
         className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 border-b border-outline-variant/60 bg-surface-container-low px-3 py-0.5 text-sm">
         <span className="font-semibold">All boards ({boards.length})</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">· {summary}</span>
-        <span className="ml-auto hidden text-xs whitespace-nowrap text-muted-foreground sm:inline">
-          Click any <span className="font-mono text-primary">{sharedMargin ? `edge ${fmt(uncut[0]!.nest.margin)} mm` : 'edge'}</span>{' '}
-          callout to edit
-        </span>
+        {uncut.length > 0 && (
+          <span className="ml-auto hidden text-xs whitespace-nowrap text-muted-foreground sm:inline">
+            Click any <span className="font-mono text-primary">{sharedMargin ? `edge ${fmt(uncut[0]!.nest.margin)} mm` : 'edge'}</span>{' '}
+            callout to edit
+          </span>
+        )}
       </div>
     );
   }

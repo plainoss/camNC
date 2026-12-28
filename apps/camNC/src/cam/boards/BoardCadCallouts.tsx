@@ -36,16 +36,7 @@ function gapSpot(nest: BoardNest, instances: PartInstance[]): GapSpot | null {
         best = { x: (l + r) / 2, y: (r1.y + r1.h + r2.y) / 2, axis: 'y', a: r1.y + r1.h, b: r2.y, gap: r2.y - r1.y - r1.h };
       }
     }
-  if (best) return best;
-  const [p, q] = rects;
-  return {
-    x: (p.x + p.w / 2 + q.x + q.w / 2) / 2,
-    y: (p.y + p.h / 2 + q.y + q.h / 2) / 2,
-    axis: 'x',
-    a: Math.min(p.x + p.w, q.x + q.w),
-    b: Math.max(p.x, q.x),
-    gap: 0,
-  };
+  return best;
 }
 
 function CalloutEditor({
@@ -151,7 +142,7 @@ export function BoardCadCallouts({
   pxPerMm: number;
   padPx: number;
   bit: number;
-  /** True when the board has non-set-aside parts that don't fit. */
+  /** True when reducing edge margin fixes this board's overflow. */
   overflow: boolean;
   selected: boolean;
   onSelectBoard: () => void;
@@ -185,11 +176,12 @@ export function BoardCadCallouts({
   const marginLineClass = overflow ? 'stroke-destructive' : selected ? 'stroke-primary' : 'stroke-primary/70';
   const marginFillClass = overflow ? 'fill-destructive' : selected ? 'fill-primary' : 'fill-primary/80';
   const marginPillClass = overflow
-    ? 'fill-destructive/15 stroke-destructive'
-    : 'fill-background stroke-primary/65 group-hover/dim:stroke-primary group-hover/dim:fill-surface-container-high';
+    ? 'fill-destructive/15 stroke-destructive group-focus-visible/dim:stroke-[2.5]'
+    : 'fill-background stroke-primary/65 group-hover/dim:fill-surface-container-high group-hover/dim:stroke-primary group-focus-visible/dim:fill-surface-container-high group-focus-visible/dim:stroke-primary group-focus-visible/dim:stroke-[2.5]';
   const marginTextClass = overflow ? 'fill-destructive' : 'fill-foreground';
 
-  const gapPillClass = 'fill-background stroke-primary/55 group-hover/dim:stroke-primary group-hover/dim:fill-surface-container-high';
+  const gapPillClass =
+    'fill-background stroke-primary/55 group-hover/dim:fill-surface-container-high group-hover/dim:stroke-primary group-focus-visible/dim:fill-surface-container-high group-focus-visible/dim:stroke-primary group-focus-visible/dim:stroke-[2.5]';
 
   const openEditor = (kind: 'margin' | 'gap', e: React.MouseEvent | React.KeyboardEvent) => {
     e.stopPropagation();
