@@ -3,6 +3,7 @@ import { usePlan3dView } from '@/cam/plan3d/plan3dViewStore';
 import { usePlanLayout } from '@/cam/plan/planLayoutStore';
 import { HeightmapStamper } from '@/visualize/stockSim/HeightmapStamper';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { page } from '@vitest/browser/context';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { WebGLRenderTarget } from 'three';
@@ -343,13 +344,15 @@ describe('CAM plan step, 3D view', () => {
     const view = await screen.findByRole('region', { name: /^3D view of board/ }, { timeout: 90_000 });
     expect(view.getAttribute('tabindex')).toBe('-1');
     const playhead = within(view).getByRole('slider', { name: 'Playhead' });
+    const trackWidthAtEnd = playhead.parentElement!.getBoundingClientRect().width;
     const total = Number(playhead.getAttribute('aria-valuemax'));
     expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(total);
     expect(within(view).queryByTestId('active-op-readout')).toBeNull();
     expect(description(within(view).getByRole('button', { name: 'Play' }))).toMatch(/Space/);
 
-    // `[` from the end jumps to the last op and reveals its active-op swatch + label + aria-valuetext.
+    // `[` from the end jumps to the last op and reveals its active-op swatch + label + aria-valuetext without resizing the track.
     fireEvent.keyDown(view, { key: '[' });
+    expect(playhead.parentElement!.getBoundingClientRect().width).toBe(trackWidthAtEnd);
     const afterBack = Number(playhead.getAttribute('aria-valuenow'));
     expect(afterBack).toBeLessThan(total);
     const readout = within(view).getByTestId('active-op-readout');
@@ -358,8 +361,17 @@ describe('CAM plan step, 3D view', () => {
     expect(readout.querySelector('span[style]')?.getAttribute('style')).toMatch(/background/);
     expect(playhead.getAttribute('aria-valuetext')).toContain(firstLabel);
 
-    // `[` again steps to an earlier op; `]` steps forward back toward the end.
+    // `[` again steps to an earlier op; track width stays constant. `]` steps forward back toward the end.
     fireEvent.keyDown(view, { key: '[' });
+    expect(playhead.parentElement!.getBoundingClientRect().width).toBe(trackWidthAtEnd);
+    const scrubRow = playhead.parentElement!.parentElement!;
+    expect(scrubRow.scrollWidth).toBeLessThanOrEqual(scrubRow.clientWidth);
+    await page.viewport(375, 812);
+    try {
+      expect(scrubRow.scrollWidth).toBeLessThanOrEqual(scrubRow.clientWidth);
+    } finally {
+      await page.viewport(1280, 800);
+    }
     expect(Number(playhead.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(afterBack);
     fireEvent.keyDown(view, { key: ']' });
     expect(Number(playhead.getAttribute('aria-valuenow'))).toBe(afterBack);
