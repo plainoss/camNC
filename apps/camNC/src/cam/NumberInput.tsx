@@ -18,6 +18,7 @@ export function NumberInput({
   empty,
   placeholder,
   disabled,
+  invalid,
   className,
   'aria-describedby': describedBy,
   'aria-label': ariaLabel,
@@ -32,6 +33,8 @@ export function NumberInput({
   empty?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** External validity flag (e.g. a board overflow caused by an otherwise-valid edge margin). */
+  invalid?: boolean;
   className?: string;
   'aria-describedby'?: string;
   'aria-label'?: string;
@@ -55,7 +58,7 @@ export function NumberInput({
         placeholder={placeholder}
         disabled={disabled}
         aria-label={ariaLabel}
-        aria-invalid={problem ? true : undefined}
+        aria-invalid={invalid || problem ? true : undefined}
         // Showing the saved value, the field has no typing of its own to undo: a step's ⌘Z can undo its last edit instead.
         data-saved={draft === null ? '' : undefined}
         aria-describedby={[problem && errorId, describedBy].filter(Boolean).join(' ') || undefined}

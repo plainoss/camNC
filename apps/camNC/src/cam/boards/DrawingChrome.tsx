@@ -143,6 +143,8 @@ export function SelectedBoardHead({
         return `${mat} ${fmt(board.thickness)} mm (${boardSizeLabel(board, nest).replace(/\s+/g, '')})`;
       })
       .join(', ');
+    const uncut = boards.filter(b => !isCut(b.board));
+    const sharedMargin = uncut.length > 0 && uncut.every(b => Math.abs(b.nest.margin - uncut[0]!.nest.margin) < 0.05);
     return (
       <div
         data-board-head
@@ -150,7 +152,8 @@ export function SelectedBoardHead({
         <span className="font-semibold">All boards ({boards.length})</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">· {summary}</span>
         <span className="ml-auto hidden text-xs whitespace-nowrap text-muted-foreground sm:inline">
-          Click any <span className="font-mono text-primary">edge {fmt(selNest.margin)} mm</span> callout to edit
+          Click any <span className="font-mono text-primary">{sharedMargin ? `edge ${fmt(uncut[0]!.nest.margin)} mm` : 'edge'}</span>{' '}
+          callout to edit
         </span>
       </div>
     );

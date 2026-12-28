@@ -86,6 +86,12 @@ describe('BoardCadCallouts', () => {
     fireEvent.blur(emptyInput);
     expect(onMargin).not.toHaveBeenCalled();
 
+    // Unchanged value does not commit or dirty history / open spacing offer.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Board A edge margin (8 mm)' }));
+    const unchanged = screen.getByLabelText('Edit edge margin') as HTMLInputElement;
+    fireEvent.keyDown(unchanged, { key: 'Enter' });
+    expect(onMargin).not.toHaveBeenCalled();
+
     // Enter commits comma decimal.
     fireEvent.click(screen.getByRole('button', { name: 'Edit Board A edge margin (8 mm)' }));
     const input2 = screen.getByLabelText('Edit edge margin') as HTMLInputElement;

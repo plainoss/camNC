@@ -300,7 +300,7 @@ function BoardsEditor({
   /** Update margin or gap on any board (from its CAD callout or the sidebar) and open the "Apply to all boards" offer. */
   const updateBoardSpacing = (boardId: string, patch: { margin?: number; gap?: number }) => {
     const target = boards.find(b => b.board.id === boardId);
-    if (!target) return false;
+    if (!target || isCut(target.board)) return false;
     const next = respaceBoard(target.board, { ...target.board, ...patch }, instances, plan.bit.diameter, nestOptions);
     if (!updateBoard(next)) return false;
     setSelectedId(boardId);
@@ -310,7 +310,7 @@ function BoardsEditor({
   /** One-click overflow rescue from the live amber bar: lower margin (and optionally switch Tabs -> Bottom skin). */
   const applyMarginFix = (boardId: string, margin: number, useSkin = false) => {
     const target = boards.find(b => b.board.id === boardId);
-    if (!target) return;
+    if (!target || isCut(target.board)) return;
     const before = boards.map(b => b.board);
     const patched: BoardV1 = {
       ...target.board,

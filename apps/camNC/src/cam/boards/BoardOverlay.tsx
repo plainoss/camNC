@@ -173,8 +173,9 @@ export function BoardOverlay({
           role="toolbar"
           aria-label="Apply spacing to all boards"
           data-spacing-offer
-          style={{ left: padPx, top: Math.max(2, padPx - 52) }}
-          className="absolute z-20 flex w-max max-w-full flex-wrap items-center gap-1.5 rounded-lg border bg-background px-2 py-1 text-xs shadow-lg">
+          // Anchor above BoardLabel (+28 px, ~18 px tall) so the offer never covers `edge X mm` or parts at any zoom level.
+          style={{ left: padPx, bottom: `calc(100% - ${padPx}px + 52px)` }}
+          className="absolute z-20 flex w-max max-sm:max-w-[calc(100vw-32px)] max-sm:flex-wrap flex-nowrap items-center gap-1.5 rounded-lg border bg-background px-2 py-1 text-xs shadow-lg">
           <span className="font-mono text-[11px] whitespace-nowrap text-muted-foreground">
             margin {+nest.margin.toFixed(1)} · gap {+nest.gap.toFixed(1)} mm:
           </span>

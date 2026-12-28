@@ -47,6 +47,7 @@ export function NumberField({
         empty={empty}
         placeholder={empty ? '–' : undefined}
         disabled={disabled}
+        invalid={invalid}
         className={invalid ? 'h-8 border-destructive focus-visible:border-destructive focus-visible:ring-destructive/30' : 'h-8'}
         onCommit={onCommit}
         aria-describedby={hint ? `${id}-hint` : undefined}

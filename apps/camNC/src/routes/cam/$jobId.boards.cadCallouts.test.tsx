@@ -71,6 +71,7 @@ describe('CAM boards unified sidebar, honest heading, CAD callouts, and margin f
     );
     expect(screen.getByRole('button', { name: 'Set margin 5 mm' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Use bottom skin' })).toBeTruthy();
+    expect(screen.getByLabelText('Edge margin').getAttribute('aria-invalid')).toBe('true');
 
     // Switch to All boards via the focused header back button: honest heading, fix bar still visible, unified sidebar stays open.
     fireEvent.click(screen.getByRole('button', { name: 'Back to all boards' }));
@@ -91,7 +92,60 @@ describe('CAM boards unified sidebar, honest heading, CAD callouts, and margin f
       { timeout: 10_000 }
     );
     await waitFor(() => expect(document.querySelector('[data-margin-fix-bar]')).toBeNull());
+    expect(screen.getByLabelText('Edge margin').getAttribute('aria-invalid')).toBeNull();
     expect(within(screen.getByRole('region', { name: 'Board A drawing' })).getByText('edge 5 mm')).toBeTruthy();
+  }, 90_000);
+
+  it('edits unselected Board B callout from All boards overview without overlapping callout with spacing offer', async () => {
+    const empty = await createDesignJob('Two Boards Callout');
+    const documentModel = { ...createCadDocument(), id: activeStudioOf(empty.design!).draft.id };
+    const oak = createCadPart('Oak Puck', 30);
+    oak.sketch = addRectangle(oak.sketch, { x: 0, y: 0, width: 80, height: 80, positioned: true, dimensioned: true });
+    const birch = createCadPart('Birch Panel', 18);
+    birch.sketch = addRectangle(birch.sketch, { x: 0, y: 0, width: 120, height: 100, positioned: true, dimensioned: true });
+    documentModel.parts.push(oak, birch);
+    const accepted = await acceptDesign(await saveDesignDraft(empty, documentModel), documentModel);
+    const boardA: BoardV1 = { ...newBoard([], 30, 'oak', [`${oak.id}#0`]), size: { fit: true }, retention: 'skin', margin: 8, gap: 10 };
+    const boardB: BoardV1 = {
+      ...newBoard([boardA], 18, 'plywood', [`${birch.id}#0`]),
+      size: { fit: true },
+      retention: 'skin',
+      margin: 8,
+      gap: 10,
+    };
+    const job = await saveJob(
+      { ...accepted, boards: [boardA, boardB], plan: { ...kDefaultPlan, bit: { ...kDefaultPlan.bit, diameter: 6, stickout: 35 } } },
+      accepted
+    );
+    params.jobId = job.id;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BoardsStep />
+      </QueryClientProvider>
+    );
+    const regionB = await screen.findByRole('region', { name: 'Board B drawing' }, { timeout: 60_000 });
+    fireEvent.click(screen.getByRole('button', { name: 'All boards' }));
+    expect(document.querySelector('[data-board-head]')!.textContent).toContain('Click any edge 8 mm callout to edit');
+
+    fireEvent.click(within(regionB).getByRole('button', { name: 'Edit Board B edge margin (8 mm)' }));
+    const input = within(regionB).getByLabelText('Edit edge margin') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '12' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(
+      async () => {
+        const saved = (await getJob(job.id))!.boards!;
+        expect(saved[0]!.margin).toBe(8);
+        expect(saved[1]!.margin).toBe(12);
+      },
+      { timeout: 10_000 }
+    );
+    // Once margins diverge, overview hint stops claiming a single number.
+    await waitFor(() => expect(document.querySelector('[data-board-head]')!.textContent).toContain('Click any edge callout to edit'));
+    // Offer toolbar sits strictly above the edge callout (no vertical overlap).
+    const offer = await screen.findByRole('toolbar', { name: 'Apply spacing to all boards' });
+    const callout = within(regionB).getByRole('button', { name: 'Edit Board B edge margin (12 mm)' });
+    expect(offer.getBoundingClientRect().bottom).toBeLessThanOrEqual(callout.getBoundingClientRect().top);
   }, 90_000);
 
   it('keeps the edge margin CAD leader callout visible and editable when zoomed out narrower than 240 px', async () => {

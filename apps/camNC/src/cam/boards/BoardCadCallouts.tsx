@@ -80,7 +80,8 @@ function CalloutEditor({
     if (doneRef.current) return;
     doneRef.current = true;
     const parsed = parseDecimal(text);
-    if (Number.isFinite(parsed) && parsed >= min) onCommit(parsed);
+    // Avoid dirtying state or opening the "Apply spacing to all boards" offer when dismissed without changing the value.
+    if (Number.isFinite(parsed) && parsed >= min && Math.abs(parsed - value) > 1e-6) onCommit(parsed);
     else onCancel();
   };
 
