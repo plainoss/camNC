@@ -17,6 +17,7 @@ export function NumberInput({
   digits = 2,
   empty,
   placeholder,
+  disabled,
   className,
   'aria-describedby': describedBy,
   'aria-label': ariaLabel,
@@ -30,6 +31,7 @@ export function NumberInput({
   /** Show the field empty (with the placeholder) until something is typed, e.g. the size of an empty fitted board. */
   empty?: boolean;
   placeholder?: string;
+  disabled?: boolean;
   className?: string;
   'aria-describedby'?: string;
   'aria-label'?: string;
@@ -51,6 +53,7 @@ export function NumberInput({
         className={cn('font-mono', className)}
         value={draft ?? (empty ? '' : fmtDecimal(value, digits))}
         placeholder={placeholder}
+        disabled={disabled}
         aria-label={ariaLabel}
         aria-invalid={problem ? true : undefined}
         // Showing the saved value, the field has no typing of its own to undo: a step's ⌘Z can undo its last edit instead.

@@ -13,6 +13,8 @@ export function NumberField({
   empty,
   hint,
   side,
+  invalid,
+  disabled,
 }: {
   id: string;
   label: string;
@@ -26,6 +28,9 @@ export function NumberField({
   hint?: string;
   /** Where the tooltip opens: beside the field where one above or below would cover what's next to it. */
   side?: 'top' | 'left';
+  /** Highlight the field as causing a problem (e.g. edge margin too wide for a fixed board). */
+  invalid?: boolean;
+  disabled?: boolean;
 }) {
   const field = (
     <div className="flex flex-col gap-1">
@@ -41,7 +46,8 @@ export function NumberField({
         unit={integer ? undefined : 'mm'}
         empty={empty}
         placeholder={empty ? '–' : undefined}
-        className="h-8"
+        disabled={disabled}
+        className={invalid ? 'h-8 border-destructive focus-visible:border-destructive focus-visible:ring-destructive/30' : 'h-8'}
         onCommit={onCommit}
         aria-describedby={hint ? `${id}-hint` : undefined}
       />

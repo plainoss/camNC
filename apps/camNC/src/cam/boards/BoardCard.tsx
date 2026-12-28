@@ -22,6 +22,7 @@ import {
 } from '../boards';
 import type { CamPartInfo, PlanResult } from '../camTypes';
 import type { JobBoard } from '../useJobBoards';
+import { BoardCadCallouts } from './BoardCadCallouts';
 import { BoardLabel } from './BoardLabel';
 import { BoardOverlay } from './BoardOverlay';
 import { BoardSelectionOverlays } from './BoardSelectionOverlays';
@@ -36,8 +37,6 @@ import { sameThickness, type ShapeDrag } from './usePartDrag';
 const fmt = (v: number) => `${+v.toFixed(1)}`;
 /** Lines and labels stay this size on screen at any zoom: the `unit` of a drawing is this many px. */
 const kUnitPx = 600;
-/** Narrower than this on screen, a board's drawing doesn't have its margin and gap labels. */
-const kLabelsFrom = 240;
 
 /** One board card on the table: its label, SVG drawing, resize/margin handles, hold/tab overlays, and per-part badges/menus. */
 export function BoardCard({
@@ -76,6 +75,7 @@ export function BoardCard({
   onSelect,
   onBoardEdit,
   onBoardChange,
+  onBoardSpacing,
   onNote,
   resizedTo,
   onResize,
@@ -84,6 +84,8 @@ export function BoardCard({
   onTabsMove,
   onHoleChoice,
   onApplyAll,
+  showOffer,
+  onDismissOffer,
   partMenu,
   startDrag,
   nudge,
@@ -124,6 +126,7 @@ export function BoardCard({
   onSelect: (id: string) => void;
   onBoardEdit: (board: BoardV1, note: string) => void;
   onBoardChange: (board: BoardV1) => void;
+  onBoardSpacing?: (boardId: string, patch: { margin?: number; gap?: number }) => void;
   onNote: (note: string) => void;
   resizedTo: (w: number, h: number) => BoardV1;
   onResize: (w: number, h: number) => void;
@@ -132,6 +135,8 @@ export function BoardCard({
   onTabsMove?: (board: string, item: string, tabs: { x: number; y: number }[]) => void;
   onHoleChoice?: (partId: string, hole: number, choice: HoleChoice | undefined) => void;
   onApplyAll?: (relayout: boolean) => void;
+  showOffer?: boolean;
+  onDismissOffer?: () => void;
   partMenu: (board: JobBoard, item: string) => PartMenuProps;
   startDrag: (board: JobBoard, item: string, e: React.PointerEvent) => void;
   nudge: (board: JobBoard, item: string, e: React.KeyboardEvent) => void;
@@ -163,6 +168,7 @@ export function BoardCard({
   const holdingOf = (id: string) => (board.retention === 'tabs' ? plan?.holding?.find(h => h.id === id)?.how : undefined);
   const unheld = new Set(nest.placements.filter(p => holdingOf(p.id) === 'unheld').map(p => p.id));
   const nutHits = nest.nutAbove < 0;
+  const overflow = !isCut(board) && nest.unplaced.some(id => !board.setAside?.[id]);
   const padPx = kBoardPad * pxPerMm;
 
   return (
@@ -173,13 +179,18 @@ export function BoardCard({
       title={selected ? undefined : `Edit ${boardLabel(board)}`}
       style={{ left: spot.x - padPx, top: spot.y - padPx }}
       onClick={e => {
-        // Not what's on it, nor a menu of it (React brings a portal's clicks here too).
+        // Not what's on it, nor a menu or CAD callout of it (React brings a portal's clicks here too).
         const on = e.target as Element;
-        if (!e.currentTarget.contains(on) || on.closest('button,input,[data-part-marks],[data-unplaced]')) return;
+        if (
+          !e.currentTarget.contains(on) ||
+          on.closest('button,input,[data-part-marks],[data-unplaced],[data-cad-callout],[data-cad-callout-editor],[data-spacing-offer]')
+        )
+          return;
         onOpen(board.id);
       }}
       onDoubleClick={e => {
-        if (!(e.target as Element).closest('[data-item],[data-hold],button,input')) showBoard(board.id);
+        if (!(e.target as Element).closest('[data-item],[data-hold],[data-cad-callout],[data-cad-callout-editor],button,input'))
+          showBoard(board.id);
       }}
       className={cn(
         'absolute rounded-lg border border-transparent transition-colors',
@@ -198,7 +209,8 @@ export function BoardCard({
         nutHits={nutHits}
         fetching={fetching}
         left={padPx}
-        bottom={`calc(100% - ${padPx}px + 12px)`}
+        // Leave vertical clearance above the board edge so the CAD `edge X mm` leader pill never overlaps the label.
+        bottom={`calc(100% - ${padPx}px + 28px)`}
         maxWidth={(nest.board.w + 0.7 * kTableGap) * pxPerMm}>
         <DropStatus dragging={!!dragging} fits={!!fits} target={target} from={dragging?.from === board.id} />
       </BoardLabel>
@@ -309,15 +321,30 @@ export function BoardCard({
           }
           onHole={here && onHoleChoice && !fetching ? (middle, at) => setHoleMenu({ middle, at, plan }) : undefined}
         />
-        {here && !tool && !dragging && !editing && (
-          <BoardOverlay
+        {!isCut(board) && !tool && !dragging && !editing && sizing?.board.id !== board.id && (
+          <BoardCadCallouts
+            boardName={board.name}
             nest={nest}
             instances={instances}
             pxPerMm={pxPerMm}
             padPx={padPx}
             bit={bit}
+            overflow={overflow}
+            selected={selected}
+            onSelectBoard={() => onSelect(board.id)}
+            onMargin={margin => (onBoardSpacing ? onBoardSpacing(board.id, { margin }) : onBoardChange({ ...board, margin }))}
+            onGap={gap => (onBoardSpacing ? onBoardSpacing(board.id, { gap }) : onBoardChange({ ...board, gap }))}
+          />
+        )}
+        {here && !tool && !dragging && !editing && (
+          <BoardOverlay
+            nest={nest}
+            pxPerMm={pxPerMm}
+            padPx={padPx}
             machine={machine}
-            compact={nest.board.w * pxPerMm < kLabelsFrom}
+            overflow={overflow}
+            showOffer={showOffer}
+            onDismissOffer={onDismissOffer}
             tight={grip => {
               const most = (other: number) => {
                 if (!machine) return 3000;
@@ -341,8 +368,6 @@ export function BoardCard({
               );
             }}
             onResize={onResize}
-            onMargin={margin => onBoardChange({ ...board, margin })}
-            onGap={gap => onBoardChange({ ...board, gap })}
             onApplyAll={onApplyAll}
           />
         )}

@@ -5,6 +5,7 @@ import { kDefaultTabs, layoutSummary, type BoardNest, type BoardV1 } from './boa
 import { BoardHeadingFields } from './boards/BoardHeadingFields';
 import { BoardInspector } from './boards/BoardInspector';
 import { HoldSizesDialog } from './boards/HoldSizesDialog';
+import { LayoutPanel } from './boards/LayoutPanel';
 import { kDefaultHardware, useHoldHardware } from './holdHardware';
 import { kCuttingFields, kCuttingHints, kCuttingLabels } from './cuttingData';
 import { useCamMachine } from './machine/camMachine';
@@ -70,6 +71,8 @@ describe('CAM controls explain themselves', () => {
     expect(description(screen.getByLabelText('Tab W'))).toMatch(/^Tab width/);
     expect(description(screen.getByLabelText('Tab H'))).toMatch(/^Tab height/);
     expect(description(screen.getByLabelText('Min #'))).toMatch(/^Fewest tabs/);
+    expect(description(screen.getByLabelText('Edge margin'))).toMatch(/border inside the board edge/);
+    expect(description(screen.getByLabelText('Gap between parts'))).toMatch(/outline cuts never meet/);
     expect(description(screen.getByRole('button', { name: 'Tighten layout' }))).toMatch(/placed by hand may move/);
   });
 
@@ -103,16 +106,29 @@ describe('CAM controls explain themselves', () => {
     expect(description(screen.getByLabelText('Stock thickness'))).toMatch(/caliper/);
   });
 
-  it('nothing above the settings moves with what is chosen: no warning among them, the note keeps its room', () => {
+  it('nothing above the settings moves with what is chosen: no warning among them, the note keeps its room, and bottom skin lives under job-wide All boards', () => {
     const skin = vi.fn();
     render(
       <TooltipProvider>
-        <BoardInspector board={{ ...board, retention: 'skin' }} nest={nest} stock={[]} onChange={() => {}} skin={1} onSkin={skin} />
+        <BoardInspector board={{ ...board, retention: 'skin' }} nest={nest} stock={[]} onChange={() => {}} />
+        <LayoutPanel
+          newBoardLabel="New 8 mm board"
+          stock={[]}
+          objective="boards"
+          skin={1}
+          onSkin={skin}
+          onStock={() => {}}
+          onObjective={() => {}}
+          onAutoFill={() => {}}
+          onRelayoutAll={() => {}}
+          onNewBoard={() => {}}
+        />
       </TooltipProvider>
     );
     expect(screen.queryByText(/Too tight for tabs/)).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Stop at each tab at the machine' })).toHaveProperty('disabled', true);
     const field = document.getElementById('skin')!;
+    expect(description(field)).toMatch(/thin|bottom stays under/);
     fireEvent.change(field, { target: { value: '0.8' } });
     fireEvent.blur(field);
     expect(skin).toHaveBeenCalledWith(0.8);

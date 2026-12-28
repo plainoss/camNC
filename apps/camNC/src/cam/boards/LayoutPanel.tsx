@@ -1,13 +1,13 @@
 import { Button } from '@wbcnc/ui/components/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@wbcnc/ui/components/dropdown-menu';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wbcnc/ui/components/select';
 import { cn } from '@wbcnc/ui/lib/utils';
 import { ChevronDown, Plus } from 'lucide-react';
-import { isCut, type RotationPolicy } from '../boards';
+import { useState } from 'react';
 import { Hint } from '../Hint';
 import type { CamJobV1 } from '../jobDb';
 import type { JobBoard } from '../useJobBoards';
 import { StockList } from './StockList';
+import { NumberField } from './NumberField';
 import { setupDiffers, setupSummary } from './globalSetup';
 
 /** Auto-fill's objective: value, label, what it costs. */
@@ -16,20 +16,19 @@ const kObjectives = [
   ['wood', 'Least wood', 'Least board area, may need more boards.'],
 ] as const;
 
-const kRotationOptions: { value: RotationPolicy; label: string; hint: string }[] = [
-  { value: 'grain', label: '0° / 180° (Grain)', hint: 'Flips 180° only, keeping wood grain aligned.' },
-  { value: 'cardinal', label: '90° steps', hint: 'Allows 0°, 90°, 180°, and 270° (for plywood, MDF, or acrylic).' },
-  { value: 'free', label: '45° steps', hint: 'Allows 45° increments for tighter packing of angled or curved shapes.' },
-  { value: 'none', label: 'Locked (0°)', hint: 'Keeps every part at its original CAD orientation.' },
-];
-
 type NestObjectiveKey = (typeof kObjectives)[number][0];
 
-/** What's about all the boards: what you have to cut them from, and nesting the parts onto them. */
+/**
+ * Job-wide settings (`All boards` · `Job-wide` section in the unified sidebar): bottom skin, auto-fill objective,
+ * applying the selected board's spacing/hold setup across all uncut boards, the stock list, and job-wide actions.
+ * Open by default so nothing hides behind a view switch.
+ */
 export function LayoutPanel({
   newBoardLabel,
   stock,
   objective,
+  skin,
+  onSkin,
   boards,
   selectedBoard,
   onStock,
@@ -37,14 +36,14 @@ export function LayoutPanel({
   onAutoFill,
   onRelayoutAll,
   onApplySetup,
-  onRotation,
-  onAllowInHole,
   onNewBoard,
-  onUndo,
 }: {
   newBoardLabel: string;
   stock: CamJobV1['stock'] & {};
   objective: NestObjectiveKey;
+  /** The bottom skin of the job's boards (job-wide). */
+  skin?: number;
+  onSkin?: (skin: number) => void;
   boards?: JobBoard[];
   selectedBoard?: JobBoard;
   onStock: (stock: CamJobV1['stock'] & {}) => void;
@@ -52,155 +51,130 @@ export function LayoutPanel({
   onAutoFill: () => void;
   onRelayoutAll: () => void;
   onApplySetup?: (relayout: boolean) => void;
-  onRotation?: (rotation: RotationPolicy) => void;
-  onAllowInHole?: (allowInHole: boolean) => void;
   onNewBoard: () => void;
-  onUndo?: () => void;
 }) {
+  const [open, setOpen] = useState(true);
   const differs = selectedBoard && boards && setupDiffers(selectedBoard, boards);
-  const selBoard = selectedBoard?.board;
-  const selCut = !!selBoard && isCut(selBoard);
-  const rotation: RotationPolicy = selBoard?.rotation ?? 'grain';
-  const canInHole = !!selBoard && (!!selBoard.taped || selBoard.retention === 'none');
-  const allowInHole = canInHole && (selBoard.allowInHole ?? true);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-      <h2 className="text-[15px] font-semibold">All boards</h2>
-      <StockList stock={stock} onChange={onStock} />
-
-      {selectedBoard && onApplySetup && (
-        <section aria-label="Spacing and holds across boards" className="flex flex-col gap-2">
-          <h3 className="text-[13px] font-semibold">Spacing & hold across boards</h3>
-          <p className="text-xs text-muted-foreground">
-            Board {selectedBoard.board.name}: {setupSummary(selectedBoard.board, selectedBoard.nest)}
-          </p>
-          <div
-            className={cn(
-              'flex flex-col gap-2 rounded-[14px] border p-3 text-xs',
-              differs ? 'border-primary/40 bg-primary-container/25' : 'border-outline-variant/60 bg-surface-container'
-            )}>
-            {differs && (
-              <p className="font-medium text-foreground">
-                Board {selectedBoard.board.name} has custom spacing or holds that other boards don’t use yet.
-              </p>
-            )}
-            <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" onClick={() => onApplySetup(true)}>
-                Use {selectedBoard.board.name}’s setup & re-layout all
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => onApplySetup(false)}>
-                Apply without re-layout
-              </Button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <section aria-label="Auto-fill" className="flex flex-col gap-2">
-        <div className="flex">
-          <Hint text="Puts the parts on boards from your stock list. Parts you moved by hand stay where they are.">
-            <Button size="sm" variant="outline" className="flex-1 rounded-r-none" onClick={onAutoFill}>
-              Auto-fill from stock
-            </Button>
-          </Hint>
-          <DropdownMenu modal={false}>
-            <Hint text="More layout actions: re-lay out everything from scratch.">
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" className="rounded-l-none border-l-0 px-1.5" aria-label="More layout actions">
-                  <ChevronDown />
-                </Button>
-              </DropdownMenuTrigger>
-            </Hint>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={onRelayoutAll}>Re-lay out everything (unpin all)</DropdownMenuItem>
-              {selectedBoard && onApplySetup && (
-                <DropdownMenuItem onSelect={() => onApplySetup(true)}>
-                  Use {selectedBoard.board.name}’s setup & re-layout all
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-        <span id="nest-objective-label" className="text-xs text-muted-foreground">
-          Auto-fill prefers:
+    <section
+      aria-label="All boards settings"
+      className="flex flex-col gap-3 rounded-[12px] border border-outline-variant/60 bg-surface-container/60 p-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(v => !v)}
+        className="flex w-full items-center justify-between gap-2 text-left">
+        <span className="text-[14px] font-semibold">All boards</span>
+        <span className="ml-auto rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary">
+          Job-wide
         </span>
-        <div
-          role="group"
-          aria-label="Auto-fill optimizes for"
-          aria-describedby="nest-objective-label"
-          className="flex self-start rounded-full border border-outline-variant/60 bg-surface-container-high p-0.5 text-xs">
-          {kObjectives.map(([value, label, hint]) => (
-            <Hint key={value} text={hint}>
-              <button
-                aria-pressed={objective === value}
-                onClick={() => onObjective(value)}
-                className={cn(
-                  'rounded-full px-2.5 py-1 transition-colors',
-                  objective === value
-                    ? 'bg-surface-container-lowest font-medium text-primary shadow-elevation-1 dark:bg-secondary-container dark:text-on-secondary-container dark:shadow-none'
-                    : 'text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface'
-                )}>
-                {label}
-              </button>
-            </Hint>
-          ))}
-        </div>
-        {selBoard && (
-          <div className="flex flex-col gap-2 pt-1">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="part-rotation-policy" className="text-xs text-muted-foreground">
-                Part rotation ({`Board ${selBoard.name}`})
-              </label>
-              <Select value={rotation} disabled={selCut || !onRotation} onValueChange={v => onRotation?.(v as RotationPolicy)}>
-                <SelectTrigger id="part-rotation-policy" aria-label="Part rotation" className="h-8 w-full text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {kRotationOptions.map(opt => (
-                    <SelectItem key={opt.value} value={opt.value} title={opt.hint}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[11px] text-muted-foreground">{kRotationOptions.find(o => o.value === rotation)?.hint}</p>
-            </div>
-            <Hint
-              text={
-                canInHole
-                  ? 'Place smaller parts inside large through-hole cutouts during nesting.'
-                  : 'Tape the board or choose “Nothing, I watch them” so cutout centers stay held while parts are cut inside them.'
-              }
-              side="left">
-              <label className="flex items-center gap-2 self-start text-xs has-disabled:opacity-50">
-                <input
-                  type="checkbox"
-                  checked={allowInHole}
-                  disabled={selCut || !canInHole || !onAllowInHole}
-                  onChange={e => onAllowInHole?.(e.target.checked)}
-                  aria-label="Nest inside cutouts"
-                  className="accent-primary"
-                />
-                Nest inside cutouts
-              </label>
-            </Hint>
-            {!canInHole && (
-              <p className="text-[11px] text-muted-foreground">
-                Requires tape under the board (or “Nothing, I watch them”) to hold cutout centers.
-              </p>
+        <ChevronDown className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', !open && '-rotate-90')} />
+      </button>
+
+      {open && (
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-2">
+            {onSkin && (
+              <NumberField
+                id="skin"
+                label="Bottom skin"
+                side="left"
+                hint="How much of the board's bottom stays under the parts until they're cut free. 1 mm holds well in hardwood."
+                value={skin ?? 1}
+                onCommit={onSkin}
+                min={0.2}
+              />
             )}
+            <div className="flex flex-col gap-1">
+              <span id="nest-objective-label" className="text-xs text-muted-foreground">
+                Auto-fill prefers:
+              </span>
+              <div
+                role="group"
+                aria-label="Auto-fill optimizes for"
+                aria-describedby="nest-objective-label"
+                className="flex self-start rounded-full border border-outline-variant/60 bg-surface-container-high p-0.5 text-xs">
+                {kObjectives.map(([value, label, hint]) => (
+                  <Hint key={value} text={hint}>
+                    <button
+                      aria-pressed={objective === value}
+                      onClick={() => onObjective(value)}
+                      className={cn(
+                        'rounded-full px-2.5 py-1 transition-colors',
+                        objective === value
+                          ? 'bg-surface-container-lowest font-medium text-primary shadow-elevation-1 dark:bg-secondary-container dark:text-on-secondary-container dark:shadow-none'
+                          : 'text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface'
+                      )}>
+                      {label}
+                    </button>
+                  </Hint>
+                ))}
+              </div>
+            </div>
           </div>
-        )}
-        <p className="text-xs text-muted-foreground">True-shape polygon nesting with grain-safe 180° flipping.</p>
-      </section>
-      <div className="flex gap-1.5">
-        <Button size="sm" variant="outline" onClick={onNewBoard}>
-          <Plus /> {newBoardLabel}
-        </Button>
-        <Button size="sm" variant="outline" disabled={!onUndo} onClick={onUndo}>
-          Undo
-        </Button>
-      </div>
-    </div>
+
+          {selectedBoard && onApplySetup && (
+            <section aria-label="Spacing and holds across boards" className="flex flex-col gap-2">
+              <h3 className="text-xs font-semibold">Spacing & hold across boards</h3>
+              <p className="text-[11.5px] text-muted-foreground">
+                Board {selectedBoard.board.name}: {setupSummary(selectedBoard.board, selectedBoard.nest)}
+              </p>
+              <div
+                className={cn(
+                  'flex flex-col gap-2 rounded-[10px] border p-2.5 text-xs',
+                  differs ? 'border-primary/40 bg-primary-container/25' : 'border-outline-variant/60 bg-surface-container'
+                )}>
+                {differs && (
+                  <p className="font-medium text-foreground">
+                    Board {selectedBoard.board.name} has custom spacing or holds that other boards don’t use yet.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" onClick={() => onApplySetup(true)}>
+                    Use {selectedBoard.board.name}’s setup & re-layout all
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onApplySetup(false)}>
+                    Apply without re-layout
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <StockList stock={stock} onChange={onStock} />
+
+          <section aria-label="Auto-fill" className="flex flex-col gap-2">
+            <div className="flex">
+              <Hint text="Puts the parts on boards from your stock list. Parts you moved by hand stay where they are.">
+                <Button size="sm" variant="outline" className="flex-1 rounded-r-none" onClick={onAutoFill}>
+                  Auto-fill from stock
+                </Button>
+              </Hint>
+              <DropdownMenu modal={false}>
+                <Hint text="More layout actions: re-lay out everything from scratch.">
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="outline" className="rounded-l-none border-l-0 px-1.5" aria-label="More layout actions">
+                      <ChevronDown />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </Hint>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={onRelayoutAll}>Re-lay out everything (unpin all)</DropdownMenuItem>
+                  {selectedBoard && onApplySetup && (
+                    <DropdownMenuItem onSelect={() => onApplySetup(true)}>
+                      Use {selectedBoard.board.name}’s setup & re-layout all
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </section>
+
+          <Button size="sm" variant="outline" className="w-full" onClick={onNewBoard}>
+            <Plus /> {newBoardLabel}
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }

@@ -34,10 +34,11 @@ import {
 } from '@/cam/boards';
 import { onlyFor } from '@/cam/boards/keys';
 import { BoardDrawings } from '@/cam/boards/BoardDrawings';
-import { BoardInspector } from '@/cam/boards/BoardInspector';
 import { HoldSizesDialog } from '@/cam/boards/HoldSizesDialog';
 import { HoldTools } from '@/cam/boards/HoldTools';
-import { LayoutPanel } from '@/cam/boards/LayoutPanel';
+import { MarginFixBar } from '@/cam/boards/MarginFixBar';
+import { UnifiedBoardsSidebar } from '@/cam/boards/UnifiedBoardsSidebar';
+import { findBoardMarginFixes } from '@/cam/boards/marginFix';
 import {
   placeOffBoard as placeOffBoardsOf,
   placeOffBoardNote,
@@ -197,8 +198,9 @@ function BoardsEditor({
 }) {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(firstBoard ?? null);
-  // What the sidebar is about.
+  // Which view the rail zooms to (`All boards` overview vs focused board); the unified sidebar always shows both sections.
   const [panel, setPanel] = useState<'board' | 'all'>('board');
+  const [spacingOfferBoardId, setSpacingOfferBoardId] = useState<string | null>(null);
   const [holdSizes, setHoldSizes] = useState(false);
   const hardware = useHoldHardware(s => s.hardware);
   // The machine's work area, when it is set up: no board comes out bigger (stock cut down, fitted boards and borders).
@@ -294,6 +296,40 @@ function BoardsEditor({
     const now = selected.nest.board;
     if (!clean.size.fit && (clean.size.w !== now.w || clean.size.h !== now.h)) return resize(clean.size.w, clean.size.h);
     return updateBoard(respaceBoard(selected.board, clean, instances, plan.bit.diameter, nestOptions));
+  };
+  /** Update margin or gap on any board (from its CAD callout or the sidebar) and open the "Apply to all boards" offer. */
+  const updateBoardSpacing = (boardId: string, patch: { margin?: number; gap?: number }) => {
+    const target = boards.find(b => b.board.id === boardId);
+    if (!target) return false;
+    const next = respaceBoard(target.board, { ...target.board, ...patch }, instances, plan.bit.diameter, nestOptions);
+    if (!updateBoard(next)) return false;
+    setSelectedId(boardId);
+    setSpacingOfferBoardId(boardId);
+    return true;
+  };
+  /** One-click overflow rescue from the live amber bar: lower margin (and optionally switch Tabs -> Bottom skin). */
+  const applyMarginFix = (boardId: string, margin: number, useSkin = false) => {
+    const target = boards.find(b => b.board.id === boardId);
+    if (!target) return;
+    const before = boards.map(b => b.board);
+    const patched: BoardV1 = {
+      ...target.board,
+      margin,
+      ...(useSkin ? { retention: 'skin' as const } : {}),
+    };
+    const respacedNext = respaceBoard(target.board, patched, instances, plan.bit.diameter, nestOptions);
+    // If respace kept a partial layout that still drops parts, re-nest cleanly at the new margin so every part returns.
+    const stillUnplaced = nestBoard(respacedNext, instances, plan.bit.diameter, nestOptions).unplaced.some(id => !patched.setAside?.[id]);
+    const finalBoard = stillUnplaced ? { ...patched, layout: undefined } : respacedNext;
+    if (!updateBoard(finalBoard)) return;
+    setSelectedId(boardId);
+    setSpacingOfferBoardId(boardId);
+    setNote(
+      useSkin
+        ? `Board ${target.board.name} switched to bottom skin at ${+margin.toFixed(1)} mm edge margin.`
+        : `Board ${target.board.name} edge margin set to ${+margin.toFixed(1)} mm.`,
+      undoTo(before)
+    );
   };
   const applyNestPolicy = (updated: BoardV1) => {
     if (isCut(updated)) return;
@@ -645,6 +681,12 @@ function BoardsEditor({
   ];
   const unplacedNames = offBoard.filter(o => !o.big).map(({ id }) => byId.get(id)?.name ?? id);
   const cantHold = sel.retention === 'tabs' ? (planOf(sel)?.holding ?? []).filter(h => h.how === 'unheld').map(h => h.name) : [];
+  const marginFixes = useMemo(
+    () => findBoardMarginFixes(boards, instances, plan.bit.diameter, nestOptions),
+    // nestOptions is recreated each render from stickout, hardware, machine, and job.design.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [boards, instances, job.design, plan.bit.diameter, plan.bit.stickout, hardware, machine]
+  );
   const verdict = holdVerdict(sel, selNest, hardware, instances);
   const alerts = (
     <>
@@ -855,49 +897,51 @@ function BoardsEditor({
             if (b) updateBoard({ ...b.board, ...clearDesignIssue(b.board, item), tabsAt: { ...b.board.tabsAt, [item]: tabs } });
           }}
           onApplyAll={applySetup}
+          spacingOfferBoardId={spacingOfferBoardId}
+          onDismissSpacingOffer={() => setSpacingOfferBoardId(null)}
+          onBoardSpacing={updateBoardSpacing}
+          marginFixBar={
+            <MarginFixBar
+              fixes={marginFixes}
+              onSetMargin={(boardId, margin) => applyMarginFix(boardId, margin, false)}
+              onUseSkin={(boardId, margin) => applyMarginFix(boardId, margin, true)}
+            />
+          }
         />
       </main>
       <aside className="flex min-h-0 flex-col border-l border-outline-variant/60 bg-surface-container-low">
         <div className="flex min-h-0 flex-1 flex-col">
-          {panel === 'board' ? (
-            <BoardInspector
-              board={sel}
-              nest={selNest}
-              stock={job.stock ?? []}
-              onChange={respaced}
-              onRelayout={() => relayout(sel)}
-              // Its name is in its programs: renamed, they'd count as not cut yet at the machine.
-              onRename={isCut(sel) ? undefined : rename}
-              gap={selNest.placements.length < 2 ? { min: plan.bit.diameter } : undefined}
-              verdict={verdict}
-              holeMiddles={planOf(sel)?.holeMiddles}
-              skin={plan.skin}
-              onSkin={skin => save({ ...job, plan: { ...plan, skin } })}
-              flip={sel.flip || instances.some(i => sel.items.includes(i.id) && i.needsFlip) ? flipOf(sel, instances) : undefined}
-              onDelete={
-                !sel.items.length && boards.some(b => b !== selected && b.board.thickness === sel.thickness)
-                  ? () => saveBoards(boards.filter(b => b !== selected).map(b => b.board))
-                  : undefined
-              }
-            />
-          ) : (
-            <LayoutPanel
-              newBoardLabel={`New ${sel.thickness} mm board`}
-              stock={job.stock ?? []}
-              objective={job.nestObjective ?? 'boards'}
-              boards={boards}
-              selectedBoard={selected}
-              onStock={stock => save({ ...job, stock })}
-              onObjective={nestObjective => save({ ...job, nestObjective })}
-              onAutoFill={() => autoFill()}
-              onRelayoutAll={relayoutAll}
-              onApplySetup={applySetup}
-              onRotation={setBoardRotation}
-              onAllowInHole={setBoardAllowInHole}
-              onNewBoard={addBoard}
-              onUndo={undo}
-            />
-          )}
+          <UnifiedBoardsSidebar
+            selected={selected}
+            boards={boards}
+            stock={job.stock ?? []}
+            objective={job.nestObjective ?? 'boards'}
+            skin={plan.skin}
+            minGap={plan.bit.diameter}
+            overflow={!isCut(sel) && selNest.unplaced.some(id => !sel.setAside?.[id])}
+            flip={sel.flip || instances.some(i => sel.items.includes(i.id) && i.needsFlip) ? flipOf(sel, instances) : undefined}
+            verdict={verdict}
+            holeMiddles={planOf(sel)?.holeMiddles}
+            onBoardChange={respaced}
+            onSpacingCommit={patch => updateBoardSpacing(sel.id, patch)}
+            onRelayout={() => relayout(sel)}
+            // Its name is in its programs: renamed, they'd count as not cut yet at the machine.
+            onRename={isCut(sel) ? undefined : rename}
+            onRotation={setBoardRotation}
+            onAllowInHole={setBoardAllowInHole}
+            onDelete={
+              !sel.items.length && boards.some(b => b !== selected && b.board.thickness === sel.thickness)
+                ? () => saveBoards(boards.filter(b => b !== selected).map(b => b.board))
+                : undefined
+            }
+            onSkin={skin => save({ ...job, plan: { ...plan, skin } })}
+            onStock={stock => save({ ...job, stock })}
+            onObjective={nestObjective => save({ ...job, nestObjective })}
+            onAutoFill={() => autoFill()}
+            onRelayoutAll={relayoutAll}
+            onApplySetup={applySetup}
+            onNewBoard={addBoard}
+          />
         </div>
       </aside>
       <HoldSizesDialog

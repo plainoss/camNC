@@ -1,7 +1,7 @@
 import { cn } from '@wbcnc/ui/lib/utils';
 import { MATERIALS } from '@wbcnc/cam/settings';
 import { Popover, PopoverContent, PopoverTrigger } from '@wbcnc/ui/components/popover';
-import { CircleHelp, LayoutGrid, Maximize, Minus, Plus } from 'lucide-react';
+import { ArrowLeft, CircleHelp, LayoutGrid, Maximize, Minus, Plus } from 'lucide-react';
 import type { Rect } from '@wbcnc/cam/nest';
 import type { HoldHardware } from '@wbcnc/cam-settings';
 import { boardLabel, boardSizeLabel, holdVerdict, isCut, type BoardNest, type NestOptions, type PartInstance } from '../boards';
@@ -44,7 +44,7 @@ export function BoardRail({
   showBoard: (id: string) => void;
 }) {
   return (
-    <nav aria-label="Boards" className="flex min-w-0 flex-wrap items-center gap-1">
+    <nav aria-label="Boards" className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
       <button
         type="button"
         aria-current={allShown ? 'page' : undefined}
@@ -103,29 +103,72 @@ export function BoardRail({
           <Plus className="size-3" /> New board
         </div>
       )}
+      <span className="ml-auto hidden text-[11px] whitespace-nowrap text-muted-foreground lg:inline">
+        {allShown ? 'Rail only zooms — all controls stay visible' : 'Click any CAD label on the board to edit'}
+      </span>
     </nav>
   );
 }
 
-/** The selected board's heading: its name, material, thickness and size, and its offcut and yield. */
+/**
+ * Honest context heading under the rail: shows `All boards (N)` with a concise job summary when viewing the overview,
+ * and `← All boards` + the focused board's inline material, thickness, size and offcut/yield when focused on a board.
+ */
 export function SelectedBoardHead({
+  boards,
+  allShown,
   selJob,
   selNest,
   selHere,
   selOffcut,
+  onAll,
+  showAll,
   onBoardChange,
 }: {
+  boards: JobBoard[];
+  allShown: boolean;
   selJob: JobBoard;
   selNest: BoardNest;
   /** Not cut: its fields can be edited. */
   selHere: boolean;
   selOffcut: Rect | null | undefined;
+  onAll: () => void;
+  showAll: () => void;
   onBoardChange: (board: JobBoard['board']) => void;
 }) {
+  if (allShown) {
+    const summary = boards
+      .map(({ board, nest }) => {
+        const mat = MATERIALS[board.material].name[0].toUpperCase() + MATERIALS[board.material].name.slice(1);
+        return `${mat} ${fmt(board.thickness)} mm (${boardSizeLabel(board, nest).replace(/\s+/g, '')})`;
+      })
+      .join(', ');
+    return (
+      <div
+        data-board-head
+        className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 border-b border-outline-variant/60 bg-surface-container-low px-3 py-0.5 text-sm">
+        <span className="font-semibold">All boards ({boards.length})</span>
+        <span className="min-w-0 truncate text-xs text-muted-foreground">· {summary}</span>
+        <span className="ml-auto hidden text-xs whitespace-nowrap text-muted-foreground sm:inline">
+          Click any <span className="font-mono text-primary">edge {fmt(selNest.margin)} mm</span> callout to edit
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       data-board-head
       className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 border-b border-outline-variant/60 bg-surface-container-low px-3 py-0.5 text-sm">
+      <button
+        type="button"
+        aria-label="Back to all boards"
+        onClick={() => {
+          onAll();
+          showAll();
+        }}
+        className="inline-flex h-6 items-center gap-1 rounded border border-outline-variant/70 px-1.5 text-xs text-foreground transition-colors hover:bg-surface-container-high">
+        <ArrowLeft className="size-3" /> All boards
+      </button>
       <span className="font-medium">{boardLabel(selJob.board)}</span>
       {isCut(selJob.board) && <CutBadge board={selJob.board} />}
       {selHere ? (
@@ -136,7 +179,7 @@ export function SelectedBoardHead({
           {fmt(selJob.board.thickness)} mm · <span className="font-mono text-xs">{boardSizeLabel(selJob.board, selNest)}</span>
         </span>
       )}
-      <span className="truncate font-mono text-xs leading-4 text-muted-foreground" data-offcut-row>
+      <span className="ml-auto truncate font-mono text-xs leading-4 text-muted-foreground" data-offcut-row>
         <span data-offcut-label>
           {selOffcut ? `Offcut ${Math.round(selOffcut.w)} × ${Math.round(selOffcut.h)}` : 'No offcut over 60 mm'}
         </span>

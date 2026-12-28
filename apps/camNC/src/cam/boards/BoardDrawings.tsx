@@ -73,6 +73,10 @@ export function BoardDrawings({
   onSetAside,
   startOnBoard,
   onApplyAll,
+  marginFixBar,
+  spacingOfferBoardId,
+  onDismissSpacingOffer,
+  onBoardSpacing,
 }: {
   boards: JobBoard[];
   instances: PartInstance[];
@@ -128,6 +132,13 @@ export function BoardDrawings({
   startOnBoard?: boolean;
   /** Apply selected board's spacing and holds across all uncut boards. */
   onApplyAll?: (relayout: boolean) => void;
+  /** Optional live overflow fix bar shown under the context heading in both overview and focused views. */
+  marginFixBar?: React.ReactNode;
+  /** Board id whose "Apply spacing to all boards" offer toolbar is open, if any. */
+  spacingOfferBoardId?: string | null;
+  onDismissSpacingOffer?: () => void;
+  /** Update a specific board's margin or gap (works from any board's CAD callout in overview or focused view). */
+  onBoardSpacing?: (boardId: string, patch: { margin?: number; gap?: number }) => void;
 }) {
   const byId = new Map(instances.map(i => [i.id, i]));
   const byPart = new Map(parts.map(p => [p.id, p]));
@@ -317,8 +328,19 @@ export function BoardDrawings({
           />
         </div>
         {selJob && selNest && (
-          <SelectedBoardHead selJob={selJob} selNest={selNest} selHere={selHere} selOffcut={selOffcut} onBoardChange={onBoardChange} />
+          <SelectedBoardHead
+            boards={boards}
+            allShown={allShown}
+            selJob={selJob}
+            selNest={selNest}
+            selHere={selHere}
+            selOffcut={selOffcut}
+            onAll={onAll}
+            showAll={showAll}
+            onBoardChange={onBoardChange}
+          />
         )}
+        {marginFixBar}
         {tool && <ArmedToolBar tool={tool} nestOptions={nestOptions} holds={holds} onHoldSizes={onHoldSizes} />}
         <div
           ref={scroller}
@@ -374,6 +396,7 @@ export function BoardDrawings({
                 onSelect={onSelect}
                 onBoardEdit={onBoardEdit}
                 onBoardChange={onBoardChange}
+                onBoardSpacing={onBoardSpacing}
                 onNote={onNote}
                 resizedTo={resizedTo}
                 onResize={onResize}
@@ -382,6 +405,8 @@ export function BoardDrawings({
                 onTabsMove={onTabsMove}
                 onHoleChoice={onHoleChoice}
                 onApplyAll={onApplyAll}
+                showOffer={spacingOfferBoardId === b.board.id}
+                onDismissOffer={onDismissSpacingOffer}
                 partMenu={partMenu}
                 startDrag={startDrag}
                 nudge={nudge}
